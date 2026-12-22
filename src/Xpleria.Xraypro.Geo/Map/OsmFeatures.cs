@@ -276,7 +276,7 @@ internal static class OsmFeatures
                 if (member.Type != OsmGeoType.Way || (inner ? member.Role != "inner" : member.Role != "outer" && !string.IsNullOrEmpty(member.Role))) continue;
                 if (!ways.TryGetValue(member.Id, out Way? way) || way.Nodes is null || way.Nodes.Length < 2)
                 {
-                    if (isWater) MissingWater(key, Tag(relation, "name")); else Broken(key);
+                    if (!isWater) Broken(key);
                     continue;
                 }
                 segments.Add([.. way.Nodes]);
@@ -360,7 +360,22 @@ internal static class OsmFeatures
             foreach (var corner in selected) ring.Add(corner.Point);
         }
         private static bool ContainsPolygon(MapPolygon outer, MapPolygon inner) =>
-            inner.Outer.All(p => Contains(outer.Outer, p) && !outer.Holes.Any(h => Contains(h, p)));
+            inner.Outer.All(p => OnEdge(outer.Outer, p) || outer.Holes.Any(h => OnEdge(h, p))
+                || (Contains(outer.Outer, p) && !outer.Holes.Any(h => Contains(h, p))));
+        private static bool OnEdge(IReadOnlyList<GeoPoint> ring, GeoPoint p)
+        {
+            const double near = 1e-7; // degrees, the grain of the coordinates
+            for (int i = 0, j = ring.Count - 1; i < ring.Count; j = i++)
+            {
+                double ax = ring[j].LongitudeDegrees, ay = ring[j].LatitudeDegrees;
+                double dx = ring[i].LongitudeDegrees - ax, dy = ring[i].LatitudeDegrees - ay;
+                double square = (dx * dx) + (dy * dy);
+                double t = square > 0 ? Math.Clamp((((p.LongitudeDegrees - ax) * dx) + ((p.LatitudeDegrees - ay) * dy)) / square, 0, 1) : 0;
+                double ex = p.LongitudeDegrees - ax - (t * dx), ey = p.LatitudeDegrees - ay - (t * dy);
+                if ((ex * ex) + (ey * ey) <= near * near) return true;
+            }
+            return false;
+        }
         private static bool Contains(IReadOnlyList<GeoPoint> ring, GeoPoint p)
         {
             bool inside = false;
