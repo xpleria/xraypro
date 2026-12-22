@@ -245,15 +245,16 @@ public sealed partial class PbfMapSource : IMapSource
         {
             var memory = new Dictionary<string, byte[]>(StringComparer.Ordinal);
             var summaries = new Summaries();
+            byte[] coast = [];
             GeoBounds? box = Sort(
                 (key, bytes) =>
                 {
                     memory[key] = bytes;
                     summaries.Add(key, bytes, ct);
                 },
-                coasts => memory[CoastFile] = coasts,
+                coasts => coast = coasts,
                 ct);
-            return new Prepared(null, memory, box, new(() => new SummaryIndex(summaries.Entries)));
+            return new Prepared(null, memory, box, new(() => new SummaryIndex(summaries.Entries))) { Coast = coast };
         }
 
         DataCredit credit = Descriptor.Credit;
@@ -539,6 +540,9 @@ public sealed partial class PbfMapSource : IMapSource
         string? Folder, Dictionary<string, byte[]>? Memory, GeoBounds? Box, Lazy<SummaryIndex> Summary)
     {
         public SeaCache Sea { get; } = new();
+
+        // The joined coast lines, where there is no folder; they are not one of the tiles.
+        public byte[] Coast { get; init; } = [];
     }
 
     private sealed class Members

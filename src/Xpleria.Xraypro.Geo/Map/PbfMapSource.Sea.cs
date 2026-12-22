@@ -73,7 +73,7 @@ public sealed partial class PbfMapSource
     {
         using Stream stream = prepared.Folder is string folder
             ? File.OpenRead(Path.Combine(folder, CoastFile))
-            : new MemoryStream(prepared.Memory![CoastFile], false);
+            : new MemoryStream(prepared.Coast, false);
         using var from = new BinaryReader(stream);
         while (stream.Position < stream.Length)
         {
