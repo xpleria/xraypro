@@ -5,6 +5,8 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using Xpleria.Xraypro.Core;
 
+using Xpleria.Xraypro.Geo.Rules;
+
 namespace Xpleria.Xraypro.Geo.Elevation;
 
 /// <summary>
@@ -48,6 +50,9 @@ public sealed class TerrainBuilder
 
     /// <summary>Threads for one build; -1 is as many as there are processors. The result is the same.</summary>
     internal int Threads { get; init; } = -1;
+
+    // For a measuring run.
+    internal Action<string>? Trace { get; set; }
 
     /// <summary>Builds the terrain.</summary>
     /// <exception cref="DataUnavailableException">No source covers the requested area.</exception>
@@ -158,6 +163,7 @@ public sealed class TerrainBuilder
             throw new InvalidRequestException(nameof(request.SmallestDetailMetres), "a length above 0 is expected.");
         }
 
+        var laps = new Laps(Trace, "terrain");
         var plane = new SourcePlane(descriptor.Crs);
         (long west, long south, int columns, int rows) = Corners(request, spacing);
         TerrainLayout layout = new(west * spacing, south * spacing, spacing, columns, rows);
@@ -185,6 +191,7 @@ public sealed class TerrainBuilder
             shapes.Add((shape, level));
         }
 
+        laps.Done("water levels");
         ElevationGrid grid = await source.GetElevationAsync(near, spacing, ct).ConfigureAwait(false);
         if (grid.Heights.Span.ContainsAnyExceptInRange(float.MinValue, float.MaxValue))
         {
@@ -193,6 +200,7 @@ public sealed class TerrainBuilder
             grid = await source.GetElevationAsync(far, spacing, ct).ConfigureAwait(false);
         }
 
+        laps.Done("elevation");
         var filler = new CellFiller(grid, plane, shapes);
         var lattice = Lattice.Of(grid);
 

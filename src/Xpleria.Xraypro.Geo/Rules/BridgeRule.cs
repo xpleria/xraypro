@@ -38,7 +38,7 @@ internal static class BridgeRule
 
     public static IReadOnlyList<BridgeDeck> Build(
         MapData data, Func<GeoPoint, PlanePoint> toPlane, Func<PlanePoint, double?> groundUp,
-        string sourceId, NoticeCounts counts)
+        string sourceId, NoticeCounts counts, Action<string>? trace = null)
     {
         Spot Plane(GeoPoint point)
         {
@@ -47,6 +47,8 @@ internal static class BridgeRule
         }
 
         double? Ground(Spot p) => groundUp(new PlanePoint((float)p.East, (float)p.North));
+
+        static string Say(FormattableString text) => FormattableString.Invariant(text);
 
         List<Chain> chains = Join(data.Ways.Where(w => w.Bridge && !w.Tunnel && w.Kind != MapWayKind.Waterway));
         var outlines = data.BridgeOutlines.OrderBy(o => o.Id.Value, StringComparer.Ordinal)
@@ -78,7 +80,8 @@ internal static class BridgeRule
             .OrderBy(w => w.Id.Value, StringComparer.Ordinal)
             .Select(w => (Way: w, Line: w.Line.Select(Plane).ToArray())).ToArray();
         var water = data.Water.OrderBy(w => w.Id.Value, StringComparer.Ordinal)
-            .Select(w => w.Islands.Prepend(w.Outline).Select(ring => ring.Select(Plane).ToArray()).ToArray()).ToArray();
+            .Select(w => (w.Id, Rings: w.Islands.Prepend(w.Outline).Select(ring => ring.Select(Plane).ToArray()).ToArray()))
+            .ToArray();
 
         var built = new List<Deck>();
         var result = new List<BridgeDeck>();
@@ -108,6 +111,13 @@ internal static class BridgeRule
             MapBridgeOutline? outline = outlineOf.TryGetValue(chain, out int index) ? outlines[index].Outline : null;
             var supports = new List<Support>();
             var joined = new HashSet<GeoPoint>(chain.Points);
+            if (trace is not null)
+            {
+                trace(Say($"deck {chain.Id}: {chain.Kind}/{chain.Class}, layer {chain.Layer}, length {length:F1} m, width {chain.Width:F1} m, ground at the ends {start:F2} and {end:F2}, mapped height {outline?.HeightMetres}"));
+                Outward(data.Ways, chain.Points[0], "start", Plane, Ground, trace);
+                Outward(data.Ways, chain.Points[^1], "end", Plane, Ground, trace);
+            }
+
             foreach ((MapWay way, Spot[] lower) in lowerWays)
             {
                 if (way.Layer >= chain.Layer)
@@ -134,20 +144,24 @@ internal static class BridgeRule
                         if (highest is double h)
                         {
                             supports.Add(new Support(s - half, s + half, h + clearance + Thickness));
+                            trace?.Invoke(Say($"  support {way.Kind}/{way.Class} {way.Id.Value}, layer {way.Layer}: {s - half:F1} to {s + half:F1} m, ground used {h:F2}, ground at the crossing {Ground(at):F2}, clearance {clearance:F1}, top {h + clearance + Thickness:F2}"));
                         }
                     }
                 }
             }
 
-            foreach (Spot[][] rings in water)
+            foreach ((FeatureId body, Spot[][] rings) in water)
             {
                 foreach ((double from, double to) in Wet(line, along, rings))
                 {
                     double? highest = null;
+                    double highestAt = from, lowest = double.PositiveInfinity;
                     for (double s = from; ; s = Math.Min(to, s + SampleStep))
                     {
                         if (Ground(At(line, along, s)) is double h)
                         {
+                            highestAt = highest is null || h > highest ? s : highestAt;
+                            lowest = Math.Min(lowest, h);
                             highest = Math.Max(highest ?? h, h);
                         }
 
@@ -160,6 +174,7 @@ internal static class BridgeRule
                     if (highest is double level)
                     {
                         supports.Add(new Support(from, to, level + 3 + Thickness));
+                        trace?.Invoke(Say($"  support water {body.Value}: {from:F1} to {to:F1} m, ground used {level:F2} from {highestAt:F1} m, lowest ground there {lowest:F2}, clearance 3.0, top {level + 3 + Thickness:F2}"));
                     }
                 }
             }
@@ -181,6 +196,7 @@ internal static class BridgeRule
                         }
 
                         supports.Add(new Support(s - half, s + half, top + below.Clearance + Thickness));
+                        trace?.Invoke(Say($"  support deck below, layer {below.Layer}: {s - half:F1} to {s + half:F1} m, its top {top:F2}, clearance {below.Clearance:F1}, top {top + below.Clearance + Thickness:F2}"));
                     }
                 }
             }
@@ -237,6 +253,7 @@ internal static class BridgeRule
                 estimated++;
             }
 
+            trace?.Invoke("  profile " + string.Join(", ", profile.Select(p => Say($"{p.S:F1} m: {p.Up:F2}"))));
             var deck = new Deck(line, along, chain.Width, chain.Layer, Clearance(chain.Kind, chain.Class), profile);
             built.Add(deck);
             result.Add(new BridgeDeck
@@ -256,6 +273,41 @@ internal static class BridgeRule
         }
 
         return [.. result.OrderBy(d => d.Id!.Value.Value, StringComparer.Ordinal)];
+    }
+
+    // For a measuring run: the ground outward along every way that goes on from an end of a bridge.
+    private static void Outward(
+        ImmutableArray<MapWay> ways, GeoPoint end, string which, Func<GeoPoint, Spot> plane,
+        Func<Spot, double?> ground, Action<string> trace)
+    {
+        foreach (MapWay way in ways.Where(w => !w.Bridge && !w.Tunnel && w.Kind != MapWayKind.Waterway))
+        {
+            int at = way.Line.IndexOf(end);
+            foreach (int step in new[] { -1, 1 })
+            {
+                if (at < 0 || at + step < 0 || at + step >= way.Line.Length)
+                {
+                    continue;
+                }
+
+                var line = new List<Spot> { plane(end) };
+                for (int i = at + step; i >= 0 && i < way.Line.Length; i += step)
+                {
+                    line.Add(plane(way.Line[i]));
+                }
+
+                Spot[] path = Distinct([.. line]);
+                if (path.Length < 2)
+                {
+                    continue;
+                }
+
+                double[] along = Distances(path);
+                IEnumerable<string> found = new double[] { 5, 10, 20, 30 }.Where(d => d <= along[^1])
+                    .Select(d => FormattableString.Invariant($"{d} m: {ground(At(path, along, d)):F2}"));
+                trace($"  outward at the {which} along {way.Kind}/{way.Class} {way.Id.Value}: {string.Join(", ", found)}");
+            }
+        }
     }
 
     // The room above a way or a deck depends on what it carries.

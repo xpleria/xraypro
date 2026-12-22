@@ -56,6 +56,9 @@ public sealed class PbfMapSource : IMapSource
     /// <inheritdoc/>
     public SourceDescriptor Descriptor { get; }
 
+    // For a measuring run: told every tag that could not be read, possibly more than once.
+    internal Action<string, string, string>? Rejected { get; set; }
+
     /// <summary>Sorts the extract into tiles, if that has not been done.</summary>
     public Task PrepareAsync(CancellationToken ct) => PreparedAsync(ct);
 
@@ -83,7 +86,7 @@ public sealed class PbfMapSource : IMapSource
                 }
             }
 
-            var counts = new NoticeCounts();
+            var counts = new NoticeCounts { Rejected = Rejected };
             MapData all = OsmFeatures.Read(
                 objects.Nodes, objects.Ways, [.. objects.Relations.Values], prepared.Box, counts);
             MapBuilding[] buildings = [.. all.Buildings.Where(b => Touches(bounds, b.Area.Outer))];
