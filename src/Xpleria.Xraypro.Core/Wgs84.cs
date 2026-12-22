@@ -53,7 +53,7 @@ internal static class Wgs84
         // This form of the height stays well conditioned at the poles.
         double height = (p * cosLat) + (point.Z * sinLat)
             - (SemiMajorAxisMetres * Math.Sqrt(1 - (EccentricitySquared * sinLat * sinLat)));
-        return (ToDegrees(latitude), ToDegrees(Math.Atan2(point.Y, point.X)), height);
+        return (ToDegrees(latitude), NormalizeLongitude(ToDegrees(Math.Atan2(point.Y, point.X))), height);
     }
 }
 

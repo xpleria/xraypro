@@ -1,36 +1,322 @@
 #nullable enable
+override Xpleria.Xraypro.Core.Acceleration.GetHashCode() -> int
+override Xpleria.Xraypro.Core.BridgeDeck.Equals(object? obj) -> bool
+override Xpleria.Xraypro.Core.BridgeDeck.GetHashCode() -> int
+override Xpleria.Xraypro.Core.BridgeDeck.ToString() -> string!
+override Xpleria.Xraypro.Core.DataCredit.Equals(object? obj) -> bool
+override Xpleria.Xraypro.Core.DataCredit.GetHashCode() -> int
+override Xpleria.Xraypro.Core.DataCredit.ToString() -> string!
+override Xpleria.Xraypro.Core.DataVersion.Equals(object? obj) -> bool
+override Xpleria.Xraypro.Core.DataVersion.GetHashCode() -> int
+override Xpleria.Xraypro.Core.DataVersion.ToString() -> string!
+override Xpleria.Xraypro.Core.FeatureId.GetHashCode() -> int
+override Xpleria.Xraypro.Core.GeoBounds.GetHashCode() -> int
 override Xpleria.Xraypro.Core.GeoPoint.GetHashCode() -> int
 override Xpleria.Xraypro.Core.GeoPosition.GetHashCode() -> int
 override Xpleria.Xraypro.Core.GroundDestination.GetHashCode() -> int
 override Xpleria.Xraypro.Core.GroundPath.GetHashCode() -> int
+override Xpleria.Xraypro.Core.HeightShares.Equals(object? obj) -> bool
+override Xpleria.Xraypro.Core.HeightShares.GetHashCode() -> int
+override Xpleria.Xraypro.Core.HeightShares.ToString() -> string!
 override Xpleria.Xraypro.Core.LocalPoint.GetHashCode() -> int
+override Xpleria.Xraypro.Core.LocalVector.GetHashCode() -> int
+override Xpleria.Xraypro.Core.Notice.Equals(object? obj) -> bool
+override Xpleria.Xraypro.Core.Notice.GetHashCode() -> int
+override Xpleria.Xraypro.Core.Notice.ToString() -> string!
 override Xpleria.Xraypro.Core.PhiloxBlock.GetHashCode() -> int
 override Xpleria.Xraypro.Core.PhiloxKey.GetHashCode() -> int
+override Xpleria.Xraypro.Core.PlanePoint.GetHashCode() -> int
+override Xpleria.Xraypro.Core.PlatformState.Equals(object? obj) -> bool
+override Xpleria.Xraypro.Core.PlatformState.GetHashCode() -> int
+override Xpleria.Xraypro.Core.PlatformState.ToString() -> string!
+override Xpleria.Xraypro.Core.PolarPoint.GetHashCode() -> int
+override Xpleria.Xraypro.Core.ProductInfo.Equals(object? obj) -> bool
+override Xpleria.Xraypro.Core.ProductInfo.GetHashCode() -> int
+override Xpleria.Xraypro.Core.ProductInfo.ToString() -> string!
+override Xpleria.Xraypro.Core.Prop.Equals(object? obj) -> bool
+override Xpleria.Xraypro.Core.Prop.GetHashCode() -> int
+override Xpleria.Xraypro.Core.Prop.ToString() -> string!
+override Xpleria.Xraypro.Core.Resolved<T>.Equals(object? obj) -> bool
+override Xpleria.Xraypro.Core.Resolved<T>.GetHashCode() -> int
+override Xpleria.Xraypro.Core.Resolved<T>.ToString() -> string!
+override Xpleria.Xraypro.Core.SarGeometry.Equals(object? obj) -> bool
+override Xpleria.Xraypro.Core.SarGeometry.GetHashCode() -> int
+override Xpleria.Xraypro.Core.SarGeometry.ToString() -> string!
+override Xpleria.Xraypro.Core.SarInputs.Equals(object? obj) -> bool
+override Xpleria.Xraypro.Core.SarInputs.GetHashCode() -> int
+override Xpleria.Xraypro.Core.SarInputs.ToString() -> string!
+override Xpleria.Xraypro.Core.SarSeries.Equals(object? obj) -> bool
+override Xpleria.Xraypro.Core.SarSeries.GetHashCode() -> int
+override Xpleria.Xraypro.Core.SarSeries.ToString() -> string!
+override Xpleria.Xraypro.Core.ScanDefaults.Equals(object? obj) -> bool
+override Xpleria.Xraypro.Core.ScanDefaults.GetHashCode() -> int
+override Xpleria.Xraypro.Core.ScanDefaults.ToString() -> string!
+override Xpleria.Xraypro.Core.ScanInputs.Equals(object? obj) -> bool
+override Xpleria.Xraypro.Core.ScanInputs.GetHashCode() -> int
+override Xpleria.Xraypro.Core.ScanInputs.ToString() -> string!
+override Xpleria.Xraypro.Core.SceneReport.Equals(object? obj) -> bool
+override Xpleria.Xraypro.Core.SceneReport.GetHashCode() -> int
+override Xpleria.Xraypro.Core.SceneReport.ToString() -> string!
+override Xpleria.Xraypro.Core.SceneSettings.Equals(object? obj) -> bool
+override Xpleria.Xraypro.Core.SceneSettings.GetHashCode() -> int
+override Xpleria.Xraypro.Core.SceneSettings.ToString() -> string!
+override Xpleria.Xraypro.Core.Sector.GetHashCode() -> int
 override Xpleria.Xraypro.Core.SeedUse.Equals(object? obj) -> bool
 override Xpleria.Xraypro.Core.SeedUse.GetHashCode() -> int
 override Xpleria.Xraypro.Core.SeedUse.ToString() -> string!
+override Xpleria.Xraypro.Core.Solid.Equals(object? obj) -> bool
+override Xpleria.Xraypro.Core.Solid.GetHashCode() -> int
+override Xpleria.Xraypro.Core.Solid.ToString() -> string!
+override Xpleria.Xraypro.Core.Sourced<T>.GetHashCode() -> int
+override Xpleria.Xraypro.Core.SourceResult<T>.Equals(object? obj) -> bool
+override Xpleria.Xraypro.Core.SourceResult<T>.GetHashCode() -> int
+override Xpleria.Xraypro.Core.SourceResult<T>.ToString() -> string!
+override Xpleria.Xraypro.Core.Spoke.Equals(object? obj) -> bool
+override Xpleria.Xraypro.Core.Spoke.GetHashCode() -> int
+override Xpleria.Xraypro.Core.Spoke.ToString() -> string!
+override Xpleria.Xraypro.Core.SpokeSet.Equals(object? obj) -> bool
+override Xpleria.Xraypro.Core.SpokeSet.GetHashCode() -> int
+override Xpleria.Xraypro.Core.SpokeSet.ToString() -> string!
+override Xpleria.Xraypro.Core.SurfacePatch.Equals(object? obj) -> bool
+override Xpleria.Xraypro.Core.SurfacePatch.GetHashCode() -> int
+override Xpleria.Xraypro.Core.SurfacePatch.ToString() -> string!
+override Xpleria.Xraypro.Core.Target.Equals(object? obj) -> bool
+override Xpleria.Xraypro.Core.Target.GetHashCode() -> int
+override Xpleria.Xraypro.Core.Target.ToString() -> string!
+override Xpleria.Xraypro.Core.TargetQuery.Equals(object? obj) -> bool
+override Xpleria.Xraypro.Core.TargetQuery.GetHashCode() -> int
+override Xpleria.Xraypro.Core.TargetQuery.ToString() -> string!
+override Xpleria.Xraypro.Core.TargetSize.Equals(object? obj) -> bool
+override Xpleria.Xraypro.Core.TargetSize.GetHashCode() -> int
+override Xpleria.Xraypro.Core.TargetSize.ToString() -> string!
+override Xpleria.Xraypro.Core.TargetState.Equals(object? obj) -> bool
+override Xpleria.Xraypro.Core.TargetState.GetHashCode() -> int
+override Xpleria.Xraypro.Core.TargetState.ToString() -> string!
+override Xpleria.Xraypro.Core.TerrainLayout.Equals(object? obj) -> bool
+override Xpleria.Xraypro.Core.TerrainLayout.GetHashCode() -> int
+override Xpleria.Xraypro.Core.TerrainLayout.ToString() -> string!
+override Xpleria.Xraypro.Core.TerrainOrigin.Equals(object? obj) -> bool
+override Xpleria.Xraypro.Core.TerrainOrigin.GetHashCode() -> int
+override Xpleria.Xraypro.Core.TerrainOrigin.ToString() -> string!
+override Xpleria.Xraypro.Core.TerrainResult.Equals(object? obj) -> bool
+override Xpleria.Xraypro.Core.TerrainResult.GetHashCode() -> int
+override Xpleria.Xraypro.Core.TerrainResult.ToString() -> string!
+override Xpleria.Xraypro.Core.Velocity.GetHashCode() -> int
+override Xpleria.Xraypro.Core.VerticalDatum.Equals(object? obj) -> bool
+override Xpleria.Xraypro.Core.VerticalDatum.GetHashCode() -> int
+override Xpleria.Xraypro.Core.VerticalDatum.ToString() -> string!
+static Xpleria.Xraypro.Core.Acceleration.operator !=(Xpleria.Xraypro.Core.Acceleration left, Xpleria.Xraypro.Core.Acceleration right) -> bool
+static Xpleria.Xraypro.Core.Acceleration.operator ==(Xpleria.Xraypro.Core.Acceleration left, Xpleria.Xraypro.Core.Acceleration right) -> bool
+static Xpleria.Xraypro.Core.BridgeDeck.operator !=(Xpleria.Xraypro.Core.BridgeDeck? left, Xpleria.Xraypro.Core.BridgeDeck? right) -> bool
+static Xpleria.Xraypro.Core.BridgeDeck.operator ==(Xpleria.Xraypro.Core.BridgeDeck? left, Xpleria.Xraypro.Core.BridgeDeck? right) -> bool
+static Xpleria.Xraypro.Core.CreditSet.None.get -> Xpleria.Xraypro.Core.CreditSet!
+static Xpleria.Xraypro.Core.DataCredit.operator !=(Xpleria.Xraypro.Core.DataCredit? left, Xpleria.Xraypro.Core.DataCredit? right) -> bool
+static Xpleria.Xraypro.Core.DataCredit.operator ==(Xpleria.Xraypro.Core.DataCredit? left, Xpleria.Xraypro.Core.DataCredit? right) -> bool
+static Xpleria.Xraypro.Core.DataVersion.operator !=(Xpleria.Xraypro.Core.DataVersion? left, Xpleria.Xraypro.Core.DataVersion? right) -> bool
+static Xpleria.Xraypro.Core.DataVersion.operator ==(Xpleria.Xraypro.Core.DataVersion? left, Xpleria.Xraypro.Core.DataVersion? right) -> bool
+static Xpleria.Xraypro.Core.FeatureId.operator !=(Xpleria.Xraypro.Core.FeatureId left, Xpleria.Xraypro.Core.FeatureId right) -> bool
+static Xpleria.Xraypro.Core.FeatureId.operator ==(Xpleria.Xraypro.Core.FeatureId left, Xpleria.Xraypro.Core.FeatureId right) -> bool
+static Xpleria.Xraypro.Core.GeoBounds.From(System.Collections.Generic.IEnumerable<Xpleria.Xraypro.Core.GeoPoint>! points) -> Xpleria.Xraypro.Core.GeoBounds
+static Xpleria.Xraypro.Core.GeoBounds.operator !=(Xpleria.Xraypro.Core.GeoBounds left, Xpleria.Xraypro.Core.GeoBounds right) -> bool
+static Xpleria.Xraypro.Core.GeoBounds.operator ==(Xpleria.Xraypro.Core.GeoBounds left, Xpleria.Xraypro.Core.GeoBounds right) -> bool
 static Xpleria.Xraypro.Core.Geodesy.Between(Xpleria.Xraypro.Core.GeoPoint from, Xpleria.Xraypro.Core.GeoPoint to) -> Xpleria.Xraypro.Core.GroundPath
 static Xpleria.Xraypro.Core.Geodesy.From(Xpleria.Xraypro.Core.GeoPoint start, double azimuthDegrees, double distanceMetres) -> Xpleria.Xraypro.Core.GroundDestination
+static Xpleria.Xraypro.Core.Geodesy.RadiusOfCurvatureMetres(Xpleria.Xraypro.Core.GeoPoint point, double azimuthDegrees) -> double
 static Xpleria.Xraypro.Core.GeoPoint.operator !=(Xpleria.Xraypro.Core.GeoPoint left, Xpleria.Xraypro.Core.GeoPoint right) -> bool
 static Xpleria.Xraypro.Core.GeoPoint.operator ==(Xpleria.Xraypro.Core.GeoPoint left, Xpleria.Xraypro.Core.GeoPoint right) -> bool
 static Xpleria.Xraypro.Core.GeoPosition.operator !=(Xpleria.Xraypro.Core.GeoPosition left, Xpleria.Xraypro.Core.GeoPosition right) -> bool
 static Xpleria.Xraypro.Core.GeoPosition.operator ==(Xpleria.Xraypro.Core.GeoPosition left, Xpleria.Xraypro.Core.GeoPosition right) -> bool
 static Xpleria.Xraypro.Core.GroundDestination.operator !=(Xpleria.Xraypro.Core.GroundDestination left, Xpleria.Xraypro.Core.GroundDestination right) -> bool
 static Xpleria.Xraypro.Core.GroundDestination.operator ==(Xpleria.Xraypro.Core.GroundDestination left, Xpleria.Xraypro.Core.GroundDestination right) -> bool
+static Xpleria.Xraypro.Core.GroundGrid.Create(Xpleria.Xraypro.Core.TerrainLayout! layout, System.ReadOnlySpan<float> heights, Xpleria.Xraypro.Core.VerticalDatum! datum) -> Xpleria.Xraypro.Core.GroundGrid!
 static Xpleria.Xraypro.Core.GroundPath.operator !=(Xpleria.Xraypro.Core.GroundPath left, Xpleria.Xraypro.Core.GroundPath right) -> bool
 static Xpleria.Xraypro.Core.GroundPath.operator ==(Xpleria.Xraypro.Core.GroundPath left, Xpleria.Xraypro.Core.GroundPath right) -> bool
+static Xpleria.Xraypro.Core.HeightShares.operator !=(Xpleria.Xraypro.Core.HeightShares? left, Xpleria.Xraypro.Core.HeightShares? right) -> bool
+static Xpleria.Xraypro.Core.HeightShares.operator ==(Xpleria.Xraypro.Core.HeightShares? left, Xpleria.Xraypro.Core.HeightShares? right) -> bool
 static Xpleria.Xraypro.Core.LocalPoint.operator !=(Xpleria.Xraypro.Core.LocalPoint left, Xpleria.Xraypro.Core.LocalPoint right) -> bool
 static Xpleria.Xraypro.Core.LocalPoint.operator ==(Xpleria.Xraypro.Core.LocalPoint left, Xpleria.Xraypro.Core.LocalPoint right) -> bool
+static Xpleria.Xraypro.Core.LocalVector.operator !=(Xpleria.Xraypro.Core.LocalVector left, Xpleria.Xraypro.Core.LocalVector right) -> bool
+static Xpleria.Xraypro.Core.LocalVector.operator ==(Xpleria.Xraypro.Core.LocalVector left, Xpleria.Xraypro.Core.LocalVector right) -> bool
+static Xpleria.Xraypro.Core.Notice.operator !=(Xpleria.Xraypro.Core.Notice? left, Xpleria.Xraypro.Core.Notice? right) -> bool
+static Xpleria.Xraypro.Core.Notice.operator ==(Xpleria.Xraypro.Core.Notice? left, Xpleria.Xraypro.Core.Notice? right) -> bool
 static Xpleria.Xraypro.Core.Philox.Generate(Xpleria.Xraypro.Core.PhiloxKey key, Xpleria.Xraypro.Core.PhiloxBlock counter) -> Xpleria.Xraypro.Core.PhiloxBlock
 static Xpleria.Xraypro.Core.PhiloxBlock.operator !=(Xpleria.Xraypro.Core.PhiloxBlock left, Xpleria.Xraypro.Core.PhiloxBlock right) -> bool
 static Xpleria.Xraypro.Core.PhiloxBlock.operator ==(Xpleria.Xraypro.Core.PhiloxBlock left, Xpleria.Xraypro.Core.PhiloxBlock right) -> bool
 static Xpleria.Xraypro.Core.PhiloxKey.operator !=(Xpleria.Xraypro.Core.PhiloxKey left, Xpleria.Xraypro.Core.PhiloxKey right) -> bool
 static Xpleria.Xraypro.Core.PhiloxKey.operator ==(Xpleria.Xraypro.Core.PhiloxKey left, Xpleria.Xraypro.Core.PhiloxKey right) -> bool
+static Xpleria.Xraypro.Core.PlanePoint.operator !=(Xpleria.Xraypro.Core.PlanePoint left, Xpleria.Xraypro.Core.PlanePoint right) -> bool
+static Xpleria.Xraypro.Core.PlanePoint.operator ==(Xpleria.Xraypro.Core.PlanePoint left, Xpleria.Xraypro.Core.PlanePoint right) -> bool
+static Xpleria.Xraypro.Core.PlatformState.operator !=(Xpleria.Xraypro.Core.PlatformState? left, Xpleria.Xraypro.Core.PlatformState? right) -> bool
+static Xpleria.Xraypro.Core.PlatformState.operator ==(Xpleria.Xraypro.Core.PlatformState? left, Xpleria.Xraypro.Core.PlatformState? right) -> bool
+static Xpleria.Xraypro.Core.PolarPoint.Between(Xpleria.Xraypro.Core.LocalPoint sensor, Xpleria.Xraypro.Core.LocalPoint target) -> Xpleria.Xraypro.Core.PolarPoint
+static Xpleria.Xraypro.Core.PolarPoint.operator !=(Xpleria.Xraypro.Core.PolarPoint left, Xpleria.Xraypro.Core.PolarPoint right) -> bool
+static Xpleria.Xraypro.Core.PolarPoint.operator ==(Xpleria.Xraypro.Core.PolarPoint left, Xpleria.Xraypro.Core.PolarPoint right) -> bool
+static Xpleria.Xraypro.Core.ProductInfo.operator !=(Xpleria.Xraypro.Core.ProductInfo? left, Xpleria.Xraypro.Core.ProductInfo? right) -> bool
+static Xpleria.Xraypro.Core.ProductInfo.operator ==(Xpleria.Xraypro.Core.ProductInfo? left, Xpleria.Xraypro.Core.ProductInfo? right) -> bool
+static Xpleria.Xraypro.Core.Prop.operator !=(Xpleria.Xraypro.Core.Prop? left, Xpleria.Xraypro.Core.Prop? right) -> bool
+static Xpleria.Xraypro.Core.Prop.operator ==(Xpleria.Xraypro.Core.Prop? left, Xpleria.Xraypro.Core.Prop? right) -> bool
 static Xpleria.Xraypro.Core.RandomKeys.Derive(Xpleria.Xraypro.Core.PhiloxKey key, Xpleria.Xraypro.Core.PhiloxBlock words) -> Xpleria.Xraypro.Core.PhiloxKey
 static Xpleria.Xraypro.Core.RandomKeys.ForMeasurement(ulong seed, string! purpose, Xpleria.Xraypro.Core.GeoPosition radar, System.DateTimeOffset time) -> Xpleria.Xraypro.Core.PhiloxKey
 static Xpleria.Xraypro.Core.RandomKeys.ForPurpose(ulong seed, string! purpose) -> Xpleria.Xraypro.Core.PhiloxKey
+static Xpleria.Xraypro.Core.RequestConvention.Default.get -> Xpleria.Xraypro.Core.RequestConvention!
+static Xpleria.Xraypro.Core.Resolved<T>.operator !=(Xpleria.Xraypro.Core.Resolved<T>? left, Xpleria.Xraypro.Core.Resolved<T>? right) -> bool
+static Xpleria.Xraypro.Core.Resolved<T>.operator ==(Xpleria.Xraypro.Core.Resolved<T>? left, Xpleria.Xraypro.Core.Resolved<T>? right) -> bool
+static Xpleria.Xraypro.Core.SarGeometry.operator !=(Xpleria.Xraypro.Core.SarGeometry? left, Xpleria.Xraypro.Core.SarGeometry? right) -> bool
+static Xpleria.Xraypro.Core.SarGeometry.operator ==(Xpleria.Xraypro.Core.SarGeometry? left, Xpleria.Xraypro.Core.SarGeometry? right) -> bool
+static Xpleria.Xraypro.Core.SarInputs.operator !=(Xpleria.Xraypro.Core.SarInputs? left, Xpleria.Xraypro.Core.SarInputs? right) -> bool
+static Xpleria.Xraypro.Core.SarInputs.operator ==(Xpleria.Xraypro.Core.SarInputs? left, Xpleria.Xraypro.Core.SarInputs? right) -> bool
+static Xpleria.Xraypro.Core.SarSeries.operator !=(Xpleria.Xraypro.Core.SarSeries? left, Xpleria.Xraypro.Core.SarSeries? right) -> bool
+static Xpleria.Xraypro.Core.SarSeries.operator ==(Xpleria.Xraypro.Core.SarSeries? left, Xpleria.Xraypro.Core.SarSeries? right) -> bool
+static Xpleria.Xraypro.Core.Scan.Create(Xpleria.Xraypro.Core.Sector sector, double beamWidthDegrees) -> Xpleria.Xraypro.Core.Scan!
+static Xpleria.Xraypro.Core.ScanDefaults.operator !=(Xpleria.Xraypro.Core.ScanDefaults? left, Xpleria.Xraypro.Core.ScanDefaults? right) -> bool
+static Xpleria.Xraypro.Core.ScanDefaults.operator ==(Xpleria.Xraypro.Core.ScanDefaults? left, Xpleria.Xraypro.Core.ScanDefaults? right) -> bool
+static Xpleria.Xraypro.Core.ScanInputs.operator !=(Xpleria.Xraypro.Core.ScanInputs? left, Xpleria.Xraypro.Core.ScanInputs? right) -> bool
+static Xpleria.Xraypro.Core.ScanInputs.operator ==(Xpleria.Xraypro.Core.ScanInputs? left, Xpleria.Xraypro.Core.ScanInputs? right) -> bool
+static Xpleria.Xraypro.Core.Scene.Create(Xpleria.Xraypro.Core.SceneParts! parts) -> Xpleria.Xraypro.Core.Scene!
+static Xpleria.Xraypro.Core.SceneFootprint.FromQuad(Xpleria.Xraypro.Core.GeoQuad! quad) -> Xpleria.Xraypro.Core.SceneFootprint!
+static Xpleria.Xraypro.Core.SceneFootprint.FromSector(Xpleria.Xraypro.Core.GeoPoint radar, Xpleria.Xraypro.Core.Sector sector, double groundRadiusMetres) -> Xpleria.Xraypro.Core.SceneFootprint!
+static Xpleria.Xraypro.Core.SceneReport.operator !=(Xpleria.Xraypro.Core.SceneReport? left, Xpleria.Xraypro.Core.SceneReport? right) -> bool
+static Xpleria.Xraypro.Core.SceneReport.operator ==(Xpleria.Xraypro.Core.SceneReport? left, Xpleria.Xraypro.Core.SceneReport? right) -> bool
+static Xpleria.Xraypro.Core.SceneSettings.operator !=(Xpleria.Xraypro.Core.SceneSettings? left, Xpleria.Xraypro.Core.SceneSettings? right) -> bool
+static Xpleria.Xraypro.Core.SceneSettings.operator ==(Xpleria.Xraypro.Core.SceneSettings? left, Xpleria.Xraypro.Core.SceneSettings? right) -> bool
+static Xpleria.Xraypro.Core.Sector.operator !=(Xpleria.Xraypro.Core.Sector left, Xpleria.Xraypro.Core.Sector right) -> bool
+static Xpleria.Xraypro.Core.Sector.operator ==(Xpleria.Xraypro.Core.Sector left, Xpleria.Xraypro.Core.Sector right) -> bool
 static Xpleria.Xraypro.Core.SeedUse.operator !=(Xpleria.Xraypro.Core.SeedUse? left, Xpleria.Xraypro.Core.SeedUse? right) -> bool
 static Xpleria.Xraypro.Core.SeedUse.operator ==(Xpleria.Xraypro.Core.SeedUse? left, Xpleria.Xraypro.Core.SeedUse? right) -> bool
+static Xpleria.Xraypro.Core.Solid.operator !=(Xpleria.Xraypro.Core.Solid? left, Xpleria.Xraypro.Core.Solid? right) -> bool
+static Xpleria.Xraypro.Core.Solid.operator ==(Xpleria.Xraypro.Core.Solid? left, Xpleria.Xraypro.Core.Solid? right) -> bool
+static Xpleria.Xraypro.Core.Sourced<T>.operator !=(Xpleria.Xraypro.Core.Sourced<T> left, Xpleria.Xraypro.Core.Sourced<T> right) -> bool
+static Xpleria.Xraypro.Core.Sourced<T>.operator ==(Xpleria.Xraypro.Core.Sourced<T> left, Xpleria.Xraypro.Core.Sourced<T> right) -> bool
+static Xpleria.Xraypro.Core.SourceResult<T>.operator !=(Xpleria.Xraypro.Core.SourceResult<T>? left, Xpleria.Xraypro.Core.SourceResult<T>? right) -> bool
+static Xpleria.Xraypro.Core.SourceResult<T>.operator ==(Xpleria.Xraypro.Core.SourceResult<T>? left, Xpleria.Xraypro.Core.SourceResult<T>? right) -> bool
+static Xpleria.Xraypro.Core.Spoke.operator !=(Xpleria.Xraypro.Core.Spoke? left, Xpleria.Xraypro.Core.Spoke? right) -> bool
+static Xpleria.Xraypro.Core.Spoke.operator ==(Xpleria.Xraypro.Core.Spoke? left, Xpleria.Xraypro.Core.Spoke? right) -> bool
+static Xpleria.Xraypro.Core.SpokeSet.operator !=(Xpleria.Xraypro.Core.SpokeSet? left, Xpleria.Xraypro.Core.SpokeSet? right) -> bool
+static Xpleria.Xraypro.Core.SpokeSet.operator ==(Xpleria.Xraypro.Core.SpokeSet? left, Xpleria.Xraypro.Core.SpokeSet? right) -> bool
+static Xpleria.Xraypro.Core.SurfaceGrid.Create(Xpleria.Xraypro.Core.TerrainLayout! layout, System.ReadOnlySpan<float> heights, Xpleria.Xraypro.Core.VerticalDatum! datum) -> Xpleria.Xraypro.Core.SurfaceGrid!
+static Xpleria.Xraypro.Core.SurfacePatch.operator !=(Xpleria.Xraypro.Core.SurfacePatch? left, Xpleria.Xraypro.Core.SurfacePatch? right) -> bool
+static Xpleria.Xraypro.Core.SurfacePatch.operator ==(Xpleria.Xraypro.Core.SurfacePatch? left, Xpleria.Xraypro.Core.SurfacePatch? right) -> bool
+static Xpleria.Xraypro.Core.Target.operator !=(Xpleria.Xraypro.Core.Target? left, Xpleria.Xraypro.Core.Target? right) -> bool
+static Xpleria.Xraypro.Core.Target.operator ==(Xpleria.Xraypro.Core.Target? left, Xpleria.Xraypro.Core.Target? right) -> bool
+static Xpleria.Xraypro.Core.TargetQuery.operator !=(Xpleria.Xraypro.Core.TargetQuery? left, Xpleria.Xraypro.Core.TargetQuery? right) -> bool
+static Xpleria.Xraypro.Core.TargetQuery.operator ==(Xpleria.Xraypro.Core.TargetQuery? left, Xpleria.Xraypro.Core.TargetQuery? right) -> bool
+static Xpleria.Xraypro.Core.TargetSize.operator !=(Xpleria.Xraypro.Core.TargetSize? left, Xpleria.Xraypro.Core.TargetSize? right) -> bool
+static Xpleria.Xraypro.Core.TargetSize.operator ==(Xpleria.Xraypro.Core.TargetSize? left, Xpleria.Xraypro.Core.TargetSize? right) -> bool
+static Xpleria.Xraypro.Core.TargetState.operator !=(Xpleria.Xraypro.Core.TargetState? left, Xpleria.Xraypro.Core.TargetState? right) -> bool
+static Xpleria.Xraypro.Core.TargetState.operator ==(Xpleria.Xraypro.Core.TargetState? left, Xpleria.Xraypro.Core.TargetState? right) -> bool
+static Xpleria.Xraypro.Core.TerrainLayout.operator !=(Xpleria.Xraypro.Core.TerrainLayout? left, Xpleria.Xraypro.Core.TerrainLayout? right) -> bool
+static Xpleria.Xraypro.Core.TerrainLayout.operator ==(Xpleria.Xraypro.Core.TerrainLayout? left, Xpleria.Xraypro.Core.TerrainLayout? right) -> bool
+static Xpleria.Xraypro.Core.TerrainOrigin.operator !=(Xpleria.Xraypro.Core.TerrainOrigin? left, Xpleria.Xraypro.Core.TerrainOrigin? right) -> bool
+static Xpleria.Xraypro.Core.TerrainOrigin.operator ==(Xpleria.Xraypro.Core.TerrainOrigin? left, Xpleria.Xraypro.Core.TerrainOrigin? right) -> bool
+static Xpleria.Xraypro.Core.TerrainResult.operator !=(Xpleria.Xraypro.Core.TerrainResult? left, Xpleria.Xraypro.Core.TerrainResult? right) -> bool
+static Xpleria.Xraypro.Core.TerrainResult.operator ==(Xpleria.Xraypro.Core.TerrainResult? left, Xpleria.Xraypro.Core.TerrainResult? right) -> bool
+static Xpleria.Xraypro.Core.Velocity.operator !=(Xpleria.Xraypro.Core.Velocity left, Xpleria.Xraypro.Core.Velocity right) -> bool
+static Xpleria.Xraypro.Core.Velocity.operator ==(Xpleria.Xraypro.Core.Velocity left, Xpleria.Xraypro.Core.Velocity right) -> bool
+static Xpleria.Xraypro.Core.VerticalDatum.operator !=(Xpleria.Xraypro.Core.VerticalDatum? left, Xpleria.Xraypro.Core.VerticalDatum? right) -> bool
+static Xpleria.Xraypro.Core.VerticalDatum.operator ==(Xpleria.Xraypro.Core.VerticalDatum? left, Xpleria.Xraypro.Core.VerticalDatum? right) -> bool
+Xpleria.Xraypro.Core.Acceleration
+Xpleria.Xraypro.Core.Acceleration.Acceleration() -> void
+Xpleria.Xraypro.Core.Acceleration.Acceleration(double EastMetresPerSecondSquared, double NorthMetresPerSecondSquared, double UpMetresPerSecondSquared) -> void
+Xpleria.Xraypro.Core.Acceleration.Deconstruct(out double EastMetresPerSecondSquared, out double NorthMetresPerSecondSquared, out double UpMetresPerSecondSquared) -> void
+Xpleria.Xraypro.Core.Acceleration.EastMetresPerSecondSquared.get -> double
+Xpleria.Xraypro.Core.Acceleration.EastMetresPerSecondSquared.init -> void
+Xpleria.Xraypro.Core.Acceleration.Equals(Xpleria.Xraypro.Core.Acceleration other) -> bool
+Xpleria.Xraypro.Core.Acceleration.NorthMetresPerSecondSquared.get -> double
+Xpleria.Xraypro.Core.Acceleration.NorthMetresPerSecondSquared.init -> void
+Xpleria.Xraypro.Core.Acceleration.UpMetresPerSecondSquared.get -> double
+Xpleria.Xraypro.Core.Acceleration.UpMetresPerSecondSquared.init -> void
+Xpleria.Xraypro.Core.Acceleration.Vector.get -> Xpleria.Xraypro.Core.LocalVector
+Xpleria.Xraypro.Core.BlockState
+Xpleria.Xraypro.Core.BlockState.NotObserved = 1 -> Xpleria.Xraypro.Core.BlockState
+Xpleria.Xraypro.Core.BlockState.OutsideCoverage = 2 -> Xpleria.Xraypro.Core.BlockState
+Xpleria.Xraypro.Core.BlockState.Valid = 0 -> Xpleria.Xraypro.Core.BlockState
+Xpleria.Xraypro.Core.BridgeDeck
+Xpleria.Xraypro.Core.BridgeDeck.<Clone>$() -> Xpleria.Xraypro.Core.BridgeDeck!
+Xpleria.Xraypro.Core.BridgeDeck.BridgeDeck(System.Collections.Immutable.ImmutableArray<Xpleria.Xraypro.Core.PlanePoint> Outline, System.Collections.Immutable.ImmutableArray<float> DeckHeights, Xpleria.Xraypro.Core.Sourced<float> ThicknessMetres, Xpleria.Xraypro.Core.ValueOrigin DeckHeightOrigin) -> void
+Xpleria.Xraypro.Core.BridgeDeck.DeckHeightOrigin.get -> Xpleria.Xraypro.Core.ValueOrigin
+Xpleria.Xraypro.Core.BridgeDeck.DeckHeightOrigin.init -> void
+Xpleria.Xraypro.Core.BridgeDeck.DeckHeights.get -> System.Collections.Immutable.ImmutableArray<float>
+Xpleria.Xraypro.Core.BridgeDeck.DeckHeights.init -> void
+Xpleria.Xraypro.Core.BridgeDeck.Deconstruct(out System.Collections.Immutable.ImmutableArray<Xpleria.Xraypro.Core.PlanePoint> Outline, out System.Collections.Immutable.ImmutableArray<float> DeckHeights, out Xpleria.Xraypro.Core.Sourced<float> ThicknessMetres, out Xpleria.Xraypro.Core.ValueOrigin DeckHeightOrigin) -> void
+Xpleria.Xraypro.Core.BridgeDeck.Equals(Xpleria.Xraypro.Core.BridgeDeck? other) -> bool
+Xpleria.Xraypro.Core.BridgeDeck.Outline.get -> System.Collections.Immutable.ImmutableArray<Xpleria.Xraypro.Core.PlanePoint>
+Xpleria.Xraypro.Core.BridgeDeck.Outline.init -> void
+Xpleria.Xraypro.Core.BridgeDeck.ThicknessMetres.get -> Xpleria.Xraypro.Core.Sourced<float>
+Xpleria.Xraypro.Core.BridgeDeck.ThicknessMetres.init -> void
+Xpleria.Xraypro.Core.CreditSet
+Xpleria.Xraypro.Core.CreditSet.Count.get -> int
+Xpleria.Xraypro.Core.CreditSet.CreditSet(System.Collections.Generic.IEnumerable<Xpleria.Xraypro.Core.DataCredit!>! credits) -> void
+Xpleria.Xraypro.Core.CreditSet.GetEnumerator() -> System.Collections.Generic.IEnumerator<Xpleria.Xraypro.Core.DataCredit!>!
+Xpleria.Xraypro.Core.CreditSet.ToDisplayText() -> string!
+Xpleria.Xraypro.Core.CreditSet.Union(Xpleria.Xraypro.Core.CreditSet! other) -> Xpleria.Xraypro.Core.CreditSet!
+Xpleria.Xraypro.Core.DataCredit
+Xpleria.Xraypro.Core.DataCredit.<Clone>$() -> Xpleria.Xraypro.Core.DataCredit!
+Xpleria.Xraypro.Core.DataCredit.AdaptedAttributionText.get -> string?
+Xpleria.Xraypro.Core.DataCredit.AdaptedAttributionText.init -> void
+Xpleria.Xraypro.Core.DataCredit.AttributionText.get -> string!
+Xpleria.Xraypro.Core.DataCredit.AttributionText.init -> void
+Xpleria.Xraypro.Core.DataCredit.ChangeNote.get -> string?
+Xpleria.Xraypro.Core.DataCredit.ChangeNote.init -> void
+Xpleria.Xraypro.Core.DataCredit.DataCredit() -> void
+Xpleria.Xraypro.Core.DataCredit.DatasetUrl.get -> System.Uri?
+Xpleria.Xraypro.Core.DataCredit.DatasetUrl.init -> void
+Xpleria.Xraypro.Core.DataCredit.DatasetVersion.get -> string!
+Xpleria.Xraypro.Core.DataCredit.DatasetVersion.init -> void
+Xpleria.Xraypro.Core.DataCredit.Duties.get -> Xpleria.Xraypro.Core.LicenceDuties
+Xpleria.Xraypro.Core.DataCredit.Duties.init -> void
+Xpleria.Xraypro.Core.DataCredit.Equals(Xpleria.Xraypro.Core.DataCredit? other) -> bool
+Xpleria.Xraypro.Core.DataCredit.LicenceName.get -> string!
+Xpleria.Xraypro.Core.DataCredit.LicenceName.init -> void
+Xpleria.Xraypro.Core.DataCredit.LicenceUrl.get -> System.Uri!
+Xpleria.Xraypro.Core.DataCredit.LicenceUrl.init -> void
+Xpleria.Xraypro.Core.DataCredit.RedistributionNotice.get -> string?
+Xpleria.Xraypro.Core.DataCredit.RedistributionNotice.init -> void
+Xpleria.Xraypro.Core.DataCredit.SourceId.get -> string!
+Xpleria.Xraypro.Core.DataCredit.SourceId.init -> void
+Xpleria.Xraypro.Core.DataUnavailableException
+Xpleria.Xraypro.Core.DataUnavailableException.DataUnavailableException(string! sourceId, string! message, bool mayRetry, System.Exception? innerException = null) -> void
+Xpleria.Xraypro.Core.DataUnavailableException.MayRetry.get -> bool
+Xpleria.Xraypro.Core.DataUnavailableException.SourceId.get -> string!
+Xpleria.Xraypro.Core.DataVersion
+Xpleria.Xraypro.Core.DataVersion.<Clone>$() -> Xpleria.Xraypro.Core.DataVersion!
+Xpleria.Xraypro.Core.DataVersion.DatasetVersion.get -> string!
+Xpleria.Xraypro.Core.DataVersion.DatasetVersion.init -> void
+Xpleria.Xraypro.Core.DataVersion.DataVersion(string! SourceId, string! DatasetVersion) -> void
+Xpleria.Xraypro.Core.DataVersion.Deconstruct(out string! SourceId, out string! DatasetVersion) -> void
+Xpleria.Xraypro.Core.DataVersion.Equals(Xpleria.Xraypro.Core.DataVersion? other) -> bool
+Xpleria.Xraypro.Core.DataVersion.SourceId.get -> string!
+Xpleria.Xraypro.Core.DataVersion.SourceId.init -> void
+Xpleria.Xraypro.Core.DirectionReference
+Xpleria.Xraypro.Core.DirectionReference.AircraftNose = 2 -> Xpleria.Xraypro.Core.DirectionReference
+Xpleria.Xraypro.Core.DirectionReference.TrueNorth = 1 -> Xpleria.Xraypro.Core.DirectionReference
+Xpleria.Xraypro.Core.ElevationKind
+Xpleria.Xraypro.Core.ElevationKind.Ground = 1 -> Xpleria.Xraypro.Core.ElevationKind
+Xpleria.Xraypro.Core.ElevationKind.Surface = 2 -> Xpleria.Xraypro.Core.ElevationKind
+Xpleria.Xraypro.Core.FeatureId
+Xpleria.Xraypro.Core.FeatureId.Deconstruct(out string! Value) -> void
+Xpleria.Xraypro.Core.FeatureId.Equals(Xpleria.Xraypro.Core.FeatureId other) -> bool
+Xpleria.Xraypro.Core.FeatureId.FeatureId() -> void
+Xpleria.Xraypro.Core.FeatureId.FeatureId(string! Value) -> void
+Xpleria.Xraypro.Core.FeatureId.Value.get -> string!
+Xpleria.Xraypro.Core.FeatureId.Value.init -> void
+Xpleria.Xraypro.Core.FixedSceneSource
+Xpleria.Xraypro.Core.FixedSceneSource.FixedSceneSource(Xpleria.Xraypro.Core.Scene! scene) -> void
+Xpleria.Xraypro.Core.FixedSceneSource.GetSceneAsync(Xpleria.Xraypro.Core.SceneRequest! request, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<Xpleria.Xraypro.Core.Scene!>
+Xpleria.Xraypro.Core.FixedSceneSource.GetTerrainAsync(Xpleria.Xraypro.Core.SceneRequest! request, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<Xpleria.Xraypro.Core.TerrainResult!>
+Xpleria.Xraypro.Core.GeoBounds
+Xpleria.Xraypro.Core.GeoBounds.Contains(Xpleria.Xraypro.Core.GeoPoint point) -> bool
+Xpleria.Xraypro.Core.GeoBounds.Deconstruct(out double SouthDegrees, out double WestDegrees, out double NorthDegrees, out double EastDegrees) -> void
+Xpleria.Xraypro.Core.GeoBounds.EastDegrees.get -> double
+Xpleria.Xraypro.Core.GeoBounds.EastDegrees.init -> void
+Xpleria.Xraypro.Core.GeoBounds.Equals(Xpleria.Xraypro.Core.GeoBounds other) -> bool
+Xpleria.Xraypro.Core.GeoBounds.GeoBounds() -> void
+Xpleria.Xraypro.Core.GeoBounds.GeoBounds(double SouthDegrees, double WestDegrees, double NorthDegrees, double EastDegrees) -> void
+Xpleria.Xraypro.Core.GeoBounds.NorthDegrees.get -> double
+Xpleria.Xraypro.Core.GeoBounds.NorthDegrees.init -> void
+Xpleria.Xraypro.Core.GeoBounds.SouthDegrees.get -> double
+Xpleria.Xraypro.Core.GeoBounds.SouthDegrees.init -> void
+Xpleria.Xraypro.Core.GeoBounds.WestDegrees.get -> double
+Xpleria.Xraypro.Core.GeoBounds.WestDegrees.init -> void
 Xpleria.Xraypro.Core.Geodesy
 Xpleria.Xraypro.Core.GeoPoint
 Xpleria.Xraypro.Core.GeoPoint.Deconstruct(out double LatitudeDegrees, out double LongitudeDegrees) -> void
@@ -52,8 +338,14 @@ Xpleria.Xraypro.Core.GeoPosition.LatitudeDegrees.get -> double
 Xpleria.Xraypro.Core.GeoPosition.LatitudeDegrees.init -> void
 Xpleria.Xraypro.Core.GeoPosition.LongitudeDegrees.get -> double
 Xpleria.Xraypro.Core.GeoPosition.LongitudeDegrees.init -> void
+Xpleria.Xraypro.Core.GeoPosition.Point.get -> Xpleria.Xraypro.Core.GeoPoint
 Xpleria.Xraypro.Core.GeoPosition.Reference.get -> Xpleria.Xraypro.Core.VerticalReference
 Xpleria.Xraypro.Core.GeoPosition.Reference.init -> void
+Xpleria.Xraypro.Core.GeoQuad
+Xpleria.Xraypro.Core.GeoQuad.Centre.get -> Xpleria.Xraypro.Core.GeoPoint
+Xpleria.Xraypro.Core.GeoQuad.Contains(Xpleria.Xraypro.Core.GeoPoint point) -> bool
+Xpleria.Xraypro.Core.GeoQuad.Corners.get -> System.Collections.Immutable.ImmutableArray<Xpleria.Xraypro.Core.GeoPoint>
+Xpleria.Xraypro.Core.GeoQuad.GeoQuad(Xpleria.Xraypro.Core.GeoPoint first, Xpleria.Xraypro.Core.GeoPoint second, Xpleria.Xraypro.Core.GeoPoint third, Xpleria.Xraypro.Core.GeoPoint fourth) -> void
 Xpleria.Xraypro.Core.GroundDestination
 Xpleria.Xraypro.Core.GroundDestination.Deconstruct(out Xpleria.Xraypro.Core.GeoPoint Point, out double EndAzimuthDegrees) -> void
 Xpleria.Xraypro.Core.GroundDestination.EndAzimuthDegrees.get -> double
@@ -63,6 +355,7 @@ Xpleria.Xraypro.Core.GroundDestination.GroundDestination() -> void
 Xpleria.Xraypro.Core.GroundDestination.GroundDestination(Xpleria.Xraypro.Core.GeoPoint Point, double EndAzimuthDegrees) -> void
 Xpleria.Xraypro.Core.GroundDestination.Point.get -> Xpleria.Xraypro.Core.GeoPoint
 Xpleria.Xraypro.Core.GroundDestination.Point.init -> void
+Xpleria.Xraypro.Core.GroundGrid
 Xpleria.Xraypro.Core.GroundPath
 Xpleria.Xraypro.Core.GroundPath.Deconstruct(out double DistanceMetres, out double StartAzimuthDegrees, out double EndAzimuthDegrees) -> void
 Xpleria.Xraypro.Core.GroundPath.DistanceMetres.get -> double
@@ -74,14 +367,47 @@ Xpleria.Xraypro.Core.GroundPath.GroundPath() -> void
 Xpleria.Xraypro.Core.GroundPath.GroundPath(double DistanceMetres, double StartAzimuthDegrees, double EndAzimuthDegrees) -> void
 Xpleria.Xraypro.Core.GroundPath.StartAzimuthDegrees.get -> double
 Xpleria.Xraypro.Core.GroundPath.StartAzimuthDegrees.init -> void
+Xpleria.Xraypro.Core.HeightShares
+Xpleria.Xraypro.Core.HeightShares.<Clone>$() -> Xpleria.Xraypro.Core.HeightShares!
+Xpleria.Xraypro.Core.HeightShares.Deconstruct(out int Tagged, out int Surveyed, out int FromLevels, out int Estimated) -> void
+Xpleria.Xraypro.Core.HeightShares.Equals(Xpleria.Xraypro.Core.HeightShares? other) -> bool
+Xpleria.Xraypro.Core.HeightShares.Estimated.get -> int
+Xpleria.Xraypro.Core.HeightShares.Estimated.init -> void
+Xpleria.Xraypro.Core.HeightShares.FromLevels.get -> int
+Xpleria.Xraypro.Core.HeightShares.FromLevels.init -> void
+Xpleria.Xraypro.Core.HeightShares.HeightShares(int Tagged, int Surveyed, int FromLevels, int Estimated) -> void
+Xpleria.Xraypro.Core.HeightShares.Surveyed.get -> int
+Xpleria.Xraypro.Core.HeightShares.Surveyed.init -> void
+Xpleria.Xraypro.Core.HeightShares.Tagged.get -> int
+Xpleria.Xraypro.Core.HeightShares.Tagged.init -> void
 Xpleria.Xraypro.Core.InvalidRequestException
 Xpleria.Xraypro.Core.InvalidRequestException.Field.get -> string!
 Xpleria.Xraypro.Core.InvalidRequestException.InvalidRequestException(string! field, string! expected) -> void
+Xpleria.Xraypro.Core.IPlatformSource
+Xpleria.Xraypro.Core.IPlatformSource.GetState(string! platformId, System.DateTimeOffset time) -> Xpleria.Xraypro.Core.PlatformState!
+Xpleria.Xraypro.Core.IPropSource
+Xpleria.Xraypro.Core.IPropSource.GetPropsAsync(Xpleria.Xraypro.Core.GeoBounds area, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<Xpleria.Xraypro.Core.SourceResult<Xpleria.Xraypro.Core.Prop!>!>
+Xpleria.Xraypro.Core.IPropSource.Seeds.get -> System.Collections.Generic.IReadOnlyList<Xpleria.Xraypro.Core.SeedUse!>!
+Xpleria.Xraypro.Core.IRadarProduct
+Xpleria.Xraypro.Core.IRadarProduct.Info.get -> Xpleria.Xraypro.Core.ProductInfo!
+Xpleria.Xraypro.Core.ISceneSource
+Xpleria.Xraypro.Core.ISceneSource.GetSceneAsync(Xpleria.Xraypro.Core.SceneRequest! request, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<Xpleria.Xraypro.Core.Scene!>
+Xpleria.Xraypro.Core.ISceneSource.GetTerrainAsync(Xpleria.Xraypro.Core.SceneRequest! request, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<Xpleria.Xraypro.Core.TerrainResult!>
+Xpleria.Xraypro.Core.ITargetSource
+Xpleria.Xraypro.Core.ITargetSource.GetTargetsAsync(Xpleria.Xraypro.Core.TargetQuery! query, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<Xpleria.Xraypro.Core.SourceResult<Xpleria.Xraypro.Core.Target!>!>
+Xpleria.Xraypro.Core.ITargetSource.Seeds.get -> System.Collections.Generic.IReadOnlyList<Xpleria.Xraypro.Core.SeedUse!>!
+Xpleria.Xraypro.Core.LicenceDuties
+Xpleria.Xraypro.Core.LicenceDuties.Attribution = 1 -> Xpleria.Xraypro.Core.LicenceDuties
+Xpleria.Xraypro.Core.LicenceDuties.None = 0 -> Xpleria.Xraypro.Core.LicenceDuties
+Xpleria.Xraypro.Core.LicenceDuties.NoteChanges = 4 -> Xpleria.Xraypro.Core.LicenceDuties
+Xpleria.Xraypro.Core.LicenceDuties.ShareAlikeData = 2 -> Xpleria.Xraypro.Core.LicenceDuties
 Xpleria.Xraypro.Core.LocalFrame
 Xpleria.Xraypro.Core.LocalFrame.LocalFrame(Xpleria.Xraypro.Core.GeoPosition origin) -> void
 Xpleria.Xraypro.Core.LocalFrame.Origin.get -> Xpleria.Xraypro.Core.GeoPosition
 Xpleria.Xraypro.Core.LocalFrame.ToGeographic(Xpleria.Xraypro.Core.LocalPoint point) -> Xpleria.Xraypro.Core.GeoPosition
+Xpleria.Xraypro.Core.LocalFrame.ToGeographicDirection(Xpleria.Xraypro.Core.GeoPoint at, Xpleria.Xraypro.Core.LocalVector vector) -> Xpleria.Xraypro.Core.LocalVector
 Xpleria.Xraypro.Core.LocalFrame.ToLocal(Xpleria.Xraypro.Core.GeoPosition position) -> Xpleria.Xraypro.Core.LocalPoint
+Xpleria.Xraypro.Core.LocalFrame.ToLocalDirection(Xpleria.Xraypro.Core.GeoPoint at, Xpleria.Xraypro.Core.LocalVector vector) -> Xpleria.Xraypro.Core.LocalVector
 Xpleria.Xraypro.Core.LocalPoint
 Xpleria.Xraypro.Core.LocalPoint.Deconstruct(out double EastMetres, out double NorthMetres, out double UpMetres) -> void
 Xpleria.Xraypro.Core.LocalPoint.EastMetres.get -> double
@@ -93,6 +419,26 @@ Xpleria.Xraypro.Core.LocalPoint.NorthMetres.get -> double
 Xpleria.Xraypro.Core.LocalPoint.NorthMetres.init -> void
 Xpleria.Xraypro.Core.LocalPoint.UpMetres.get -> double
 Xpleria.Xraypro.Core.LocalPoint.UpMetres.init -> void
+Xpleria.Xraypro.Core.LocalVector
+Xpleria.Xraypro.Core.LocalVector.Deconstruct(out double East, out double North, out double Up) -> void
+Xpleria.Xraypro.Core.LocalVector.East.get -> double
+Xpleria.Xraypro.Core.LocalVector.East.init -> void
+Xpleria.Xraypro.Core.LocalVector.Equals(Xpleria.Xraypro.Core.LocalVector other) -> bool
+Xpleria.Xraypro.Core.LocalVector.LocalVector() -> void
+Xpleria.Xraypro.Core.LocalVector.LocalVector(double East, double North, double Up) -> void
+Xpleria.Xraypro.Core.LocalVector.North.get -> double
+Xpleria.Xraypro.Core.LocalVector.North.init -> void
+Xpleria.Xraypro.Core.LocalVector.Up.get -> double
+Xpleria.Xraypro.Core.LocalVector.Up.init -> void
+Xpleria.Xraypro.Core.Notice
+Xpleria.Xraypro.Core.Notice.<Clone>$() -> Xpleria.Xraypro.Core.Notice!
+Xpleria.Xraypro.Core.Notice.Code.get -> string!
+Xpleria.Xraypro.Core.Notice.Code.init -> void
+Xpleria.Xraypro.Core.Notice.Deconstruct(out string! Code, out string! Text) -> void
+Xpleria.Xraypro.Core.Notice.Equals(Xpleria.Xraypro.Core.Notice? other) -> bool
+Xpleria.Xraypro.Core.Notice.Notice(string! Code, string! Text) -> void
+Xpleria.Xraypro.Core.Notice.Text.get -> string!
+Xpleria.Xraypro.Core.Notice.Text.init -> void
 Xpleria.Xraypro.Core.Philox
 Xpleria.Xraypro.Core.PhiloxBlock
 Xpleria.Xraypro.Core.PhiloxBlock.Deconstruct(out uint Word0, out uint Word1, out uint Word2, out uint Word3) -> void
@@ -116,7 +462,314 @@ Xpleria.Xraypro.Core.PhiloxKey.Word0.get -> uint
 Xpleria.Xraypro.Core.PhiloxKey.Word0.init -> void
 Xpleria.Xraypro.Core.PhiloxKey.Word1.get -> uint
 Xpleria.Xraypro.Core.PhiloxKey.Word1.init -> void
+Xpleria.Xraypro.Core.PlanePoint
+Xpleria.Xraypro.Core.PlanePoint.Deconstruct(out float EastMetres, out float NorthMetres) -> void
+Xpleria.Xraypro.Core.PlanePoint.EastMetres.get -> float
+Xpleria.Xraypro.Core.PlanePoint.EastMetres.init -> void
+Xpleria.Xraypro.Core.PlanePoint.Equals(Xpleria.Xraypro.Core.PlanePoint other) -> bool
+Xpleria.Xraypro.Core.PlanePoint.NorthMetres.get -> float
+Xpleria.Xraypro.Core.PlanePoint.NorthMetres.init -> void
+Xpleria.Xraypro.Core.PlanePoint.PlanePoint() -> void
+Xpleria.Xraypro.Core.PlanePoint.PlanePoint(float EastMetres, float NorthMetres) -> void
+Xpleria.Xraypro.Core.PlatformState
+Xpleria.Xraypro.Core.PlatformState.<Clone>$() -> Xpleria.Xraypro.Core.PlatformState!
+Xpleria.Xraypro.Core.PlatformState.Deconstruct(out Xpleria.Xraypro.Core.GeoPosition Position, out Xpleria.Xraypro.Core.Velocity? Velocity, out double? HeadingDegrees, out System.DateTimeOffset Time) -> void
+Xpleria.Xraypro.Core.PlatformState.Equals(Xpleria.Xraypro.Core.PlatformState? other) -> bool
+Xpleria.Xraypro.Core.PlatformState.GroundSpeedMetresPerSecond.get -> double?
+Xpleria.Xraypro.Core.PlatformState.HeadingDegrees.get -> double?
+Xpleria.Xraypro.Core.PlatformState.HeadingDegrees.init -> void
+Xpleria.Xraypro.Core.PlatformState.IsInRegion(Xpleria.Xraypro.Core.GeoPoint point) -> bool
+Xpleria.Xraypro.Core.PlatformState.PlatformId.get -> string?
+Xpleria.Xraypro.Core.PlatformState.PlatformId.init -> void
+Xpleria.Xraypro.Core.PlatformState.PlatformState(Xpleria.Xraypro.Core.GeoPosition Position, Xpleria.Xraypro.Core.Velocity? Velocity, double? HeadingDegrees, System.DateTimeOffset Time) -> void
+Xpleria.Xraypro.Core.PlatformState.Position.get -> Xpleria.Xraypro.Core.GeoPosition
+Xpleria.Xraypro.Core.PlatformState.Position.init -> void
+Xpleria.Xraypro.Core.PlatformState.RegionRadiusMetres.get -> double?
+Xpleria.Xraypro.Core.PlatformState.RegionRadiusMetres.init -> void
+Xpleria.Xraypro.Core.PlatformState.Time.get -> System.DateTimeOffset
+Xpleria.Xraypro.Core.PlatformState.Time.init -> void
+Xpleria.Xraypro.Core.PlatformState.Velocity.get -> Xpleria.Xraypro.Core.Velocity?
+Xpleria.Xraypro.Core.PlatformState.Velocity.init -> void
+Xpleria.Xraypro.Core.PolarPoint
+Xpleria.Xraypro.Core.PolarPoint.AzimuthDegrees.get -> double
+Xpleria.Xraypro.Core.PolarPoint.AzimuthDegrees.init -> void
+Xpleria.Xraypro.Core.PolarPoint.Deconstruct(out double RangeMetres, out double AzimuthDegrees, out double ElevationDegrees) -> void
+Xpleria.Xraypro.Core.PolarPoint.ElevationDegrees.get -> double
+Xpleria.Xraypro.Core.PolarPoint.ElevationDegrees.init -> void
+Xpleria.Xraypro.Core.PolarPoint.Equals(Xpleria.Xraypro.Core.PolarPoint other) -> bool
+Xpleria.Xraypro.Core.PolarPoint.PolarPoint() -> void
+Xpleria.Xraypro.Core.PolarPoint.PolarPoint(double RangeMetres, double AzimuthDegrees, double ElevationDegrees) -> void
+Xpleria.Xraypro.Core.PolarPoint.RangeMetres.get -> double
+Xpleria.Xraypro.Core.PolarPoint.RangeMetres.init -> void
+Xpleria.Xraypro.Core.ProductInfo
+Xpleria.Xraypro.Core.ProductInfo.<Clone>$() -> Xpleria.Xraypro.Core.ProductInfo!
+Xpleria.Xraypro.Core.ProductInfo.BuildingHeights.get -> Xpleria.Xraypro.Core.HeightShares?
+Xpleria.Xraypro.Core.ProductInfo.BuildingHeights.init -> void
+Xpleria.Xraypro.Core.ProductInfo.Credits.get -> Xpleria.Xraypro.Core.CreditSet!
+Xpleria.Xraypro.Core.ProductInfo.Credits.init -> void
+Xpleria.Xraypro.Core.ProductInfo.Equals(Xpleria.Xraypro.Core.ProductInfo? other) -> bool
+Xpleria.Xraypro.Core.ProductInfo.LibraryVersion.get -> string!
+Xpleria.Xraypro.Core.ProductInfo.LibraryVersion.init -> void
+Xpleria.Xraypro.Core.ProductInfo.Notices.get -> System.Collections.Generic.IReadOnlyList<Xpleria.Xraypro.Core.Notice!>!
+Xpleria.Xraypro.Core.ProductInfo.Notices.init -> void
+Xpleria.Xraypro.Core.ProductInfo.ProductInfo() -> void
+Xpleria.Xraypro.Core.ProductInfo.Profiles.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Xpleria.Xraypro.Core.ProductInfo.Profiles.init -> void
+Xpleria.Xraypro.Core.ProductInfo.Radar.get -> Xpleria.Xraypro.Core.PlatformState?
+Xpleria.Xraypro.Core.ProductInfo.Radar.init -> void
+Xpleria.Xraypro.Core.ProductInfo.Seeds.get -> System.Collections.Generic.IReadOnlyList<Xpleria.Xraypro.Core.SeedUse!>!
+Xpleria.Xraypro.Core.ProductInfo.Seeds.init -> void
+Xpleria.Xraypro.Core.ProductInfo.Time.get -> System.DateTimeOffset
+Xpleria.Xraypro.Core.ProductInfo.Time.init -> void
+Xpleria.Xraypro.Core.ProductInfo.VerticalDatum.get -> string?
+Xpleria.Xraypro.Core.ProductInfo.VerticalDatum.init -> void
+Xpleria.Xraypro.Core.Prop
+Xpleria.Xraypro.Core.Prop.<Clone>$() -> Xpleria.Xraypro.Core.Prop!
+Xpleria.Xraypro.Core.Prop.BaseHeightMetres.get -> double?
+Xpleria.Xraypro.Core.Prop.BaseHeightMetres.init -> void
+Xpleria.Xraypro.Core.Prop.Deconstruct(out Xpleria.Xraypro.Core.PropKind Kind, out Xpleria.Xraypro.Core.GeoPoint Position, out double HeightMetres, out double WidthMetres, out double OrientationDegrees, out double? BaseHeightMetres) -> void
+Xpleria.Xraypro.Core.Prop.Equals(Xpleria.Xraypro.Core.Prop? other) -> bool
+Xpleria.Xraypro.Core.Prop.HeightMetres.get -> double
+Xpleria.Xraypro.Core.Prop.HeightMetres.init -> void
+Xpleria.Xraypro.Core.Prop.Kind.get -> Xpleria.Xraypro.Core.PropKind
+Xpleria.Xraypro.Core.Prop.Kind.init -> void
+Xpleria.Xraypro.Core.Prop.OrientationDegrees.get -> double
+Xpleria.Xraypro.Core.Prop.OrientationDegrees.init -> void
+Xpleria.Xraypro.Core.Prop.Position.get -> Xpleria.Xraypro.Core.GeoPoint
+Xpleria.Xraypro.Core.Prop.Position.init -> void
+Xpleria.Xraypro.Core.Prop.Prop(Xpleria.Xraypro.Core.PropKind Kind, Xpleria.Xraypro.Core.GeoPoint Position, double HeightMetres, double WidthMetres, double OrientationDegrees, double? BaseHeightMetres = null) -> void
+Xpleria.Xraypro.Core.Prop.WidthMetres.get -> double
+Xpleria.Xraypro.Core.Prop.WidthMetres.init -> void
+Xpleria.Xraypro.Core.PropKind
+Xpleria.Xraypro.Core.PropKind.Car = 2 -> Xpleria.Xraypro.Core.PropKind
+Xpleria.Xraypro.Core.PropKind.Tree = 1 -> Xpleria.Xraypro.Core.PropKind
+Xpleria.Xraypro.Core.PropKind.Windmill = 4 -> Xpleria.Xraypro.Core.PropKind
+Xpleria.Xraypro.Core.PropKind.WindTurbine = 3 -> Xpleria.Xraypro.Core.PropKind
 Xpleria.Xraypro.Core.RandomKeys
+Xpleria.Xraypro.Core.RequestConvention
+Xpleria.Xraypro.Core.RequestConvention.ToSarArea(Xpleria.Xraypro.Core.SarInputs! inputs, Xpleria.Xraypro.Core.PlatformState! radar, double groundHeightMetres) -> Xpleria.Xraypro.Core.Resolved<Xpleria.Xraypro.Core.SarArea!>!
+Xpleria.Xraypro.Core.RequestConvention.ToSarArea(Xpleria.Xraypro.Core.SarInputs! inputs, Xpleria.Xraypro.Core.SarSeries! series) -> Xpleria.Xraypro.Core.Resolved<Xpleria.Xraypro.Core.SarArea!>!
+Xpleria.Xraypro.Core.RequestConvention.ToScan(Xpleria.Xraypro.Core.ScanInputs! inputs, Xpleria.Xraypro.Core.ScanDefaults! defaults, Xpleria.Xraypro.Core.PlatformState! radar) -> Xpleria.Xraypro.Core.Resolved<Xpleria.Xraypro.Core.Scan!>!
+Xpleria.Xraypro.Core.RequestTooLargeException
+Xpleria.Xraypro.Core.RequestTooLargeException.FittingBeamWidthDegrees.get -> double?
+Xpleria.Xraypro.Core.RequestTooLargeException.FittingBeamWidthDegrees.init -> void
+Xpleria.Xraypro.Core.RequestTooLargeException.FittingBlockLengthMetres.get -> double?
+Xpleria.Xraypro.Core.RequestTooLargeException.FittingBlockLengthMetres.init -> void
+Xpleria.Xraypro.Core.RequestTooLargeException.FittingPixelSpacingMetres.get -> double?
+Xpleria.Xraypro.Core.RequestTooLargeException.FittingPixelSpacingMetres.init -> void
+Xpleria.Xraypro.Core.RequestTooLargeException.RequestTooLargeException(string! message) -> void
+Xpleria.Xraypro.Core.Resolved<T>
+Xpleria.Xraypro.Core.Resolved<T>.<Clone>$() -> Xpleria.Xraypro.Core.Resolved<T>!
+Xpleria.Xraypro.Core.Resolved<T>.Credits.get -> Xpleria.Xraypro.Core.CreditSet!
+Xpleria.Xraypro.Core.Resolved<T>.Equals(Xpleria.Xraypro.Core.Resolved<T>? other) -> bool
+Xpleria.Xraypro.Core.Resolved<T>.Notices.get -> System.Collections.Immutable.ImmutableArray<Xpleria.Xraypro.Core.Notice!>
+Xpleria.Xraypro.Core.Resolved<T>.Resolved(T value, System.Collections.Generic.IEnumerable<Xpleria.Xraypro.Core.Notice!>? notices = null, Xpleria.Xraypro.Core.CreditSet? credits = null) -> void
+Xpleria.Xraypro.Core.Resolved<T>.Value.get -> T
+Xpleria.Xraypro.Core.RoofShape
+Xpleria.Xraypro.Core.RoofShape.Flat = 0 -> Xpleria.Xraypro.Core.RoofShape
+Xpleria.Xraypro.Core.RoofShape.Gabled = 1 -> Xpleria.Xraypro.Core.RoofShape
+Xpleria.Xraypro.Core.RoofShape.Hipped = 2 -> Xpleria.Xraypro.Core.RoofShape
+Xpleria.Xraypro.Core.RoofShape.Pyramidal = 3 -> Xpleria.Xraypro.Core.RoofShape
+Xpleria.Xraypro.Core.RoofShape.Skillion = 4 -> Xpleria.Xraypro.Core.RoofShape
+Xpleria.Xraypro.Core.SarArea
+Xpleria.Xraypro.Core.SarArea.Centre.get -> Xpleria.Xraypro.Core.GeoPoint
+Xpleria.Xraypro.Core.SarArea.Centre.init -> void
+Xpleria.Xraypro.Core.SarArea.Corners.get -> Xpleria.Xraypro.Core.GeoQuad!
+Xpleria.Xraypro.Core.SarArea.Corners.init -> void
+Xpleria.Xraypro.Core.SarArea.DirectionDifferenceDegrees.get -> double?
+Xpleria.Xraypro.Core.SarArea.DirectionDifferenceDegrees.init -> void
+Xpleria.Xraypro.Core.SarArea.LengthMetres.get -> double
+Xpleria.Xraypro.Core.SarArea.LengthMetres.init -> void
+Xpleria.Xraypro.Core.SarArea.LookDirectionDegrees.get -> double
+Xpleria.Xraypro.Core.SarArea.LookDirectionDegrees.init -> void
+Xpleria.Xraypro.Core.SarArea.OrientationDegrees.get -> double
+Xpleria.Xraypro.Core.SarArea.OrientationDegrees.init -> void
+Xpleria.Xraypro.Core.SarArea.Polygon.get -> Xpleria.Xraypro.Core.GeoQuad?
+Xpleria.Xraypro.Core.SarArea.Polygon.init -> void
+Xpleria.Xraypro.Core.SarArea.RequestedOrientationDegrees.get -> double?
+Xpleria.Xraypro.Core.SarArea.RequestedOrientationDegrees.init -> void
+Xpleria.Xraypro.Core.SarArea.RequestedSlantRangeMetres.get -> double?
+Xpleria.Xraypro.Core.SarArea.RequestedSlantRangeMetres.init -> void
+Xpleria.Xraypro.Core.SarArea.Series.get -> Xpleria.Xraypro.Core.SarSeries!
+Xpleria.Xraypro.Core.SarArea.Series.init -> void
+Xpleria.Xraypro.Core.SarArea.SlantRangeDifferenceMetres.get -> double?
+Xpleria.Xraypro.Core.SarArea.SlantRangeMetres.get -> double
+Xpleria.Xraypro.Core.SarArea.SlantRangeMetres.init -> void
+Xpleria.Xraypro.Core.SarArea.WidthMetres.get -> double
+Xpleria.Xraypro.Core.SarArea.WidthMetres.init -> void
+Xpleria.Xraypro.Core.SarArea.WithScene(Xpleria.Xraypro.Core.SceneSettings! scene) -> Xpleria.Xraypro.Core.SarArea!
+Xpleria.Xraypro.Core.SarGeometry
+Xpleria.Xraypro.Core.SarGeometry.<Clone>$() -> Xpleria.Xraypro.Core.SarGeometry!
+Xpleria.Xraypro.Core.SarGeometry.Anchor.get -> Xpleria.Xraypro.Core.GeoPoint
+Xpleria.Xraypro.Core.SarGeometry.Anchor.init -> void
+Xpleria.Xraypro.Core.SarGeometry.Deconstruct(out Xpleria.Xraypro.Core.PlatformState! Radar, out double PathDirectionDegrees, out bool LooksRight, out Xpleria.Xraypro.Core.GeoPoint Anchor, out double ReferenceHeightMetres, out double? PathSpeedMetresPerSecond) -> void
+Xpleria.Xraypro.Core.SarGeometry.Equals(Xpleria.Xraypro.Core.SarGeometry? other) -> bool
+Xpleria.Xraypro.Core.SarGeometry.LooksRight.get -> bool
+Xpleria.Xraypro.Core.SarGeometry.LooksRight.init -> void
+Xpleria.Xraypro.Core.SarGeometry.PathDirectionDegrees.get -> double
+Xpleria.Xraypro.Core.SarGeometry.PathDirectionDegrees.init -> void
+Xpleria.Xraypro.Core.SarGeometry.PathSpeedMetresPerSecond.get -> double?
+Xpleria.Xraypro.Core.SarGeometry.PathSpeedMetresPerSecond.init -> void
+Xpleria.Xraypro.Core.SarGeometry.Radar.get -> Xpleria.Xraypro.Core.PlatformState!
+Xpleria.Xraypro.Core.SarGeometry.Radar.init -> void
+Xpleria.Xraypro.Core.SarGeometry.ReferenceHeightMetres.get -> double
+Xpleria.Xraypro.Core.SarGeometry.ReferenceHeightMetres.init -> void
+Xpleria.Xraypro.Core.SarGeometry.SarGeometry(Xpleria.Xraypro.Core.PlatformState! Radar, double PathDirectionDegrees, bool LooksRight, Xpleria.Xraypro.Core.GeoPoint Anchor, double ReferenceHeightMetres, double? PathSpeedMetresPerSecond) -> void
+Xpleria.Xraypro.Core.SarInputs
+Xpleria.Xraypro.Core.SarInputs.<Clone>$() -> Xpleria.Xraypro.Core.SarInputs!
+Xpleria.Xraypro.Core.SarInputs.AlongTrackLengthMetres.get -> double?
+Xpleria.Xraypro.Core.SarInputs.AlongTrackLengthMetres.init -> void
+Xpleria.Xraypro.Core.SarInputs.CentreDirectionDegrees.get -> double?
+Xpleria.Xraypro.Core.SarInputs.CentreDirectionDegrees.init -> void
+Xpleria.Xraypro.Core.SarInputs.CentrePoint.get -> Xpleria.Xraypro.Core.GeoPoint?
+Xpleria.Xraypro.Core.SarInputs.CentrePoint.init -> void
+Xpleria.Xraypro.Core.SarInputs.DirectionReference.get -> Xpleria.Xraypro.Core.DirectionReference?
+Xpleria.Xraypro.Core.SarInputs.DirectionReference.init -> void
+Xpleria.Xraypro.Core.SarInputs.Equals(Xpleria.Xraypro.Core.SarInputs? other) -> bool
+Xpleria.Xraypro.Core.SarInputs.OrientationDegrees.get -> double?
+Xpleria.Xraypro.Core.SarInputs.OrientationDegrees.init -> void
+Xpleria.Xraypro.Core.SarInputs.Polygon.get -> Xpleria.Xraypro.Core.GeoQuad?
+Xpleria.Xraypro.Core.SarInputs.Polygon.init -> void
+Xpleria.Xraypro.Core.SarInputs.SarInputs() -> void
+Xpleria.Xraypro.Core.SarInputs.SlantRangeMetres.get -> double?
+Xpleria.Xraypro.Core.SarInputs.SlantRangeMetres.init -> void
+Xpleria.Xraypro.Core.SarInputs.SwathWidthMetres.get -> double?
+Xpleria.Xraypro.Core.SarInputs.SwathWidthMetres.init -> void
+Xpleria.Xraypro.Core.SarSeries
+Xpleria.Xraypro.Core.SarSeries.<Clone>$() -> Xpleria.Xraypro.Core.SarSeries!
+Xpleria.Xraypro.Core.SarSeries.Equals(Xpleria.Xraypro.Core.SarSeries? other) -> bool
+Xpleria.Xraypro.Core.SarSeries.Geometry.get -> Xpleria.Xraypro.Core.SarGeometry!
+Xpleria.Xraypro.Core.SarSeries.Geometry.init -> void
+Xpleria.Xraypro.Core.SarSeries.SarSeries() -> void
+Xpleria.Xraypro.Core.SarSeries.Scene.get -> Xpleria.Xraypro.Core.SceneSettings!
+Xpleria.Xraypro.Core.SarSeries.Scene.init -> void
+Xpleria.Xraypro.Core.Scan
+Xpleria.Xraypro.Core.Scan.BeamWidthDegrees.get -> double
+Xpleria.Xraypro.Core.Scan.Sector.get -> Xpleria.Xraypro.Core.Sector
+Xpleria.Xraypro.Core.Scan.SpokeAzimuthDegrees(int index) -> double
+Xpleria.Xraypro.Core.Scan.SpokeCount.get -> int
+Xpleria.Xraypro.Core.Scan.SpokeSpacingDegrees.get -> double
+Xpleria.Xraypro.Core.ScanDefaults
+Xpleria.Xraypro.Core.ScanDefaults.<Clone>$() -> Xpleria.Xraypro.Core.ScanDefaults!
+Xpleria.Xraypro.Core.ScanDefaults.CentreElevationDegrees.get -> double
+Xpleria.Xraypro.Core.ScanDefaults.CentreElevationDegrees.init -> void
+Xpleria.Xraypro.Core.ScanDefaults.Deconstruct(out double CentreElevationDegrees, out double? ElevationOpeningDegrees) -> void
+Xpleria.Xraypro.Core.ScanDefaults.ElevationOpeningDegrees.get -> double?
+Xpleria.Xraypro.Core.ScanDefaults.ElevationOpeningDegrees.init -> void
+Xpleria.Xraypro.Core.ScanDefaults.Equals(Xpleria.Xraypro.Core.ScanDefaults? other) -> bool
+Xpleria.Xraypro.Core.ScanDefaults.ScanDefaults(double CentreElevationDegrees, double? ElevationOpeningDegrees) -> void
+Xpleria.Xraypro.Core.ScanInputs
+Xpleria.Xraypro.Core.ScanInputs.<Clone>$() -> Xpleria.Xraypro.Core.ScanInputs!
+Xpleria.Xraypro.Core.ScanInputs.CentreDirectionDegrees.get -> double?
+Xpleria.Xraypro.Core.ScanInputs.CentreDirectionDegrees.init -> void
+Xpleria.Xraypro.Core.ScanInputs.CentreElevationDegrees.get -> double?
+Xpleria.Xraypro.Core.ScanInputs.CentreElevationDegrees.init -> void
+Xpleria.Xraypro.Core.ScanInputs.DirectionReference.get -> Xpleria.Xraypro.Core.DirectionReference?
+Xpleria.Xraypro.Core.ScanInputs.DirectionReference.init -> void
+Xpleria.Xraypro.Core.ScanInputs.ElevationOpeningDegrees.get -> double?
+Xpleria.Xraypro.Core.ScanInputs.ElevationOpeningDegrees.init -> void
+Xpleria.Xraypro.Core.ScanInputs.Equals(Xpleria.Xraypro.Core.ScanInputs? other) -> bool
+Xpleria.Xraypro.Core.ScanInputs.MaximumRangeMetres.get -> double?
+Xpleria.Xraypro.Core.ScanInputs.MaximumRangeMetres.init -> void
+Xpleria.Xraypro.Core.ScanInputs.MinimumRangeMetres.get -> double?
+Xpleria.Xraypro.Core.ScanInputs.MinimumRangeMetres.init -> void
+Xpleria.Xraypro.Core.ScanInputs.ScanInputs() -> void
+Xpleria.Xraypro.Core.ScanInputs.SectorAngleDegrees.get -> double?
+Xpleria.Xraypro.Core.ScanInputs.SectorAngleDegrees.init -> void
+Xpleria.Xraypro.Core.ScanInputs.SectorBeamWidthDegrees.get -> double?
+Xpleria.Xraypro.Core.ScanInputs.SectorBeamWidthDegrees.init -> void
+Xpleria.Xraypro.Core.Scene
+Xpleria.Xraypro.Core.Scene.Bridges.get -> System.Collections.Immutable.ImmutableArray<Xpleria.Xraypro.Core.BridgeDeck!>
+Xpleria.Xraypro.Core.Scene.Bridges.init -> void
+Xpleria.Xraypro.Core.Scene.Credits.get -> Xpleria.Xraypro.Core.CreditSet!
+Xpleria.Xraypro.Core.Scene.Credits.init -> void
+Xpleria.Xraypro.Core.Scene.Frame.get -> Xpleria.Xraypro.Core.LocalFrame!
+Xpleria.Xraypro.Core.Scene.Frame.init -> void
+Xpleria.Xraypro.Core.Scene.Props.get -> System.Collections.Immutable.ImmutableArray<Xpleria.Xraypro.Core.Prop!>
+Xpleria.Xraypro.Core.Scene.Props.init -> void
+Xpleria.Xraypro.Core.Scene.Report.get -> Xpleria.Xraypro.Core.SceneReport!
+Xpleria.Xraypro.Core.Scene.Report.init -> void
+Xpleria.Xraypro.Core.Scene.Solids.get -> System.Collections.Immutable.ImmutableArray<Xpleria.Xraypro.Core.Solid!>
+Xpleria.Xraypro.Core.Scene.Solids.init -> void
+Xpleria.Xraypro.Core.Scene.Surfaces.get -> System.Collections.Immutable.ImmutableArray<Xpleria.Xraypro.Core.SurfacePatch!>
+Xpleria.Xraypro.Core.Scene.Surfaces.init -> void
+Xpleria.Xraypro.Core.Scene.Terrain.get -> Xpleria.Xraypro.Core.TerrainGrid!
+Xpleria.Xraypro.Core.Scene.Terrain.init -> void
+Xpleria.Xraypro.Core.SceneFootprint
+Xpleria.Xraypro.Core.SceneFootprint.Contains(Xpleria.Xraypro.Core.GeoPoint point) -> bool
+Xpleria.Xraypro.Core.SceneParts
+Xpleria.Xraypro.Core.SceneParts.Bridges.get -> System.Collections.Generic.IList<Xpleria.Xraypro.Core.BridgeDeck!>!
+Xpleria.Xraypro.Core.SceneParts.Credits.get -> Xpleria.Xraypro.Core.CreditSet?
+Xpleria.Xraypro.Core.SceneParts.Credits.set -> void
+Xpleria.Xraypro.Core.SceneParts.Frame.get -> Xpleria.Xraypro.Core.LocalFrame?
+Xpleria.Xraypro.Core.SceneParts.Frame.set -> void
+Xpleria.Xraypro.Core.SceneParts.Props.get -> System.Collections.Generic.IList<Xpleria.Xraypro.Core.Prop!>!
+Xpleria.Xraypro.Core.SceneParts.Report.get -> Xpleria.Xraypro.Core.SceneReport?
+Xpleria.Xraypro.Core.SceneParts.Report.set -> void
+Xpleria.Xraypro.Core.SceneParts.SceneParts() -> void
+Xpleria.Xraypro.Core.SceneParts.Solids.get -> System.Collections.Generic.IList<Xpleria.Xraypro.Core.Solid!>!
+Xpleria.Xraypro.Core.SceneParts.Surfaces.get -> System.Collections.Generic.IList<Xpleria.Xraypro.Core.SurfacePatch!>!
+Xpleria.Xraypro.Core.SceneParts.Terrain.get -> Xpleria.Xraypro.Core.TerrainGrid?
+Xpleria.Xraypro.Core.SceneParts.Terrain.set -> void
+Xpleria.Xraypro.Core.SceneReport
+Xpleria.Xraypro.Core.SceneReport.<Clone>$() -> Xpleria.Xraypro.Core.SceneReport!
+Xpleria.Xraypro.Core.SceneReport.BuildingHeights.get -> Xpleria.Xraypro.Core.HeightShares!
+Xpleria.Xraypro.Core.SceneReport.BuildingHeights.init -> void
+Xpleria.Xraypro.Core.SceneReport.Equals(Xpleria.Xraypro.Core.SceneReport? other) -> bool
+Xpleria.Xraypro.Core.SceneReport.FilledMarginShare.get -> double
+Xpleria.Xraypro.Core.SceneReport.FilledMarginShare.init -> void
+Xpleria.Xraypro.Core.SceneReport.Notices.get -> System.Collections.Immutable.ImmutableArray<Xpleria.Xraypro.Core.Notice!>
+Xpleria.Xraypro.Core.SceneReport.Notices.init -> void
+Xpleria.Xraypro.Core.SceneReport.SceneReport() -> void
+Xpleria.Xraypro.Core.SceneReport.Seeds.get -> System.Collections.Immutable.ImmutableArray<Xpleria.Xraypro.Core.SeedUse!>
+Xpleria.Xraypro.Core.SceneReport.Seeds.init -> void
+Xpleria.Xraypro.Core.SceneReport.Terrain.get -> Xpleria.Xraypro.Core.TerrainOrigin!
+Xpleria.Xraypro.Core.SceneReport.Terrain.init -> void
+Xpleria.Xraypro.Core.SceneRequest
+Xpleria.Xraypro.Core.SceneRequest.LoadedArea.get -> Xpleria.Xraypro.Core.GeoBounds
+Xpleria.Xraypro.Core.SceneRequest.LoadedArea.init -> void
+Xpleria.Xraypro.Core.SceneRequest.RequestedArea.get -> Xpleria.Xraypro.Core.SceneFootprint!
+Xpleria.Xraypro.Core.SceneRequest.RequestedArea.init -> void
+Xpleria.Xraypro.Core.SceneRequest.RequiredElevationSource.get -> string?
+Xpleria.Xraypro.Core.SceneRequest.RequiredElevationSource.init -> void
+Xpleria.Xraypro.Core.SceneRequest.RequiredTerrain.get -> Xpleria.Xraypro.Core.TerrainOrigin?
+Xpleria.Xraypro.Core.SceneRequest.RequiredTerrain.init -> void
+Xpleria.Xraypro.Core.SceneRequest.SceneRequest() -> void
+Xpleria.Xraypro.Core.SceneRequest.SmallestDetailMetres.get -> double
+Xpleria.Xraypro.Core.SceneRequest.SmallestDetailMetres.init -> void
+Xpleria.Xraypro.Core.SceneRequest.SurfacePolicy.get -> Xpleria.Xraypro.Core.SurfaceModelPolicy?
+Xpleria.Xraypro.Core.SceneRequest.SurfacePolicy.init -> void
+Xpleria.Xraypro.Core.SceneRequest.Time.get -> System.DateTimeOffset
+Xpleria.Xraypro.Core.SceneRequest.Time.init -> void
+Xpleria.Xraypro.Core.SceneSettings
+Xpleria.Xraypro.Core.SceneSettings.<Clone>$() -> Xpleria.Xraypro.Core.SceneSettings!
+Xpleria.Xraypro.Core.SceneSettings.DataVersions.get -> System.Collections.Immutable.ImmutableArray<Xpleria.Xraypro.Core.DataVersion!>
+Xpleria.Xraypro.Core.SceneSettings.DataVersions.init -> void
+Xpleria.Xraypro.Core.SceneSettings.Equals(Xpleria.Xraypro.Core.SceneSettings? other) -> bool
+Xpleria.Xraypro.Core.SceneSettings.Profiles.get -> System.Collections.Immutable.ImmutableArray<string!>
+Xpleria.Xraypro.Core.SceneSettings.Profiles.init -> void
+Xpleria.Xraypro.Core.SceneSettings.SceneSettings() -> void
+Xpleria.Xraypro.Core.SceneSettings.SurfacePolicy.get -> Xpleria.Xraypro.Core.SurfaceModelPolicy?
+Xpleria.Xraypro.Core.SceneSettings.SurfacePolicy.init -> void
+Xpleria.Xraypro.Core.SceneSettings.Terrain.get -> Xpleria.Xraypro.Core.TerrainOrigin?
+Xpleria.Xraypro.Core.SceneSettings.Terrain.init -> void
+Xpleria.Xraypro.Core.Sector
+Xpleria.Xraypro.Core.Sector.AzimuthOpeningDegrees.get -> double
+Xpleria.Xraypro.Core.Sector.AzimuthOpeningDegrees.init -> void
+Xpleria.Xraypro.Core.Sector.CentreAzimuthDegrees.get -> double
+Xpleria.Xraypro.Core.Sector.CentreAzimuthDegrees.init -> void
+Xpleria.Xraypro.Core.Sector.CentreElevationDegrees.get -> double
+Xpleria.Xraypro.Core.Sector.CentreElevationDegrees.init -> void
+Xpleria.Xraypro.Core.Sector.Deconstruct(out double CentreAzimuthDegrees, out double AzimuthOpeningDegrees, out double CentreElevationDegrees, out double ElevationOpeningDegrees, out double MinimumRangeMetres, out double MaximumRangeMetres) -> void
+Xpleria.Xraypro.Core.Sector.ElevationOpeningDegrees.get -> double
+Xpleria.Xraypro.Core.Sector.ElevationOpeningDegrees.init -> void
+Xpleria.Xraypro.Core.Sector.Equals(Xpleria.Xraypro.Core.Sector other) -> bool
+Xpleria.Xraypro.Core.Sector.MaximumRangeMetres.get -> double
+Xpleria.Xraypro.Core.Sector.MaximumRangeMetres.init -> void
+Xpleria.Xraypro.Core.Sector.MinimumRangeMetres.get -> double
+Xpleria.Xraypro.Core.Sector.MinimumRangeMetres.init -> void
+Xpleria.Xraypro.Core.Sector.Sector() -> void
+Xpleria.Xraypro.Core.Sector.Sector(double CentreAzimuthDegrees, double AzimuthOpeningDegrees, double CentreElevationDegrees, double ElevationOpeningDegrees, double MinimumRangeMetres, double MaximumRangeMetres) -> void
 Xpleria.Xraypro.Core.SeedUse
 Xpleria.Xraypro.Core.SeedUse.<Clone>$() -> Xpleria.Xraypro.Core.SeedUse!
 Xpleria.Xraypro.Core.SeedUse.Deconstruct(out string! Purpose, out ulong Value) -> void
@@ -126,11 +779,257 @@ Xpleria.Xraypro.Core.SeedUse.Purpose.init -> void
 Xpleria.Xraypro.Core.SeedUse.SeedUse(string! Purpose, ulong Value) -> void
 Xpleria.Xraypro.Core.SeedUse.Value.get -> ulong
 Xpleria.Xraypro.Core.SeedUse.Value.init -> void
+Xpleria.Xraypro.Core.Solid
+Xpleria.Xraypro.Core.Solid.<Clone>$() -> Xpleria.Xraypro.Core.Solid!
+Xpleria.Xraypro.Core.Solid.BaseHeightMetres.get -> float
+Xpleria.Xraypro.Core.Solid.BaseHeightMetres.init -> void
+Xpleria.Xraypro.Core.Solid.Deconstruct(out Xpleria.Xraypro.Core.FeatureId Id, out System.Collections.Immutable.ImmutableArray<Xpleria.Xraypro.Core.PlanePoint> Outline, out System.Collections.Immutable.ImmutableArray<System.Collections.Immutable.ImmutableArray<Xpleria.Xraypro.Core.PlanePoint>> Holes, out float BaseHeightMetres, out float UndersideHeightMetres, out Xpleria.Xraypro.Core.Sourced<float> TopHeightMetres, out Xpleria.Xraypro.Core.Sourced<Xpleria.Xraypro.Core.RoofShape> Roof, out float RoofHeightMetres) -> void
+Xpleria.Xraypro.Core.Solid.Equals(Xpleria.Xraypro.Core.Solid? other) -> bool
+Xpleria.Xraypro.Core.Solid.Holes.get -> System.Collections.Immutable.ImmutableArray<System.Collections.Immutable.ImmutableArray<Xpleria.Xraypro.Core.PlanePoint>>
+Xpleria.Xraypro.Core.Solid.Holes.init -> void
+Xpleria.Xraypro.Core.Solid.Id.get -> Xpleria.Xraypro.Core.FeatureId
+Xpleria.Xraypro.Core.Solid.Id.init -> void
+Xpleria.Xraypro.Core.Solid.Outline.get -> System.Collections.Immutable.ImmutableArray<Xpleria.Xraypro.Core.PlanePoint>
+Xpleria.Xraypro.Core.Solid.Outline.init -> void
+Xpleria.Xraypro.Core.Solid.Roof.get -> Xpleria.Xraypro.Core.Sourced<Xpleria.Xraypro.Core.RoofShape>
+Xpleria.Xraypro.Core.Solid.Roof.init -> void
+Xpleria.Xraypro.Core.Solid.RoofHeightMetres.get -> float
+Xpleria.Xraypro.Core.Solid.RoofHeightMetres.init -> void
+Xpleria.Xraypro.Core.Solid.Solid(Xpleria.Xraypro.Core.FeatureId Id, System.Collections.Immutable.ImmutableArray<Xpleria.Xraypro.Core.PlanePoint> Outline, System.Collections.Immutable.ImmutableArray<System.Collections.Immutable.ImmutableArray<Xpleria.Xraypro.Core.PlanePoint>> Holes, float BaseHeightMetres, float UndersideHeightMetres, Xpleria.Xraypro.Core.Sourced<float> TopHeightMetres, Xpleria.Xraypro.Core.Sourced<Xpleria.Xraypro.Core.RoofShape> Roof, float RoofHeightMetres) -> void
+Xpleria.Xraypro.Core.Solid.TopHeightMetres.get -> Xpleria.Xraypro.Core.Sourced<float>
+Xpleria.Xraypro.Core.Solid.TopHeightMetres.init -> void
+Xpleria.Xraypro.Core.Solid.UndersideHeightMetres.get -> float
+Xpleria.Xraypro.Core.Solid.UndersideHeightMetres.init -> void
+Xpleria.Xraypro.Core.Sourced<T>
+Xpleria.Xraypro.Core.Sourced<T>.Deconstruct(out T Value, out Xpleria.Xraypro.Core.ValueOrigin Origin, out string! Method, out string! SourceId, out double? StandardError) -> void
+Xpleria.Xraypro.Core.Sourced<T>.Equals(Xpleria.Xraypro.Core.Sourced<T> other) -> bool
+Xpleria.Xraypro.Core.Sourced<T>.Method.get -> string!
+Xpleria.Xraypro.Core.Sourced<T>.Method.init -> void
+Xpleria.Xraypro.Core.Sourced<T>.Origin.get -> Xpleria.Xraypro.Core.ValueOrigin
+Xpleria.Xraypro.Core.Sourced<T>.Origin.init -> void
+Xpleria.Xraypro.Core.Sourced<T>.Sourced() -> void
+Xpleria.Xraypro.Core.Sourced<T>.Sourced(T Value, Xpleria.Xraypro.Core.ValueOrigin Origin, string! Method, string! SourceId, double? StandardError) -> void
+Xpleria.Xraypro.Core.Sourced<T>.SourceId.get -> string!
+Xpleria.Xraypro.Core.Sourced<T>.SourceId.init -> void
+Xpleria.Xraypro.Core.Sourced<T>.StandardError.get -> double?
+Xpleria.Xraypro.Core.Sourced<T>.StandardError.init -> void
+Xpleria.Xraypro.Core.Sourced<T>.Value.get -> T
+Xpleria.Xraypro.Core.Sourced<T>.Value.init -> void
+Xpleria.Xraypro.Core.SourceResult<T>
+Xpleria.Xraypro.Core.SourceResult<T>.<Clone>$() -> Xpleria.Xraypro.Core.SourceResult<T>!
+Xpleria.Xraypro.Core.SourceResult<T>.Credits.get -> Xpleria.Xraypro.Core.CreditSet!
+Xpleria.Xraypro.Core.SourceResult<T>.Credits.init -> void
+Xpleria.Xraypro.Core.SourceResult<T>.Deconstruct(out System.Collections.Immutable.ImmutableArray<T> Items, out Xpleria.Xraypro.Core.CreditSet! Credits, out System.Collections.Immutable.ImmutableArray<Xpleria.Xraypro.Core.Notice!> Notices) -> void
+Xpleria.Xraypro.Core.SourceResult<T>.Equals(Xpleria.Xraypro.Core.SourceResult<T>? other) -> bool
+Xpleria.Xraypro.Core.SourceResult<T>.Items.get -> System.Collections.Immutable.ImmutableArray<T>
+Xpleria.Xraypro.Core.SourceResult<T>.Items.init -> void
+Xpleria.Xraypro.Core.SourceResult<T>.Notices.get -> System.Collections.Immutable.ImmutableArray<Xpleria.Xraypro.Core.Notice!>
+Xpleria.Xraypro.Core.SourceResult<T>.Notices.init -> void
+Xpleria.Xraypro.Core.SourceResult<T>.SourceResult(System.Collections.Immutable.ImmutableArray<T> Items, Xpleria.Xraypro.Core.CreditSet! Credits, System.Collections.Immutable.ImmutableArray<Xpleria.Xraypro.Core.Notice!> Notices) -> void
+Xpleria.Xraypro.Core.Spoke
+Xpleria.Xraypro.Core.Spoke.<Clone>$() -> Xpleria.Xraypro.Core.Spoke!
+Xpleria.Xraypro.Core.Spoke.AzimuthDegrees.get -> double
+Xpleria.Xraypro.Core.Spoke.AzimuthDegrees.init -> void
+Xpleria.Xraypro.Core.Spoke.AzimuthOpeningDegrees.get -> double
+Xpleria.Xraypro.Core.Spoke.AzimuthOpeningDegrees.init -> void
+Xpleria.Xraypro.Core.Spoke.BlockLengthMetres.get -> double
+Xpleria.Xraypro.Core.Spoke.BlockLengthMetres.init -> void
+Xpleria.Xraypro.Core.Spoke.Blocks.get -> System.ReadOnlyMemory<ushort>
+Xpleria.Xraypro.Core.Spoke.Blocks.init -> void
+Xpleria.Xraypro.Core.Spoke.ElevationDegrees.get -> double
+Xpleria.Xraypro.Core.Spoke.ElevationDegrees.init -> void
+Xpleria.Xraypro.Core.Spoke.ElevationOpeningDegrees.get -> double
+Xpleria.Xraypro.Core.Spoke.ElevationOpeningDegrees.init -> void
+Xpleria.Xraypro.Core.Spoke.Equals(Xpleria.Xraypro.Core.Spoke? other) -> bool
+Xpleria.Xraypro.Core.Spoke.Spoke() -> void
+Xpleria.Xraypro.Core.Spoke.StartRangeMetres.get -> double
+Xpleria.Xraypro.Core.Spoke.StartRangeMetres.init -> void
+Xpleria.Xraypro.Core.Spoke.States.get -> System.ReadOnlyMemory<Xpleria.Xraypro.Core.BlockState>?
+Xpleria.Xraypro.Core.Spoke.States.init -> void
+Xpleria.Xraypro.Core.SpokeQuantity
+Xpleria.Xraypro.Core.SpokeQuantity.EchoIntensity = 1 -> Xpleria.Xraypro.Core.SpokeQuantity
+Xpleria.Xraypro.Core.SpokeQuantity.PrecipitationIntensity = 0 -> Xpleria.Xraypro.Core.SpokeQuantity
+Xpleria.Xraypro.Core.SpokeSet
+Xpleria.Xraypro.Core.SpokeSet.<Clone>$() -> Xpleria.Xraypro.Core.SpokeSet!
+Xpleria.Xraypro.Core.SpokeSet.BeamWidthDegrees.get -> double
+Xpleria.Xraypro.Core.SpokeSet.BeamWidthDegrees.init -> void
+Xpleria.Xraypro.Core.SpokeSet.Equals(Xpleria.Xraypro.Core.SpokeSet? other) -> bool
+Xpleria.Xraypro.Core.SpokeSet.Info.get -> Xpleria.Xraypro.Core.ProductInfo!
+Xpleria.Xraypro.Core.SpokeSet.Info.init -> void
+Xpleria.Xraypro.Core.SpokeSet.Quantity.get -> Xpleria.Xraypro.Core.SpokeQuantity
+Xpleria.Xraypro.Core.SpokeSet.Quantity.init -> void
+Xpleria.Xraypro.Core.SpokeSet.SectorAngleDegrees.get -> double
+Xpleria.Xraypro.Core.SpokeSet.SectorAngleDegrees.init -> void
+Xpleria.Xraypro.Core.SpokeSet.Spokes.get -> System.Collections.Immutable.ImmutableArray<Xpleria.Xraypro.Core.Spoke!>
+Xpleria.Xraypro.Core.SpokeSet.Spokes.init -> void
+Xpleria.Xraypro.Core.SpokeSet.SpokeSet() -> void
+Xpleria.Xraypro.Core.SpokeSet.SpokeSpacingDegrees.get -> double
+Xpleria.Xraypro.Core.SpokeSet.SpokeSpacingDegrees.init -> void
+Xpleria.Xraypro.Core.SurfaceClass
+Xpleria.Xraypro.Core.SurfaceClass.Asphalt = 4 -> Xpleria.Xraypro.Core.SurfaceClass
+Xpleria.Xraypro.Core.SurfaceClass.BuiltUp = 8 -> Xpleria.Xraypro.Core.SurfaceClass
+Xpleria.Xraypro.Core.SurfaceClass.Concrete = 5 -> Xpleria.Xraypro.Core.SurfaceClass
+Xpleria.Xraypro.Core.SurfaceClass.Metal = 7 -> Xpleria.Xraypro.Core.SurfaceClass
+Xpleria.Xraypro.Core.SurfaceClass.Roof = 6 -> Xpleria.Xraypro.Core.SurfaceClass
+Xpleria.Xraypro.Core.SurfaceClass.Soil = 1 -> Xpleria.Xraypro.Core.SurfaceClass
+Xpleria.Xraypro.Core.SurfaceClass.UnknownGround = 0 -> Xpleria.Xraypro.Core.SurfaceClass
+Xpleria.Xraypro.Core.SurfaceClass.Vegetation = 2 -> Xpleria.Xraypro.Core.SurfaceClass
+Xpleria.Xraypro.Core.SurfaceClass.Water = 3 -> Xpleria.Xraypro.Core.SurfaceClass
+Xpleria.Xraypro.Core.SurfaceGrid
+Xpleria.Xraypro.Core.SurfaceModelPolicy
+Xpleria.Xraypro.Core.SurfaceModelPolicy.EstimateGround = 1 -> Xpleria.Xraypro.Core.SurfaceModelPolicy
+Xpleria.Xraypro.Core.SurfaceModelPolicy.Refuse = 2 -> Xpleria.Xraypro.Core.SurfaceModelPolicy
+Xpleria.Xraypro.Core.SurfaceModelPolicy.UseWithoutObjects = 3 -> Xpleria.Xraypro.Core.SurfaceModelPolicy
+Xpleria.Xraypro.Core.SurfacePatch
+Xpleria.Xraypro.Core.SurfacePatch.<Clone>$() -> Xpleria.Xraypro.Core.SurfacePatch!
+Xpleria.Xraypro.Core.SurfacePatch.Class.get -> Xpleria.Xraypro.Core.SurfaceClass
+Xpleria.Xraypro.Core.SurfacePatch.Class.init -> void
+Xpleria.Xraypro.Core.SurfacePatch.Deconstruct(out Xpleria.Xraypro.Core.SurfaceClass Class, out System.Collections.Immutable.ImmutableArray<Xpleria.Xraypro.Core.PlanePoint> Outline, out System.Collections.Immutable.ImmutableArray<System.Collections.Immutable.ImmutableArray<Xpleria.Xraypro.Core.PlanePoint>> Holes, out float? MeanObjectHeightMetres) -> void
+Xpleria.Xraypro.Core.SurfacePatch.Equals(Xpleria.Xraypro.Core.SurfacePatch? other) -> bool
+Xpleria.Xraypro.Core.SurfacePatch.Holes.get -> System.Collections.Immutable.ImmutableArray<System.Collections.Immutable.ImmutableArray<Xpleria.Xraypro.Core.PlanePoint>>
+Xpleria.Xraypro.Core.SurfacePatch.Holes.init -> void
+Xpleria.Xraypro.Core.SurfacePatch.MeanObjectHeightMetres.get -> float?
+Xpleria.Xraypro.Core.SurfacePatch.MeanObjectHeightMetres.init -> void
+Xpleria.Xraypro.Core.SurfacePatch.Outline.get -> System.Collections.Immutable.ImmutableArray<Xpleria.Xraypro.Core.PlanePoint>
+Xpleria.Xraypro.Core.SurfacePatch.Outline.init -> void
+Xpleria.Xraypro.Core.SurfacePatch.SurfacePatch(Xpleria.Xraypro.Core.SurfaceClass Class, System.Collections.Immutable.ImmutableArray<Xpleria.Xraypro.Core.PlanePoint> Outline, System.Collections.Immutable.ImmutableArray<System.Collections.Immutable.ImmutableArray<Xpleria.Xraypro.Core.PlanePoint>> Holes, float? MeanObjectHeightMetres = null) -> void
+Xpleria.Xraypro.Core.Target
+Xpleria.Xraypro.Core.Target.<Clone>$() -> Xpleria.Xraypro.Core.Target!
+Xpleria.Xraypro.Core.Target.Deconstruct(out ulong Id, out Xpleria.Xraypro.Core.TargetType Type, out Xpleria.Xraypro.Core.TargetSize! Size, out System.Collections.Generic.IReadOnlyList<Xpleria.Xraypro.Core.TargetState!>! States) -> void
+Xpleria.Xraypro.Core.Target.Equals(Xpleria.Xraypro.Core.Target? other) -> bool
+Xpleria.Xraypro.Core.Target.Id.get -> ulong
+Xpleria.Xraypro.Core.Target.Id.init -> void
+Xpleria.Xraypro.Core.Target.Size.get -> Xpleria.Xraypro.Core.TargetSize!
+Xpleria.Xraypro.Core.Target.Size.init -> void
+Xpleria.Xraypro.Core.Target.States.get -> System.Collections.Generic.IReadOnlyList<Xpleria.Xraypro.Core.TargetState!>!
+Xpleria.Xraypro.Core.Target.States.init -> void
+Xpleria.Xraypro.Core.Target.Target(ulong Id, Xpleria.Xraypro.Core.TargetType Type, Xpleria.Xraypro.Core.TargetSize! Size, System.Collections.Generic.IReadOnlyList<Xpleria.Xraypro.Core.TargetState!>! States) -> void
+Xpleria.Xraypro.Core.Target.Type.get -> Xpleria.Xraypro.Core.TargetType
+Xpleria.Xraypro.Core.Target.Type.init -> void
+Xpleria.Xraypro.Core.TargetQuery
+Xpleria.Xraypro.Core.TargetQuery.<Clone>$() -> Xpleria.Xraypro.Core.TargetQuery!
+Xpleria.Xraypro.Core.TargetQuery.Area.get -> Xpleria.Xraypro.Core.GeoBounds
+Xpleria.Xraypro.Core.TargetQuery.Area.init -> void
+Xpleria.Xraypro.Core.TargetQuery.Deconstruct(out Xpleria.Xraypro.Core.GeoBounds Area, out Xpleria.Xraypro.Core.TargetType Type, out System.Collections.Generic.IReadOnlyList<System.DateTimeOffset>! Times, out Xpleria.Xraypro.Core.PlatformState? Radar) -> void
+Xpleria.Xraypro.Core.TargetQuery.Equals(Xpleria.Xraypro.Core.TargetQuery? other) -> bool
+Xpleria.Xraypro.Core.TargetQuery.Radar.get -> Xpleria.Xraypro.Core.PlatformState?
+Xpleria.Xraypro.Core.TargetQuery.Radar.init -> void
+Xpleria.Xraypro.Core.TargetQuery.TargetQuery(Xpleria.Xraypro.Core.GeoBounds Area, Xpleria.Xraypro.Core.TargetType Type, System.Collections.Generic.IReadOnlyList<System.DateTimeOffset>! Times, Xpleria.Xraypro.Core.PlatformState? Radar) -> void
+Xpleria.Xraypro.Core.TargetQuery.Times.get -> System.Collections.Generic.IReadOnlyList<System.DateTimeOffset>!
+Xpleria.Xraypro.Core.TargetQuery.Times.init -> void
+Xpleria.Xraypro.Core.TargetQuery.Type.get -> Xpleria.Xraypro.Core.TargetType
+Xpleria.Xraypro.Core.TargetQuery.Type.init -> void
+Xpleria.Xraypro.Core.TargetSize
+Xpleria.Xraypro.Core.TargetSize.<Clone>$() -> Xpleria.Xraypro.Core.TargetSize!
+Xpleria.Xraypro.Core.TargetSize.Deconstruct(out double LengthMetres, out double WidthMetres, out double HeightMetres) -> void
+Xpleria.Xraypro.Core.TargetSize.Equals(Xpleria.Xraypro.Core.TargetSize? other) -> bool
+Xpleria.Xraypro.Core.TargetSize.HeightMetres.get -> double
+Xpleria.Xraypro.Core.TargetSize.HeightMetres.init -> void
+Xpleria.Xraypro.Core.TargetSize.LengthMetres.get -> double
+Xpleria.Xraypro.Core.TargetSize.LengthMetres.init -> void
+Xpleria.Xraypro.Core.TargetSize.TargetSize(double LengthMetres, double WidthMetres, double HeightMetres) -> void
+Xpleria.Xraypro.Core.TargetSize.WidthMetres.get -> double
+Xpleria.Xraypro.Core.TargetSize.WidthMetres.init -> void
+Xpleria.Xraypro.Core.TargetState
+Xpleria.Xraypro.Core.TargetState.<Clone>$() -> Xpleria.Xraypro.Core.TargetState!
+Xpleria.Xraypro.Core.TargetState.Acceleration.get -> Xpleria.Xraypro.Core.Acceleration
+Xpleria.Xraypro.Core.TargetState.Acceleration.init -> void
+Xpleria.Xraypro.Core.TargetState.Deconstruct(out Xpleria.Xraypro.Core.GeoPosition Position, out Xpleria.Xraypro.Core.Velocity Velocity, out Xpleria.Xraypro.Core.Acceleration Acceleration, out double HeadingDegrees) -> void
+Xpleria.Xraypro.Core.TargetState.Equals(Xpleria.Xraypro.Core.TargetState? other) -> bool
+Xpleria.Xraypro.Core.TargetState.HeadingDegrees.get -> double
+Xpleria.Xraypro.Core.TargetState.HeadingDegrees.init -> void
+Xpleria.Xraypro.Core.TargetState.Position.get -> Xpleria.Xraypro.Core.GeoPosition
+Xpleria.Xraypro.Core.TargetState.Position.init -> void
+Xpleria.Xraypro.Core.TargetState.TargetState(Xpleria.Xraypro.Core.GeoPosition Position, Xpleria.Xraypro.Core.Velocity Velocity, Xpleria.Xraypro.Core.Acceleration Acceleration, double HeadingDegrees) -> void
+Xpleria.Xraypro.Core.TargetState.Velocity.get -> Xpleria.Xraypro.Core.Velocity
+Xpleria.Xraypro.Core.TargetState.Velocity.init -> void
+Xpleria.Xraypro.Core.TargetType
+Xpleria.Xraypro.Core.TargetType.Air = 1 -> Xpleria.Xraypro.Core.TargetType
+Xpleria.Xraypro.Core.TargetType.Ground = 2 -> Xpleria.Xraypro.Core.TargetType
+Xpleria.Xraypro.Core.TargetType.Maritime = 3 -> Xpleria.Xraypro.Core.TargetType
+Xpleria.Xraypro.Core.TerrainGrid
+Xpleria.Xraypro.Core.TerrainGrid.Datum.get -> Xpleria.Xraypro.Core.VerticalDatum!
+Xpleria.Xraypro.Core.TerrainGrid.Heights.get -> System.ReadOnlyMemory<float>
+Xpleria.Xraypro.Core.TerrainGrid.Layout.get -> Xpleria.Xraypro.Core.TerrainLayout!
+Xpleria.Xraypro.Core.TerrainGridBuilder
+Xpleria.Xraypro.Core.TerrainGridBuilder.Set(int column, int row, float heightMetres) -> void
+Xpleria.Xraypro.Core.TerrainGridBuilder.TerrainGridBuilder(Xpleria.Xraypro.Core.TerrainLayout! layout, Xpleria.Xraypro.Core.VerticalDatum! datum) -> void
+Xpleria.Xraypro.Core.TerrainGridBuilder.ToGround() -> Xpleria.Xraypro.Core.GroundGrid!
+Xpleria.Xraypro.Core.TerrainGridBuilder.ToSurface() -> Xpleria.Xraypro.Core.SurfaceGrid!
+Xpleria.Xraypro.Core.TerrainLayout
+Xpleria.Xraypro.Core.TerrainLayout.<Clone>$() -> Xpleria.Xraypro.Core.TerrainLayout!
+Xpleria.Xraypro.Core.TerrainLayout.Columns.get -> int
+Xpleria.Xraypro.Core.TerrainLayout.Columns.init -> void
+Xpleria.Xraypro.Core.TerrainLayout.Deconstruct(out double WestMetres, out double SouthMetres, out double SpacingMetres, out int Columns, out int Rows) -> void
+Xpleria.Xraypro.Core.TerrainLayout.Equals(Xpleria.Xraypro.Core.TerrainLayout? other) -> bool
+Xpleria.Xraypro.Core.TerrainLayout.Rows.get -> int
+Xpleria.Xraypro.Core.TerrainLayout.Rows.init -> void
+Xpleria.Xraypro.Core.TerrainLayout.SouthMetres.get -> double
+Xpleria.Xraypro.Core.TerrainLayout.SouthMetres.init -> void
+Xpleria.Xraypro.Core.TerrainLayout.SpacingMetres.get -> double
+Xpleria.Xraypro.Core.TerrainLayout.SpacingMetres.init -> void
+Xpleria.Xraypro.Core.TerrainLayout.TerrainLayout(double WestMetres, double SouthMetres, double SpacingMetres, int Columns, int Rows) -> void
+Xpleria.Xraypro.Core.TerrainLayout.WestMetres.get -> double
+Xpleria.Xraypro.Core.TerrainLayout.WestMetres.init -> void
+Xpleria.Xraypro.Core.TerrainOrigin
+Xpleria.Xraypro.Core.TerrainOrigin.<Clone>$() -> Xpleria.Xraypro.Core.TerrainOrigin!
+Xpleria.Xraypro.Core.TerrainOrigin.DatasetVersion.get -> string!
+Xpleria.Xraypro.Core.TerrainOrigin.DatasetVersion.init -> void
+Xpleria.Xraypro.Core.TerrainOrigin.Deconstruct(out string! SourceId, out string! DatasetVersion, out string? Method) -> void
+Xpleria.Xraypro.Core.TerrainOrigin.Equals(Xpleria.Xraypro.Core.TerrainOrigin? other) -> bool
+Xpleria.Xraypro.Core.TerrainOrigin.Method.get -> string?
+Xpleria.Xraypro.Core.TerrainOrigin.Method.init -> void
+Xpleria.Xraypro.Core.TerrainOrigin.SourceId.get -> string!
+Xpleria.Xraypro.Core.TerrainOrigin.SourceId.init -> void
+Xpleria.Xraypro.Core.TerrainOrigin.TerrainOrigin(string! SourceId, string! DatasetVersion, string? Method) -> void
+Xpleria.Xraypro.Core.TerrainResult
+Xpleria.Xraypro.Core.TerrainResult.<Clone>$() -> Xpleria.Xraypro.Core.TerrainResult!
+Xpleria.Xraypro.Core.TerrainResult.Credits.get -> Xpleria.Xraypro.Core.CreditSet!
+Xpleria.Xraypro.Core.TerrainResult.Credits.init -> void
+Xpleria.Xraypro.Core.TerrainResult.Deconstruct(out Xpleria.Xraypro.Core.TerrainGrid! Terrain, out Xpleria.Xraypro.Core.TerrainOrigin! Origin, out Xpleria.Xraypro.Core.CreditSet! Credits, out System.Collections.Immutable.ImmutableArray<Xpleria.Xraypro.Core.Notice!> Notices) -> void
+Xpleria.Xraypro.Core.TerrainResult.Equals(Xpleria.Xraypro.Core.TerrainResult? other) -> bool
+Xpleria.Xraypro.Core.TerrainResult.Notices.get -> System.Collections.Immutable.ImmutableArray<Xpleria.Xraypro.Core.Notice!>
+Xpleria.Xraypro.Core.TerrainResult.Notices.init -> void
+Xpleria.Xraypro.Core.TerrainResult.Origin.get -> Xpleria.Xraypro.Core.TerrainOrigin!
+Xpleria.Xraypro.Core.TerrainResult.Origin.init -> void
+Xpleria.Xraypro.Core.TerrainResult.Terrain.get -> Xpleria.Xraypro.Core.TerrainGrid!
+Xpleria.Xraypro.Core.TerrainResult.Terrain.init -> void
+Xpleria.Xraypro.Core.TerrainResult.TerrainResult(Xpleria.Xraypro.Core.TerrainGrid! Terrain, Xpleria.Xraypro.Core.TerrainOrigin! Origin, Xpleria.Xraypro.Core.CreditSet! Credits, System.Collections.Immutable.ImmutableArray<Xpleria.Xraypro.Core.Notice!> Notices) -> void
+Xpleria.Xraypro.Core.ValueOrigin
+Xpleria.Xraypro.Core.ValueOrigin.DerivedFromLevels = 2 -> Xpleria.Xraypro.Core.ValueOrigin
+Xpleria.Xraypro.Core.ValueOrigin.Estimated = 3 -> Xpleria.Xraypro.Core.ValueOrigin
+Xpleria.Xraypro.Core.ValueOrigin.Surveyed = 1 -> Xpleria.Xraypro.Core.ValueOrigin
+Xpleria.Xraypro.Core.ValueOrigin.Tagged = 0 -> Xpleria.Xraypro.Core.ValueOrigin
+Xpleria.Xraypro.Core.Velocity
+Xpleria.Xraypro.Core.Velocity.Deconstruct(out double EastMetresPerSecond, out double NorthMetresPerSecond, out double UpMetresPerSecond) -> void
+Xpleria.Xraypro.Core.Velocity.EastMetresPerSecond.get -> double
+Xpleria.Xraypro.Core.Velocity.EastMetresPerSecond.init -> void
+Xpleria.Xraypro.Core.Velocity.Equals(Xpleria.Xraypro.Core.Velocity other) -> bool
+Xpleria.Xraypro.Core.Velocity.NorthMetresPerSecond.get -> double
+Xpleria.Xraypro.Core.Velocity.NorthMetresPerSecond.init -> void
+Xpleria.Xraypro.Core.Velocity.UpMetresPerSecond.get -> double
+Xpleria.Xraypro.Core.Velocity.UpMetresPerSecond.init -> void
+Xpleria.Xraypro.Core.Velocity.Vector.get -> Xpleria.Xraypro.Core.LocalVector
+Xpleria.Xraypro.Core.Velocity.Velocity() -> void
+Xpleria.Xraypro.Core.Velocity.Velocity(double EastMetresPerSecond, double NorthMetresPerSecond, double UpMetresPerSecond) -> void
+Xpleria.Xraypro.Core.VerticalDatum
+Xpleria.Xraypro.Core.VerticalDatum.<Clone>$() -> Xpleria.Xraypro.Core.VerticalDatum!
+Xpleria.Xraypro.Core.VerticalDatum.Deconstruct(out string! Name) -> void
+Xpleria.Xraypro.Core.VerticalDatum.Equals(Xpleria.Xraypro.Core.VerticalDatum? other) -> bool
+Xpleria.Xraypro.Core.VerticalDatum.Name.get -> string!
+Xpleria.Xraypro.Core.VerticalDatum.Name.init -> void
+Xpleria.Xraypro.Core.VerticalDatum.VerticalDatum(string! Name) -> void
 Xpleria.Xraypro.Core.VerticalReference
-Xpleria.Xraypro.Core.VerticalReference.Ellipsoid = 0 -> Xpleria.Xraypro.Core.VerticalReference
-Xpleria.Xraypro.Core.VerticalReference.MeanSeaLevel = 1 -> Xpleria.Xraypro.Core.VerticalReference
+Xpleria.Xraypro.Core.VerticalReference.Ellipsoid = 1 -> Xpleria.Xraypro.Core.VerticalReference
+Xpleria.Xraypro.Core.VerticalReference.MeanSeaLevel = 2 -> Xpleria.Xraypro.Core.VerticalReference
 Xpleria.Xraypro.Core.XrayproException
-Xpleria.Xraypro.Core.XrayproException.XrayproException(string! message) -> void
+Xpleria.Xraypro.Core.XrayproException.XrayproException(string! message, System.Exception? innerException = null) -> void
+~override Xpleria.Xraypro.Core.Acceleration.Equals(object obj) -> bool
+~override Xpleria.Xraypro.Core.Acceleration.ToString() -> string
+~override Xpleria.Xraypro.Core.FeatureId.Equals(object obj) -> bool
+~override Xpleria.Xraypro.Core.FeatureId.ToString() -> string
+~override Xpleria.Xraypro.Core.GeoBounds.Equals(object obj) -> bool
+~override Xpleria.Xraypro.Core.GeoBounds.ToString() -> string
 ~override Xpleria.Xraypro.Core.GeoPoint.Equals(object obj) -> bool
 ~override Xpleria.Xraypro.Core.GeoPoint.ToString() -> string
 ~override Xpleria.Xraypro.Core.GeoPosition.Equals(object obj) -> bool
@@ -141,7 +1040,19 @@ Xpleria.Xraypro.Core.XrayproException.XrayproException(string! message) -> void
 ~override Xpleria.Xraypro.Core.GroundPath.ToString() -> string
 ~override Xpleria.Xraypro.Core.LocalPoint.Equals(object obj) -> bool
 ~override Xpleria.Xraypro.Core.LocalPoint.ToString() -> string
+~override Xpleria.Xraypro.Core.LocalVector.Equals(object obj) -> bool
+~override Xpleria.Xraypro.Core.LocalVector.ToString() -> string
 ~override Xpleria.Xraypro.Core.PhiloxBlock.Equals(object obj) -> bool
 ~override Xpleria.Xraypro.Core.PhiloxBlock.ToString() -> string
 ~override Xpleria.Xraypro.Core.PhiloxKey.Equals(object obj) -> bool
 ~override Xpleria.Xraypro.Core.PhiloxKey.ToString() -> string
+~override Xpleria.Xraypro.Core.PlanePoint.Equals(object obj) -> bool
+~override Xpleria.Xraypro.Core.PlanePoint.ToString() -> string
+~override Xpleria.Xraypro.Core.PolarPoint.Equals(object obj) -> bool
+~override Xpleria.Xraypro.Core.PolarPoint.ToString() -> string
+~override Xpleria.Xraypro.Core.Sector.Equals(object obj) -> bool
+~override Xpleria.Xraypro.Core.Sector.ToString() -> string
+~override Xpleria.Xraypro.Core.Sourced<T>.Equals(object obj) -> bool
+~override Xpleria.Xraypro.Core.Sourced<T>.ToString() -> string
+~override Xpleria.Xraypro.Core.Velocity.Equals(object obj) -> bool
+~override Xpleria.Xraypro.Core.Velocity.ToString() -> string

@@ -26,6 +26,7 @@ public readonly record struct PhiloxBlock(uint Word0, uint Word1, uint Word2, ui
 /// The counter-based generator Philox 4x32-10 of Salmon, Moraes, Dror and Shaw, "Parallel random numbers:
 /// as easy as 1, 2, 3", SC11 (2011). The same key and counter give the same words on every system, in any
 /// order and on any number of threads.
+/// A signed number, such as a row counted from an anchor, enters a counter word as <c>unchecked((uint)row)</c>.
 /// </summary>
 public static class Philox
 {

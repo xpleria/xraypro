@@ -18,10 +18,10 @@ public readonly record struct GeoPoint(double LatitudeDegrees, double LongitudeD
 public enum VerticalReference
 {
     /// <summary>The WGS 84 ellipsoid.</summary>
-    Ellipsoid,
+    Ellipsoid = 1,
 
     /// <summary>Mean sea level, in the datum of the scene.</summary>
-    MeanSeaLevel,
+    MeanSeaLevel = 2,
 }
 
 /// <summary>A place with a height.</summary>
@@ -33,6 +33,10 @@ public readonly record struct GeoPosition(
     double LatitudeDegrees, double LongitudeDegrees,
     double HeightMetres, VerticalReference Reference)
 {
+    /// <summary>The place without the height.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public GeoPoint Point => new(LatitudeDegrees, LongitudeDegrees);
+
     internal void Check(string field)
     {
         new GeoPoint(LatitudeDegrees, LongitudeDegrees).Check(field);

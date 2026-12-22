@@ -47,7 +47,7 @@ public static class RandomKeys
     /// </summary>
     /// <param name="seed">Measurement seed.</param>
     /// <param name="purpose">A fixed ASCII text.</param>
-    /// <param name="radar">Position of the radar, height above mean sea level; the numbers enter as given.</param>
+    /// <param name="radar">Position of the radar, height above mean sea level; longitude is brought into -180 to 180 first.</param>
     /// <param name="time">Time of the measurement; the same instant gives the same key in any time zone.</param>
     /// <exception cref="ArgumentException">The purpose is empty or not ASCII.</exception>
     /// <exception cref="InvalidRequestException">The position is not usable.</exception>
@@ -55,7 +55,7 @@ public static class RandomKeys
     {
         radar.Check(nameof(radar));
         ulong latitude = Bits(radar.LatitudeDegrees);
-        ulong longitude = Bits(radar.LongitudeDegrees);
+        ulong longitude = Bits(Wgs84.NormalizeLongitude(radar.LongitudeDegrees));
         ulong height = Bits(radar.HeightMetres);
         ulong ticks = (ulong)time.UtcTicks;
 

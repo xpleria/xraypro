@@ -17,6 +17,20 @@ public readonly record struct GroundDestination(GeoPoint Point, double EndAzimut
 /// </summary>
 public static class Geodesy
 {
+    /// <summary>Radius of curvature of the ellipsoid at a point in a direction (Euler).</summary>
+    /// <exception cref="InvalidRequestException">The point or the direction is not usable.</exception>
+    public static double RadiusOfCurvatureMetres(GeoPoint point, double azimuthDegrees)
+    {
+        point.Check(nameof(point));
+        Require.Finite(azimuthDegrees, nameof(azimuthDegrees));
+        double sin = Math.Sin(Wgs84.ToRadians(point.LatitudeDegrees));
+        double w = 1 - (Wgs84.EccentricitySquared * sin * sin);
+        double prime = Wgs84.SemiMajorAxisMetres / Math.Sqrt(w);
+        double meridian = prime * (1 - Wgs84.EccentricitySquared) / w;
+        (double sinA, double cosA) = Math.SinCos(Wgs84.ToRadians(azimuthDegrees));
+        return 1 / ((cosA * cosA / meridian) + (sinA * sinA / prime));
+    }
+
     private const double F = Wgs84.Flattening;
     private const double A = Wgs84.SemiMajorAxisMetres;
     private const double B = Wgs84.SemiMinorAxisMetres;
@@ -141,8 +155,7 @@ public static class Geodesy
 
     private static double Azimuth(double east, double north)
     {
-        double degrees = Wgs84.ToDegrees(Math.Atan2(east, north));
-        return degrees < 0 ? degrees + 360 : degrees;
+        return Angles.NormalizeAzimuth(Wgs84.ToDegrees(Math.Atan2(east, north)));
     }
 
     private static (double A, double B) SeriesFactors(double cos2Alpha)
