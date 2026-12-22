@@ -116,7 +116,7 @@ public sealed partial class PbfMapSource : ISummarisedMapSource
                 Box box = Box.Of(body.Outline);
                 if (_seen.Add((EntryKind.Water, body.Id.Value, box)))
                 {
-                    long[] blocks = Blocks([body.Outline, .. body.Holes], ShoreMetres);
+                    long[] blocks = Blocks([Closed(body.Outline), .. body.Islands.Select(Closed)], ShoreMetres);
                     Entries.Add(new Entry(EntryKind.Water, box, 0, 0, blocks));
                 }
             }
@@ -151,6 +151,8 @@ public sealed partial class PbfMapSource : ISummarisedMapSource
                 }
             }
         }
+
+        private static ImmutableArray<GeoPoint> Closed(ImmutableArray<GeoPoint> ring) => ring.Add(ring[0]);
 
         private static long[] Blocks(ImmutableArray<ImmutableArray<GeoPoint>> lines, double margin)
         {
