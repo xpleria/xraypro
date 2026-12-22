@@ -102,6 +102,118 @@ public sealed class WeatherRadarTests
     }
 
     [Fact]
+    public async Task ABeamPointingUpReachesTheRegionsEdge()
+    {
+        // 20 degrees up, a region of 20 km: the edge is at a slant range of 20,000 / cos 20 = 21,283 m.
+        SpokeSet set = await Ask(
+            new Field((_, _) => 1f), Scan(opening: 1, beam: 1, maximum: 60_000, elevation: 20), Radar(region: 20_000));
+
+        Spoke spoke = set.Spokes[0];
+        Assert.True(spoke.Blocks.Length >= 42, $"blocks {spoke.Blocks.Length}");
+        Assert.All(spoke.Blocks.ToArray().Take(42), value => Assert.Equal(1023, value));
+        Assert.All(
+            (spoke.States?.ToArray() ?? []).Take(42), state => Assert.Equal(BlockState.Valid, state));
+        Assert.Contains(set.Info.Notices, notice => notice.Code == "range.clipped-to-region");
+    }
+
+    [Fact]
+    public async Task ARainCellEchoesOnlyWhereItIs()
+    {
+        // A cell of 1 km radius, 5 km east of the radar; 0.8 of 1023 is 818.
+        var field = new Field((at, frame) =>
+        {
+            LocalPoint point = frame.ToLocal(at);
+            return Math.Sqrt(((point.EastMetres - 5_000) * (point.EastMetres - 5_000))
+                + (point.NorthMetres * point.NorthMetres)) < 1_000 ? 0.8f : 0f;
+        });
+
+        SpokeSet set = await Ask(field, Scan(beam: 1), length: 250);
+
+        int inside = 0;
+        foreach (Spoke spoke in set.Spokes)
+        {
+            Assert.Null(spoke.States);
+            for (int block = 0; block < spoke.Blocks.Length; block++)
+            {
+                double range = 250 * (block + 0.5);
+                (double sin, double cos) = Math.SinCos(spoke.AzimuthDegrees * Math.PI / 180);
+                double east = (range * sin) - 5_000, north = range * cos;
+                double away = Math.Sqrt((east * east) + (north * north));
+
+                // Half a block and half a beam, about 200 m, decide at the rim.
+                if (away > 1_200)
+                {
+                    Assert.Equal(0, spoke.Blocks.Span[block]);
+                }
+                else if (away < 800)
+                {
+                    Assert.Equal(818, spoke.Blocks.Span[block]);
+                    inside++;
+                }
+            }
+        }
+
+        Assert.True(inside > 20, $"inside {inside}");
+    }
+
+    [Fact]
+    public async Task AClearSkyIsZeroAndValid()
+    {
+        SpokeSet set = await Ask(new Field((_, _) => 0f), Scan());
+
+        Assert.All(set.Spokes, spoke =>
+        {
+            Assert.Null(spoke.States);
+            Assert.All(spoke.Blocks.ToArray(), value => Assert.Equal(0, value));
+        });
+    }
+
+    [Theory]
+    [InlineData(500, BlockState.Valid, 1023)] // Samples at 250 m inside and at 750 m outside.
+    [InlineData(200, BlockState.OutsideCoverage, 0)] // Both outside.
+    public async Task ABlockAtTheRegionsEdgeIsJudgedByItsSamples(double region, BlockState state, int value)
+    {
+        SpokeSet set = await Ask(
+            new Field((_, _) => 1f), Scan(1, 1, 1_000), Radar(100, region), length: 1_000);
+
+        Spoke spoke = set.Spokes[0];
+        Assert.Equal(state, spoke.States?.Span[0] ?? BlockState.Valid);
+        Assert.Equal(value, spoke.Blocks.Span[0]);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AnAircraftIsFoundByItsIdentity(bool withTime)
+    {
+        DateTimeOffset now = Noon.AddHours(1), given = Noon.AddHours(2);
+        var radar = new WeatherRadar(
+            new Field((_, _) => 0f), new Platforms(), new WeatherRadarOptions { Clock = new At(now) });
+
+        SpokeSet set = await radar.ScanAsync(
+            new WeatherRequest
+            {
+                PlatformId = "one", Time = withTime ? given : null, Scan = Scan(), BlockLengthMetres = 500,
+            },
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(withTime ? given : now, set.Info.Time);
+        Assert.Equal(set.Info.Time, set.Info.Radar!.Time);
+        Assert.Equal("one", set.Info.Radar.PlatformId);
+    }
+
+    private sealed class Platforms : IPlatformSource
+    {
+        public PlatformState GetState(string platformId, DateTimeOffset time) =>
+            Radar() with { PlatformId = platformId, Time = time };
+    }
+
+    private sealed class At(DateTimeOffset now) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => now;
+    }
+
+    [Fact]
     public async Task AMissingBlockLengthIsSaid()
     {
         SpokeSet set = await Ask(new Field((_, _) => 0f), Scan(), length: null);

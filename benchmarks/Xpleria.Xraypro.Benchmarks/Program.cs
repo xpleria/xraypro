@@ -7,6 +7,14 @@ using Xpleria.Xraypro.Benchmarks;
 //   dotnet run -c Release --project benchmarks/Xpleria.Xraypro.Benchmarks -- --filter "*"
 // Whole images, with side and pixel in metres, threads, and number of images:
 //   dotnet run -c Release --project benchmarks/Xpleria.Xraypro.Benchmarks -- image 1000 0.5 19 6
+// A full circle of weather to 100 km, first and repeated:
+//   dotnet run -c Release --project benchmarks/Xpleria.Xraypro.Benchmarks -- weather
+if (args is ["weather", ..])
+{
+    await WeatherMeasurement.RunAsync();
+    return;
+}
+
 if (args is ["image", ..])
 {
     await ImageMeasurement.RunAsync(args[1..]);

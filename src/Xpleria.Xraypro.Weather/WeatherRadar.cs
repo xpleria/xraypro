@@ -62,6 +62,7 @@ public sealed class WeatherRadar
         }
 
         Sector sector = scan.Sector;
+        double beam = scan.BeamWidthDegrees;
         double farthest = sector.MaximumRangeMetres;
         if (radar.RegionRadiusMetres is double region)
         {
@@ -71,7 +72,8 @@ public sealed class WeatherRadar
             }
 
             double height = radar.Position.HeightMetres;
-            double edge = Math.Sqrt((region * region) + (height * height));
+            double edge = Math.Max(
+                Math.Sqrt((region * region) + (height * height)), ReachOfTheHighestSample(sector, beam, region, height));
             if (farthest > edge)
             {
                 farthest = edge;
@@ -85,7 +87,6 @@ public sealed class WeatherRadar
                 nameof(Sector.MinimumRangeMetres), "a range inside the aircraft's region is expected.");
         }
 
-        double beam = scan.BeamWidthDegrees;
         double span = farthest - sector.MinimumRangeMetres;
         double wantedRows = Rows(sector.ElevationOpeningDegrees, beam);
         double wantedSpokes = scan.SpokeCount * wantedRows;
@@ -158,6 +159,29 @@ public sealed class WeatherRadar
 
         DateTimeOffset time = request.Time ?? _options.Clock.GetUtcNow();
         return (_platforms.GetState(request.PlatformId!, time), time);
+    }
+
+    // The slant range at which the highest sample above the horizon leaves the region: beyond it no sample of any
+    // row lies inside. Its ground distance on a sphere of radius R is about r cos e * R / (R + h + r sin e); the
+    // smallest radius of curvature of the Earth keeps the result on the safe side.
+    private static double ReachOfTheHighestSample(Sector sector, double beam, double region, double height)
+    {
+        const double Radius = 6_335_000;
+
+        // The highest row is half a spacing below the upper edge, and its highest sample a third of a beam higher.
+        double rows = Rows(sector.ElevationOpeningDegrees, beam);
+        double top = rows == 1
+            ? sector.CentreElevationDegrees
+            : sector.CentreElevationDegrees + (sector.ElevationOpeningDegrees / 2 * (1 - (1 / rows)));
+        double highest = Math.Min(top + (beam * ((InHeight - 1) / (2.0 * InHeight))), 90);
+        if (highest <= 0)
+        {
+            return 0;
+        }
+
+        (double sin, double cos) = Math.SinCos(highest * (Math.PI / 180));
+        double closing = (Radius * cos) - (region * sin);
+        return closing > 0 ? region * (Radius + height) / closing : double.PositiveInfinity;
     }
 
     private static double Rows(double opening, double beam) =>
