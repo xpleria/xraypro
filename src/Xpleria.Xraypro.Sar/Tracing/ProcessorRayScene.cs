@@ -28,9 +28,13 @@ internal sealed class ProcessorRayScene : IRayScene
             _terrain = new HeightPyramid(terrain, (uint)(geometry.Indices.Length / 3), ct);
             _extent = Math.Max(_extent, _terrain.Extent);
         }
+
+        SizeBytes = (_triangles?.SizeBytes ?? 0) + (_terrain?.SizeBytes ?? 0);
     }
 
     public int PreferredBatchSize => 32_768;
+
+    public long SizeBytes { get; }
 
     public ValueTask TraceAsync(ReadOnlyMemory<Ray> rays, Memory<RayHit> hits, RayQuery query, CancellationToken ct)
     {

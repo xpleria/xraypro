@@ -216,29 +216,6 @@ internal sealed class ImagePlacement
         }
     }
 
-    /// <summary>Refuses a picture that no array can hold. A picture that is streamed in the radar's grid needs none.</summary>
-    /// <exception cref="RequestTooLargeException">The picture has too many pixels.</exception>
-    public void CheckFitsInArray()
-    {
-        long pixels = (long)Grid.Rows * Grid.Columns;
-        if (pixels <= Array.MaxLength)
-        {
-            return;
-        }
-
-        // Each side may get two pixels more, because both ends are rounded outwards: (w / s + 2) (h / s + 2) = most.
-        double width = Grid.Columns * Grid.PixelSpacingMetres;
-        double height = Grid.Rows * Grid.PixelSpacingMetres;
-        double sum = width + height;
-        double fitting = width * height / (Math.Sqrt((sum * sum) + (width * height * (Array.MaxLength - 4.0))) - sum);
-        throw new RequestTooLargeException(string.Create(
-            CultureInfo.InvariantCulture,
-            $"{pixels} pixels; at most {Array.MaxLength} fit in memory, with pixels of {fitting:0.######} m or more."))
-        {
-            FittingPixelSpacingMetres = fitting,
-        };
-    }
-
     /// <summary>
     /// The image in the radar's own grid, with rays for the lowest and the highest place of a scene. For a turned
     /// picture it is the part of the radar's grid around it, and each line has only the rays that the picture needs.

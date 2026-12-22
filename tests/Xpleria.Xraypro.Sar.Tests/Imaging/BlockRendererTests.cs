@@ -163,7 +163,7 @@ public sealed class BlockRendererTests
     [Fact]
     public void DistantContributionsAreHandedOverOnce()
     {
-        var distant = new DistantContributions(3);
+        var distant = new DistantContributions(3, long.MaxValue);
         distant.Add(0, 0, 1, 0.5);
         distant.Add(2, 0, 1, 0.25);
         var sums = new RowSums(0, 3, 1);
@@ -171,6 +171,47 @@ public sealed class BlockRendererTests
         Assert.Equal((0.5, 0.0, 0.0), (sums.Value(0, 0), sums.Value(1, 0), sums.Value(2, 0)));
         distant.MoveTo(sums, 0, 3);
         Assert.Equal((0.5, 0.0, 0.25), (sums.Value(0, 0), sums.Value(1, 0), sums.Value(2, 0)));
+    }
+
+    [Theory]
+    [InlineData(1000, false)]
+    [InlineData(100_000, true)]
+    public async Task DistantContributionsKeepToTheirMemory(int most, bool fits)
+    {
+        // A thousand contributions to one row take 48 kB.
+        int delivered = 0;
+        var renderer = new BlockRenderer(
+            () => new Scripted((_, _, _, _) => Task.CompletedTask), 2, 4,
+            distant: (distant, _) =>
+            {
+                for (int i = 0; i < 1000; i++)
+                {
+                    distant.Add(3, 0, 1, 0.001);
+                    distant.Add(-1, 0, 1, 1);
+                }
+
+                return Task.FromResult(1000L);
+            },
+            mostDistantBytes: most);
+        Task<long> image = renderer.RenderAsync(
+            8, 1,
+            (_, _, rows, _) =>
+            {
+                delivered += rows;
+                return default;
+            },
+            Token);
+        if (fits)
+        {
+            await image;
+        }
+        else
+        {
+            var refusal = await Assert.ThrowsAsync<Xpleria.Xraypro.Core.RequestTooLargeException>(() => image);
+            Assert.Contains($"MaxMemoryBytes leaves {most}", refusal.Message, StringComparison.Ordinal);
+        }
+
+        Assert.Equal(fits ? 8 : 0, delivered);
     }
 
     [Fact]

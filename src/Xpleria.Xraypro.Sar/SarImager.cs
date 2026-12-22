@@ -25,6 +25,15 @@ public sealed record SarOptions
     /// <summary>Cores for one image; null means all but one.</summary>
     public int? MaxDegreeOfParallelism { get; init; }
 
+    /// <summary>Largest image accepted, in pixels (start value).</summary>
+    public long MaxPixels { get; init; } = 110_000_000;
+
+    /// <summary>
+    /// Memory for one image with its scene (start value). It is checked before the scene is loaded and again when its
+    /// size is known. If it is short, fewer cores are used before the image is refused.
+    /// </summary>
+    public long MaxMemoryBytes { get; init; } = 2_000_000_000;
+
     /// <summary>Gives the time of a request that names none.</summary>
     public TimeProvider Clock { get; init; } = TimeProvider.System;
 }
@@ -44,6 +53,8 @@ public sealed class SarImager
     private readonly TimeProvider _clock;
     private readonly IRayTracer _tracer;
     private readonly int _threads;
+    private readonly long _mostPixels;
+    private readonly long _mostBytes;
 
     /// <summary>Creates the service.</summary>
     /// <param name="scenes">Gives terrain and scenes.</param>
@@ -64,6 +75,18 @@ public sealed class SarImager
         if (_threads < 1)
         {
             throw new InvalidRequestException(nameof(SarOptions.MaxDegreeOfParallelism), "at least 1 is expected.");
+        }
+
+        options ??= new SarOptions();
+        (_mostPixels, _mostBytes) = (options.MaxPixels, options.MaxMemoryBytes);
+        if (_mostPixels < 1)
+        {
+            throw new InvalidRequestException(nameof(SarOptions.MaxPixels), "at least 1 is expected.");
+        }
+
+        if (_mostBytes < 1)
+        {
+            throw new InvalidRequestException(nameof(SarOptions.MaxMemoryBytes), "at least 1 is expected.");
         }
     }
 
@@ -106,7 +129,7 @@ public sealed class SarImager
 
     /// <summary>Makes an image in memory.</summary>
     /// <exception cref="InvalidRequestException">The request cannot be met.</exception>
-    /// <exception cref="RequestTooLargeException">The image has too many pixels.</exception>
+    /// <exception cref="RequestTooLargeException">The image is above a limit of the settings.</exception>
     /// <exception cref="DataUnavailableException">Data is missing.</exception>
     public async Task<SarImage> RenderAsync(SarRequest request, CancellationToken ct = default)
     {
@@ -117,7 +140,7 @@ public sealed class SarImager
 
     /// <summary>Makes an image and hands it over row by row, so it is never in memory as a whole.</summary>
     /// <exception cref="InvalidRequestException">The request cannot be met.</exception>
-    /// <exception cref="RequestTooLargeException">The image has too many pixels.</exception>
+    /// <exception cref="RequestTooLargeException">The image is above a limit of the settings.</exception>
     /// <exception cref="DataUnavailableException">Data is missing.</exception>
     public async Task<ProductInfo> RenderAsync(SarRequest request, ISarImageSink sink, CancellationToken ct = default)
     {
@@ -125,25 +148,23 @@ public sealed class SarImager
         ArgumentNullException.ThrowIfNull(sink);
         SarArea area = request.Area ?? throw new InvalidRequestException(nameof(request.Area), "a value is expected.");
         ImagePlacement placement = ImagePlacement.Create(area, request.PixelSpacingMetres, request.Projection);
-        if (placement.IsTurned || sink is ImageCollector)
-        {
-            placement.CheckFitsInArray();
-        }
-
+        var limits = new SizeLimits(placement, sink is ImageCollector, Batch, _mostPixels, _mostBytes);
+        limits.Check(0);
         Scene scene = await SceneLoader.LoadAsync(_scenes, placement, area, 0, placement.BorderMetres, ct).ConfigureAwait(false);
 
         // The rest is calculation, so it leaves the caller's thread.
-        return await Task.Run(() => TraceAsync(request, placement, scene, sink, ct), ct).ConfigureAwait(false);
+        return await Task.Run(() => TraceAsync(request, placement, limits, scene, sink, ct), ct).ConfigureAwait(false);
     }
 
 #pragma warning restore RS0026
 
     private async Task<ProductInfo> TraceAsync(
-        SarRequest request, ImagePlacement placement, Scene scene, ISarImageSink sink, CancellationToken ct)
+        SarRequest request, ImagePlacement placement, SizeLimits limits, Scene scene, ISarImageSink sink, CancellationToken ct)
     {
         SarArea area = request.Area;
         SarGeometry geometry = area.Series.Geometry;
         SceneMesh mesh = SceneMesh.Create(scene, request.PixelSpacingMetres, ct);
+        limits.Check(mesh.SizeBytes);
         ImageFrame frame = placement.ToFrame(mesh.LowestMetres, mesh.HighestMetres);
 
         var notices = new List<Notice>(scene.Report.Notices);
@@ -192,7 +213,11 @@ public sealed class SarImager
             IRayScene prepared = await _tracer.PrepareAsync(mesh.Geometry, stop).ConfigureAwait(false);
             try
             {
-                var renderer = new BlockRenderer(() => new LineTracer(mesh, prepared, frame, Batch), _threads);
+                long size = mesh.SizeBytes + prepared.SizeBytes;
+                limits.Check(size);
+                (int threads, long left) = limits.Share(size, _threads);
+                var renderer = new BlockRenderer(
+                    () => new LineTracer(mesh, prepared, frame, Batch), threads, mostDistantBytes: left);
                 await renderer.RenderAsync(frame.Rows, frame.Columns, deliver, stop).ConfigureAwait(false);
             }
             catch (Exception)

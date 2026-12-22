@@ -213,7 +213,7 @@ public sealed class SarImagerTests
         SarArea area = RequestConvention.Default.ToSarArea(
             new SarInputs { CentrePoint = Target, SwathWidthMetres = 1000, OrientationDegrees = orientation }, Radar(10000, 3000), 0).Value;
         var country = new Country();
-        var imager = new SarImager(country);
+        var imager = new SarImager(country, options: Unlimited);
         var request = new SarRequest { Area = area, PixelSpacingMetres = 0.02 };
         var refusal = await Assert.ThrowsAsync<RequestTooLargeException>(() => imager.RenderAsync(request, Token));
         Assert.InRange(refusal.FittingPixelSpacingMetres!.Value, 0.0215, 0.022);
@@ -232,12 +232,13 @@ public sealed class SarImagerTests
             new SarInputs { CentrePoint = Target, SwathWidthMetres = 1000 }, Radar(3000, 3000), 0).Value;
         var refused = new SarRequest { Area = area, PixelSpacingMetres = 0.02 };
         var refusal = await Assert.ThrowsAsync<RequestTooLargeException>(
-            () => new SarImager(new Country()).RenderAsync(refused, Token));
+            () => new SarImager(new Country(), options: Unlimited).RenderAsync(refused, Token));
         double spacing = refusal.FittingPixelSpacingMetres!.Value;
 
         // The whole picture is accepted. It would have two thousand million pixels, so a small part of it is made, on
         // terrain that is ten times as wide as the whole.
-        ImagePlacement.Create(area, spacing, RangeProjection.Ground).CheckFitsInArray();
+        ImagePlacement whole = ImagePlacement.Create(area, spacing, RangeProjection.Ground);
+        new SizeLimits(whole, true, 32768, long.MaxValue, long.MaxValue).Check(0);
         var parts = new SceneParts
         {
             Frame = Frame, Credits = CreditSet.None,
@@ -273,6 +274,153 @@ public sealed class SarImagerTests
         var country = new Country();
         await new SarImager(country).RenderAsync(new SarRequest { Area = area, PixelSpacingMetres = 0.5 }, Token);
         Assert.Equal(2, country.Asked.Count);
+    }
+
+    private static SarOptions Unlimited => new() { MaxPixels = long.MaxValue, MaxMemoryBytes = long.MaxValue };
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(30.0)]
+    public async Task AnImageAboveMaxPixelsIsRefusedWithAPixelSizeThatFits(double? orientation)
+    {
+        SarArea area = RequestConvention.Default.ToSarArea(
+            new SarInputs { CentrePoint = Target, SwathWidthMetres = 60, OrientationDegrees = orientation }, Radar(3000, 3000), 0).Value;
+        var request = new SarRequest { Area = area, PixelSpacingMetres = 0.5 };
+        ImageGrid grid = ImagePlacement.Create(area, 0.5, RangeProjection.Ground).Grid;
+        long pixels = (long)grid.Rows * grid.Columns;
+        await new SarImager(new Country(), options: new SarOptions { MaxPixels = pixels }).RenderAsync(request, Token);
+
+        var country = new Country();
+        var imager = new SarImager(country, options: new SarOptions { MaxPixels = pixels - 1 });
+        var refusal = await Assert.ThrowsAsync<RequestTooLargeException>(() => imager.RenderAsync(request, new Listener(), Token));
+        Assert.Contains($"{pixels} pixels; MaxPixels allows {pixels - 1};", refusal.Message, StringComparison.Ordinal);
+        Assert.Empty(country.Asked);
+        double fitting = refusal.FittingPixelSpacingMetres!.Value;
+        Assert.InRange(fitting, 0.5, 0.53);
+        SarImage image = await imager.RenderAsync(request with { PixelSpacingMetres = fitting }, Token);
+        Assert.InRange((long)image.Grid.Rows * image.Grid.Columns, 1, pixels - 1);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(30.0)]
+    public async Task AnImageAboveMaxMemoryBytesIsRefusedWithAPixelSizeThatFits(double? orientation)
+    {
+        // 3,000 x 3,000 pixels take 45 MB, turned twice as much.
+        const long Most = 30_000_000;
+        SarArea area = RequestConvention.Default.ToSarArea(
+            new SarInputs { CentrePoint = Target, SwathWidthMetres = 60, OrientationDegrees = orientation }, Radar(3000, 3000), 0).Value;
+        var request = new SarRequest { Area = area, PixelSpacingMetres = 0.02 };
+        var country = new Country();
+        var imager = new SarImager(country, options: new SarOptions { MaxMemoryBytes = Most });
+        var refusal = await Assert.ThrowsAsync<RequestTooLargeException>(() => imager.RenderAsync(request, Token));
+        Assert.Contains($"MaxMemoryBytes allows {Most};", refusal.Message, StringComparison.Ordinal);
+        Assert.Empty(country.Asked);
+
+        // Once the scene is known, it may need a coarser pixel, but not a third one.
+        double fitting = refusal.FittingPixelSpacingMetres!.Value;
+        try
+        {
+            await imager.RenderAsync(request with { PixelSpacingMetres = fitting }, Token);
+        }
+        catch (RequestTooLargeException again)
+        {
+            Assert.NotEmpty(country.Asked);
+            Assert.InRange(again.FittingPixelSpacingMetres!.Value, fitting, 0.5);
+            await imager.RenderAsync(request with { PixelSpacingMetres = again.FittingPixelSpacingMetres.Value }, Token);
+        }
+
+        // The rays of one block alone need 18 MB.
+        var small = new SarImager(country, options: new SarOptions { MaxMemoryBytes = 1_000_000 });
+        Assert.Null((await Assert.ThrowsAsync<RequestTooLargeException>(
+            () => small.RenderAsync(request, Token))).FittingPixelSpacingMetres);
+    }
+
+    [Theory]
+    [InlineData(30, "mesh")]
+    [InlineData(40, "tree")]
+    [InlineData(50, null)]
+    public async Task TheSceneCountsWithItsRealSize(int megabytes, string? refusedAfter)
+    {
+        // Heights of 16 MB, their pyramid of 11 MB and 18 MB for the rays of one block. The image itself is small.
+        const int Side = 2001;
+        Scene scene = Scene.Create(new SceneParts
+        {
+            Frame = Frame, Credits = CreditSet.None,
+            Terrain = GroundGrid.Create(
+                new TerrainLayout(-1000, -1000, 1, Side, Side), new float[Side * Side], new VerticalDatum("test")),
+        });
+        var tracer = new CountsScenes();
+        var sink = new Listener();
+        var imager = new SarImager(
+            new FixedSceneSource(scene), options: new SarOptions { MaxMemoryBytes = megabytes * 1_000_000L }, tracer: tracer);
+        Task<ProductInfo> image = imager.RenderAsync(Request(), sink, Token);
+        if (refusedAfter is null)
+        {
+            await image;
+            Assert.Contains("complete", sink.Calls);
+        }
+        else
+        {
+            await Assert.ThrowsAsync<RequestTooLargeException>(() => image);
+            Assert.Empty(sink.Calls);
+        }
+
+        Assert.Equal(refusedAfter == "mesh" ? 0 : 1, tracer.Prepared);
+        Assert.Equal(tracer.Prepared, tracer.Released);
+    }
+
+    /// <summary>Traces like the processor and counts the scenes it prepares and releases.</summary>
+    private sealed class CountsScenes : IRayTracer
+    {
+        public int Prepared { get; private set; }
+
+        public int Released { get; private set; }
+
+        public string Name => "test";
+
+        public async ValueTask<IRayScene> PrepareAsync(RayGeometry geometry, CancellationToken ct)
+        {
+            Prepared++;
+            return new Counted(this, await new ProcessorRayTracer().PrepareAsync(geometry, ct));
+        }
+
+        private sealed class Counted(CountsScenes owner, IRayScene inner) : IRayScene
+        {
+            public int PreferredBatchSize => inner.PreferredBatchSize;
+
+            public long SizeBytes => inner.SizeBytes;
+
+            public ValueTask TraceAsync(ReadOnlyMemory<Ray> rays, Memory<RayHit> hits, RayQuery query, CancellationToken ct) =>
+                inner.TraceAsync(rays, hits, query, ct);
+
+            public ValueTask DisposeAsync()
+            {
+                owner.Released++;
+                return inner.DisposeAsync();
+            }
+        }
+    }
+
+    [Fact]
+    public void ManyCoresGetFewerBlocksInsteadOfARefusal()
+    {
+        ImagePlacement placement = ImagePlacement.Create(Request().Area, 0.5, RangeProjection.Ground);
+        var limits = new SizeLimits(placement, true, 32768, 110_000_000, 2_000_000_000);
+        limits.Check(0);
+        Assert.Equal(8, limits.Share(0, 8).Threads);
+        (int threads, long left) = limits.Share(0, 1000);
+        Assert.InRange(threads, 50, 200);
+        Assert.InRange(left, 0, 20_000_000);
+        Assert.InRange(limits.Share(1_000_000_000, 1000).Threads, threads / 3, (threads / 2) + 1);
+        Assert.Equal(1, limits.Share(1_970_000_000, 1000).Threads);
+    }
+
+    [Fact]
+    public void LimitsBelowOneAreRefused()
+    {
+        Assert.Throws<InvalidRequestException>(() => new SarImager(new Country(), options: new SarOptions { MaxPixels = 0 }));
+        Assert.Throws<InvalidRequestException>(() => new SarImager(new Country(), options: new SarOptions { MaxMemoryBytes = 0 }));
     }
 
     /// <summary>Notes the calls, and may fail or do something in the first one.</summary>
@@ -320,6 +468,8 @@ public sealed class SarImagerTests
         private sealed class Prepared(FailsAtTheEnd owner, IRayScene inner) : IRayScene
         {
             public int PreferredBatchSize => inner.PreferredBatchSize;
+
+            public long SizeBytes => inner.SizeBytes;
 
             public ValueTask TraceAsync(ReadOnlyMemory<Ray> rays, Memory<RayHit> hits, RayQuery query, CancellationToken ct) =>
                 inner.TraceAsync(rays, hits, query, ct);

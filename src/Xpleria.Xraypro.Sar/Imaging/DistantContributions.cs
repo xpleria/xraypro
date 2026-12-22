@@ -1,3 +1,6 @@
+using System.Globalization;
+using Xpleria.Xraypro.Core;
+
 namespace Xpleria.Xraypro.Sar.Imaging;
 
 /// <summary>
@@ -6,17 +9,31 @@ namespace Xpleria.Xraypro.Sar.Imaging;
 /// </summary>
 internal sealed class DistantContributions
 {
+    // Three numbers of 64 bits, and as much again that a growing list keeps free.
+    private const int EntryBytes = 48;
+
+    // The list of a row, its first four places and its entry in the dictionary.
+    private const int RowBytes = 200;
+
     private readonly int _rows;
+    private readonly long _mostBytes;
+    private long _bytes;
     private readonly Dictionary<int, List<(double From, double To, double Energy)>> _byRow = [];
     private readonly Lock _lock = new();
 
     /// <param name="rows">Rows of the image.</param>
-    public DistantContributions(int rows) => _rows = rows;
+    /// <param name="mostBytes">Memory they may take.</param>
+    public DistantContributions(int rows, long mostBytes)
+    {
+        _rows = rows;
+        _mostBytes = mostBytes;
+    }
 
     /// <summary>
     /// Keeps energy for a row, spread evenly between two column coordinates like <see cref="RowSums.Add"/>. What lies
     /// outside the image is left out.
     /// </summary>
+    /// <exception cref="RequestTooLargeException">There is no memory left for it.</exception>
     public void Add(int row, double from, double to, double energy)
     {
         if (row < 0 || row >= _rows)
@@ -26,7 +43,16 @@ internal sealed class DistantContributions
 
         lock (_lock)
         {
-            if (!_byRow.TryGetValue(row, out List<(double From, double To, double Energy)>? kept))
+            bool known = _byRow.TryGetValue(row, out List<(double From, double To, double Energy)>? kept);
+            _bytes += EntryBytes + (known ? 0 : RowBytes);
+            if (_bytes > _mostBytes)
+            {
+                throw new RequestTooLargeException(string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"The reflections that land far away need {_bytes} bytes or more; MaxMemoryBytes leaves {_mostBytes} for them."));
+            }
+
+            if (kept is null)
             {
                 _byRow.Add(row, kept = []);
             }

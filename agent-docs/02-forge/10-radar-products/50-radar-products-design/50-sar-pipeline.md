@@ -147,6 +147,7 @@ public interface IRayTracer {
 
 public interface IRayScene : IAsyncDisposable {
     int PreferredBatchSize { get; }
+    long SizeBytes { get; }                          // main memory it keeps, without the geometry
     ValueTask TraceAsync(ReadOnlyMemory<Ray> rays, Memory<RayHit> hits,
                          RayQuery query, CancellationToken ct);
 }
@@ -300,7 +301,11 @@ Sloping ground adds rays by halving. The factor below is the mean over slopes wi
 
 - `Estimate` gives the **expected** number of rays without reading data, for flat ground. After the scene is loaded, the estimate is repeated with its real slopes, before the first ray. If it is above the limit, the request is refused then.
 - **The greatest possible cost** is far higher: 64 parts per first pair, each with a reflection and a return path. A limit on it would refuse nearly every request. So the number is not predicted but **counted**: when an image has used `MaxRays` (default: 4 times the repeated estimate), it stops with `RequestTooLargeException`, naming the finished share.
-- Memory has no such spread. Blocks, batches and waiting lists have a fixed greatest size, and scene and tree are measured before tracing starts, so `MaxMemoryBytes` is checked against real sizes.
+- Memory has no such spread. Blocks, batches and waiting lists have a fixed greatest size, and scene and tree are measured before tracing starts, so `MaxMemoryBytes` is checked against real sizes. What is counted:
+  - Everything that is kept while the rays are traced. What building the mesh and the tree needs for a moment is not part of it; slice L1 compares the count with the real use.
+  - **Too many cores are no reason to refuse.** Every block in progress takes about 18 MB for its rays, so fewer blocks run at once if the memory is short. The image stays the same.
+  - A refusal names a pixel size that keeps to both limits, as far as the scene is known then.
+  - Contributions that land far away are kept in a list. It may use what the rest leaves; beyond that the image is refused.
 
 ### Memory
 

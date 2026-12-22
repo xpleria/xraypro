@@ -30,6 +30,7 @@ internal sealed class BlockRenderer
     private readonly int _blockRows;
     private readonly int _reach;
     private readonly Func<DistantContributions, CancellationToken, Task<long>>? _distant;
+    private readonly long _mostDistantBytes;
 
     /// <param name="tracer">Makes a tracer; called at most once for each thread.</param>
     /// <param name="threads">Blocks traced at the same time.</param>
@@ -38,9 +39,10 @@ internal sealed class BlockRenderer
     /// <param name="distant">
     /// Traces what may land farther away, before the first block, and returns the number of its rays.
     /// </param>
+    /// <param name="mostDistantBytes">Memory that those contributions may take.</param>
     public BlockRenderer(
         Func<IBlockTracer> tracer, int threads, int blockRows = UsualRows, int reach = 0,
-        Func<DistantContributions, CancellationToken, Task<long>>? distant = null)
+        Func<DistantContributions, CancellationToken, Task<long>>? distant = null, long mostDistantBytes = long.MaxValue)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(threads, 1);
         ArgumentOutOfRangeException.ThrowIfLessThan(blockRows, 1);
@@ -51,6 +53,7 @@ internal sealed class BlockRenderer
         _blockRows = blockRows;
         _reach = reach;
         _distant = distant;
+        _mostDistantBytes = mostDistantBytes;
     }
 
     /// <summary>Takes finished rows. The sums are used again once the task has completed.</summary>
@@ -76,7 +79,7 @@ internal sealed class BlockRenderer
         var waiting = new ConcurrentQueue<(int Block, TaskCompletionSource<RowSums> Result)>();
         var results = new Queue<Task<RowSums>>();
         var work = new List<Task>();
-        var distant = new DistantContributions(rows);
+        var distant = new DistantContributions(rows, _mostDistantBytes);
         long distantRays = 0;
         ExceptionDispatchInfo? failure = null;
         try

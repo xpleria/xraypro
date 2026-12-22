@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Xpleria.Xraypro.Core;
 using Xpleria.Xraypro.Sar.Tracing;
@@ -80,6 +81,11 @@ internal sealed class LineTracer : IBlockTracer
         _lowerSlots = new int[lower];
         _waiting = [.. Enumerable.Range(0, MostHalvings).Select(_ => new List<Pair>())];
     }
+
+    /// <summary>Memory that a tracer takes at most: its arrays, and lists that each grow to a batch.</summary>
+    public static long GreatestBytes(int batch) => (long)batch * (
+        (2 * (Unsafe.SizeOf<Ray>() + Unsafe.SizeOf<RayHit>())) + sizeof(double) + sizeof(bool) + (2 * sizeof(int))
+        + (MostHalvings * Unsafe.SizeOf<Pair>()));
 
     /// <summary>Rays traced so far. A ray counts once for each layer it is traced in.</summary>
     public long Rays { get; private set; }
