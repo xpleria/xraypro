@@ -68,3 +68,36 @@ The publisher's [v1.14.0 licence](https://github.com/DEShawResearch/random123/bl
 ## Verification and handoff
 
 Compared exact decimal/hex tokens against the cited source text, preserving signs, trailing zeroes and word order. Checked six ECEF rows, one ENU worked example, one EPSG:25832 pair, three geodesic rows and three Philox rows. These are published answers, not results from an Xraypro implementation. The S3 implementer still needs to run direct and inverse tests against them and keep the cited accuracy or tolerance distinct from display precision.
+
+## Local input data for S6 and S7
+
+Target box: 47.645–47.665° N, 9.460–9.500° E. Sources and downloaded bytes checked 2026-12-22. The eight public downloads total **226,647,550 bytes**; none required a login or fee. Only the inventory is versioned. Checksums below are SHA-256 of the downloaded objects, not of extracted members. Reuse notices are in [note 41](41-radar-products-data-sources.md).
+
+### LGL Baden-Württemberg: ATKIS DGM1
+
+Six public [Open GeoData DGM1](https://opengeodata.lgl-bw.de/#/(sidenav:product/dgm1)) packages intersect the box. HTTP last-modified date is 2026-07-18 for all six; that is the package date, not the survey date. The child CSVs label the source currency as 2020-01-30 and, for the `_2023` subtiles, the update as 2023-02-20. The CSVs embedded alongside the XYZs declare horizontal `ETRS89_UTM32`, vertical `DE_DHHN2016_NH` (normal heights), and height anomaly model `DE_AdV_GCG2016_QGH`. The [linked LGL ATKIS DGM1 ALS_2 metadata record](https://metadaten.geoportal-bw.de/geonetwork/srv/api/records/8ca22d63-e92d-4ca1-879e-68f62978b21a/formatters/xsl-view?output=pdf&language=ger&approved=true), dated 2024-09-27, identifies EPSG:25832 and EPSG:7837. Use the open delivery licence bundled in these ZIPs; the older catalogue record describes other delivery terms.
+
+| LGL archive | Bytes | SHA-256 | XYZ members present |
+| --- | ---: | --- | ---: |
+| [533 / 5276](https://opengeodata.lgl-bw.de/data/dgm/dgm1_32_533_5276_2_bw.zip) | 2,853,468 | `4c6c6fec32c0f49afa60e74fc7c6f64b79f21251538cd29b6c569d5c0a89a5be` | 1 |
+| [533 / 5278](https://opengeodata.lgl-bw.de/data/dgm/dgm1_32_533_5278_2_bw.zip) | 12,769,440 | `93780fdc3a90d6e514bff4c481ce2aeea68f08c1e99a8801d5c71c6d9c5e054a` | 4 |
+| [535 / 5276](https://opengeodata.lgl-bw.de/data/dgm/dgm1_32_535_5276_2_bw.zip) | 5,185,098 | `cf905d6d400ef8a59fabad55bf77ede737490c15448188f749b9a9c5b2ee1235` | 2 |
+| [535 / 5278](https://opengeodata.lgl-bw.de/data/dgm/dgm1_32_535_5278_2_bw.zip) | 12,189,134 | `eefbd4aed6762886cf46619d1dc84c25e71d1b6f8a67712173a12c737e5a73d9` | 4 |
+| [537 / 5276](https://opengeodata.lgl-bw.de/data/dgm/dgm1_32_537_5276_2_bw.zip) | 11,544,345 | `d1ad23cae1fa16cccaa95bacc051d27ba884d9bd715293acc2d566dd105b0f25` | 4 |
+| [537 / 5278](https://opengeodata.lgl-bw.de/data/dgm/dgm1_32_537_5278_2_bw.zip) | 12,277,496 | `9bec1542bbdbff2599bbdf552b6291c7ed92ef2babc293fc8766837e4efc3132` | 4 |
+
+**Coverage is not the package grid.** Each present XYZ has 1,000,000 rows on the 1 m grid; no numeric NoData convention was declared in the inspected XYZ/CSV, and no sentinel was observed in the delivered elevations. Some CSVs have no corresponding XYZ. Three such missing subtiles intersect the box: `(534,5276)`, `(535,5276)`, `(536,5276)` in kilometres, indexed by lower-left UTM corner. The uncovered area is the part of the box south of N 5,277,000 m and west of E 537,000 m (about 1.7% of the box, estimated by intersecting the projected corner polygon with the missing subtile rectangles). All other intersecting subtiles are present. Treat an absent subtile as missing, not as zero elevation. The approved lakefront block is outside this gap.
+
+### Copernicus GLO-30 Public
+
+- Object: [N47 E009 Cloud Optimized GeoTIFF](https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N47_00_E009_00_DEM/Copernicus_DSM_COG_10_N47_00_E009_00_DEM.tif), **39,943,901 bytes**, `ca0b7567f5e12b8c814500bcf434855fb2a1084248bb80d3c80a91169887817c`.
+- Release: the [Registry of Open Data on AWS](https://registry.opendata.aws/copernicus-dem/) identifies the bucket as the Copernicus DEM 2021 release. Object last modified 2022-05-09 14:26:37 UTC; the tile itself provides no release tag. The [bucket readme](https://copernicus-dem-30m.s3.amazonaws.com/readme.html) identifies the source as GLO-30 DGED.
+- File tags: WGS 84 (EPSG:4326), geographic degrees, `PixelIsPoint`, 3,600 × 3,600 float32, one arcsecond per axis; first sample at 9° E, 48° N. This covers the full box. No embedded vertical CRS or GDAL NoData tag; the samples in and immediately around the box are finite. The publisher's [Product Handbook v6.1, §1.2](https://dataspace.copernicus.eu/sites/default/files/media/files/2026-10/geo1988-copernicusdem-spe-002_producthandbook_i6.1.pdf) specifies EGM2008 (EPSG:3855), metres, for the source product. That vertical reference is documentary, not read from the TIFF.
+
+### OpenStreetMap regional extract
+
+- Object: [Geofabrik Regierungsbezirk Tübingen, dated PBF](https://download.geofabrik.de/europe/germany/baden-wuerttemberg/tuebingen-regbez/tuebingen-regbez-261221.osm.pbf), **129,884,668 bytes**, `cf549f7cf09a276a70f2041bd8b0d939f1928b6be5efb5a3c3dadd934016c3d1`. Local MD5 matched the [publisher's checksum](https://download.geofabrik.de/europe/germany/baden-wuerttemberg/tuebingen-regbez/tuebingen-regbez-261221.osm.pbf.md5) `411fdb38034fdc31998f83bcc77c7373`.
+- This is the smallest containing extract offered in the [Geofabrik region hierarchy](https://download.geofabrik.de/europe/germany/baden-wuerttemberg/tuebingen-regbez.html); no smaller Geofabrik subregion listed. The [publisher's clip polygon](https://download.geofabrik.de/europe/germany/baden-wuerttemberg/tuebingen-regbez/tuebingen-regbez.geojson) contains the entire box. That confirms extract extent, not completeness of mapped objects.
+- Decoded PBF header: schema `OsmSchema-V0.6`, replication sequence `4994`, replication timestamp `2026-12-21T21:22:51Z`. Bounds in geographic degrees are 8.645593–10.621° E and 47.38343–48.6348° N. The header does not encode a CRS identifier or height datum. Latitude/longitude are OSM geographic coordinates, not raster cells; raster NoData is inapplicable. An absent height tag is not zero.
+
+**Handoff:** S6/S7 can use these inputs locally. Keep DGM1 normal heights and GLO-30 EGM2008 heights distinct; use the full-box GLO-30 fixture for its separate source test. No fallback or fill for the DGM1 gap is selected by this inventory.

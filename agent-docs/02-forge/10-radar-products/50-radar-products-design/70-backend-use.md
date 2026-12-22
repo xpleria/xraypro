@@ -16,7 +16,7 @@ All services are ordinary classes with constructors, safe for use from several t
 
 ```csharp
 services.AddSingleton<IMapSource>(new OsmFileSource("data/area.osm.pbf"));
-services.AddSingleton<IElevationSource>(new GeoTiffElevationSource("data/ground", descriptor));
+services.AddSingleton<IElevationSource>(new ElevationTileSource("data/ground", descriptor));
 services.AddSingleton<RadarWorld>(sp => new RadarWorld(worldOptions, sp.GetRequiredService<IMapSource>()));
 services.AddSingleton<ITargetSource>(sp => sp.GetRequiredService<RadarWorld>());
 services.AddSingleton<IPlatformSource>(sp => sp.GetRequiredService<RadarWorld>());

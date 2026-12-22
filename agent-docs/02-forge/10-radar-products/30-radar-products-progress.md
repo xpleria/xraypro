@@ -18,6 +18,7 @@ This file is the single source of status for the topic.
 - [Note 43](43-radar-products-radar-formats.md), radar data and exchange formats. The Orchestrator compared the main encoding values and the reuse notice with the five EUROCONTROL documents: they match. The NOAA document, the performance figures and the other sources were not checked a second time.
 - [Note 44](44-radar-products-graphics-card.md), graphics-card technologies. The Orchestrator checked the versions, dates and target frameworks of the four main packages, the licences of Silk.NET, ILGPU and the Vulkan loader, and the OptiX notification duty with the publishers: they match. Nothing was run on a graphics card, and the other sources were not checked a second time. The choice of technology is proposed, not decided.
 - [Note 45](45-radar-products-test-references.md), published reference values for tests. The Orchestrator recalculated all fourteen from standard formulas: they agree within their printed digits, the geodesic lines within 0.02 mm, and the three Philox vectors exactly. No second published pair for EPSG:25832 was found, and none near the test place.
+- [Note 45](45-radar-products-test-references.md#local-input-data-for-s6-and-s7) records the verified DGM1 package dates and contents: six archives, 19 XYZ subtiles, 2020 source currency and 2023 updates. Three missing XYZ subtiles leave roughly 1.7% of the test box uncovered; the approved lakefront block is outside the gap. The GLO-30 tile and regional OSM extract cover the full box. The Orchestrator recalculated all eight checksums and read the three DGM1 subtiles at the test block: the block lies in a complete subtile, the uncovered strip begins about 600 m south of it, and the lake carries measured heights of about 394.65 m. **The tiles are delivered as XYZ text, not as GeoTIFF;** the design of slice S6 was changed for that.
 
 ## Built but unverified
 
@@ -43,7 +44,6 @@ This file is the single source of status for the topic.
 
 - Licence class of exported MTI plots and tracks, and of raw PPI spokes, under the ODbL.
 - What ODbL sections 4.4 and 4.6 require when a public image is made from OSM buildings with estimated heights. Section 4.6(b) accepts the method of the alterations, such as an algorithm, so a published, repeatable estimate rule may be enough.
-- Date and contents of the DGM1 tile for the test place.
 
 ## Findings that shape the design
 
