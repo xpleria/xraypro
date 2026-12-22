@@ -28,7 +28,10 @@ This page is normative. It changes only by owner decision.
 
 ## SAR images
 
-- An image is made only on request, for an area given as a four-point polygon.
+- An image is made only on request. Its area is given in one of three ways: a geographic point as the image centre with a swath width, a slant range with a swath width, or a four-point polygon.
+- Each result returns the exact ground corners and the orientation of its image. The request takes an optional orientation.
+- Neighbouring images show the same buildings, estimated heights, trees and parked cars where they touch or overlap, whatever the order of the requests.
+- Imaging along a line is the application's task: it requests one image after another. The library has no such feature.
 - OpenStreetMap (OSM) data says what the area contains: buildings, trees, streets, cars and so on.
 - OSM is the authority for buildings. Buildings with their heights, streets, bridges and props such as windmills match the OSM data exactly. Where OSM has no building height, an estimate is allowed and is marked as estimated.
 - Trees and cars do not have to be exact.
