@@ -80,6 +80,18 @@ public interface IPropSource
     ValueTask<SourceResult<Prop>> GetPropsAsync(GeoBounds area, CancellationToken ct);
 }
 
+/// <summary>What bounds on the heights of an area need from props.</summary>
+/// <param name="GreatestHeightMetres">No prop of the area is higher above its base.</param>
+/// <param name="GreatestTopMetres">No prop that states its own base reaches higher above mean sea level; null where none does.</param>
+public sealed record PropExtent(double GreatestHeightMetres, double? GreatestTopMetres);
+
+/// <summary>A prop source that knows how high its props are without giving them.</summary>
+public interface IPropExtentSource : IPropSource
+{
+    /// <summary>Bounds that may be too wide, never too narrow.</summary>
+    ValueTask<PropExtent> GetExtentAsync(GeoBounds area, CancellationToken ct);
+}
+
 /// <summary>Gives the state of radar aircraft.</summary>
 public interface IPlatformSource
 {

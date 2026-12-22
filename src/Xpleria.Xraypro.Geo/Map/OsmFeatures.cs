@@ -98,9 +98,16 @@ internal static class OsmFeatures
             Tag(o, "waterway") == "dock" || Tag(o, "natural") == "wetland" && Tag(o, "wetland") == "tidalflat"
                 ? WaterKind.Standing : null;
         private static bool IsAreaFeature(OsmGeo o) => IsBuilding(o) || IsPart(o) || WaterType(o) is not null ||
-            Tag(o, "man_made") == "bridge" || Tag(o, "amenity") == "parking" ||
+            Tag(o, "man_made") == "bridge" || IsOpenCarPark(o) ||
             (Tag(o, "highway") is not null && Tag(o, "area") == "yes") ||
             Tag(o, "landuse") is not null || Tag(o, "natural") is "wood" or "grassland" or "scrub" or "sand" or "bare_rock" or "beach";
+
+        // A car park that lies open at ground level. Cars below ground, on a roof or under one are not seen there.
+        private static bool IsOpenCarPark(OsmGeo o) => Tag(o, "amenity") == "parking"
+            && Tag(o, "parking") is null or "surface" or "street_side" or "lane" or "layby"
+            && Tag(o, "location") != "underground"
+            && !(int.TryParse(Tag(o, "layer"), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out int layer)
+                && layer < 0);
 
         private static (bool, bool, WaterKind?, bool, (MapAreaKind, SurfaceClass)?) Meaning(OsmGeo o) =>
             (IsBuilding(o), IsPart(o), WaterType(o), Tag(o, "man_made") == "bridge", AreaClass(o));
@@ -130,7 +137,7 @@ internal static class OsmFeatures
                 "grass" => SurfaceClass.Vegetation, "dirt" or "earth" or "ground" or "gravel" or "sand" => SurfaceClass.Soil,
                 _ => null,
             };
-            if (Tag(item, "amenity") == "parking") return (MapAreaKind.Parking, explicitSurface ?? SurfaceClass.UnknownGround);
+            if (IsOpenCarPark(item)) return (MapAreaKind.Parking, explicitSurface ?? SurfaceClass.UnknownGround);
             if (Tag(item, "highway") is not null && Tag(item, "area") == "yes") return (MapAreaKind.Square, explicitSurface ?? SurfaceClass.UnknownGround);
             SurfaceClass? land = Tag(item, "landuse") switch
             {

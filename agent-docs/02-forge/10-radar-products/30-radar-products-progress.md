@@ -108,3 +108,13 @@ requests, and the map data are described in `docs/03-architecture.md`.
 
 Real-data figures: the measuring run `RealMapMeasurements` (only with `XRAYPRO_DATA` and `XRAYPRO_MEASURE`, run it
 alone) is ready and has not run.
+
+## S7b handoff
+
+Built (CI green), not yet measured on real data: ground extremes per 1 km block of each elevation file, map summaries written by the sort (tile format 3, so tiles are sorted again once), `IPropExtentSource`, design on page 30. The measuring test prints the time for 100 x 100 km, the share the terrain files cover, and the bounds beside those of the loaded test block.
+
+Wider than needed, on purpose: the small objects of a tile count as one box; decks are followed while their boxes meet. Not tested: a segment across the 180 degree meridian, a clearance from a mapped physical height, a damaged extremes file. Tiles with a block without strings could not be read back; fixed, and an unreadable tile is now named. A missing or damaged summary file is built from the tiles again.
+
+## W0 handoff
+
+`PropSource` in `World/Props/` with tests on synthetic maps; the map contract (`IMapSource`, `MapData`, `WaterBody`) moved to `Core`, as page 10 says. Start values are on page 40. Not measured on real data. Road widths are a copy of the surface rule of `Geo`.

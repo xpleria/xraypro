@@ -146,6 +146,10 @@ public interface ISceneSource
     /// Bounds for everything the other two methods would give for the same request, whichever elevation source answers.
     /// It should be fast and not build the scene.
     /// </summary>
+    /// <remarks>
+    /// An elevation source that cannot tell its extremes without loading (one without
+    /// <c>IElevationExtentSource</c>) is loaded in full for the bounds, and large areas are then refused.
+    /// </remarks>
     ValueTask<HeightExtent> GetHeightExtentAsync(SceneRequest request, CancellationToken ct);
 }
 

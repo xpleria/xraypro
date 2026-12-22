@@ -219,12 +219,25 @@ public sealed class GeoSceneSource : ISceneSource
     {
         ArgumentNullException.ThrowIfNull(request);
         var laps = new Laps(Trace, "extent");
-        MapData water = await WaterAsync(request.LoadedArea, ct).ConfigureAwait(false);
-        laps.Done("map water");
         GeoBounds around = Grow(request.LoadedArea, GroundReachMetres);
-        (MapData map, GeoBounds reach, _) = await ObjectsAsync(around, ct).ConfigureAwait(false);
+        ImmutableArray<WaterBody> water = [];
+        MapData? map = null;
+        AreaSummary? summary = null;
+        GeoBounds reach;
+        if (_map is ISummarisedMapSource summarised)
+        {
+            summary = await summarised.GetSummaryAsync(around, ct).ConfigureAwait(false);
+            reach = summary.BridgeLayers > 0 ? Grow(around, RoadReachMetres) : around;
+            laps.Done("map summary");
+        }
+        else
+        {
+            water = (await WaterAsync(request.LoadedArea, ct).ConfigureAwait(false)).Water;
+            laps.Done("map water");
+            (map, reach, _) = await ObjectsAsync(around, ct).ConfigureAwait(false);
+            laps.Done("map objects");
+        }
 
-        laps.Done("map objects");
         double lowest = double.PositiveInfinity, highest = double.NegativeInfinity;
         foreach (IElevationSource source in _sources)
         {
@@ -238,37 +251,52 @@ public sealed class GeoSceneSource : ISceneSource
                 continue;
             }
 
-            try
+            // The area, and the ground beyond it that a level or a deck there depends on. A block that lies
+            // wholly in the area is covered already.
+            IEnumerable<GeoBounds> beyond = (summary?.GroundBlocks ?? []).Where(block =>
+                block.SouthDegrees < reach.SouthDegrees || block.NorthDegrees > reach.NorthDegrees
+                || block.WestDegrees < reach.WestDegrees || block.EastDegrees > reach.EastDegrees);
+            bool answered = false;
+            foreach (GeoBounds part in beyond.Prepend(reach))
             {
-                if (source is IElevationExtentSource knows)
+                try
                 {
-                    if (await knows.GetExtentAsync(reach, ct).ConfigureAwait(false) is { } extent)
+                    if (source is IElevationExtentSource knows)
                     {
-                        lowest = Math.Min(lowest, extent.LowestMetres);
-                        highest = Math.Max(highest, extent.HighestMetres);
+                        if (await knows.GetExtentAsync(part, ct).ConfigureAwait(false) is { } extent)
+                        {
+                            lowest = Math.Min(lowest, extent.LowestMetres);
+                            highest = Math.Max(highest, extent.HighestMetres);
+                        }
                     }
+                    else
+                    {
+                        double spacing = Math.Max(request.SmallestDetailMetres, descriptor.NativeSpacingMetres);
+                        ElevationGrid grid = await source.GetElevationAsync(part, spacing, ct).ConfigureAwait(false);
+                        foreach (float height in grid.Heights.Span)
+                        {
+                            // Comparisons with NaN, a cell without data, are false.
+                            lowest = height < lowest ? height : lowest;
+                            highest = height > highest ? height : highest;
+                        }
+                    }
+
+                    answered = true;
                 }
-                else
+                catch (DataUnavailableException)
                 {
-                    double spacing = Math.Max(request.SmallestDetailMetres, descriptor.NativeSpacingMetres);
-                    ElevationGrid grid = await source.GetElevationAsync(reach, spacing, ct).ConfigureAwait(false);
-                    foreach (float height in grid.Heights.Span)
-                    {
-                        // Comparisons with NaN, a cell without data, are false.
-                        lowest = height < lowest ? height : lowest;
-                        highest = height > highest ? height : highest;
-                    }
+                    // This source cannot answer here; the other parts and a later source may.
                 }
             }
-            catch (DataUnavailableException)
+
+            if (!answered)
             {
-                // This source cannot answer here; a later one may.
                 continue;
             }
 
         laps.Done("elevation");
             foreach (double level in await _terrain
-                .WaterLevelsAsync(source, water.Water, request.LoadedArea, ct).ConfigureAwait(false))
+                .WaterLevelsAsync(source, water, request.LoadedArea, ct).ConfigureAwait(false))
             {
                 lowest = Math.Min(lowest, level);
                 highest = Math.Max(highest, level);
@@ -282,8 +310,16 @@ public sealed class GeoSceneSource : ISceneSource
             throw new DataUnavailableException("elevation", "no source has a height in the area.", false);
         }
 
-        double top = highest + HighestObject(map, request.Frame);
-        if (_props is not null)
+        double top = highest + (summary is null
+            ? HighestObject(map!, request.Frame)
+            : Math.Max(summary.ObjectHeightMetres, DeckRise(
+                summary.BridgeLayers, summary.PhysicalHeightMetres, summary.MappedDeckHeightMetres)));
+        if (_props is IPropExtentSource stated)
+        {
+            PropExtent props = await stated.GetExtentAsync(request.LoadedArea, ct).ConfigureAwait(false);
+            top = Math.Max(top, Math.Max(highest + props.GreatestHeightMetres, props.GreatestTopMetres ?? top));
+        }
+        else if (_props is not null)
         {
             SourceResult<Prop> props = await _props.GetPropsAsync(request.LoadedArea, ct).ConfigureAwait(false);
             foreach (Prop prop in props.Items)
@@ -325,17 +361,15 @@ public sealed class GeoSceneSource : ISceneSource
             highest = Math.Max(highest, WindSize(point).Height);
         }
 
-        // Each layer of bridges stands at most a clearance and a deck above what it crosses.
-        int layers = map.Ways.Where(w => w.Bridge).Select(w => w.Layer).Distinct().Count();
-        if (layers > 0)
-        {
-            double mapped = map.BridgeOutlines.Max(o => o.HeightMetres) ?? 0;
-            double clearance = Math.Max(6, map.Ways.Max(w => w.MaxPhysicalHeightMetres) ?? 0) + 1;
-            highest = Math.Max(highest, ((layers + 1) * clearance) + mapped);
-        }
-
-        return highest;
+        return Math.Max(highest, DeckRise(
+            map.Ways.Where(w => w.Bridge).Select(w => w.Layer).Distinct().Count(),
+            map.Ways.Max(w => w.MaxPhysicalHeightMetres) ?? 0,
+            map.BridgeOutlines.Max(o => o.HeightMetres) ?? 0));
     }
+
+    // Each layer of bridges stands at most a clearance and a deck above what it crosses.
+    private static double DeckRise(int layers, double physical, double mapped) =>
+        layers > 0 ? ((layers + 1) * (Math.Max(6, physical) + 1)) + mapped : 0;
 
     // Every body that reaches the area or 1 km around it, whole, and every body beside those.
     private async ValueTask<MapData> WaterAsync(GeoBounds area, CancellationToken ct)
@@ -563,7 +597,7 @@ public sealed class GeoSceneSource : ISceneSource
         }
     }
 
-    private static (double Width, double Height) WindSize(MapPoint point)
+    internal static (double Width, double Height) WindSize(MapPoint point)
     {
         if (point.Kind == MapPointKind.WindTurbine)
         {

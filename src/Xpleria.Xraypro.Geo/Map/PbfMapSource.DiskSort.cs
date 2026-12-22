@@ -219,11 +219,16 @@ public sealed partial class PbfMapSource
 
         PlaceRelations(relations, memberBoxes, spool, memberFile, ct);
         spool.Flush();
+        var summaries = new Summaries();
         foreach (string key in spool.Keys)
         {
             ct.ThrowIfCancellationRequested();
-            File.WriteAllBytes(Path.Combine(work, key + ".pbf"), BuildTile(Path.Combine(temporary, key)));
+            byte[] tile = BuildTile(Path.Combine(temporary, key));
+            File.WriteAllBytes(Path.Combine(work, key + ".pbf"), tile);
+            summaries.Add(key, tile, ct);
         }
+
+        File.WriteAllBytes(Path.Combine(work, SummaryFile), summaries.ToBytes());
 
         Directory.Delete(temporary, true);
         return header;
