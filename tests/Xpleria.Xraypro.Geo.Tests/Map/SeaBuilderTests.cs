@@ -8,7 +8,7 @@ namespace Xpleria.Xraypro.Geo.Tests.Map;
 public sealed class SeaBuilderTests
 {
     private static readonly GeoBounds Cell = new(0, 0, 1, 1);
-    private static readonly GeoBounds Extract = new(-1, -1, 2, 2);
+    private static readonly GeoBounds Extract = new(-0.2, -0.2, 1.2, 1.2);
 
     private static ImmutableArray<GeoPoint> Line(params (double East, double North)[] points) =>
         [.. points.Select(p => new GeoPoint(p.North, p.East))];
@@ -95,7 +95,7 @@ public sealed class SeaBuilderTests
     {
         Assert.True(Water(Sea(Line((-0.5, -0.9), (-0.5, 1.9))), 0.5, 0.5));
         Assert.False(Water(Sea(Line((-0.5, 1.9), (-0.5, -0.9))), 0.5, 0.5));
-        Assert.True(Water(Sea(Line((1.9, 1.5), (-0.9, 1.5))), 0.5, 0.5) is false);
+        Assert.False(Water(Sea(Line((1.9, 1.5), (-0.9, 1.5))), 0.5, 0.5));
         Assert.Empty(Sea().Parts);
     }
 

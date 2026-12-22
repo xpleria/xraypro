@@ -116,7 +116,7 @@ internal static class SeaBuilder
     }
 
     private static ImmutableArray<GeoPoint> Degrees(List<Point> ring) =>
-        [.. ring.Select(p => new GeoPoint(p.Y, p.X - (360 * Math.Floor((p.X + 180) / 360))))];
+        [.. ring.Select(p => new GeoPoint(p.Y, p.X))];
 
     // The lines joined end to start, in longitudes near the middle of the rectangle.
     private static (List<List<Point>> Chains, int Broken) Chains(
@@ -229,8 +229,11 @@ internal static class SeaBuilder
                 continue;
             }
 
-            Point enter = from == 0 ? a : new Point(a.X + (from * dx), a.Y + (from * dy));
-            Point leave = to == 1 ? b : new Point(a.X + (to * dx), a.Y + (to * dy));
+            // Rounding must not put a point outside.
+            Point At(double share) => new(
+                Math.Clamp(a.X + (share * dx), r.West, r.East), Math.Clamp(a.Y + (share * dy), r.South, r.North));
+            Point enter = from == 0 ? a : At(from);
+            Point leave = to == 1 ? b : At(to);
             if (piece is null || piece[^1] != enter)
             {
                 piece = [enter];
