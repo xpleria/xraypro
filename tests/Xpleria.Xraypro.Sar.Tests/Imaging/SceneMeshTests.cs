@@ -239,7 +239,8 @@ public sealed class SceneMeshTests
 
         // All corners on the outline or inside, but one side runs across a notch.
         PlanePoint[] nick = [new(0, 0), new(5, 0), new(5.05f, 0.05f), new(5.1f, 0), new(10, 0), new(10, 10), new(0, 10)];
-        Assert.Throws<InvalidRequestException>(() => Divide(nick, [new(5, 0), new(5.05f, 1), new(5.1f, 0)]));
+        PlanePoint[] acrossNick = [new(5, 0), new(5.05f, 1), new(5.1f, 0)];
+        Assert.Throws<InvalidRequestException>(() => Divide(nick, acrossNick));
 
         // A hole that only touches its outline is good.
         PlanePoint[] touching = [new(0, 4), new(0, 6), new(2, 5)];
