@@ -4,6 +4,11 @@
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
   </PropertyGroup>
 
+  <!-- BitMiracle.LibTiff.NET: BSD 3-clause style licence. -->
+  <ItemGroup>
+    <PackageVersion Include="BitMiracle.LibTiff.NET" Version="2.4.660" />
+  </ItemGroup>
+
   <!-- Build and test only, not shipped. Licences: BenchmarkDotNet and PublicApiAnalyzers MIT, xunit.v3 Apache-2.0. -->
   <ItemGroup>
     <PackageVersion Include="BenchmarkDotNet" Version="0.15.8" />
