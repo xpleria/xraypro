@@ -584,6 +584,44 @@ public sealed class TerrainBuilderTests : IDisposable
         }
     }
 
+    // Overlapping lakes, an island, a piece of sea, and a grid across the longitude 180.
+    [Theory]
+    [InlineData(10)]
+    [InlineData(179.9)]
+    public void TheWaterIndexAnswersAsTheWholeListDoes(double west)
+    {
+        const int columns = 203, rows = 117;
+        const double step = 0.001;
+        ElevationDescriptor descriptor = Descriptor("a", ElevationKind.Ground, null);
+        var plane = new SourcePlane(descriptor.Crs);
+        var grid = ElevationGrid.Take(descriptor, west, 50, step, step, columns, rows, new float[columns * rows]);
+        GeoPoint[] Box(double left, double bottom, double right, double top) =>
+        [
+            .. new[] { (left, bottom), (right, bottom), (right, top), (left, top) }.Select(p => new GeoPoint(
+                50 + (p.Item2 * step), Math.IEEERemainder(west + (p.Item1 * step), 360))),
+        ];
+        (WaterShape, double?)[] water =
+        [
+            (new WaterShape(new WaterBody(new FeatureId("a"), WaterKind.Standing, Box(10, 10, 90, 60), [Box(30, 20, 50, 40)]), plane), 1),
+            (new WaterShape(new WaterBody(new FeatureId("b"), WaterKind.Standing, Box(35, 25, 130, 80)), plane), 2),
+            (new WaterShape(new WaterBody(new FeatureId("c"), WaterKind.River, Box(100.4, 0, 100.6, 116)), plane), null),
+            (new WaterShape(new WaterBody(new FeatureId("sea"), WaterKind.Sea, Box(80, -20, 300, 200)), plane), 0),
+        ];
+        var filler = new CellFiller(grid, plane, water);
+        var lattice = Lattice.Of(grid);
+        string? First(double x, double y) => water.FirstOrDefault(w => w.Item1.Contains(x, y)).Item1?.Body.Id.Value;
+
+        for (int row = 0; row < rows; row++)
+        {
+            for (int column = 0; column < columns; column++)
+            {
+                Assert.Equal(First(lattice.X(column), lattice.Y(row)), filler.Water(column, row)?.Item1.Body.Id.Value);
+                double x = lattice.X(column) + (0.45 * step), y = lattice.Y(row) + (0.55 * step);
+                Assert.Equal(First(x, y) is not null, filler.OnWater(x, y));
+            }
+        }
+    }
+
     // The conversion is good to 0.5 mm: a corner on the last centre with data may come out beside it.
     [Fact]
     public void ACentreThePlaceMayNotReachNeitherSpoilsNorMarks()

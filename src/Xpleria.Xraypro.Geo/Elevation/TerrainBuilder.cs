@@ -268,7 +268,7 @@ public sealed class TerrainBuilder
                 // Where the corner lies is converted exactly: the areas have sharp edges.
                 GeoPoint place = request.Frame.ToGeographic(new LocalPoint(east, north, top)).Point;
                 bool requested = request.RequestedArea.Contains(place);
-                if (requested && (worst == CellState.None || (worst == CellState.Margin && !OnWater(shapes, plane, place))))
+                if (requested && (worst == CellState.None || (worst == CellState.Margin && !OnWater(filler, plane, place))))
                 {
                     loop.Stop();
                     return tally;
@@ -546,10 +546,10 @@ public sealed class TerrainBuilder
         return Convert.ToHexString(hash.GetHashAndReset());
     }
 
-    private static bool OnWater(List<(WaterShape Shape, double? Level)> water, SourcePlane plane, GeoPoint place)
+    private static bool OnWater(CellFiller filler, SourcePlane plane, GeoPoint place)
     {
         (double x, double y) = plane.ToSource(place);
-        return water.Exists(entry => entry.Shape.Contains(x, y));
+        return filler.OnWater(x, y);
     }
 
     private static bool Touches(
