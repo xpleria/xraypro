@@ -1,0 +1,644 @@
+using System.Collections.Immutable;
+using Xpleria.Xraypro.Core;
+using Xpleria.Xraypro.Geo.Elevation;
+using Xpleria.Xraypro.Geo.Map;
+using Xpleria.Xraypro.Geo.Rules;
+
+namespace Xpleria.Xraypro.Geo.Scenes;
+
+/// <summary>Scenes from a map, elevation sources and, if given, props.</summary>
+/// <remarks>Each object is built from the whole object, so that neighbouring areas agree.</remarks>
+public sealed class GeoSceneSource : ISceneSource
+{
+    // Water is looked for this far around the area and around each body that was found.
+    private const double WaterReachMetres = 1100;
+    private const double GroundReachMetres = 1100;
+    private const int BridgeRounds = 32;
+    private const double RoadReachMetres = 60;
+
+    private readonly IMapSource _map;
+    private readonly ImmutableArray<IElevationSource> _sources;
+    private readonly SurfaceModelPolicy _policy;
+    private readonly IPropSource? _props;
+    private readonly TerrainBuilder _terrain;
+
+    /// <summary>Creates a scene source; the elevation sources are tried in their order.</summary>
+    public GeoSceneSource(
+        IMapSource map, IEnumerable<IElevationSource> sources,
+        SurfaceModelPolicy defaultPolicy = SurfaceModelPolicy.EstimateGround, IPropSource? props = null)
+    {
+        ArgumentNullException.ThrowIfNull(map);
+        ArgumentNullException.ThrowIfNull(sources);
+        _map = map;
+        _sources = [.. sources];
+        _policy = defaultPolicy;
+        _props = props;
+        _terrain = new TerrainBuilder(_sources, defaultPolicy);
+    }
+
+    /// <inheritdoc/>
+    public async ValueTask<TerrainResult> GetTerrainAsync(SceneRequest request, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        MapData water = await WaterAsync(request.LoadedArea, ct).ConfigureAwait(false);
+        TerrainBuildResult built = await _terrain.BuildAsync(request, water.Water, ct).ConfigureAwait(false);
+        TerrainResult terrain = built.Terrain;
+        return terrain with
+        {
+            Credits = new CreditSet([.. terrain.Credits, .. water.Credits]),
+            Notices = [.. terrain.Notices.Concat(water.Notices).Distinct()],
+        };
+    }
+
+    /// <inheritdoc/>
+    public async ValueTask<Scene> GetSceneAsync(SceneRequest request, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        (MapData map, GeoBounds reach, bool cut) = await ObjectsAsync(request.LoadedArea, ct).ConfigureAwait(false);
+        MapData water = await WaterAsync(reach, ct).ConfigureAwait(false);
+        // A way just outside the area still covers ground inside it with its width.
+        GeoBounds roads = Grow(request.LoadedArea, RoadReachMetres);
+        MapData nearRoads = await _map.GetFeaturesAsync(roads, MapLayers.Roads, ct).ConfigureAwait(false);
+        TerrainBuildResult built = await _terrain.BuildAsync(request, water.Water, ct).ConfigureAwait(false);
+        TerrainGrid terrain = built.Terrain.Terrain;
+
+        // Objects that reach beyond the loaded area stand on the same corners, asked for a wider area.
+        TerrainGrid wide = terrain;
+        if (reach != request.LoadedArea)
+        {
+            var wider = new SceneRequest
+            {
+                Frame = request.Frame,
+                RequestedArea = request.RequestedArea,
+                LoadedArea = reach,
+                SmallestDetailMetres = request.SmallestDetailMetres,
+                Time = request.Time,
+                SurfacePolicy = request.SurfacePolicy,
+                RequiredElevationSource = built.Terrain.Origin.SourceId,
+                RequiredTerrain = request.RequiredTerrain,
+            };
+            wide = (await _terrain.BuildAsync(wider, water.Water, ct).ConfigureAwait(false)).Terrain.Terrain;
+        }
+
+        double? Ground(PlanePoint point) => Sample(wide, point);
+
+        // Verticals lean away from the frame's up axis, so a place is taken at the height of its ground.
+        PlanePoint Plane(GeoPoint point)
+        {
+            LocalPoint local = request.Frame.ToLocal(
+                new GeoPosition(point.LatitudeDegrees, point.LongitudeDegrees, 0, VerticalReference.MeanSeaLevel));
+            if (Ground(new PlanePoint((float)local.EastMetres, (float)local.NorthMetres)) is double up)
+            {
+                double height = request.Frame.ToGeographic(local with { UpMetres = up }).HeightMetres;
+                local = request.Frame.ToLocal(
+                    new GeoPosition(point.LatitudeDegrees, point.LongitudeDegrees, height, VerticalReference.MeanSeaLevel));
+            }
+
+            return new PlanePoint((float)local.EastMetres, (float)local.NorthMetres);
+        }
+
+        var counts = new NoticeCounts();
+        var parts = new SceneParts { Frame = request.Frame, Terrain = terrain };
+        string mapId = _map.Descriptor.Id;
+        bool surfaceModel = terrain is SurfaceGrid;
+        if (surfaceModel)
+        {
+            counts.Add("scene.surface-model", "buildings are part of the surface model and are not added again");
+        }
+        else
+        {
+            foreach (MapBuilding building in map.Buildings.Where(b => Touches(request.LoadedArea, b.Area.Outer))
+                .OrderBy(b => b.Id.Value, StringComparer.Ordinal))
+            {
+                ct.ThrowIfCancellationRequested();
+                AddBuilding(parts.Solids, building, Plane, Ground, mapId, counts);
+            }
+        }
+
+        if (cut)
+        {
+            counts.Add("scene.bridges-incomplete", "bridges reach further than the search follows them");
+        }
+
+        // Rivers and canals that are mapped as a line only lift a bridge too; brooks and ditches do not.
+        var bridgeData = new MapData
+        {
+            Ways = [.. map.Ways, .. water.Ways.Where(w => w.Kind == MapWayKind.Waterway && w.Class is "river" or "canal")],
+            BridgeOutlines = map.BridgeOutlines,
+            Water = water.Water,
+        };
+        TerrainLayout layout = terrain.Layout;
+        foreach (BridgeDeck deck in BridgeRule.Build(bridgeData, Plane, Ground, mapId, counts))
+        {
+            if (Overlaps(layout, deck))
+            {
+                parts.Bridges.Add(deck);
+            }
+        }
+
+        var surfaceData = new MapData
+        {
+            Areas = [.. map.Areas.Where(a => Touches(request.LoadedArea, a.Area.Outer))],
+            Ways = [.. nearRoads.Ways.Where(w => Touches(roads, w.Line))],
+            Water = [.. water.Water.Where(w => Touches(request.LoadedArea, w.Outline))],
+        };
+        foreach (SurfacePatch patch in SurfaceRule.Build(surfaceData, Plane, counts))
+        {
+            if (Footprint.CrossesItself(patch.Outline) || patch.Holes.Any(h => Footprint.CrossesItself(h)))
+            {
+                counts.Add("surface.self-crossing", "surfaces whose outline crosses itself were left out");
+                continue;
+            }
+
+            parts.Surfaces.Add(patch);
+        }
+
+        CreditSet credits = new([.. built.Terrain.Credits, .. map.Credits, .. water.Credits]);
+        var notices = new List<Notice>(built.Terrain.Notices);
+        notices.AddRange(map.Notices);
+        notices.AddRange(water.Notices);
+        if (map.Coastlines.Length > 0 || water.Coastlines.Length > 0)
+        {
+            counts.Add("water.sea-missing", "coastlines of the sea are not drawn as water yet");
+        }
+
+        AddWind(parts.Props, map.Points.Where(p => request.LoadedArea.Contains(p.Position)), Plane, Ground, request.Frame, counts);
+        ImmutableArray<SeedUse> seeds = [];
+        if (_props is not null)
+        {
+            SourceResult<Prop> props = await _props.GetPropsAsync(request.LoadedArea, ct).ConfigureAwait(false);
+            seeds = [.. _props.Seeds];
+            credits = new([.. credits, .. props.Credits]);
+            notices.AddRange(props.Notices);
+            foreach (Prop prop in props.Items)
+            {
+                Stand(parts.Props, prop, Plane, Ground, request.Frame, counts);
+            }
+        }
+
+        parts.Credits = credits;
+        notices.AddRange(counts.ToNotices());
+        parts.Report = new SceneReport
+        {
+            Terrain = built.Terrain.Origin,
+            BuildingHeights = new HeightShares(
+                parts.Solids.Count(s => s.TopUpMetres.Origin == ValueOrigin.Tagged),
+                parts.Solids.Count(s => s.TopUpMetres.Origin == ValueOrigin.Surveyed),
+                parts.Solids.Count(s => s.TopUpMetres.Origin == ValueOrigin.DerivedFromLevels),
+                parts.Solids.Count(s => s.TopUpMetres.Origin == ValueOrigin.Estimated)),
+            FilledMarginShare = built.FilledMarginShare,
+            Seeds = seeds,
+            Notices = [.. notices.Distinct()],
+        };
+        return Scene.Create(parts);
+    }
+
+    /// <inheritdoc/>
+    public async ValueTask<HeightExtent> GetHeightExtentAsync(SceneRequest request, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        MapData water = await WaterAsync(request.LoadedArea, ct).ConfigureAwait(false);
+        GeoBounds around = Grow(request.LoadedArea, GroundReachMetres);
+        (MapData map, GeoBounds reach, _) = await ObjectsAsync(around, ct).ConfigureAwait(false);
+
+        double lowest = double.PositiveInfinity, highest = double.NegativeInfinity;
+        foreach (IElevationSource source in _sources)
+        {
+            ElevationDescriptor descriptor = source.Descriptor;
+            string id = descriptor.Source.Id;
+            if ((request.RequiredElevationSource is { } required && required != id)
+                || (request.RequiredTerrain is { } fixedTo && fixedTo.SourceId != id)
+                || (descriptor.Kind == ElevationKind.Surface
+                    && (request.SurfacePolicy ?? _policy) != SurfaceModelPolicy.UseWithoutObjects))
+            {
+                continue;
+            }
+
+            try
+            {
+                if (source is IElevationExtentSource knows)
+                {
+                    if (await knows.GetExtentAsync(reach, ct).ConfigureAwait(false) is { } extent)
+                    {
+                        lowest = Math.Min(lowest, extent.LowestMetres);
+                        highest = Math.Max(highest, extent.HighestMetres);
+                    }
+                }
+                else
+                {
+                    double spacing = Math.Max(request.SmallestDetailMetres, descriptor.NativeSpacingMetres);
+                    ElevationGrid grid = await source.GetElevationAsync(reach, spacing, ct).ConfigureAwait(false);
+                    foreach (float height in grid.Heights.Span)
+                    {
+                        // Comparisons with NaN, a cell without data, are false.
+                        lowest = height < lowest ? height : lowest;
+                        highest = height > highest ? height : highest;
+                    }
+                }
+            }
+            catch (DataUnavailableException)
+            {
+                // This source cannot answer here; a later one may.
+                continue;
+            }
+
+            foreach (double level in await _terrain
+                .WaterLevelsAsync(source, water.Water, request.LoadedArea, ct).ConfigureAwait(false))
+            {
+                lowest = Math.Min(lowest, level);
+                highest = Math.Max(highest, level);
+            }
+        }
+
+        if (lowest > highest)
+        {
+            throw new DataUnavailableException("elevation", "no source has a height in the area.", false);
+        }
+
+        double top = highest + HighestObject(map, request.Frame);
+        if (_props is not null)
+        {
+            SourceResult<Prop> props = await _props.GetPropsAsync(request.LoadedArea, ct).ConfigureAwait(false);
+            foreach (Prop prop in props.Items)
+            {
+                top = Math.Max(top, (prop.BaseHeightMetres ?? highest) + prop.HeightMetres);
+            }
+        }
+
+        return new HeightExtent(lowest, highest, top);
+    }
+
+    // The greatest height above the highest ground that any object of the map can reach.
+    private static double HighestObject(MapData map, LocalFrame frame)
+    {
+        // A building is at least as high as the tallest rule of height/1 gives for any type.
+        var ignored = new NoticeCounts();
+        double highest = 0;
+        foreach (MapBuilding building in map.Buildings.SelectMany(b => b.Parts.IsEmpty ? [b] : b.Parts.AsEnumerable()))
+        {
+            ImmutableArray<PlanePoint> outline =
+            [
+                .. building.Area.Outer.Select(p =>
+                {
+                    LocalPoint local = frame.ToLocal(
+                        new GeoPosition(p.LatitudeDegrees, p.LongitudeDegrees, 0, VerticalReference.MeanSeaLevel));
+                    return new PlanePoint((float)local.EastMetres, (float)local.NorthMetres);
+                }),
+            ];
+            if (outline.Length >= 3)
+            {
+                HeightResult result = HeightRule.Apply(building, building.Type, outline, 0, "extent", ignored);
+                highest = Math.Max(highest, result.TopUpMetres.Value);
+            }
+        }
+
+        foreach (MapPoint point in map.Points)
+        {
+            highest = Math.Max(highest, WindSize(point).Height);
+        }
+
+        // Each layer of bridges stands at most a clearance and a deck above what it crosses.
+        int layers = map.Ways.Where(w => w.Bridge).Select(w => w.Layer).Distinct().Count();
+        if (layers > 0)
+        {
+            double mapped = map.BridgeOutlines.Max(o => o.HeightMetres) ?? 0;
+            double clearance = Math.Max(6, map.Ways.Max(w => w.MaxPhysicalHeightMetres) ?? 0) + 1;
+            highest = Math.Max(highest, ((layers + 1) * clearance) + mapped);
+        }
+
+        return highest;
+    }
+
+    // Every body that reaches the area or 1 km around it, whole, and every body beside those.
+    private async ValueTask<MapData> WaterAsync(GeoBounds area, CancellationToken ct)
+    {
+        GeoBounds near = Grow(area, WaterReachMetres);
+        MapData first = await _map.GetFeaturesAsync(near, MapLayers.Water, ct).ConfigureAwait(false);
+        if (first.Water.IsEmpty)
+        {
+            return first;
+        }
+
+        var corners = new List<GeoPoint>
+        {
+            new(near.SouthDegrees, near.WestDegrees),
+            new(near.NorthDegrees, near.EastDegrees),
+        };
+        corners.AddRange(first.Water.SelectMany(body => body.Outline));
+        return await _map
+            .GetFeaturesAsync(Grow(GeoBounds.From(corners), WaterReachMetres), MapLayers.Water, ct).ConfigureAwait(false);
+    }
+
+    // A bridge crosses what lies under it along its whole length, also outside the area.
+    private async ValueTask<(MapData Map, GeoBounds Reach, bool Cut)> ObjectsAsync(GeoBounds area, CancellationToken ct)
+    {
+        const MapLayers layers = MapLayers.All & ~MapLayers.Water;
+        GeoBounds asked = area;
+        for (int round = 0; ; round++)
+        {
+            MapData map = await _map.GetFeaturesAsync(asked, layers, ct).ConfigureAwait(false);
+            var corners = new List<GeoPoint>
+            {
+                new(asked.SouthDegrees, asked.WestDegrees),
+                new(asked.NorthDegrees, asked.EastDegrees),
+            };
+            corners.AddRange(Needed(map, area));
+            corners.AddRange(map.Buildings.Where(b => Touches(area, b.Area.Outer)).SelectMany(b => b.Area.Outer));
+            GeoBounds wanted = GeoBounds.From(corners);
+            bool grows = wanted.SouthDegrees < asked.SouthDegrees - 1e-9 || wanted.NorthDegrees > asked.NorthDegrees + 1e-9
+                || wanted.WestDegrees < asked.WestDegrees - 1e-9 || wanted.EastDegrees > asked.EastDegrees + 1e-9;
+            if (!grows || round >= BridgeRounds)
+            {
+                // The ground beside a deck counts too, as far as the deck is wide.
+                return (map, Needed(map, area).Any() ? Grow(asked, RoadReachMetres) : asked, grows);
+            }
+
+            asked = wanted;
+        }
+    }
+
+    // Every place that a deck at the area depends on: the bridge ways that continue it, the outline
+    // it lies in with all bridges there, and every lower bridge it crosses, and so on from each.
+    private static IEnumerable<GeoPoint> Needed(MapData map, GeoBounds area)
+    {
+        MapWay[] bridges = [.. map.Ways.Where(w => w.Bridge && !w.Tunnel)];
+        List<MapWay> found = [.. bridges.Where(w => Touches(area, w.Line))];
+        var taken = new HashSet<MapWay>(found);
+        var ends = bridges.SelectMany(w => new[] { (At: w.Line[0], Way: w), (At: w.Line[^1], Way: w) })
+            .ToLookup(e => e.At, e => e.Way);
+        var outlines = new HashSet<MapBridgeOutline>();
+
+        void Take(MapWay way)
+        {
+            if (taken.Add(way))
+            {
+                found.Add(way);
+            }
+        }
+
+        void Open(MapBridgeOutline outline)
+        {
+            if (outlines.Add(outline))
+            {
+                foreach (MapWay way in bridges.Where(w => Within(outline.Area.Outer, w.Line)))
+                {
+                    Take(way);
+                }
+            }
+        }
+
+        foreach (MapBridgeOutline outline in map.BridgeOutlines.Where(o => Touches(area, o.Area.Outer)))
+        {
+            Open(outline);
+        }
+
+        for (int i = 0; i < found.Count; i++)
+        {
+            MapWay way = found[i];
+            foreach (MapWay next in ends[way.Line[0]].Concat(ends[way.Line[^1]]).Where(w => w.Layer == way.Layer))
+            {
+                Take(next);
+            }
+
+            foreach (MapWay lower in bridges.Where(w => w.Layer < way.Layer && Cross(way.Line, w.Line)))
+            {
+                Take(lower);
+            }
+
+            foreach (MapBridgeOutline outline in map.BridgeOutlines.Where(o => Within(o.Area.Outer, way.Line)))
+            {
+                Open(outline);
+            }
+        }
+
+        return found.SelectMany(w => w.Line).Concat(outlines.SelectMany(o => o.Area.Outer));
+    }
+
+    // Whether a line has a point inside a ring or crosses its edge.
+    private static bool Within(ImmutableArray<GeoPoint> ring, ImmutableArray<GeoPoint> line)
+    {
+        bool Inside(GeoPoint p)
+        {
+            bool inside = false;
+            for (int i = 0, j = ring.Length - 1; i < ring.Length; j = i++)
+            {
+                GeoPoint a = ring[i], b = ring[j];
+                if ((a.LatitudeDegrees > p.LatitudeDegrees) != (b.LatitudeDegrees > p.LatitudeDegrees)
+                    && p.LongitudeDegrees < ((b.LongitudeDegrees - a.LongitudeDegrees)
+                        * (p.LatitudeDegrees - a.LatitudeDegrees) / (b.LatitudeDegrees - a.LatitudeDegrees))
+                        + a.LongitudeDegrees)
+                {
+                    inside = !inside;
+                }
+            }
+
+            return inside;
+        }
+
+        return line.Any(Inside) || (ring.Length > 0 && Cross(line, ring.Add(ring[0])));
+    }
+
+    private static bool Cross(ImmutableArray<GeoPoint> first, ImmutableArray<GeoPoint> second)
+    {
+        static double Side(GeoPoint a, GeoPoint b, GeoPoint c) =>
+            ((b.LongitudeDegrees - a.LongitudeDegrees) * (c.LatitudeDegrees - a.LatitudeDegrees))
+            - ((b.LatitudeDegrees - a.LatitudeDegrees) * (c.LongitudeDegrees - a.LongitudeDegrees));
+
+        static bool Apart(GeoPoint a, GeoPoint b, GeoPoint c, GeoPoint d) =>
+            Math.Max(a.LongitudeDegrees, b.LongitudeDegrees) < Math.Min(c.LongitudeDegrees, d.LongitudeDegrees)
+            || Math.Max(c.LongitudeDegrees, d.LongitudeDegrees) < Math.Min(a.LongitudeDegrees, b.LongitudeDegrees)
+            || Math.Max(a.LatitudeDegrees, b.LatitudeDegrees) < Math.Min(c.LatitudeDegrees, d.LatitudeDegrees)
+            || Math.Max(c.LatitudeDegrees, d.LatitudeDegrees) < Math.Min(a.LatitudeDegrees, b.LatitudeDegrees);
+
+        for (int i = 1; i < first.Length; i++)
+        {
+            for (int j = 1; j < second.Length; j++)
+            {
+                if (!Apart(first[i - 1], first[i], second[j - 1], second[j]) && Side(first[i - 1], first[i], second[j - 1]) * Side(first[i - 1], first[i], second[j]) <= 0
+                    && Side(second[j - 1], second[j], first[i - 1]) * Side(second[j - 1], second[j], first[i]) <= 0)
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    private static void AddBuilding(
+        IList<Solid> solids, MapBuilding building, Func<GeoPoint, PlanePoint> plane,
+        Func<PlanePoint, double?> ground, string sourceId, NoticeCounts counts)
+    {
+        ImmutableArray<PlanePoint> whole = SurfaceRule.Orient([.. building.Area.Outer.Select(plane)], true, counts);
+        if (whole.IsEmpty)
+        {
+            return;
+        }
+
+        if (Footprint.Lowest(
+            whole, [.. building.Area.Holes.Select(h => h.Select(plane).ToImmutableArray())], ground) is not double lowest)
+        {
+            counts.Add("building.no-ground", "buildings without ground under them were left out");
+            return;
+        }
+
+        foreach (MapBuilding part in building.Parts.IsEmpty ? [building] : building.Parts.AsEnumerable())
+        {
+            ImmutableArray<PlanePoint> outline = SurfaceRule.Orient([.. part.Area.Outer.Select(plane)], true, counts);
+            if (outline.IsEmpty)
+            {
+                continue;
+            }
+
+            ImmutableArray<ImmutableArray<PlanePoint>> holes =
+            [
+                .. part.Area.Holes.Select(h => SurfaceRule.Orient([.. h.Select(plane)], false, counts)).Where(h => !h.IsEmpty),
+            ];
+            if (Footprint.CrossesItself(outline) || holes.Any(h => Footprint.CrossesItself(h)))
+            {
+                counts.Add("building.self-crossing", "buildings whose outline crosses itself were left out");
+                continue;
+            }
+
+            float baseUp = (float)lowest;
+            HeightResult height = HeightRule.Apply(part, part.Type, outline, baseUp, sourceId, counts);
+            float walls = height.UndersideUpMetres?.Value ?? baseUp;
+            float top = height.TopUpMetres.Value;
+            if (!(top > walls && top > baseUp))
+            {
+                counts.Add("building.flat", "buildings without a height were left out");
+                continue;
+            }
+
+            solids.Add(new Solid
+            {
+                Id = part.Id,
+                Outline = outline,
+                Holes = holes,
+                BaseUpMetres = baseUp,
+                UndersideUpMetres = height.UndersideUpMetres,
+                TopUpMetres = height.TopUpMetres,
+                Roof = height.Roof,
+                RoofHeightMetres = height.RoofHeightMetres with
+                {
+                    Value = Math.Min(height.RoofHeightMetres.Value, top - walls),
+                },
+                RoofDirectionDegrees = height.RoofDirectionDegrees,
+            });
+        }
+    }
+
+    private static (double Width, double Height) WindSize(MapPoint point)
+    {
+        if (point.Kind == MapPointKind.WindTurbine)
+        {
+            double rotor = point.RotorDiameterMetres ?? 80;
+            return (rotor, point.HeightMetres ?? ((point.HubHeightMetres ?? 100) + (rotor / 2)));
+        }
+
+        return point.Kind == MapPointKind.Windmill ? (8, point.HeightMetres ?? 15) : (0, 0);
+    }
+
+    private static void AddWind(
+        IList<Prop> props, IEnumerable<MapPoint> points, Func<GeoPoint, PlanePoint> plane,
+        Func<PlanePoint, double?> ground, LocalFrame frame, NoticeCounts counts)
+    {
+        foreach (MapPoint point in points.Where(p => p.Kind != MapPointKind.Tree).OrderBy(p => p.Id.Value, StringComparer.Ordinal))
+        {
+            (double width, double height) = WindSize(point);
+            Stand(props, new Prop
+            {
+                Kind = point.Kind == MapPointKind.WindTurbine ? PropKind.WindTurbine : PropKind.Windmill,
+                Position = point.Position,
+                LengthMetres = width,
+                WidthMetres = width,
+                HeightMetres = height,
+                SizeOrigin = point.HeightMetres.HasValue ? ValueOrigin.Tagged : ValueOrigin.Estimated,
+                OrientationDegrees = 0,
+            }, plane, ground, frame, counts);
+        }
+    }
+
+    // A prop without a height above sea level is put on the terrain of the scene.
+    private static void Stand(
+        IList<Prop> props, Prop prop, Func<GeoPoint, PlanePoint> plane, Func<PlanePoint, double?> ground,
+        LocalFrame frame, NoticeCounts counts)
+    {
+        if (prop.BaseHeightMetres is null)
+        {
+            PlanePoint at = plane(prop.Position);
+            if (ground(at) is not double up)
+            {
+                counts.Add("prop.no-ground", "props without ground under them were left out");
+                return;
+            }
+
+            double height = frame.ToGeographic(new LocalPoint(at.EastMetres, at.NorthMetres, up)).HeightMetres;
+            prop = prop with { BaseHeightMetres = height };
+        }
+
+        props.Add(prop);
+    }
+
+    // The ground between the corners of the grid; null outside it or beside a corner without data.
+    private static double? Sample(TerrainGrid grid, PlanePoint point)
+    {
+        TerrainLayout layout = grid.Layout;
+        double x = (point.EastMetres - layout.WestMetres) / layout.SpacingMetres;
+        double y = (point.NorthMetres - layout.SouthMetres) / layout.SpacingMetres;
+        if (!(x >= 0 && y >= 0 && x <= layout.Columns - 1 && y <= layout.Rows - 1))
+        {
+            return null;
+        }
+
+        int column = Math.Min((int)x, layout.Columns - 2), row = Math.Min((int)y, layout.Rows - 2);
+        double fx = x - column, fy = y - row;
+        ReadOnlySpan<float> heights = grid.Heights.Span;
+        int at = (row * layout.Columns) + column;
+        double south = heights[at] + ((heights[at + 1] - heights[at]) * fx);
+        double north = heights[at + layout.Columns] + ((heights[at + layout.Columns + 1] - heights[at + layout.Columns]) * fx);
+        double value = south + ((north - south) * fy);
+        return double.IsFinite(value) ? value : null;
+    }
+
+    private static bool Overlaps(TerrainLayout layout, BridgeDeck deck)
+    {
+        double west = double.MaxValue, south = double.MaxValue, east = double.MinValue, north = double.MinValue;
+        foreach (PlanePoint point in deck.Sections.Value.SelectMany(s => new[] { s.Left, s.Right }))
+        {
+            west = Math.Min(west, point.EastMetres);
+            east = Math.Max(east, point.EastMetres);
+            south = Math.Min(south, point.NorthMetres);
+            north = Math.Max(north, point.NorthMetres);
+        }
+
+        return east >= layout.WestMetres && north >= layout.SouthMetres
+            && west <= layout.WestMetres + ((layout.Columns - 1) * layout.SpacingMetres)
+            && south <= layout.SouthMetres + ((layout.Rows - 1) * layout.SpacingMetres);
+    }
+
+    private static bool Touches(GeoBounds area, ImmutableArray<GeoPoint> points)
+    {
+        if (points.IsDefaultOrEmpty)
+        {
+            return false;
+        }
+
+        GeoBounds own = GeoBounds.From(points);
+        bool across = area.WestDegrees > area.EastDegrees;
+        bool east = across
+            ? own.EastDegrees >= area.WestDegrees || own.WestDegrees <= area.EastDegrees
+            : own.WestDegrees <= area.EastDegrees && own.EastDegrees >= area.WestDegrees;
+        return east && own.SouthDegrees <= area.NorthDegrees && own.NorthDegrees >= area.SouthDegrees;
+    }
+
+    private static GeoBounds Grow(GeoBounds bounds, double metres)
+    {
+        double north = metres / 111_000;
+        double widest = Math.Max(Math.Abs(bounds.SouthDegrees), Math.Abs(bounds.NorthDegrees));
+        double east = north / Math.Max(Math.Cos(Math.Min(widest, 85) * Math.PI / 180), 0.05);
+        return new GeoBounds(
+            Math.Max(-90, bounds.SouthDegrees - north), Math.IEEERemainder(bounds.WestDegrees - east, 360),
+            Math.Min(90, bounds.NorthDegrees + north), Math.IEEERemainder(bounds.EastDegrees + east, 360));
+    }
+}

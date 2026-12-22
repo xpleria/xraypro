@@ -94,6 +94,51 @@ public sealed class TerrainBuilder
             false);
     }
 
+    // The levels of the standing water at the area, as a build would give them.
+    internal async ValueTask<IReadOnlyList<double>> WaterLevelsAsync(
+        IElevationSource source, IReadOnlyList<WaterBody> water, GeoBounds area, CancellationToken ct)
+    {
+        var plane = new SourcePlane(source.Descriptor.Crs);
+        WaterShape[] all = [.. water.OrderBy(body => body.Id.Value, StringComparer.Ordinal)
+            .Select(body => new WaterShape(body, plane))];
+        var levels = new List<double>();
+        foreach (WaterShape shape in all)
+        {
+            if (shape.Body.Kind == WaterKind.Standing
+                && Touches(shape, plane.Envelope(area), plane, CellFiller.MarginReachMetres)
+                && await LevelAsync(source, plane, shape, all, ct).ConfigureAwait(false) is double level)
+            {
+                levels.Add(level);
+            }
+        }
+
+        return levels;
+    }
+
+    private async ValueTask<double?> LevelAsync(
+        IElevationSource source, SourcePlane plane, WaterShape shape, WaterShape[] all, CancellationToken ct)
+    {
+        // A body wholly inside another of standing water takes the outer one's level: no step between them.
+        // The largest comes first, then the smallest id, so that two equal outlines agree.
+        WaterShape host = all
+            .Where(other => other.Body.Kind == WaterKind.Standing && (other == shape || other.Holds(shape)))
+            .OrderByDescending(other => (other.East - other.West) * (other.North - other.South))
+            .ThenBy(other => other.Body.Id.Value, StringComparer.Ordinal)
+            .First();
+
+        // Other water beside the shore is not land, so it belongs to what the level depends on.
+        WaterShape[] neighbours = [.. all.Where(other => other != host
+            && Touches(other, (host.West, host.South, host.East, host.North), plane, WaterReachMetres))];
+        var key = (source, host.Body.Id, string.Concat(neighbours.Prepend(host).Select(s => Fingerprint(s.Body))));
+        if (!_levels.TryGetValue(key, out double? level))
+        {
+            level = await WaterLevel.FindAsync(source, plane, host, neighbours, ct).ConfigureAwait(false);
+            _levels[key] = level;
+        }
+
+        return level;
+    }
+
     private static TerrainBuildResult Fallback(TerrainBuildResult result, string id) => result with
     {
         Terrain = result.Terrain with
@@ -134,15 +179,7 @@ public sealed class TerrainBuilder
             double? level = null;
             if (body.Kind == WaterKind.Standing)
             {
-                // Other water beside the shore is not land, so it belongs to what the level depends on.
-                WaterShape[] neighbours = [.. all.Where(other => other != shape
-                    && Touches(other, (shape.West, shape.South, shape.East, shape.North), plane, WaterReachMetres))];
-                var key = (source, body.Id, string.Concat(neighbours.Prepend(shape).Select(s => Fingerprint(s.Body))));
-                if (!_levels.TryGetValue(key, out level))
-                {
-                    level = await WaterLevel.FindAsync(source, plane, shape, neighbours, ct).ConfigureAwait(false);
-                    _levels[key] = level;
-                }
+                level = await LevelAsync(source, plane, shape, all, ct).ConfigureAwait(false);
             }
 
             shapes.Add((shape, level));
