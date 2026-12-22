@@ -167,6 +167,20 @@ public sealed class PropSource : IPropSource {           // usable without Radar
 
 Objects that OSM maps individually, such as single trees and wind turbines, are placed where the map says.
 
+`GeoSceneSource` places wind turbines and windmills itself, and `PropSource` places single trees, so nothing stands twice.
+
+**Start values** (chosen in slice W0; no source gives them, and all may change):
+
+- Woodland: 144 places in each cell (12 x 12, moved at random by up to 0.35 of the spacing), 8 in 10 taken; crown 4 to 8 m, height 12 to 28 m.
+- A single tree of the map: crown 6 m, height as tagged but at most 50 m, else 10 m.
+- Car park: stalls 2.5 m wide in rows 7 m apart along the longest side, 6 in 10 taken.
+- Roadside: residential, living and unclassified roads, not on bridges; a place every 6 m on each side, 1 in 10 taken.
+- Car: 4.5 x 1.8 x 1.5 m.
+- Clearances: a tree not within its crown radius of a building or water, 2.5 m beside a carriageway or track, 4 m of a single tree, and in no car park. A car not within 2.25 m of a building or water, nor on any way, nor within 10 m of a node of a road that vehicles use (every `highway` but footways, paths, steps, cycleways, bridleways, pedestrian areas, corridors and platforms).
+- At most 200,000 props in one request (`MaxProps`), with the notice `props.limit`. Which props are left out then depends on the requested area, so two large neighbouring images may differ there.
+
+The extent answer is 50 m for any area, without reading the map.
+
 ## Time
 
 The application passes the time of a request or leaves it out. In that case the library reads the injected `TimeProvider`, which a test can control. Simulation time equals the time given; running faster or pausing is the application's choice of the time it passes.
