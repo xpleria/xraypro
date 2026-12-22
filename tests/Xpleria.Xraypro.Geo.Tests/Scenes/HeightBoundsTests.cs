@@ -231,12 +231,12 @@ public sealed class HeightBoundsTests : IDisposable
 
         // Away from both, neither counts.
         HeightExtent apart = await new GeoSceneSource(map, [new Ground(Terrain)])
-            .GetHeightExtentAsync(Request(Area(20, 25, 2, 2)), ct);
+            .GetHeightExtentAsync(Request(Area(65, 27, 2, 2)), ct);
         Assert.InRange(apart.LowestGroundMetres, 491, 509);
         Assert.InRange(apart.HighestGroundMetres, 491, 509);
 
-        HeightExtent mast = await new GeoSceneSource(map, [new Ground(Terrain)], props: new Masts(Mast(20, 25, 30, 900)))
-            .GetHeightExtentAsync(Request(Area(20, 25, 2, 2)), ct);
+        HeightExtent mast = await new GeoSceneSource(map, [new Ground(Terrain)], props: new Masts(Mast(66, 28, 30, 900)))
+            .GetHeightExtentAsync(Request(Area(65, 27, 2, 2)), ct);
         Assert.True(mast.HighestTopMetres >= 930);
     }
 
