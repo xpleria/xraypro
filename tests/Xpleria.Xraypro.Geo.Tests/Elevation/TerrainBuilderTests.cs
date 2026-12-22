@@ -413,7 +413,7 @@ public sealed class TerrainBuilderTests : IDisposable
     {
         ElevationTileSource source = Source("a", (x, y) => x < 200 ? 400 : null);
         LocalFrame frame = Frame(200, 200, 400);
-        SceneRequest request = Request(frame, 100, 100, 300, 300) with { SmallestDetailMetres = 30 };
+        SceneRequest request = Request(frame, 100, 100, 300, 300, detail: 30);
 
         TerrainBuildResult result = await Build(
             source, request, Water("lake", WaterKind.Standing, 218, 10, 390, 390));
@@ -479,13 +479,13 @@ public sealed class TerrainBuilderTests : IDisposable
 
     private SceneRequest Request(
         LocalFrame frame, double west, double south, double east, double north, double? loadedEast = null,
-        SurfaceModelPolicy? policy = null) => new()
+        SurfaceModelPolicy? policy = null, double detail = 0.5) => new()
         {
             Frame = frame,
             RequestedArea = SceneFootprint.FromQuad(new GeoQuad(
                 Place(west, south), Place(east, south), Place(east, north), Place(west, north))),
             LoadedArea = GeoBounds.From(Ring(west, south, loadedEast ?? east, north)),
-            SmallestDetailMetres = 0.5,
+            SmallestDetailMetres = detail,
             Time = DateTimeOffset.UnixEpoch,
             SurfacePolicy = policy,
         };
