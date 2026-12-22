@@ -98,6 +98,41 @@ public sealed class ClassGridTests
     }
 
     [Theory]
+    [InlineData(8)]
+    [InlineData(100)]
+    public void ASideThroughCentresGivesTheCellToOnePatch(double side)
+    {
+        // Cells of 1 m, so centres lie at halves. A patch has the centres on its west and south side, not those on the
+        // others. The smaller terrain is a single tile.
+        ClassGrid grid = Grid(
+            -side / 2, -side / 2, side, 1,
+            Patch(SurfaceClass.Water, Box(-2.5f, 0.5f, -1.5f, 1.5f)),
+            Patch(SurfaceClass.Asphalt, Box(0.5f, 2.5f, -1.5f, 1.5f)),
+            Patch(SurfaceClass.UnknownGround, Box(1.5f, 2.5f, 0.5f, 1.5f)));
+        for (int row = -4; row < 4; row++)
+        {
+            for (int column = -4; column < 4; column++)
+            {
+                SurfaceClass expected = row is < -2 or > 0 || column is < -3 or > 1 || (row, column) == (0, 1)
+                    ? SurfaceClass.UnknownGround
+                    : column < 0 ? SurfaceClass.Water : SurfaceClass.Asphalt;
+                Assert.True(expected == grid.At(column + 0.5, row + 0.5), $"row {row}, column {column}");
+            }
+        }
+    }
+
+    [Fact]
+    public void BeyondTheEdgeTheNearestCellCounts()
+    {
+        ClassGrid whole = Grid(-50, -50, 100, 1, Patch(SurfaceClass.Water, Box(-60, 60, -60, 60)));
+        Assert.Equal(SurfaceClass.Water, whole.At(0, 0));
+        Assert.Equal(SurfaceClass.Water, whole.At(1e9, -1e9));
+        ClassGrid half = Grid(-50, -50, 100, 1, Patch(SurfaceClass.Water, Box(-60, 0, -60, 60)));
+        Assert.Equal(SurfaceClass.Water, half.At(-1e9, 1e9));
+        Assert.Equal(SurfaceClass.UnknownGround, half.At(1e9, 1e9));
+    }
+
+    [Theory]
     [InlineData(1001, 0.02158)]
     [InlineData(5000, 0.01)]
     [InlineData(2e6, 0.01)]

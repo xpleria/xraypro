@@ -83,6 +83,11 @@ A second look at the corrections was made by reviewers of the **implementer's ow
 | J-27 | The notice `sar.high-top` gives the height in the plane of the anchor, not above sea level; far from the anchor that is too low | Confirmed in the code | The number is left out |
 | J-28 | The limit of 1,000 km for coordinates applies to outlines only, not to bridges and the sizes of objects | Confirmed in the code; effect not examined | The same limit there, and for the heights of buildings |
 
+**J-23 was looked at again** by the reviewer who had asked for the change, and accepted. A copy of the old and the new method gave the same material in 17.1 million cells of 13,532 random scenes. Two remarks stay open, both minor:
+
+- **A malformed hole** that touches itself and reaches beyond its outline can now colour a few cells outside the outline. The old code drew only between the southern and northern end of the outline. Outlines and holes that are in order are not affected.
+- **Very small pixels with many outlines** can still need gigabytes. `MaxMemoryBytes` will refuse that (S5).
+
 `MaxPixels` and `MaxMemoryBytes` of [page 70](50-radar-products-design/70-backend-use.md) are not in the code yet. Slice S5 adds them.
 
 ## The corrections H-01 to H-10
