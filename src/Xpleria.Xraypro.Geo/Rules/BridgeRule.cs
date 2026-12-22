@@ -17,7 +17,10 @@ internal static class BridgeRule
 
     private readonly record struct Spot(double East, double North);
 
-    private sealed record Chain(string Id, int Layer, List<GeoPoint> Points, double Width, MapWayKind Kind, string Class);
+    // Bridge ways that are one deck: the joined line, and where each way lies in it.
+    private sealed record Chain(
+        string Id, int Layer, List<GeoPoint> Points, double Width, MapWayKind Kind, string Class,
+        (MapWay Way, int From, int To)[] Pieces);
 
     private sealed record Deck(Spot[] Line, double[] Along, double Width, int Layer, double Clearance, (double S, double Up)[] Profile)
     {
@@ -55,30 +58,40 @@ internal static class BridgeRule
 
         static string Say(FormattableString text) => FormattableString.Invariant(text);
 
-        List<Chain> chains = Join(data.Ways.Where(w => w.Bridge && !w.Tunnel && w.Kind != MapWayKind.Waterway));
+        List<Chain> chains = Join(data.Ways, Plane);
         var outlines = data.BridgeOutlines.OrderBy(o => o.Id.Value, StringComparer.Ordinal)
             .Select(o => (Outline: o, Ring: o.Area.Outer.Select(Plane).ToArray())).ToArray();
 
         // One outline is one deck: the longest chain in it carries it, the others lie on it.
-        var outlineOf = new Dictionary<Chain, int>();
+        var outlineOf = new Dictionary<MapWay, int>();
         var carried = new HashSet<Chain>();
+        var used = new HashSet<int>();
         for (int i = 0; i < outlines.Length; i++)
         {
-            Chain[] inside = [.. chains.Where(c => !outlineOf.ContainsKey(c) && !carried.Contains(c)
-                    && Contains(outlines[i].Ring, Middle([.. c.Points.Select(Plane)])))
+            bool Inside(IEnumerable<GeoPoint> points) => Contains(outlines[i].Ring, Middle([.. points.Select(Plane)]));
+            Chain[] inside = [.. chains.Where(c => !carried.Contains(c)
+                    && c.Pieces.Any(p => !outlineOf.ContainsKey(p.Way) && Inside(p.Way.Line)))
                 .OrderByDescending(c => Length([.. c.Points.Select(Plane)])).ThenBy(c => c.Id, StringComparer.Ordinal)];
             if (inside.Length > 0)
             {
-                outlineOf[inside[0]] = i;
-                carried.UnionWith(inside.Skip(1));
+                used.Add(i);
+                foreach ((MapWay way, _, _) in inside[0].Pieces)
+                {
+                    if (!outlineOf.ContainsKey(way) && Inside(way.Line))
+                    {
+                        outlineOf[way] = i;
+                    }
+                }
+
+                carried.UnionWith(inside.Skip(1).Where(c => Inside(c.Points)));
             }
         }
 
-        if (outlines.Length > outlineOf.Count)
+        if (outlines.Length > used.Count)
         {
             counts.Add(
                 "bridge.outline-without-way", "bridge outlines without a way marked as a bridge were left out",
-                outlines.Length - outlineOf.Count);
+                outlines.Length - used.Count);
         }
 
         var lowerWays = data.Ways.Where(w => !w.Bridge && !w.Tunnel)
@@ -89,15 +102,13 @@ internal static class BridgeRule
             .ToArray();
 
         var built = new List<Deck>();
+        var builtBy = new Dictionary<Chain, (Deck Deck, double[] Nodes)>();
         var result = new List<BridgeDeck>();
         int estimated = 0;
-        foreach (Chain chain in chains.OrderBy(c => c.Layer).ThenBy(c => c.Id, StringComparer.Ordinal))
+        Chain[] wanted = [.. chains.Where(c => !carried.Contains(c))
+            .OrderBy(c => c.Layer).ThenBy(c => c.Id, StringComparer.Ordinal)];
+        foreach ((Chain chain, Chain? startOn, Chain? endOn) in InOrder(wanted))
         {
-            if (carried.Contains(chain))
-            {
-                continue;
-            }
-
             Spot[] line = Distinct([.. chain.Points.Select(Plane)]);
             if (line.Length < 2 || Length(line) < 0.1)
             {
@@ -114,17 +125,52 @@ internal static class BridgeRule
             var joined = new HashSet<GeoPoint>(chain.Points);
             double mappedStart = start, mappedEnd = end;
             bool path = IsPath(chain.Class);
-            (Spot[] before, start) = Lengthening(data.Ways, chain.Points[0], line[1], chain.Kind, path, start, Plane, Ground, joined);
-            (Spot[] after, end) = Lengthening(data.Ways, chain.Points[^1], line[^2], chain.Kind, path, end, Plane, Ground, joined);
+
+            // An end on the middle of another deck takes the height of that deck there and is not lengthened.
+            var hosts = new List<(Deck Deck, Spot At)>();
+            double? OnDeck(Chain? host, GeoPoint point)
+            {
+                if (host is null || !builtBy.TryGetValue(host, out (Deck Deck, double[] Nodes) on))
+                {
+                    return null;
+                }
+
+                hosts.Add((on.Deck, Plane(point)));
+                return on.Deck.TopAt(on.Nodes[host.Points.IndexOf(point)]);
+            }
+
+            double? startDeck = OnDeck(startOn, chain.Points[0]);
+            double? endDeck = OnDeck(endOn, chain.Points[^1]);
+            Spot[] before = [], after = [];
+            if (startDeck is double from0)
+            {
+                start = from0;
+            }
+            else
+            {
+                (before, start) = Lengthening(data.Ways, chain.Points[0], line[1], chain.Kind, path, start, Plane, Ground, joined);
+            }
+
+            if (endDeck is double to0)
+            {
+                end = to0;
+            }
+            else
+            {
+                (after, end) = Lengthening(data.Ways, chain.Points[^1], line[^2], chain.Kind, path, end, Plane, Ground, joined);
+            }
+
+            // Where each point of the chain lies along the deck.
+            double lead = Distances(Distinct([.. before.Reverse(), line[0]]))[^1];
+            double[] nodes = [.. Distances([.. chain.Points.Select(Plane)]).Select(s => lead + s)];
             line = Distinct([.. before.Reverse(), .. line, .. after]);
             double[] along = Distances(line);
             double length = along[^1];
 
-            MapBridgeOutline? outline = outlineOf.TryGetValue(chain, out int index) ? outlines[index].Outline : null;
             var supports = new List<Support>();
             if (trace is not null)
             {
-                trace(Say($"deck {chain.Id}: {chain.Kind}/{chain.Class}, layer {chain.Layer}, length {length:F1} m, width {chain.Width:F1} m, ground at the ends {start:F2} and {end:F2}, mapped height {outline?.HeightMetres}"));
+                trace(Say($"deck {chain.Id}: {chain.Kind}/{chain.Class}, layer {chain.Layer}, length {length:F1} m, width {chain.Width:F1} m, ground at the ends {start:F2} and {end:F2}, ways {string.Join(' ', chain.Pieces.Select(p => p.Way.Id.Value))}"));
                 Outward(data.Ways, chain.Points[0], "start", Plane, Ground, trace);
                 Outward(data.Ways, chain.Points[^1], "end", Plane, Ground, trace);
                 AtNode(data.Ways, chain.Points[0], "start", trace);
@@ -200,6 +246,11 @@ internal static class BridgeRule
                 {
                     foreach ((double s, double sine, Spot at, _) in Crossings(line, along, below.Line[j - 1], below.Line[j]))
                     {
+                        if (hosts.Any(h => h.Deck == below && Distance(h.At, at) <= below.Width))
+                        {
+                            continue;
+                        }
+
                         double half = below.Width / 2 / Math.Max(sine, 0.2);
                         double middle = below.Along[j - 1] + Distance(below.Line[j - 1], at);
                         double reach = chain.Width / 2 / Math.Max(sine, 0.2);
@@ -216,27 +267,61 @@ internal static class BridgeRule
                 }
             }
 
-            (double S, double Up)[] profile;
-            bool mapped = outline?.HeightMetres is > 0;
-            if (mapped)
+            // The range of each way along the deck; the first and last take the lengthening.
+            (MapWay Way, double From, double To)[] pieces = [.. chain.Pieces.Select((p, i) =>
+                (p.Way, i == 0 ? 0 : nodes[p.From], i == chain.Pieces.Length - 1 ? length : nodes[p.To]))];
+
+            // A mapped height holds over its own way. Within it the level reaches from the first crossing to
+            // the last, or lies in the middle, and always to a joint with the next way.
+            var levels = new List<(double S, double Up)>();
+            var mappedRanges = new List<(double From, double To)>();
+            for (int i = 0; i < pieces.Length; i++)
             {
+                (MapWay way, double from, double to) = pieces[i];
+                if (!outlineOf.TryGetValue(way, out int index) || outlines[index].Outline.HeightMetres is not > 0)
+                {
+                    continue;
+                }
+
                 double under = Footprint.Lowest(
                     [.. outlines[index].Ring.Select(c => new PlanePoint((float)c.East, (float)c.North))], [], groundUp)
                     ?? mappedStart;
                 // From the ends as mapped: the lengthened ones lie higher.
-                double top = Math.Min(under, Math.Min(mappedStart, mappedEnd)) + outline!.HeightMetres!.Value;
-                double first = supports.Count == 0 ? length / 2 : Math.Clamp(supports.Min(s => s.From), 0, length);
-                double last = supports.Count == 0 ? length / 2 : Math.Clamp(supports.Max(s => s.To), 0, length);
-                var points = new List<(double, double)> { (0, first <= 0 ? top : start), (first, top), (last, top), (length, last >= length ? top : end) };
-                profile = [.. points.Distinct()];
+                double top = Math.Min(under, Math.Min(mappedStart, mappedEnd)) + outlines[index].Outline.HeightMetres!.Value;
+                Support[] own = [.. supports.Where(s => (s.From + s.To) / 2 >= from && (s.From + s.To) / 2 <= to)];
+                double first = i > 0 ? from : own.Length == 0 ? (from + to) / 2 : Math.Clamp(own.Min(s => s.From), 0, length);
+                double last = i < pieces.Length - 1 ? to
+                    : own.Length == 0 ? (from + to) / 2 : Math.Clamp(own.Max(s => s.To), 0, length);
+                levels.Add((first, top));
+                levels.Add((last, top));
+                mappedRanges.Add((from, to));
+            }
+
+            (double S, double Up)[] profile;
+            if (mappedRanges.Count == pieces.Length)
+            {
+                var points = new List<(double S, double Up)>(levels);
+                if (startDeck is not null || !points.Any(p => p.S <= 0))
+                {
+                    points.RemoveAll(p => p.S <= 0);
+                    points.Add((0, start));
+                }
+
+                if (endDeck is not null || !points.Any(p => p.S >= length))
+                {
+                    points.RemoveAll(p => p.S >= length);
+                    points.Add((length, end));
+                }
+
+                profile = [.. points.GroupBy(p => p.S).Select(g => (g.Key, g.Max(p => p.Up))).OrderBy(p => p.Key)];
             }
             else
             {
                 double first = start, final = end;
                 foreach (Support support in supports.Where(s => s.Fixed))
                 {
-                    first = support.From <= 0 && support.To >= 0 ? Math.Max(first, support.Top) : first;
-                    final = support.From <= length && support.To >= length ? Math.Max(final, support.Top) : final;
+                    first = startDeck is null && support.From <= 0 && support.To >= 0 ? Math.Max(first, support.Top) : first;
+                    final = endDeck is null && support.From <= length && support.To >= length ? Math.Max(final, support.Top) : final;
                 }
 
                 if (first > start + 1e-6)
@@ -250,10 +335,12 @@ internal static class BridgeRule
                 }
 
                 var points = new List<(double S, double Up)> { (0, first), (length, final) };
+                points.AddRange(levels);
                 foreach (Support support in supports)
                 {
                     double from = Math.Max(0, support.From), to = Math.Min(length, support.To);
-                    if (from > to)
+                    double centre = (support.From + support.To) / 2;
+                    if (from > to || mappedRanges.Any(r => centre >= r.From && centre <= r.To))
                     {
                         continue;
                     }
@@ -279,6 +366,19 @@ internal static class BridgeRule
                         double limit = Math.Max(chord, Math.Min(first + (slope * s), final + (slope * (length - s))));
                         points.Add((s, Math.Min(support.Top, limit)));
                     }
+                }
+
+                // The deck it ends on fixes the height of that end: no step.
+                if (startDeck is not null)
+                {
+                    points.RemoveAll(p => p.S <= 0);
+                    points.Add((0, start));
+                }
+
+                if (endDeck is not null)
+                {
+                    points.RemoveAll(p => p.S >= length);
+                    points.Add((length, end));
                 }
 
                 profile = Hull(points);
@@ -309,15 +409,21 @@ internal static class BridgeRule
             trace?.Invoke("  profile " + string.Join(", ", profile.Select(p => Say($"{p.S:F1} m: {p.Up:F2}")))
                 + Say($"; thickness {thickness:F2}"));
             built.Add(deck);
-            result.Add(new BridgeDeck
+            builtBy[chain] = (deck, nodes);
+            foreach ((MapWay way, double from, double to) in pieces)
             {
-                Id = new FeatureId(chain.Id),
-                Sections = new Sourced<ImmutableArray<DeckSection>>(
-                    Sections(deck, outline is null ? null : outlines[index].Ring),
-                    mapped ? ValueOrigin.Tagged : ValueOrigin.Estimated, Method, sourceId, null),
-                ThicknessMetres = new Sourced<float>((float)thickness, ValueOrigin.Estimated, Method, sourceId, null),
-                Class = SurfaceRule.WayClass(new MapWay { Id = new FeatureId(chain.Id), Kind = chain.Kind, Class = chain.Class, Line = [] }),
-            });
+                Spot[]? ring = outlineOf.TryGetValue(way, out int index) ? outlines[index].Ring : null;
+                bool mapped = ring is not null && outlines[index].Outline.HeightMetres is > 0;
+                result.Add(new BridgeDeck
+                {
+                    Id = way.Id,
+                    Sections = new Sourced<ImmutableArray<DeckSection>>(
+                        Sections(deck, SurfaceRule.Width(way).Width, ring, from, to),
+                        mapped ? ValueOrigin.Tagged : ValueOrigin.Estimated, Method, sourceId, null),
+                    ThicknessMetres = new Sourced<float>((float)thickness, ValueOrigin.Estimated, Method, sourceId, null),
+                    Class = SurfaceRule.WayClass(way),
+                });
+            }
         }
 
         if (estimated > 0)
@@ -326,6 +432,54 @@ internal static class BridgeRule
         }
 
         return [.. result.OrderBy(d => d.Id!.Value.Value, StringComparer.Ordinal)];
+    }
+
+    // The decks in the order of their calculation, each with the deck that its ends lie on the middle of.
+    // A deck comes after those and after all lower ones; in a circle the smaller id goes first.
+    private static IEnumerable<(Chain Chain, Chain? StartOn, Chain? EndOn)> InOrder(Chain[] chains)
+    {
+        Chain? Host(Chain chain, GeoPoint end) => chains
+            .Where(c => c != chain && c.Points.IndexOf(end) > 0 && c.Points.IndexOf(end) < c.Points.Count - 1)
+            .MinBy(c => c.Id, StringComparer.Ordinal);
+
+        var hosts = chains.ToDictionary(c => c, c => (Start: Host(c, c.Points[0]), End: Host(c, c.Points[^1])));
+
+        static bool Leads(Chain from, Chain to, Func<Chain, IEnumerable<Chain>> next)
+        {
+            var seen = new HashSet<Chain>();
+            var open = new Stack<Chain>(next(from));
+            while (open.TryPop(out Chain? chain))
+            {
+                if (chain == to)
+                {
+                    return true;
+                }
+
+                if (seen.Add(chain))
+                {
+                    foreach (Chain further in next(chain))
+                    {
+                        open.Push(further);
+                    }
+                }
+            }
+
+            return false;
+        }
+
+        IEnumerable<Chain> On(Chain c) => new[] { hosts[c].Start, hosts[c].End }.OfType<Chain>();
+        var after = chains.ToDictionary(c => c, c => On(c)
+            .Concat(chains.Where(d => d.Layer < c.Layer && !Leads(d, c, On))).Distinct().ToArray());
+
+        var remaining = new List<Chain>(chains);
+        while (remaining.Count > 0)
+        {
+            IEnumerable<Chain> Open(Chain c) => after[c].Where(remaining.Contains);
+            Chain next = remaining.FirstOrDefault(c => !Open(c).Any())
+                ?? remaining.Where(c => Leads(c, c, Open)).MinBy(c => c.Id, StringComparer.Ordinal)!;
+            remaining.Remove(next);
+            yield return (next, hosts[next].Start, hosts[next].End);
+        }
     }
 
     private static double GreatestSlope(MapWayKind kind, string type) => kind switch
@@ -470,22 +624,44 @@ internal static class BridgeRule
         _ => type is "footway" or "path" or "steps" or "cycleway" or "bridleway" or "pedestrian" ? 2.5 : 4.5,
     };
 
-    // Ways of one layer and kind that continue each other become one line. The result does not
+    // Bridge ways of one kind that share an end node, with no way of that kind on the ground there, are one
+    // line. Where three or more meet, the two that continue straightest are joined. The result does not
     // depend on the order or the direction in which they are mapped.
-    private static List<Chain> Join(IEnumerable<MapWay> ways)
+    private static List<Chain> Join(ImmutableArray<MapWay> all, Func<GeoPoint, Spot> plane)
     {
-        MapWay[] sorted = [.. ways.Where(w => w.Line.Length >= 2).OrderBy(w => w.Id.Value, StringComparer.Ordinal)];
-        var ends = new Dictionary<(GeoPoint, int, MapWayKind), List<MapWay>>();
-        foreach (MapWay way in sorted)
-        {
-            foreach (GeoPoint point in new[] { way.Line[0], way.Line[^1] })
-            {
-                if (!ends.TryGetValue((point, way.Layer, way.Kind), out List<MapWay>? list))
-                {
-                    ends[(point, way.Layer, way.Kind)] = list = [];
-                }
+        MapWay[] sorted = [.. all.Where(w => w.Bridge && !w.Tunnel && w.Kind != MapWayKind.Waterway && w.Line.Length >= 2)
+            .OrderBy(w => w.Id.Value, StringComparer.Ordinal)];
+        var ground = new HashSet<(GeoPoint, MapWayKind)>(
+            all.Where(w => !w.Bridge && !w.Tunnel).SelectMany(w => w.Line.Select(p => (p, w.Kind))));
 
-                list.Add(way);
+        var partner = new Dictionary<(MapWay, GeoPoint), MapWay>();
+        foreach (var node in sorted
+            .SelectMany(w => new[] { (At: w.Line[0], Way: w, Next: w.Line[1]), (At: w.Line[^1], Way: w, Next: w.Line[^2]) })
+            .GroupBy(e => (e.At, e.Way.Kind)))
+        {
+            var ends = node.ToArray();
+            if (ground.Contains(node.Key))
+            {
+                continue;
+            }
+
+            (double Turn, int A, int B)? best = null;
+            for (int a = 0; a < ends.Length; a++)
+            {
+                for (int b = a + 1; b < ends.Length; b++)
+                {
+                    double turn = Turn(plane(ends[a].Next), plane(node.Key.At), plane(ends[b].Next));
+                    if (ends[a].Way != ends[b].Way && (best is not { } held || turn < held.Turn - 1e-6))
+                    {
+                        best = (turn, a, b);
+                    }
+                }
+            }
+
+            if (best is { } pair)
+            {
+                partner[(ends[pair.A].Way, node.Key.At)] = ends[pair.B].Way;
+                partner[(ends[pair.B].Way, node.Key.At)] = ends[pair.A].Way;
             }
         }
 
@@ -498,48 +674,59 @@ internal static class BridgeRule
                 continue;
             }
 
-            var members = new List<MapWay> { seed };
+            // Each member with the number of segments it adds.
+            var members = new List<(MapWay Way, int Segments)> { (seed, seed.Line.Length - 1) };
             List<GeoPoint> points = [.. seed.Line];
             for (int side = 0; side < 2; side++)
             {
-                while (ends[(points[^1], seed.Layer, seed.Kind)] is { Count: 2 } meeting
-                    && meeting.Find(w => !used.Contains(w)) is { } next)
+                while (partner.TryGetValue((members[^1].Way, points[^1]), out MapWay? next) && used.Add(next))
                 {
-                    used.Add(next);
-                    members.Add(next);
+                    members.Add((next, next.Line.Length - 1));
                     points.AddRange((next.Line[0] == points[^1] ? next.Line : [.. next.Line.Reverse()]).Skip(1));
                 }
 
                 points.Reverse();
+                members.Reverse();
             }
 
             if ((points[^1].LatitudeDegrees, points[^1].LongitudeDegrees)
                 .CompareTo((points[0].LatitudeDegrees, points[0].LongitudeDegrees)) < 0)
             {
                 points.Reverse();
+                members.Reverse();
             }
 
-            MapWay widest = members.OrderByDescending(w => SurfaceRule.Width(w).Width)
+            var pieces = new (MapWay Way, int From, int To)[members.Count];
+            for (int i = 0, at = 0; i < members.Count; i++)
+            {
+                pieces[i] = (members[i].Way, at, at += members[i].Segments);
+            }
+
+            MapWay widest = members.Select(m => m.Way).OrderByDescending(w => SurfaceRule.Width(w).Width)
                 .ThenBy(w => w.Id.Value, StringComparer.Ordinal).First();
             chains.Add(new Chain(
-                members.Select(w => w.Id.Value).Min(StringComparer.Ordinal)!, seed.Layer, points,
-                SurfaceRule.Width(widest).Width, widest.Kind, widest.Class));
+                members.Select(m => m.Way.Id.Value).Min(StringComparer.Ordinal)!, members.Max(m => m.Way.Layer), points,
+                SurfaceRule.Width(widest).Width, widest.Kind, widest.Class, pieces));
         }
 
         return chains;
     }
 
-    private static ImmutableArray<DeckSection> Sections(Deck deck, Spot[]? outline)
+    // The sections of the part of a deck that one way takes.
+    private static ImmutableArray<DeckSection> Sections(Deck deck, double width, Spot[]? outline, double from, double to)
     {
         var places = new SortedSet<double>(deck.Along);
         places.UnionWith(deck.Profile.Select(p => p.S));
+        places.RemoveWhere(s => s < from || s > to);
+        places.Add(from);
+        places.Add(to);
         var sections = new List<DeckSection>();
         double previous = double.NegativeInfinity;
         foreach (double s in places)
         {
             if (s - previous < 0.01)
             {
-                if (s < deck.Along[^1])
+                if (s < to)
                 {
                     continue;
                 }
@@ -552,7 +739,7 @@ internal static class BridgeRule
             Spot before = At(deck.Line, deck.Along, s - 0.01), after = At(deck.Line, deck.Along, s + 0.01);
             double length = Distance(before, after);
             double nx = -(after.North - before.North) / length, ny = (after.East - before.East) / length;
-            double left = deck.Width / 2, right = deck.Width / 2;
+            double left = width / 2, right = width / 2;
             if (outline is not null)
             {
                 left = Reach(outline, at, nx, ny) ?? left;
