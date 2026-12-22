@@ -1,1 +1,169 @@
 #nullable enable
+Xpleria.Xraypro.Mti.ITrackSource
+Xpleria.Xraypro.Mti.ITrackSource.GetTracksAsync(Xpleria.Xraypro.Mti.TrackContext! context, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<Xpleria.Xraypro.Mti.Track!>!>
+Xpleria.Xraypro.Mti.MtiOptions
+Xpleria.Xraypro.Mti.MtiOptions.<Clone>$() -> Xpleria.Xraypro.Mti.MtiOptions!
+Xpleria.Xraypro.Mti.MtiOptions.Air.get -> Xpleria.Xraypro.Mti.MtiProfile!
+Xpleria.Xraypro.Mti.MtiOptions.Air.init -> void
+Xpleria.Xraypro.Mti.MtiOptions.Clock.get -> System.TimeProvider!
+Xpleria.Xraypro.Mti.MtiOptions.Clock.init -> void
+Xpleria.Xraypro.Mti.MtiOptions.Equals(Xpleria.Xraypro.Mti.MtiOptions? other) -> bool
+Xpleria.Xraypro.Mti.MtiOptions.ExposeTargetIds.get -> bool
+Xpleria.Xraypro.Mti.MtiOptions.ExposeTargetIds.init -> void
+Xpleria.Xraypro.Mti.MtiOptions.FalseAlarmsPerScan.get -> double
+Xpleria.Xraypro.Mti.MtiOptions.FalseAlarmsPerScan.init -> void
+Xpleria.Xraypro.Mti.MtiOptions.Ground.get -> Xpleria.Xraypro.Mti.MtiProfile!
+Xpleria.Xraypro.Mti.MtiOptions.Ground.init -> void
+Xpleria.Xraypro.Mti.MtiOptions.Maritime.get -> Xpleria.Xraypro.Mti.MtiProfile!
+Xpleria.Xraypro.Mti.MtiOptions.Maritime.init -> void
+Xpleria.Xraypro.Mti.MtiOptions.MaximumRangeMetres.get -> double
+Xpleria.Xraypro.Mti.MtiOptions.MaximumRangeMetres.init -> void
+Xpleria.Xraypro.Mti.MtiOptions.MtiOptions() -> void
+Xpleria.Xraypro.Mti.MtiOptions.ProfileName.get -> string!
+Xpleria.Xraypro.Mti.MtiOptions.ProfileName.init -> void
+Xpleria.Xraypro.Mti.MtiOptions.TerrainDetailMetres.get -> double
+Xpleria.Xraypro.Mti.MtiOptions.TerrainDetailMetres.init -> void
+Xpleria.Xraypro.Mti.MtiOptions.TrackSource.get -> Xpleria.Xraypro.Mti.ITrackSource!
+Xpleria.Xraypro.Mti.MtiOptions.TrackSource.init -> void
+Xpleria.Xraypro.Mti.MtiProfile
+Xpleria.Xraypro.Mti.MtiProfile.<Clone>$() -> Xpleria.Xraypro.Mti.MtiProfile!
+Xpleria.Xraypro.Mti.MtiProfile.AzimuthErrorInBeams.get -> double
+Xpleria.Xraypro.Mti.MtiProfile.AzimuthErrorInBeams.init -> void
+Xpleria.Xraypro.Mti.MtiProfile.Deconstruct(out double DetectionProbability, out double RangeErrorMetres, out double AzimuthErrorInBeams, out double MinimumSpeedMetresPerSecond) -> void
+Xpleria.Xraypro.Mti.MtiProfile.DetectionProbability.get -> double
+Xpleria.Xraypro.Mti.MtiProfile.DetectionProbability.init -> void
+Xpleria.Xraypro.Mti.MtiProfile.Equals(Xpleria.Xraypro.Mti.MtiProfile? other) -> bool
+Xpleria.Xraypro.Mti.MtiProfile.MinimumSpeedMetresPerSecond.get -> double
+Xpleria.Xraypro.Mti.MtiProfile.MinimumSpeedMetresPerSecond.init -> void
+Xpleria.Xraypro.Mti.MtiProfile.MtiProfile(double DetectionProbability, double RangeErrorMetres, double AzimuthErrorInBeams, double MinimumSpeedMetresPerSecond) -> void
+Xpleria.Xraypro.Mti.MtiProfile.RangeErrorMetres.get -> double
+Xpleria.Xraypro.Mti.MtiProfile.RangeErrorMetres.init -> void
+Xpleria.Xraypro.Mti.MtiRadar
+Xpleria.Xraypro.Mti.MtiRadar.MtiRadar(Xpleria.Xraypro.Core.ITargetSource! targets, Xpleria.Xraypro.Core.IPlatformSource? platforms = null, Xpleria.Xraypro.Core.ISceneSource? terrain = null, Xpleria.Xraypro.Mti.MtiOptions? options = null) -> void
+Xpleria.Xraypro.Mti.MtiRadar.ScanAsync(Xpleria.Xraypro.Mti.MtiRequest! request, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<Xpleria.Xraypro.Mti.MtiScan!>
+Xpleria.Xraypro.Mti.MtiRequest
+Xpleria.Xraypro.Mti.MtiRequest.<Clone>$() -> Xpleria.Xraypro.Mti.MtiRequest!
+Xpleria.Xraypro.Mti.MtiRequest.Equals(Xpleria.Xraypro.Mti.MtiRequest? other) -> bool
+Xpleria.Xraypro.Mti.MtiRequest.MeasurementSeed.get -> ulong
+Xpleria.Xraypro.Mti.MtiRequest.MeasurementSeed.init -> void
+Xpleria.Xraypro.Mti.MtiRequest.MtiRequest() -> void
+Xpleria.Xraypro.Mti.MtiRequest.PlatformId.get -> string?
+Xpleria.Xraypro.Mti.MtiRequest.PlatformId.init -> void
+Xpleria.Xraypro.Mti.MtiRequest.Radar.get -> Xpleria.Xraypro.Core.PlatformState?
+Xpleria.Xraypro.Mti.MtiRequest.Radar.init -> void
+Xpleria.Xraypro.Mti.MtiRequest.Scan.get -> Xpleria.Xraypro.Core.Scan!
+Xpleria.Xraypro.Mti.MtiRequest.Scan.init -> void
+Xpleria.Xraypro.Mti.MtiRequest.Time.get -> System.DateTimeOffset?
+Xpleria.Xraypro.Mti.MtiRequest.Time.init -> void
+Xpleria.Xraypro.Mti.MtiRequest.Type.get -> Xpleria.Xraypro.Core.TargetType
+Xpleria.Xraypro.Mti.MtiRequest.Type.init -> void
+Xpleria.Xraypro.Mti.MtiScan
+Xpleria.Xraypro.Mti.MtiScan.<Clone>$() -> Xpleria.Xraypro.Mti.MtiScan!
+Xpleria.Xraypro.Mti.MtiScan.Equals(Xpleria.Xraypro.Mti.MtiScan? other) -> bool
+Xpleria.Xraypro.Mti.MtiScan.Info.get -> Xpleria.Xraypro.Core.ProductInfo!
+Xpleria.Xraypro.Mti.MtiScan.Info.init -> void
+Xpleria.Xraypro.Mti.MtiScan.MtiScan() -> void
+Xpleria.Xraypro.Mti.MtiScan.Plots.get -> System.Collections.Generic.IReadOnlyList<Xpleria.Xraypro.Mti.Plot!>!
+Xpleria.Xraypro.Mti.MtiScan.Plots.init -> void
+Xpleria.Xraypro.Mti.MtiScan.Tracks.get -> System.Collections.Generic.IReadOnlyList<Xpleria.Xraypro.Mti.Track!>!
+Xpleria.Xraypro.Mti.MtiScan.Tracks.init -> void
+Xpleria.Xraypro.Mti.MtiScan.Type.get -> Xpleria.Xraypro.Core.TargetType
+Xpleria.Xraypro.Mti.MtiScan.Type.init -> void
+Xpleria.Xraypro.Mti.Plot
+Xpleria.Xraypro.Mti.Plot.<Clone>$() -> Xpleria.Xraypro.Mti.Plot!
+Xpleria.Xraypro.Mti.Plot.AzimuthDegrees.get -> double
+Xpleria.Xraypro.Mti.Plot.AzimuthDegrees.init -> void
+Xpleria.Xraypro.Mti.Plot.AzimuthErrorDegrees.get -> double
+Xpleria.Xraypro.Mti.Plot.AzimuthErrorDegrees.init -> void
+Xpleria.Xraypro.Mti.Plot.ElevationDegrees.get -> double
+Xpleria.Xraypro.Mti.Plot.ElevationDegrees.init -> void
+Xpleria.Xraypro.Mti.Plot.Equals(Xpleria.Xraypro.Mti.Plot? other) -> bool
+Xpleria.Xraypro.Mti.Plot.LineOfSightSpeedMetresPerSecond.get -> double
+Xpleria.Xraypro.Mti.Plot.LineOfSightSpeedMetresPerSecond.init -> void
+Xpleria.Xraypro.Mti.Plot.Plot() -> void
+Xpleria.Xraypro.Mti.Plot.Position.get -> Xpleria.Xraypro.Core.GeoPosition
+Xpleria.Xraypro.Mti.Plot.Position.init -> void
+Xpleria.Xraypro.Mti.Plot.RangeErrorMetres.get -> double
+Xpleria.Xraypro.Mti.Plot.RangeErrorMetres.init -> void
+Xpleria.Xraypro.Mti.Plot.SlantRangeMetres.get -> double
+Xpleria.Xraypro.Mti.Plot.SlantRangeMetres.init -> void
+Xpleria.Xraypro.Mti.Plot.TargetId.get -> ulong?
+Xpleria.Xraypro.Mti.Plot.TargetId.init -> void
+Xpleria.Xraypro.Mti.Plot.Time.get -> System.DateTimeOffset
+Xpleria.Xraypro.Mti.Plot.Time.init -> void
+Xpleria.Xraypro.Mti.SimulationTracks
+Xpleria.Xraypro.Mti.SimulationTracks.GetTracksAsync(Xpleria.Xraypro.Mti.TrackContext! context, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<Xpleria.Xraypro.Mti.Track!>!>
+Xpleria.Xraypro.Mti.SimulationTracks.SimulationTracks() -> void
+Xpleria.Xraypro.Mti.Track
+Xpleria.Xraypro.Mti.Track.<Clone>$() -> Xpleria.Xraypro.Mti.Track!
+Xpleria.Xraypro.Mti.Track.ClimbMetresPerSecond.get -> double
+Xpleria.Xraypro.Mti.Track.ClimbMetresPerSecond.init -> void
+Xpleria.Xraypro.Mti.Track.CourseDegrees.get -> double
+Xpleria.Xraypro.Mti.Track.CourseDegrees.init -> void
+Xpleria.Xraypro.Mti.Track.Equals(Xpleria.Xraypro.Mti.Track? other) -> bool
+Xpleria.Xraypro.Mti.Track.GroundSpeedMetresPerSecond.get -> double
+Xpleria.Xraypro.Mti.Track.GroundSpeedMetresPerSecond.init -> void
+Xpleria.Xraypro.Mti.Track.Number.get -> ulong
+Xpleria.Xraypro.Mti.Track.Number.init -> void
+Xpleria.Xraypro.Mti.Track.Origin.get -> Xpleria.Xraypro.Mti.TrackOrigin
+Xpleria.Xraypro.Mti.Track.Origin.init -> void
+Xpleria.Xraypro.Mti.Track.Position.get -> Xpleria.Xraypro.Core.GeoPosition
+Xpleria.Xraypro.Mti.Track.Position.init -> void
+Xpleria.Xraypro.Mti.Track.Time.get -> System.DateTimeOffset
+Xpleria.Xraypro.Mti.Track.Time.init -> void
+Xpleria.Xraypro.Mti.Track.Track() -> void
+Xpleria.Xraypro.Mti.Track.Type.get -> Xpleria.Xraypro.Core.TargetType
+Xpleria.Xraypro.Mti.Track.Type.init -> void
+Xpleria.Xraypro.Mti.TrackContext
+Xpleria.Xraypro.Mti.TrackContext.<Clone>$() -> Xpleria.Xraypro.Mti.TrackContext!
+Xpleria.Xraypro.Mti.TrackContext.Deconstruct(out System.Collections.Immutable.ImmutableArray<Xpleria.Xraypro.Mti.Plot!> Plots, out Xpleria.Xraypro.Core.Scan! Scan, out Xpleria.Xraypro.Core.PlatformState! Radar, out System.DateTimeOffset Time, out System.Collections.Immutable.ImmutableArray<Xpleria.Xraypro.Core.Target!> Targets) -> void
+Xpleria.Xraypro.Mti.TrackContext.Equals(Xpleria.Xraypro.Mti.TrackContext? other) -> bool
+Xpleria.Xraypro.Mti.TrackContext.Plots.get -> System.Collections.Immutable.ImmutableArray<Xpleria.Xraypro.Mti.Plot!>
+Xpleria.Xraypro.Mti.TrackContext.Plots.init -> void
+Xpleria.Xraypro.Mti.TrackContext.Radar.get -> Xpleria.Xraypro.Core.PlatformState!
+Xpleria.Xraypro.Mti.TrackContext.Radar.init -> void
+Xpleria.Xraypro.Mti.TrackContext.Scan.get -> Xpleria.Xraypro.Core.Scan!
+Xpleria.Xraypro.Mti.TrackContext.Scan.init -> void
+Xpleria.Xraypro.Mti.TrackContext.Targets.get -> System.Collections.Immutable.ImmutableArray<Xpleria.Xraypro.Core.Target!>
+Xpleria.Xraypro.Mti.TrackContext.Targets.init -> void
+Xpleria.Xraypro.Mti.TrackContext.Time.get -> System.DateTimeOffset
+Xpleria.Xraypro.Mti.TrackContext.Time.init -> void
+Xpleria.Xraypro.Mti.TrackContext.TrackContext(System.Collections.Immutable.ImmutableArray<Xpleria.Xraypro.Mti.Plot!> Plots, Xpleria.Xraypro.Core.Scan! Scan, Xpleria.Xraypro.Core.PlatformState! Radar, System.DateTimeOffset Time, System.Collections.Immutable.ImmutableArray<Xpleria.Xraypro.Core.Target!> Targets) -> void
+Xpleria.Xraypro.Mti.TrackOrigin
+Xpleria.Xraypro.Mti.TrackOrigin.Simulation = 1 -> Xpleria.Xraypro.Mti.TrackOrigin
+Xpleria.Xraypro.Mti.TrackOrigin.Tracker = 2 -> Xpleria.Xraypro.Mti.TrackOrigin
+override Xpleria.Xraypro.Mti.MtiOptions.Equals(object? obj) -> bool
+override Xpleria.Xraypro.Mti.MtiOptions.GetHashCode() -> int
+override Xpleria.Xraypro.Mti.MtiOptions.ToString() -> string!
+override Xpleria.Xraypro.Mti.MtiProfile.Equals(object? obj) -> bool
+override Xpleria.Xraypro.Mti.MtiProfile.GetHashCode() -> int
+override Xpleria.Xraypro.Mti.MtiProfile.ToString() -> string!
+override Xpleria.Xraypro.Mti.MtiRequest.Equals(object? obj) -> bool
+override Xpleria.Xraypro.Mti.MtiRequest.GetHashCode() -> int
+override Xpleria.Xraypro.Mti.MtiRequest.ToString() -> string!
+override Xpleria.Xraypro.Mti.MtiScan.Equals(object? obj) -> bool
+override Xpleria.Xraypro.Mti.MtiScan.GetHashCode() -> int
+override Xpleria.Xraypro.Mti.MtiScan.ToString() -> string!
+override Xpleria.Xraypro.Mti.Plot.Equals(object? obj) -> bool
+override Xpleria.Xraypro.Mti.Plot.GetHashCode() -> int
+override Xpleria.Xraypro.Mti.Plot.ToString() -> string!
+override Xpleria.Xraypro.Mti.Track.Equals(object? obj) -> bool
+override Xpleria.Xraypro.Mti.Track.GetHashCode() -> int
+override Xpleria.Xraypro.Mti.Track.ToString() -> string!
+override Xpleria.Xraypro.Mti.TrackContext.Equals(object? obj) -> bool
+override Xpleria.Xraypro.Mti.TrackContext.GetHashCode() -> int
+override Xpleria.Xraypro.Mti.TrackContext.ToString() -> string!
+static Xpleria.Xraypro.Mti.MtiOptions.operator !=(Xpleria.Xraypro.Mti.MtiOptions? left, Xpleria.Xraypro.Mti.MtiOptions? right) -> bool
+static Xpleria.Xraypro.Mti.MtiOptions.operator ==(Xpleria.Xraypro.Mti.MtiOptions? left, Xpleria.Xraypro.Mti.MtiOptions? right) -> bool
+static Xpleria.Xraypro.Mti.MtiProfile.operator !=(Xpleria.Xraypro.Mti.MtiProfile? left, Xpleria.Xraypro.Mti.MtiProfile? right) -> bool
+static Xpleria.Xraypro.Mti.MtiProfile.operator ==(Xpleria.Xraypro.Mti.MtiProfile? left, Xpleria.Xraypro.Mti.MtiProfile? right) -> bool
+static Xpleria.Xraypro.Mti.MtiRequest.operator !=(Xpleria.Xraypro.Mti.MtiRequest? left, Xpleria.Xraypro.Mti.MtiRequest? right) -> bool
+static Xpleria.Xraypro.Mti.MtiRequest.operator ==(Xpleria.Xraypro.Mti.MtiRequest? left, Xpleria.Xraypro.Mti.MtiRequest? right) -> bool
+static Xpleria.Xraypro.Mti.MtiScan.operator !=(Xpleria.Xraypro.Mti.MtiScan? left, Xpleria.Xraypro.Mti.MtiScan? right) -> bool
+static Xpleria.Xraypro.Mti.MtiScan.operator ==(Xpleria.Xraypro.Mti.MtiScan? left, Xpleria.Xraypro.Mti.MtiScan? right) -> bool
+static Xpleria.Xraypro.Mti.Plot.operator !=(Xpleria.Xraypro.Mti.Plot? left, Xpleria.Xraypro.Mti.Plot? right) -> bool
+static Xpleria.Xraypro.Mti.Plot.operator ==(Xpleria.Xraypro.Mti.Plot? left, Xpleria.Xraypro.Mti.Plot? right) -> bool
+static Xpleria.Xraypro.Mti.Track.operator !=(Xpleria.Xraypro.Mti.Track? left, Xpleria.Xraypro.Mti.Track? right) -> bool
+static Xpleria.Xraypro.Mti.Track.operator ==(Xpleria.Xraypro.Mti.Track? left, Xpleria.Xraypro.Mti.Track? right) -> bool
+static Xpleria.Xraypro.Mti.TrackContext.operator !=(Xpleria.Xraypro.Mti.TrackContext? left, Xpleria.Xraypro.Mti.TrackContext? right) -> bool
+static Xpleria.Xraypro.Mti.TrackContext.operator ==(Xpleria.Xraypro.Mti.TrackContext? left, Xpleria.Xraypro.Mti.TrackContext? right) -> bool

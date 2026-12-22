@@ -30,7 +30,7 @@ Every module depends on `Core` and on no other module. The one exception comes a
 | `Geo` | OSM and elevation readers, cache, ground estimate, building heights, scene assembly | `IMapSource`, `IElevationSource`, `ISceneSource` | `IPropSource` (optional) |
 | `World` | Radar aircraft and their regions, air, ground and maritime targets, props | `IPlatformSource`, `ITargetSource`, `IPropSource` | `IMapSource` for roads, water and props |
 | `Weather` | Volumetric weather and its spokes | - | `IPlatformSource` (optional) |
-| `Mti` | Plots and tracks for one data type in a sector | - | `ITargetSource`; `IElevationSource` (optional, for masking); `IPlatformSource` (optional) |
+| `Mti` | Plots and tracks for one data type in a sector | - | `ITargetSource`; `ISceneSource` (optional, for masking: it gives terrain already in a local frame); `IPlatformSource` (optional) |
 | `Ppi` | PPI spokes from terrain, map and props | - | `ISceneSource`; `IPlatformSource` (optional) |
 | `Sar` | SAR images, ray tracer, image writers | - | `ISceneSource`; `ITargetSource` (optional, for moving vehicles); `IPlatformSource` (optional) |
 

@@ -126,3 +126,8 @@ Built in `World`: `RadarWorld`, `RadarPlatform`, `ITrajectory`, `RacetrackTrajec
 - Start values are on page 40.
 - Not done: ground and maritime targets (W2, W3), detection (M1). No timing measured. No independent review yet.
 - An air query flies every loop near the area; a home too far away is skipped on a rough distance. For areas over 40 degrees nothing is skipped.
+
+## M1 handoff
+
+Built in `Mti`: `MtiRadar`, plots, `SimulationTracks`, `ITrackSource`, profiles `mti/1`; terrain masking in `TerrainMask.cs`, from an `ISceneSource`. Start values are on page 60. Ground and maritime targets come from a hand-made source in the tests until W2 and W3. No independent review yet. Time for a wide sector with real terrain: in the measuring test, not yet run.
+

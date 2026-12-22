@@ -58,7 +58,7 @@ public interface IWeatherField {
 ```csharp
 public sealed class MtiRadar {
     public MtiRadar(ITargetSource targets, IPlatformSource? platforms = null,
-                    IElevationSource? terrain = null, MtiOptions? options = null);
+                    ISceneSource? terrain = null, MtiOptions? options = null);
     public ValueTask<MtiScan> ScanAsync(MtiRequest request, CancellationToken ct = default);
 }
 
@@ -98,7 +98,26 @@ Plots have no link to the true target; a separate debugging option exposes it. N
 
 The beam width supplied by the caller thus sets how well a target is located across the beam. False alarms are an option and off by default.
 
-**Visibility** uses the terrain when an elevation source is configured, with the usual enlarged Earth radius (4/3) for refraction. Without one, only the horizon of a smooth Earth hides targets, and a notice says so. A surface model is suitable here without conversion, because no buildings are added to it.
+**Visibility** uses the terrain when a scene source is configured (not an elevation source: its grid lies in the source's own system, which only `Geo` can convert, while `GetTerrainAsync` gives terrain in a local frame, with credits and origin), with the usual enlarged Earth radius (4/3) for refraction. Without one, only the horizon of a smooth Earth hides targets, and a notice says so. A surface model is suitable here without conversion, because no buildings are added to it.
+
+**Further start values and readings** (chosen in slice M1; all may change):
+
+- Sector limits are tested against the true position: slant range, azimuth and elevation angle from the radar; the region by ground distance.
+- A range beyond the region is cut at its edge, with the notice `range.clipped-to-region`. The farthest range is 1,000 km (`MaximumRangeMetres`).
+- A request that names an aircraft and gives no time means now (`MtiOptions.Clock`).
+- False alarms: `FalseAlarmsPerScan` is the mean number. They lie evenly in range and azimuth, at sea level (air: 2 to 11 km), approaching and receding in turn, at 1 to 10 times the smallest speed. They have no track.
+- Profiles other than `mti/1` need another `ProfileName`.
+- The azimuth of a plot has no error in elevation: the elevation angle is the true one.
+
+**Terrain masking** (start values of slice M1):
+
+- The line from the radar to the top of the target (position height plus target height) is compared with the ground above sea level, over an Earth of 4/3 x 6,371 km, in steps of the grid spacing. A target whose top is below the ground is hidden.
+- Ground within one spacing of the target hides nothing: the grid cannot tell it from the ground under the target.
+- The detail asked is 90 m (`TerrainDetailMetres`), and a 2,000th of the range beyond 180 km. A grid then has about 5 million corners at 100 km, and 16 million at most, well below the 64 million of the terrain builder.
+- The terrain is asked for the area of the sector, not of the targets: a source may choose its data by the area, and the result must not depend on the targets.
+- A surface model is asked for without objects. Credits, notices and vertical datum of the terrain go into the product; its origin is named in the notice `mti.terrain`. Where the grid has no height, nothing is hidden and `mti.terrain-gaps` says so.
+- With a `GeoSceneSource`, a sector that no single elevation source covers out to its range is refused with `DataUnavailableException`; `mti.terrain-gaps` only covers holes beyond that.
+- A grid's heights count from the plane of its frame; the mask turns them into heights above sea level.
 
 **The place for a tracker:**
 
