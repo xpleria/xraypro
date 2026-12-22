@@ -136,6 +136,30 @@ public sealed class WeatherRadar
         });
     }
 
+    private (PlatformState Radar, DateTimeOffset Time) Radar(WeatherRequest request)
+    {
+        if ((request.PlatformId is null) == (request.Radar is null))
+        {
+            throw new InvalidRequestException(
+                nameof(request.PlatformId), "either the aircraft's identity or the radar's state is expected.");
+        }
+
+        if (request.Radar is PlatformState given)
+        {
+            DateTimeOffset at = request.Time ?? given.Time;
+            return (given with { Time = at }, at);
+        }
+
+        if (_platforms is null)
+        {
+            throw new InvalidRequestException(
+                nameof(request.PlatformId), "a platform source is needed to find an aircraft by identity.");
+        }
+
+        DateTimeOffset time = request.Time ?? _options.Clock.GetUtcNow();
+        return (_platforms.GetState(request.PlatformId!, time), time);
+    }
+
     private static double Rows(double opening, double beam) =>
         beam >= opening ? 1 : Math.Ceiling((opening / beam) - 1e-9);
 
