@@ -313,7 +313,7 @@ internal static class BridgeRule
             MapWay widest = members.OrderByDescending(w => SurfaceRule.Width(w).Width)
                 .ThenBy(w => w.Id.Value, StringComparer.Ordinal).First();
             chains.Add(new Chain(
-                members.Min(w => w.Id.Value, StringComparer.Ordinal)!, seed.Layer, points,
+                members.Select(w => w.Id.Value).Min(StringComparer.Ordinal)!, seed.Layer, points,
                 SurfaceRule.Width(widest).Width, widest.Kind, widest.Class));
         }
 
