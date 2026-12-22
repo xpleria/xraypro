@@ -83,7 +83,7 @@ The scene is flat by construction, so Earth curvature plays no part. The box sta
 | Ray tracer | A tracer made to fail while preparing, in the middle of a whole image, and after the first streamed row | Processor image identical to a direct one, with a notice, in the first two; `AbortAsync` in the third |
 | Ray tracer | Height field against the same terrain as triangles | Equal distances within tolerance |
 | Geodesy | Published reference points; there and back | Within 1 mm |
-| Geodesy | Radar at 100 km | 785 m below the tangent plane, within 1 m |
+| Geodesy | Point 100 km north of 45 degrees north, height 0 | 785 m below the tangent plane, within 1 m. The value depends on place and direction: 783.9 m eastward on the equator |
 | Elevation | Building placed on a surface model, also by changing the caller's list after `Scene.Create` | Refused; the scene does not change, nor do its outlines and its report |
 | Elevation | Source without data only in the margin; only in the border for the resolution filter | Used, with the margin filled; the next source is tried |
 | Elevation | Data version changes between resolving and rendering | `DataUnavailableException`, no other source |
