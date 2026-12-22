@@ -51,6 +51,7 @@ If a building has `building:part` areas, the parts are drawn and the outline is 
 | Other public and commercial types | any | 3 floors |
 | `industrial`, `warehouse`, `hangar` | any | 8 m in total, flat roof |
 | `church`, `cathedral`, `chapel` | any | 15 m in total |
+| Windmill mapped as an area | any | 15 m in total |
 | Everything else, and `yes` | up to and including 30 m² | 1 floor, flat roof |
 | Everything else, and `yes` | over 30, up to and including 400 m² | 2 floors |
 | Everything else, and `yes` | over 400 m² | 3 floors |
@@ -99,12 +100,13 @@ If a type group is off by more than 1 m on average, its table value changes and 
 
 Position and course come from the map. Heights are hardly ever mapped, and a ground model usually leaves the bridge out, so the deck must be built.
 
-- **Course:** the mapped line of the road or railway with `bridge=*`, widened to the way's width, or the outline of `man_made=bridge` where mapped. Ways that continue each other on a bridge form one deck.
+- **Course:** the mapped line of the road or railway with `bridge=*`, widened to the way's width, or the outline of `man_made=bridge` where mapped. An outline without a way marked as a bridge is left out and counted in a notice, because its course and its ends are not known. Ways that continue each other on a bridge form one deck.
 - **Ends:** ground height where the bridge begins and ends.
 - **Mapped values first.** `height` on the outline of `man_made=bridge` is the top of the deck at the crossings, or in the middle if nothing is crossed, counted as for a building; origin `Tagged`. `maxheight:physical` on the way below replaces the assumed clearance of that crossing. The legal `maxheight` is not used, because it is lower than the real clearance by an unknown amount. If a mapped deck leaves less room than the clearance, the map wins and a notice counts it. **The line of a mapped deck:** level at the mapped height from the first crossing to the last, or at the middle point if nothing is crossed, and straight from there to the ground height at both ends.
 - **Deck height, otherwise:** like a **taut line over supports**. Each end is a support at ground height. Each crossing is a support over the full width of what it crosses, at the lowest height that leaves the clearance. The deck is the lowest line over all supports that nowhere sags (their upper convex hull). So every clearance is met, any number of crossings works, and the highest point is at a crossing, never between two of them.
 - **Crossing at an end:** if the crossed way reaches under the end itself, the end is lifted as far as needed. The step to the road is counted in the notice `bridge.step`.
-- **Clearance (start values):** 4.5 m above a road, 6 m above a railway, 3 m above water, 2.5 m above a path. `layer` decides what is above what; it is an order, not a height. Without the tag a bridge has layer 1 and everything else 0. Decks are built from the lowest layer up, and on a further level the clearance counts from the deck below. What counts is always the **highest point** of the lower way or deck within the crossing. Ways on the same layer and ways in tunnels need none.
+- **Clearance (start values):** 4.5 m above a road, 6 m above a railway, 3 m above water, 2.5 m above a path. Rivers and canals count also where only their line is mapped. Lines of streams and ditches need none, otherwise a road would get a hump at every brook. `layer` decides what is above what; it is an order, not a height. Without the tag a bridge has layer 1 and everything else 0. Decks are built from the lowest layer up, and on a further level the clearance counts from the deck below. What counts is always the **highest point** of the lower way or deck within the crossing. Ways on the same layer and ways in tunnels need none.
+- **What a deck depends on** is loaded whole, also outside the area: the ways that continue it, the outline it lies in with all bridges there, and every lower bridge it crosses, with what that one depends on.
 - **Thickness (start value):** 1 m. No piers, arches or cables.
 - Calculated deck heights carry the origin `Estimated` and the method `bridge/1`. A notice gives the number of decks with estimated height.
 
@@ -151,7 +153,7 @@ The requirements name windmills among the things that match the map. The positio
 | Object | Tags | Without tags |
 | --- | --- | --- |
 | Wind turbine: `power=generator` with `generator:source=wind` | `height:hub`, `rotor:diameter`; `height` as the highest point of the rotor | Hub at 100 m, rotor 80 m |
-| Windmill: `man_made=windmill`, mapped as an area | As a building, `height/1`, plus four sails | 15 m in total |
+| Windmill: `man_made=windmill`, mapped as an area | As a building, `height/1`, without sails | 15 m in total |
 | Windmill mapped as a point | `height` | Round tower 8 m wide, 15 m high, plus four sails |
 
 Rotor and sails stand still, facing north, so two images agree.
@@ -166,7 +168,7 @@ The requested area is `SceneRequest.RequestedArea`: the sector, or the image rec
 
 1. **Water is taken out first.** Water areas come from the map, so missing data on a lake never rejects a source.
 2. **Level of standing water** (lake, pond, basin, harbour, sea): the 10th percentile of the valid ground heights within 10 m of the shoreline (start values). The low percentile avoids quay walls. All of the water body's shore counts as far as the source has data, not only the part in the requested area, so neighbouring images get the same level. It is calculated once per water body and source. Only cells on land count, on islands too, and the percentile is the nearest rank. The same level applies to the whole water body, also where the source has data for it. Origin: `Estimated`, notice `water.level-estimated`. If no cell within 10 m of the shoreline is valid, 50 m and then 200 m are tried; then the median of the source's own cells on the water. If there are none either, the water body has no level and its cells have no data.
-3. **Rivers:** valid cells keep their height; missing ones take the mean of the first valid cell in each of the 8 directions of the grid, weighted by 1 / distance, up to 200 m away in the source. Without any they have no data.
+3. **Flowing water** (river, canal, stream, ditch, rapids): valid cells keep their height; missing ones take the mean of the first valid cell in each of the 8 directions of the grid, weighted by 1 / distance, up to 200 m away in the source. Without any they have no data.
 4. **Small gaps on land,** up to 5 m wide, or one cell if the cells of the answer are larger than that. Without the second part, a block of 30 m on the shore with less than half of its cells valid would reject the source. The rule: a cell is filled if the run of missing cells through it, along its row or its column, is within that limit and has a height at both ends. It is interpolated in a straight line along the shorter run; of two equal ones, along the row. Water with a level counts as an end, so a narrow strip between the last land cell and the mapped shore is closed. Cells filled in this step never serve as ends.
 5. **Missing land in the margins** takes the height of the nearest valid cell of the source within 1 km (start value); of two equally near ones, the one with the lower row, then column. Cells beyond that stay without data: rays pass through and hit nothing, so terrain there throws no shadow. Both are reported, with the notice `terrain.margin-filled` and the share of filled cells among all cells of the margins.
 6. **Otherwise** the next source in the list is tried for the whole scene, with the notice `terrain.fallback`. A surface model that the policy does not allow, or whose ground cannot be estimated, is passed over in the same way. If none is left, the request fails with `DataUnavailableException`.
