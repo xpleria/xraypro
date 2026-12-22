@@ -281,12 +281,16 @@ public sealed class PbfMapSourceTests : IDisposable
         Directory.CreateDirectory(live);
         File.WriteAllText(Path.Combine(dead, "nodes"), "x");
         File.WriteAllText(dead + ".lock", string.Empty);
+        // A sort that died before it made its folder.
+        string lone = Path.Combine(cache, "map-old.tmp-lone.lock");
+        File.WriteAllText(lone, string.Empty);
         using var running = new FileStream(live + ".lock", FileMode.CreateNew, FileAccess.Write, FileShare.None);
 
         await new PbfMapSource(Extract(), Source(), cache).PrepareAsync(ct);
 
         Assert.False(Directory.Exists(dead));
         Assert.False(File.Exists(dead + ".lock"));
+        Assert.False(File.Exists(lone));
         Assert.True(Directory.Exists(live));
         Assert.Equal(2, Directory.GetDirectories(cache).Length);
         Assert.Single(Directory.GetFiles(cache));
