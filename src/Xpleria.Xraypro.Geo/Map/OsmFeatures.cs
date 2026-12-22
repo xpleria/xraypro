@@ -41,9 +41,10 @@ internal static class OsmFeatures
                 bool isWater = WaterType(relation) is not null;
                 List<MapPolygon> polygons = RelationPolygons(relation, key, isWater);
                 foreach (MapPolygon polygon in polygons) AddArea(relation, key, polygon);
-                // Member outlines are geometry of the relation, not separate area features.
-                foreach (RelationMember member in relation.Members ?? [])
-                    if (member.Type == OsmGeoType.Way && (member.Role == "outer" || member.Role == "inner" || string.IsNullOrEmpty(member.Role)))
+                // An outer way that says what the relation says is not a second feature.
+                if (polygons.Count > 0) foreach (RelationMember member in relation.Members ?? [])
+                    if (member.Type == OsmGeoType.Way && (member.Role == "outer" || string.IsNullOrEmpty(member.Role))
+                        && ways.TryGetValue(member.Id, out Way? outline) && Meaning(outline) == Meaning(relation))
                         areaMembers.Add(member.Id);
             }
 
@@ -99,6 +100,9 @@ internal static class OsmFeatures
             Tag(o, "man_made") == "bridge" || Tag(o, "amenity") == "parking" ||
             (Tag(o, "highway") is not null && Tag(o, "area") == "yes") ||
             Tag(o, "landuse") is not null || Tag(o, "natural") is "wood" or "grassland" or "scrub" or "sand" or "bare_rock" or "beach";
+
+        private static (bool, bool, WaterKind?, bool, (MapAreaKind, SurfaceClass)?) Meaning(OsmGeo o) =>
+            (IsBuilding(o), IsPart(o), WaterType(o), Tag(o, "man_made") == "bridge", AreaClass(o));
 
         private void AddArea(OsmGeo item, string key, MapPolygon polygon)
         {

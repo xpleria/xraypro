@@ -13,7 +13,8 @@ public sealed class GeoSceneSource : ISceneSource
     // Water is looked for this far around the area and around each body that was found.
     private const double WaterReachMetres = 1100;
     private const double GroundReachMetres = 1100;
-    private const int BridgeRounds = 4;
+    private const int BridgeRounds = 32;
+    private const double RoadReachMetres = 60;
 
     private readonly IMapSource _map;
     private readonly ImmutableArray<IElevationSource> _sources;
@@ -53,8 +54,11 @@ public sealed class GeoSceneSource : ISceneSource
     public async ValueTask<Scene> GetSceneAsync(SceneRequest request, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(request);
-        MapData water = await WaterAsync(request.LoadedArea, ct).ConfigureAwait(false);
         (MapData map, GeoBounds reach) = await ObjectsAsync(request.LoadedArea, ct).ConfigureAwait(false);
+        MapData water = await WaterAsync(reach, ct).ConfigureAwait(false);
+        // A way just outside the area still covers ground inside it with its width.
+        GeoBounds roads = Grow(request.LoadedArea, RoadReachMetres);
+        MapData nearRoads = await _map.GetFeaturesAsync(roads, MapLayers.Roads, ct).ConfigureAwait(false);
         TerrainBuildResult built = await _terrain.BuildAsync(request, water.Water, ct).ConfigureAwait(false);
         TerrainGrid terrain = built.Terrain.Terrain;
 
@@ -124,7 +128,7 @@ public sealed class GeoSceneSource : ISceneSource
         var surfaceData = new MapData
         {
             Areas = [.. map.Areas.Where(a => Touches(request.LoadedArea, a.Area.Outer))],
-            Ways = [.. map.Ways.Where(w => Touches(request.LoadedArea, w.Line))],
+            Ways = [.. nearRoads.Ways.Where(w => Touches(roads, w.Line))],
             Water = [.. water.Water.Where(w => Touches(request.LoadedArea, w.Outline))],
         };
         foreach (SurfacePatch patch in SurfaceRule.Build(surfaceData, Plane, counts))
@@ -184,7 +188,7 @@ public sealed class GeoSceneSource : ISceneSource
         ArgumentNullException.ThrowIfNull(request);
         MapData water = await WaterAsync(request.LoadedArea, ct).ConfigureAwait(false);
         GeoBounds around = Grow(request.LoadedArea, GroundReachMetres);
-        (MapData map, _) = await ObjectsAsync(around, ct).ConfigureAwait(false);
+        (MapData map, GeoBounds reach) = await ObjectsAsync(around, ct).ConfigureAwait(false);
 
         double lowest = double.PositiveInfinity, highest = double.NegativeInfinity;
         foreach (IElevationSource source in _sources)
@@ -203,7 +207,7 @@ public sealed class GeoSceneSource : ISceneSource
             {
                 if (source is IElevationExtentSource knows)
                 {
-                    if (await knows.GetExtentAsync(around, ct).ConfigureAwait(false) is { } extent)
+                    if (await knows.GetExtentAsync(reach, ct).ConfigureAwait(false) is { } extent)
                     {
                         lowest = Math.Min(lowest, extent.LowestMetres);
                         highest = Math.Max(highest, extent.HighestMetres);
@@ -212,7 +216,7 @@ public sealed class GeoSceneSource : ISceneSource
                 else
                 {
                     double spacing = Math.Max(request.SmallestDetailMetres, descriptor.NativeSpacingMetres);
-                    ElevationGrid grid = await source.GetElevationAsync(around, spacing, ct).ConfigureAwait(false);
+                    ElevationGrid grid = await source.GetElevationAsync(reach, spacing, ct).ConfigureAwait(false);
                     foreach (float height in grid.Heights.Span)
                     {
                         // Comparisons with NaN, a cell without data, are false.
@@ -240,7 +244,7 @@ public sealed class GeoSceneSource : ISceneSource
             throw new DataUnavailableException("elevation", "no source has a height in the area.", false);
         }
 
-        double top = highest + HighestObject(map);
+        double top = highest + HighestObject(map, request.Frame);
         if (_props is not null)
         {
             SourceResult<Prop> props = await _props.GetPropsAsync(request.LoadedArea, ct).ConfigureAwait(false);
@@ -254,16 +258,27 @@ public sealed class GeoSceneSource : ISceneSource
     }
 
     // The greatest height above the highest ground that any object of the map can reach.
-    private static double HighestObject(MapData map)
+    private static double HighestObject(MapData map, LocalFrame frame)
     {
         // A building is at least as high as the tallest rule of height/1 gives for any type.
         var ignored = new NoticeCounts();
         double highest = 0;
-        ImmutableArray<PlanePoint> square = [new(0, 0), new(100, 0), new(100, 100), new(0, 100)];
         foreach (MapBuilding building in map.Buildings.SelectMany(b => b.Parts.IsEmpty ? [b] : b.Parts.AsEnumerable()))
         {
-            HeightResult result = HeightRule.Apply(building, building.Type, square, 0, "extent", ignored);
-            highest = Math.Max(highest, result.TopUpMetres.Value);
+            ImmutableArray<PlanePoint> outline =
+            [
+                .. building.Area.Outer.Select(p =>
+                {
+                    LocalPoint local = frame.ToLocal(
+                        new GeoPosition(p.LatitudeDegrees, p.LongitudeDegrees, 0, VerticalReference.MeanSeaLevel));
+                    return new PlanePoint((float)local.EastMetres, (float)local.NorthMetres);
+                }),
+            ];
+            if (outline.Length >= 3)
+            {
+                HeightResult result = HeightRule.Apply(building, building.Type, outline, 0, "extent", ignored);
+                highest = Math.Max(highest, result.TopUpMetres.Value);
+            }
         }
 
         foreach (MapPoint point in map.Points)
@@ -276,7 +291,8 @@ public sealed class GeoSceneSource : ISceneSource
         if (layers > 0)
         {
             double mapped = map.BridgeOutlines.Max(o => o.HeightMetres) ?? 0;
-            highest = Math.Max(highest, ((layers + 1) * 7.0) + mapped);
+            double clearance = Math.Max(6, map.Ways.Max(w => w.MaxPhysicalHeightMetres) ?? 0) + 1;
+            highest = Math.Max(highest, ((layers + 1) * clearance) + mapped);
         }
 
         return highest;
@@ -315,7 +331,7 @@ public sealed class GeoSceneSource : ISceneSource
                 new(asked.SouthDegrees, asked.WestDegrees),
                 new(asked.NorthDegrees, asked.EastDegrees),
             };
-            corners.AddRange(map.Ways.Where(w => w.Bridge && Touches(area, w.Line)).SelectMany(w => w.Line));
+            corners.AddRange(Connected(map, area).SelectMany(w => w.Line));
             corners.AddRange(map.Buildings.Where(b => Touches(area, b.Area.Outer)).SelectMany(b => b.Area.Outer));
             GeoBounds wanted = GeoBounds.From(corners);
             bool grows = wanted.SouthDegrees < asked.SouthDegrees - 1e-9 || wanted.NorthDegrees > asked.NorthDegrees + 1e-9
@@ -329,6 +345,28 @@ public sealed class GeoSceneSource : ISceneSource
         }
     }
 
+    // The bridge ways at the area and every bridge way that continues one of them.
+    private static List<MapWay> Connected(MapData map, GeoBounds area)
+    {
+        MapWay[] bridges = [.. map.Ways.Where(w => w.Bridge)];
+        List<MapWay> found = [.. bridges.Where(w => Touches(area, w.Line))];
+        var taken = new HashSet<MapWay>(found);
+        var ends = bridges.SelectMany(w => new[] { (At: w.Line[0], Way: w), (At: w.Line[^1], Way: w) })
+            .ToLookup(e => e.At, e => e.Way);
+        for (int i = 0; i < found.Count; i++)
+        {
+            foreach (MapWay next in ends[found[i].Line[0]].Concat(ends[found[i].Line[^1]]))
+            {
+                if (next.Layer == found[i].Layer && taken.Add(next))
+                {
+                    found.Add(next);
+                }
+            }
+        }
+
+        return found;
+    }
+
     private static void AddBuilding(
         IList<Solid> solids, MapBuilding building, Func<GeoPoint, PlanePoint> plane,
         Func<PlanePoint, double?> ground, string sourceId, NoticeCounts counts)
@@ -339,7 +377,8 @@ public sealed class GeoSceneSource : ISceneSource
             return;
         }
 
-        if (Footprint.Lowest(whole, ground) is not double lowest)
+        if (Footprint.Lowest(
+            whole, [.. building.Area.Holes.Select(h => h.Select(plane).ToImmutableArray())], ground) is not double lowest)
         {
             counts.Add("building.no-ground", "buildings without ground under them were left out");
             return;

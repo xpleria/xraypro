@@ -74,3 +74,19 @@ This file is the single source of status for the topic.
 1. Research (step 1) is complete.
 2. S1 to S3 and S6 are merged. Next: S4 and S7 side by side, then S5. E1 (weather) and W1 (aircraft) are free to start as soon as somebody is.
 3. Test block, approved 2026-12-22: the lakefront block around the town hall and the K42 media centre, near 47.651 north, 9.481 east. Report the share of tagged, level-based and otherwise estimated building heights with the first image.
+
+## Slice S7, map data
+
+Built on `slice/s7-map`: PBF map source with tiles, tag reading, `height/1`, `bridge/1`, surfaces, `GeoSceneSource`
+with `GetHeightExtentAsync`, `IElevationExtentSource`, and nested water taking the outer level.
+
+Open:
+
+- With the real data, not run yet: whether "Obersee" lies wholly inside Lake Constance, heights by origin for the
+  test block, the error of step 3 of the height rule, speed of the first sort of the extract.
+- The check for outlines that cross themselves is in `Geo/Rules/Footprint.cs`. The move to `Core` waits for slice S4.
+- Known limits: features across the 180 degree meridian; the parts of one multipolygon share one id; a cancelled
+  first sort is repeated by the next caller; a self-crossing water outline still sets a level; two overlapping
+  decks whose centre lines do not cross do not lift each other; built-up land areas are left out with a notice.
+
+Pending docs update: the reading rules above and the public types of the map data.

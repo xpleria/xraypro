@@ -146,7 +146,8 @@ public sealed class BridgeRuleTests
         BridgeDeck deck = Single(
             counts, Way("osm:way/1", 0, 0, 60, 0, bridge: true), Way("osm:way/2", 3, -20, 3, 20));
 
-        Assert.Equal(404.5, TopAt(deck, 0), 0.01);
+        // The road is 10 m wide and reaches under the end, where the ground is 400 m: 400 + 4.5 + 1.
+        Assert.Equal(405.5, TopAt(deck, 0), 0.01);
         Assert.Equal(1, counts.Count("bridge.step"));
     }
 

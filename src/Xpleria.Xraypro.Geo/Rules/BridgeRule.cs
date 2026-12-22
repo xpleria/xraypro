@@ -67,6 +67,13 @@ internal static class BridgeRule
             }
         }
 
+        if (outlines.Length > outlineOf.Count)
+        {
+            counts.Add(
+                "bridge.outline-without-way", "bridge outlines without a way marked as a bridge were left out",
+                outlines.Length - outlineOf.Count);
+        }
+
         var lowerWays = data.Ways.Where(w => !w.Bridge && !w.Tunnel)
             .OrderBy(w => w.Id.Value, StringComparer.Ordinal)
             .Select(w => (Way: w, Line: w.Line.Select(Plane).ToArray())).ToArray();
@@ -84,7 +91,7 @@ internal static class BridgeRule
             }
 
             Spot[] line = Distinct([.. chain.Points.Select(Plane)]);
-            if (line.Length < 2)
+            if (line.Length < 2 || Length(line) < 0.1)
             {
                 counts.Add("bridge.degenerate", "bridges without a length were left out");
                 continue;
@@ -122,7 +129,7 @@ internal static class BridgeRule
                     {
                         double half = width / 2 / Math.Max(sine, 0.2);
                         double reach = chain.Width / 2 / Math.Max(sine, 0.2);
-                        double? highest = Highest(Ground, at, direction, reach);
+                        double? highest = Highest(Ground, at, direction, reach, width / 2);
                         if (highest is double h)
                         {
                             supports.Add(new Support(s - half, s + half, h + clearance + Thickness));
@@ -182,7 +189,7 @@ internal static class BridgeRule
             if (mapped)
             {
                 double under = Footprint.Lowest(
-                    [.. outlines[index].Ring.Select(c => new PlanePoint((float)c.East, (float)c.North))], groundUp)
+                    [.. outlines[index].Ring.Select(c => new PlanePoint((float)c.East, (float)c.North))], [], groundUp)
                     ?? start;
                 double top = Math.Min(under, Math.Min(start, end)) + outline!.HeightMetres!.Value;
                 double first = supports.Count == 0 ? length / 2 : Math.Clamp(supports.Min(s => s.From), 0, length);
@@ -327,7 +334,12 @@ internal static class BridgeRule
         {
             if (s - previous < 0.01)
             {
-                continue;
+                if (s < deck.Along[^1])
+                {
+                    continue;
+                }
+
+                sections.RemoveAt(sections.Count - 1);
             }
 
             previous = s;
@@ -417,16 +429,24 @@ internal static class BridgeRule
         }
     }
 
-    private static double? Highest(Func<Spot, double?> ground, Spot at, Spot direction, double reach)
+    private static double? Highest(Func<Spot, double?> ground, Spot at, Spot direction, double reach, double side)
     {
         double? highest = null;
         int steps = Math.Max(1, (int)Math.Ceiling(reach / SampleStep));
+        int sides = Math.Max(1, (int)Math.Ceiling(side / SampleStep));
         for (int k = -steps; k <= steps; k++)
         {
             double d = reach * k / steps;
-            if (ground(new Spot(at.East + (direction.East * d), at.North + (direction.North * d))) is double h)
+            for (int m = -sides; m <= sides; m++)
             {
-                highest = Math.Max(highest ?? h, h);
+                double o = side * m / sides;
+                var place = new Spot(
+                    at.East + (direction.East * d) - (direction.North * o),
+                    at.North + (direction.North * d) + (direction.East * o));
+                if (ground(place) is double h)
+                {
+                    highest = Math.Max(highest ?? h, h);
+                }
             }
         }
 

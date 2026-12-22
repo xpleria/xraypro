@@ -114,6 +114,54 @@ public sealed class GeoSceneSourceTests
     }
 
     [Fact]
+    public async Task ACourtyardDoesNotSetTheBaseOfItsHouse()
+    {
+        // A pit to 490 m in the middle of the courtyard; the walls stand on 500 m.
+        MapBuilding block = House(4, 4, 16, 16);
+        var withYard = new MapBuilding
+        {
+            Id = block.Id,
+            Type = block.Type,
+            HeightMetres = block.HeightMetres,
+            Area = new MapPolygon { Outer = block.Area.Outer, Holes = [Box(7, 7, 13, 13)] },
+        };
+        var source = new GeoSceneSource(
+            new Map(new MapData { Buildings = [withYard] }),
+            [new Ground((x, y) => x is > 9 and < 11 && y is > 9 and < 11 ? 490 : 500)]);
+
+        Scene scene = await source.GetSceneAsync(Request(), TestContext.Current.CancellationToken);
+
+        Assert.Equal(500, Assert.Single(scene.Solids).BaseUpMetres, 0.1);
+    }
+
+    [Fact]
+    public async Task APondAcrossTheNotchOfALakeKeepsItsOwnLevel()
+    {
+        // The lake is a U; all corners of the pond lie in its arms, the pond itself crosses the notch.
+        ImmutableArray<GeoPoint> u =
+            [At(2, 2), At(18, 2), At(18, 18), At(13, 18), At(13, 6), At(7, 6), At(7, 18), At(2, 18)];
+        var data = new MapData
+        {
+            Water =
+            [
+                new WaterBody(new FeatureId("osm:relation/1"), WaterKind.Standing, u),
+                new WaterBody(new FeatureId("osm:relation/2"), WaterKind.Standing, Box(4, 10, 16, 14)),
+            ],
+        };
+        var source = new GeoSceneSource(new Map(data), [new Ground((x, y) => y < 4 ? 98 : 101)]);
+
+        TerrainResult terrain = await source.GetTerrainAsync(Request(), TestContext.Current.CancellationToken);
+
+        TerrainLayout layout = terrain.Terrain.Layout;
+        GeoPoint place = At(10, 12);
+        LocalPoint local = terrain.Frame.ToLocal(
+            new GeoPosition(place.LatitudeDegrees, place.LongitudeDegrees, 101, VerticalReference.MeanSeaLevel));
+        int column = (int)Math.Round((local.EastMetres - layout.WestMetres) / layout.SpacingMetres);
+        int row = (int)Math.Round((local.NorthMetres - layout.SouthMetres) / layout.SpacingMetres);
+        Assert.Equal(101, terrain.Terrain.Heights.Span[(row * layout.Columns) + column], 0.01);
+    }
+
+    [Fact]
     public async Task ALakeInsideALakeTakesTheLevelOfTheOuterOne()
     {
         CancellationToken ct = TestContext.Current.CancellationToken;

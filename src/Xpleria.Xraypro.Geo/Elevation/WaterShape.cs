@@ -98,7 +98,19 @@ internal sealed class WaterShape
             return false;
         }
 
-        return other._edges.All(edge => Contains(edge.X1, edge.Y1) || OnShore(edge.X1, edge.Y1, tolerance));
+        return other._edges.All(edge =>
+        {
+            for (int k = 0; k < 4; k++)
+            {
+                double x = edge.X1 + ((edge.X2 - edge.X1) * k / 4), y = edge.Y1 + ((edge.Y2 - edge.Y1) * k / 4);
+                if (!Contains(x, y) && !OnShore(x, y, tolerance))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        });
     }
 
     private bool OnShore(double x, double y, double tolerance)
