@@ -111,6 +111,28 @@ public sealed class GeoSceneSourceTests
         Assert.True(extent.LowestGroundMetres <= 500);
         Assert.True(extent.HighestGroundMetres >= 510);
         Assert.True(extent.HighestTopMetres >= 519);
+
+        // No height of the scene lies outside the extent: every corner of the ground and the whole house.
+        double Level(double east, double north, double up) =>
+            scene.Frame.ToGeographic(new LocalPoint(east, north, up)).HeightMetres;
+        TerrainLayout layout = scene.Terrain.Layout;
+        for (int row = 0; row < layout.Rows; row++)
+        {
+            for (int column = 0; column < layout.Columns; column++)
+            {
+                double height = Level(
+                    layout.WestMetres + (column * layout.SpacingMetres), layout.SouthMetres + (row * layout.SpacingMetres),
+                    scene.Terrain.Heights.Span[(row * layout.Columns) + column]);
+                Assert.InRange(height, extent.LowestGroundMetres, extent.HighestGroundMetres);
+            }
+        }
+
+        foreach (PlanePoint corner in house.Outline)
+        {
+            Assert.InRange(
+                Level(corner.EastMetres, corner.NorthMetres, house.TopUpMetres.Value),
+                extent.LowestGroundMetres, extent.HighestTopMetres);
+        }
     }
 
     [Fact]
