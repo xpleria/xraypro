@@ -208,7 +208,22 @@ Device handles, buffer types and a fixed memory layout are deliberately not part
 
 ### Rays and time
 
-Planning figures: 4 first rays per pixel, on flat ground 2.5 rays in total per first ray (1 first ray, an assumed 0.15 at object edges, the rest for reflections and return paths), 8 cores, and an **assumed** 1 million rays per second and core. That speed is a guess on the cautious side; no measurement exists yet.
+Planning figures: 4 first rays per pixel, on flat ground 2.5 rays in total per first ray (1 first ray, an assumed 0.15 at object edges, the rest for reflections and return paths), and the speed measured in slice S2 on all cores of one desktop processor.
+
+**Measured on 2026-12-22**, in million rays per second (Intel Core i7-12700K, 12 cores, 20 threads, Windows 11, .NET 10.0.11; artificial town on 1 m terrain; the lower of two runs, which differ by about 3 % at most):
+
+| Scene | Cores | First rays | Reflected | Back to the radar |
+| --- | --- | --- | --- | --- |
+| 1 x 1 km, 48,510 triangles | One | 3.31 | 2.79 | 4.18 |
+| | All | 26.1 | 23.0 | 34.0 |
+| 5 x 5 km, 857,682 triangles | One | 2.87 | 2.45 | 3.50 |
+| | All | 22.5 | 19.9 | 27.7 |
+
+- All cores together give about 8 times one core, not 12 or 20 times. For another machine, do not multiply the figure for one core by the number of cores.
+- Preparing the scene takes 0.04 s for 1 x 1 km and about 1 s for 5 x 5 km.
+- Speed on Linux was not measured. The design had assumed 1 million rays per second and core.
+
+The times below are **calculated** from the slowest kind of ray on all cores: 23.0 million per second for 1 x 1 km, 19.9 million for 5 x 5 km. They cover tracing only, not loading data or forming the image. Slice S4 measures a whole image; the size limits stay as they are until then.
 
 Sloping ground adds rays by halving. The factor below is the mean over slopes with a normal distribution around level ground, measured in the viewing direction. Reflections are assumed to grow with it, which is on the high side.
 
@@ -220,12 +235,12 @@ Sloping ground adds rays by halving. The factor below is the mean over slopes wi
 
 | Area at 0.5 m | Ground | Rays, 16.7° | Time, 16.7° | Time, 10° |
 | --- | --- | --- | --- | --- |
-| 1 x 1 km | Flat | 40 million | 5 s | 5 s |
-| | Rolling | 43 million | 5.4 s | 7.4 s |
-| | Steep | 66 million | 8.2 s | 8.9 s |
-| 5 x 5 km | Flat | 1,000 million | 125 s | 125 s |
-| | Rolling | 1,080 million | 135 s | 184 s |
-| | Steep | 1,650 million | 206 s | 223 s |
+| 1 x 1 km | Flat | 40 million | 1.7 s | 1.7 s |
+| | Rolling | 43 million | 1.9 s | 2.6 s |
+| | Steep | 66 million | 2.9 s | 3.1 s |
+| 5 x 5 km | Flat | 1,000 million | 50 s | 50 s |
+| | Rolling | 1,080 million | 54 s | 74 s |
+| | Steep | 1,650 million | 83 s | 89 s |
 
 - These are means. A whole area on one slope falling away at 14 degrees takes 4 times the rays of flat ground, at 16 degrees 16 times (beam at 16.7 degrees).
 - Cost grows with the pixel count: half the pixel size costs four times as much.
@@ -260,7 +275,7 @@ What follows from it:
 - **Reflections across block borders:** a double reflection can land some lines away. Such contributions go to the neighbouring block. A line is finished when every block within the greatest possible shift is done, plus the few lines that the resolution filter needs. With integer sums the order does not matter.
 - **Streaming:** finished lines go to an `ISarImageSink` in order, so an image never has to fit in memory as a whole. The exception is a turned image (see [53-sar-area-and-neighbours.md](53-sar-area-and-neighbours.md)).
 - **Larger still:** because a line only sees a strip of the scene, the scene can be loaded strip by strip. The structure allows this; the first version does not include it and refuses such areas through its limits.
-- **Cancellation** is checked between ray batches, also while the scene is loaded and the tree is built. Target: work stops within 250 ms. One batch of 32,768 rays takes about 33 ms on one core at the assumed speed, so there is room for a speed several times lower.
+- **Cancellation** is checked between ray batches, also while the scene is loaded and the tree is built. Target: work stops within 250 ms. One batch of 32,768 rays takes at most about 13 ms on one core at the measured speed, so there is ample room for slower machines.
 
 ## Public API
 
@@ -321,4 +336,4 @@ public interface ISarImageSink {
 
 ## Open until measured
 
-Rays per second, the share of extra rays at edges, and from both the size limits and the default pixel spacing. The second slice of [85-build-order.md](85-build-order.md) measures them.
+The share of extra rays at edges, the time and memory of a whole image, and from them the size limits and the default pixel spacing. Slice S4 of [85-build-order.md](85-build-order.md) measures them. Rays per second are measured, see "Rays and time".

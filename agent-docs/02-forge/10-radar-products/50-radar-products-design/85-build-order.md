@@ -88,7 +88,7 @@ The interface has been checked on paper against six technologies ([note 44](../4
 
 | Milestone | Reached with | Check |
 | --- | --- | --- |
-| M1 The geometry is right | S1 to S4 | All known answers for shadow, slope, layover and orientation pass on both systems. The measured speed replaces the guess in [50-sar-pipeline.md](50-sar-pipeline.md), and the size limits are set from it |
+| M1 The geometry is right | S1 to S4 | All known answers for shadow, slope, layover and orientation pass on both systems. Time and memory of a whole image are measured, and the size limits are set from them |
 | M2 First real image | S5 to S8 | The test block on DGM1, with the shares of tagged, level-based and estimated heights. Position of five recognisable buildings checked against the map. Two adjoining squares match along the shared edge: content without a series, pixels with one. Time and memory on a named machine. The tolerance for the graphics-card version is recorded. **The approver accepts the look** |
 | M3 A living world | W1 to W3, E1, M1 | Two aircraft with overlapping regions; a hundred mixed requests in any order give the same results; first ground scan measured |
 | M4 All products | G1, P1, L1 | Each product module works without `Geo` and `World`; a SAR image somewhere without a ground model, with its marks |
@@ -98,7 +98,7 @@ The interface has been checked on paper against six technologies ([note 44](../4
 
 **The tolerance for M7** is fixed at M2, before any graphics-card code exists: the processor version makes the test block twice, the second time with its rays shifted by half their spacing. What differs between the two is what sampling leaves open, and the card version may differ by as much (see [50-sar-pipeline.md](50-sar-pipeline.md)).
 
-If M1 shows less than a tenth of the assumed speed, work stops for a decision: smaller limits, or more effort on the tracer. At that speed the 1 km image with 0.5 m pixels would take 50 seconds.
+If the 1 km image with 0.5 m pixels takes more than 50 seconds at M1, work stops for a decision: smaller limits, or more effort on speed. Tracing alone takes about 1.7 seconds of that, calculated from the speed measured in S2.
 
 ## Version 0.1.0 is finished when
 

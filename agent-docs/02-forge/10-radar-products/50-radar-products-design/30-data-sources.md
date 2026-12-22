@@ -77,7 +77,7 @@ At the test place 2 of 4942 mapped buildings have a `height` tag and 769 only a 
 Every attribute carries its origin:
 
 ```csharp
-public enum ValueOrigin { Tagged, Surveyed, DerivedFromLevels, Estimated }
+public enum ValueOrigin { Tagged = 1, Surveyed = 2, DerivedFromLevels = 3, Estimated = 4 }   // 0 is refused
 
 public readonly record struct Sourced<T>(
     T Value, ValueOrigin Origin, string Method, string SourceId, double? StandardError);

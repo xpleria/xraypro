@@ -66,6 +66,7 @@ If a building has `building:part` areas, the parts are drawn and the outline is 
 | Not tagged; living type or last group of the table, over 30 to 400 m² | Gabled, ridge along the longer side | From 35 degrees |
 | Not tagged, all others | Flat | 0 |
 
+- **Direction:** `roof:direction` is the azimuth towards which a skillion roof falls, or one of the two slopes of a gabled or hipped roof. Without it the slopes run across the shorter side of the smallest enclosing rectangle, and a skillion roof falls towards the side whose azimuth is at least 90 and below 270 degrees (start value).
 - From an angle: half the shorter side of the smallest enclosing rectangle times the tangent. A tagged angle must lie above 0 and below 80 degrees.
 - **Tagged values win,** also over "flat roof" in the table of step 3: a garage with `roof:shape=gabled` gets a gabled roof. A tagged roof height or angle is limited only by the building: with a tagged `height`, the roof can take at most all of it above the underside.
 - **Assumed roofs are cautious:** between 1 and 6 m, and within a tagged `height` at most half of it.

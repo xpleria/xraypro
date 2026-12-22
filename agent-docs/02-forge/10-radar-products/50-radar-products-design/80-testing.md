@@ -67,6 +67,7 @@ The scene is flat by construction, so Earth curvature plays no part. The box sta
 | SAR | Slant range shorter than the height; near edge behind the point below the aircraft; area partly outside the region | Refused, naming the field |
 | SAR | Aircraft flying straight at the area | Same pixels as from the side, plus the notice `sar.virtual-path` |
 | SAR | Speckle on an even area, 1 and 4 looks | Spread of 1 and 0.5 times the mean; neighbours correlate as on page 55 |
+| SAR | Point 100 km east of the radar, at 50 degrees north | Direction 90.00 degrees at the radar gives look direction 91.07 at the area; the centre lies abeam within one pixel |
 | SAR | Neighbouring images, orientation and point requests | The table of tests in [53-sar-area-and-neighbours.md](53-sar-area-and-neighbours.md) |
 | SAR, moving | The six vehicles of the table in [57-sar-moving-vehicles.md](57-sar-moving-vehicles.md) | Displacement, range shift and smear as listed, within one pixel |
 | SAR, moving | Standing vehicle, once as a target and once as a prop | The same pixels |
@@ -152,7 +153,7 @@ Random models are tested with fixed seeds and enough samples, against bounds der
 
 Measured with BenchmarkDotNet on a named machine, never as a pass or fail in the shared CI, whose machines vary. Recorded per slice: tree building time, rays per second by scene, seconds per image, peak memory, and time for an MTI scan with a cold and a warm cache.
 
-The first slice of the ray tracer replaces the assumed 1 million rays per second and core in [50-sar-pipeline.md](50-sar-pipeline.md) with a measurement. The size limits are set from that.
+The ray tracer's speed was measured in slice S2 and is in [50-sar-pipeline.md](50-sar-pipeline.md). The size limits are set when slice S4 has measured a whole image.
 
 ## Real data
 

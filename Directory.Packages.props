@@ -4,8 +4,9 @@
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
   </PropertyGroup>
 
-  <!-- Build and test only, not shipped. Licences: PublicApiAnalyzers MIT, xunit.v3 Apache-2.0. -->
+  <!-- Build and test only, not shipped. Licences: BenchmarkDotNet and PublicApiAnalyzers MIT, xunit.v3 Apache-2.0. -->
   <ItemGroup>
+    <PackageVersion Include="BenchmarkDotNet" Version="0.15.8" />
     <PackageVersion Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" Version="5.6.0" />
     <PackageVersion Include="xunit.v3" Version="4.0.4" />
   </ItemGroup>

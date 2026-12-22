@@ -19,12 +19,12 @@ This file is the single source of status for the topic.
 - [Note 44](44-radar-products-graphics-card.md), graphics-card technologies. The Orchestrator checked the versions, dates and target frameworks of the four main packages, the licences of Silk.NET, ILGPU and the Vulkan loader, and the OptiX notification duty with the publishers: they match. Nothing was run on a graphics card, and the other sources were not checked a second time. The choice of technology is proposed, not decided.
 - [Note 45](45-radar-products-test-references.md), published reference values for tests. The Orchestrator recalculated all fourteen from standard formulas: they agree within their printed digits, the geodesic lines within 0.02 mm, and the three Philox vectors exactly. No second published pair for EPSG:25832 was found, and none near the test place.
 - [Note 45](45-radar-products-test-references.md#local-input-data-for-s6-and-s7) records the verified DGM1 package dates and contents: six archives, 19 XYZ subtiles, 2020 source currency and 2023 updates. Three missing XYZ subtiles leave roughly 1.7% of the test box uncovered; the approved lakefront block is outside the gap. The GLO-30 tile and regional OSM extract cover the full box. The Orchestrator recalculated all eight checksums and read the three DGM1 subtiles at the test block: the block lies in a complete subtile, the uncovered strip begins about 600 m south of it, and the lake carries measured heights of about 394.65 m. **The tiles are delivered as XYZ text, not as GeoTIFF;** the design of slice S6 was changed for that.
+- Slice S2, ray tracer, merged on 2026-12-22. The Orchestrator reviewed the code and compared it with a separate search in double precision: 51,840 triangles 7.5 km from the origin, 15,000 rays, no difference on the 14,601 rays clear of edges; none of 1,000,000 rays aimed at corners and lines of the terrain passed through. Speed, measured by the lead engineer in two runs on an otherwise idle machine: 2.5 to 4.2 million rays per second on one core, 20 to 34 million on all cores of a Core i7-12700K; details on [page 50](50-radar-products-design/50-sar-pipeline.md).
 
 ## Built but unverified
 
 - The approved design, on paper only: [50-radar-products-design/](50-radar-products-design/00-radar-products-design-index.md). The Orchestrator accepted the structure of its first part and asked for corrections, which are included. The independent review of the whole design asked for changes. They are written, and so are the ten corrections from the second check, which the Orchestrator compared with the pages; findings, rulings and answers: [60-radar-products-design-review.md](60-radar-products-design-review.md).
 
-- Slice S2, ray tracer, on its branch. The Orchestrator reviewed the code and compared it with a separate search in double precision: 51,840 triangles 7.5 km from the origin, 15,000 rays, no difference on the 14,601 rays clear of edges; none of 1,000,000 rays aimed at corners and lines of the terrain passed through. **The speed is not measured yet**; the merge waits for it.
 - Slice S3, part A (frames, geodesy, random numbers), on its branch. Reviewed by the lead engineer and tested by the Orchestrator with a million random lines and a separate calculation of the keys. Small corrections are being made; the merge waits for the .NET version.
 
 ## Broken
@@ -40,7 +40,7 @@ This file is the single source of status for the topic.
 - **Accepted:** the design, 2026-12-22, with conditions on [the build order page](50-radar-products-design/85-build-order.md); slice S1 (skeleton), checked and merged by the Orchestrator on 2026-12-22: seven empty modules with test projects, the build workflow, the module rule and the public API files
 - **Implemented, awaiting owner check:** none yet
 - **Blocked on an owner answer:** none yet
-- **In work:** S2 (ray tracer); S3 (`Core`) in two parts, first frames, geodesy and random numbers, then requests, areas and scene types
+- **In work:** S3 (`Core`) in two parts, first frames, geodesy and random numbers, then requests, areas and scene types
 - **Queued:** S4, and beside it S6, E1, W1 and M1; the rest of steps 3 to 6
 
 ## To verify

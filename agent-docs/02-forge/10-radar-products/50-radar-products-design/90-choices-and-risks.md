@@ -115,4 +115,4 @@ Neither stops building. Both must be answered, or named in the guide, before ver
 
 ## Experiments
 
-None is needed before approval. The one open number, rays per second in C#, does not decide between designs: the requirement already fixes C#, and P-10 to P-13 hold at any speed. It sets limits and defaults, so slice S2 measures it first.
+None is needed before approval. The one number open at approval, rays per second in C#, does not decide between designs: the requirement already fixes C#, and P-10 to P-13 hold at any speed. Slice S2 has measured it: 2.5 to 4.2 million on one core (see [50-sar-pipeline.md](50-sar-pipeline.md)).
