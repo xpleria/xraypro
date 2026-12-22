@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <Description>Map and elevation readers and scene assembly for Xraypro.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Xpleria.Xraypro.Core/Xpleria.Xraypro.Core.csproj" />
+  </ItemGroup>
+
+</Project>

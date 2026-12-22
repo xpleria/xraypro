@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <Description>SAR images for Xraypro.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Xpleria.Xraypro.Core/Xpleria.Xraypro.Core.csproj" />
+  </ItemGroup>
+
+</Project>

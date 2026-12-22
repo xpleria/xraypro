@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <Description>Shared types, frames, request conventions and the interfaces between the Xraypro modules.</Description>
+  </PropertyGroup>
+
+</Project>

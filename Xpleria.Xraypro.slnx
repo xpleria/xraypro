@@ -1,0 +1,20 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Xpleria.Xraypro.Core/Xpleria.Xraypro.Core.csproj" />
+    <Project Path="src/Xpleria.Xraypro.Geo/Xpleria.Xraypro.Geo.csproj" />
+    <Project Path="src/Xpleria.Xraypro.World/Xpleria.Xraypro.World.csproj" />
+    <Project Path="src/Xpleria.Xraypro.Weather/Xpleria.Xraypro.Weather.csproj" />
+    <Project Path="src/Xpleria.Xraypro.Mti/Xpleria.Xraypro.Mti.csproj" />
+    <Project Path="src/Xpleria.Xraypro.Ppi/Xpleria.Xraypro.Ppi.csproj" />
+    <Project Path="src/Xpleria.Xraypro.Sar/Xpleria.Xraypro.Sar.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Xpleria.Xraypro.Core.Tests/Xpleria.Xraypro.Core.Tests.csproj" />
+    <Project Path="tests/Xpleria.Xraypro.Geo.Tests/Xpleria.Xraypro.Geo.Tests.csproj" />
+    <Project Path="tests/Xpleria.Xraypro.World.Tests/Xpleria.Xraypro.World.Tests.csproj" />
+    <Project Path="tests/Xpleria.Xraypro.Weather.Tests/Xpleria.Xraypro.Weather.Tests.csproj" />
+    <Project Path="tests/Xpleria.Xraypro.Mti.Tests/Xpleria.Xraypro.Mti.Tests.csproj" />
+    <Project Path="tests/Xpleria.Xraypro.Ppi.Tests/Xpleria.Xraypro.Ppi.Tests.csproj" />
+    <Project Path="tests/Xpleria.Xraypro.Sar.Tests/Xpleria.Xraypro.Sar.Tests.csproj" />
+  </Folder>
+</Solution>
