@@ -69,7 +69,8 @@ internal sealed class CellFiller
         float raw = _grid.At(column, row);
         if (Water(column, row) is (WaterShape shape, var level))
         {
-            if (shape.Body.Kind == WaterKind.Standing)
+            // A lake and the sea have their level, whatever the source says there.
+            if (shape.Body.Kind != WaterKind.River)
             {
                 return level is double value ? ((float)value, CellState.WaterLevel) : (float.NaN, CellState.None);
             }
@@ -146,7 +147,7 @@ internal sealed class CellFiller
                 break;
             }
 
-            if (Water(c, r) is (WaterShape shape, double level) && shape.Body.Kind == WaterKind.Standing)
+            if (Water(c, r) is (WaterShape shape, double level) && shape.Body.Kind != WaterKind.River)
             {
                 return (step, (float)level);
             }

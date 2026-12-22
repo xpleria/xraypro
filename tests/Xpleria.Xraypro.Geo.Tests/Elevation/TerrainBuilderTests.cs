@@ -397,6 +397,40 @@ public sealed class TerrainBuilderTests : IDisposable
     }
 
     [Fact]
+    public async Task TheSeaLiesAtZeroBesideALakeAndTheLakeKeepsItsOwnLevel()
+    {
+        // Land 3 m, the source says 30 m below zero on the sea, the lake's own values are noise.
+        ElevationTileSource source = Source("a", (x, y) => x >= 250 ? -30 : x >= 150 && y is >= 100 and < 300 ? 90 : 3);
+        LocalFrame frame = Frame(200, 200, 0);
+        TerrainBuildResult result = await Build(
+            source, Request(frame, 50, 50, 350, 350),
+            Water("a sea", WaterKind.Sea, 250, -50, 450, 450), Water("lake", WaterKind.Standing, 150, 100, 250, 300));
+
+        Assert.Equal(0, Above(frame, result, 300, 200), 0.01);
+        Assert.Equal(3, Above(frame, result, 200, 200), 0.01);
+        Assert.Equal(3, Above(frame, result, 80, 200), 0.01);
+        Notice notice = Assert.Single(result.Terrain.Notices, n => n.Code == "water.level-estimated");
+        Assert.Contains("height 0", notice.Text, StringComparison.Ordinal);
+        Assert.Contains("shore", notice.Text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task AtARiverMouthTheRiverKeepsItsHeightsAndTheSeaNeedsNoData()
+    {
+        // The river falls through the land at y 190 to 210 and reaches 20 m into the sea; the sea has no data.
+        ElevationTileSource source = Source("a", (x, y) => x >= 270 ? null : y is >= 190 and < 210 ? 0.5 : 4);
+        LocalFrame frame = Frame(200, 200, 0);
+        TerrainBuildResult result = await Build(
+            source, Request(frame, 50, 50, 350, 350),
+            Water("a sea", WaterKind.Sea, 250, -50, 450, 450), Water("river", WaterKind.River, -50, 190, 270, 210));
+
+        Assert.Equal(0.5, Above(frame, result, 150, 200), 0.01);
+        Assert.Equal(0.5, Above(frame, result, 260, 200), 0.01);
+        Assert.Equal(0, Above(frame, result, 260, 100), 0.01);
+        Assert.Equal(0, Above(frame, result, 320, 200), 0.01);
+    }
+
+    [Fact]
     public async Task ANeighbouringLakeIsNotShore()
     {
         // The second lake lies against the first one and has noise far below the land.
