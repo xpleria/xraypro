@@ -207,10 +207,20 @@ internal static class OsmFeatures
             {
                 Id = new FeatureId(key), Kind = kind, Class = value!, Line = line,
                 WidthMetres = Height(way, "width"), Lanes = Levels(way, "lanes"), Bridge = bridge,
+                Direction = kind == MapWayKind.Road ? DirectionOf(way) : WayDirection.Both,
                 Tunnel = Yes(Tag(way, "tunnel")), Layer = Integer(way, "layer") ?? (bridge ? 1 : 0),
                 MaxPhysicalHeightMetres = Height(way, "maxheight:physical"),
             });
         }
+
+        // A tag wins over what the kind of road says without one; a value that means neither way only is both.
+        private static WayDirection DirectionOf(Way way) => Tag(way, "oneway") switch
+        {
+            "yes" or "true" or "1" => WayDirection.Forward,
+            "-1" or "reverse" => WayDirection.Backward,
+            null when Tag(way, "highway") == "motorway" || Tag(way, "junction") == "roundabout" => WayDirection.Forward,
+            _ => WayDirection.Both,
+        };
 
         private void AddPoint(Node node, string key)
         {

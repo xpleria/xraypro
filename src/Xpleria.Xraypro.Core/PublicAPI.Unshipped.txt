@@ -1282,3 +1282,9 @@ Xpleria.Xraypro.Core.SourceDescriptor.Id.get -> string!
 Xpleria.Xraypro.Core.SourceDescriptor.SourceDescriptor(Xpleria.Xraypro.Core.DataCredit! Credit) -> void
 Xpleria.Xraypro.Core.Target.StandsOnGround.get -> bool
 Xpleria.Xraypro.Core.Target.StandsOnGround.init -> void
+Xpleria.Xraypro.Core.MapWay.Direction.get -> Xpleria.Xraypro.Core.WayDirection
+Xpleria.Xraypro.Core.MapWay.Direction.init -> void
+Xpleria.Xraypro.Core.WayDirection
+Xpleria.Xraypro.Core.WayDirection.Backward = 2 -> Xpleria.Xraypro.Core.WayDirection
+Xpleria.Xraypro.Core.WayDirection.Both = 0 -> Xpleria.Xraypro.Core.WayDirection
+Xpleria.Xraypro.Core.WayDirection.Forward = 1 -> Xpleria.Xraypro.Core.WayDirection

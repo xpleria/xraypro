@@ -129,6 +129,8 @@ One parabola between the ends was the first proposal and is dropped. It always p
 
 ## Roads and surfaces on the terrain
 
+**Direction of traffic** (`MapWay.Direction`): `oneway` = `yes`, `true`, `1` is along the line, `-1`, `reverse` against it; any other value (`no`, `reversible`, `alternating`, unknown) is both ways. Without the tag only `highway=motorway` and `junction=roundabout` are one-way, along the line.
+
 Roads, water and land cover do not change the shape of the terrain, except for water levels. They give it a **surface class**.
 
 - **Width of a way:** `width`; else `lanes` x 3.25 m; else by class from the table. All but the tag are start values with origin `Estimated`.
