@@ -269,6 +269,50 @@ public sealed class SceneShapeTests
         OutlineOrigin = ValueOrigin.Tagged,
     };
 
+    [Theory]
+    [InlineData("building")]
+    [InlineData("bridge")]
+    [InlineData("object")]
+    [InlineData("patch")]
+    public void EachPartOfTheWorkCanBeCancelled(string part)
+    {
+        var parts = new SceneParts
+        {
+            Frame = Frame,
+            Terrain = GroundGrid.Create(new TerrainLayout(-100, -100, 10, 21, 21), new float[21 * 21], new VerticalDatum("test")),
+            Credits = CreditSet.None,
+        };
+        switch (part)
+        {
+            case "building":
+                parts.Solids.Add(House(RoofShape.Gabled, null, Box(0, 10, 0, 20)));
+                break;
+            case "bridge":
+                parts.Bridges.Add(new BridgeDeck
+                {
+                    Sections = From<System.Collections.Immutable.ImmutableArray<DeckSection>>(
+                        [new(new(-4, 0), new(4, 0), 5), new(new(-4, 20), new(4, 20), 7)]),
+                    ThicknessMetres = From(1f),
+                    Class = SurfaceClass.Asphalt,
+                });
+                break;
+            case "object":
+                parts.Props.Add(new Prop
+                {
+                    Kind = PropKind.WindTurbine, Position = new GeoPoint(50, 9), BaseHeightMetres = 0, LengthMetres = 10,
+                    WidthMetres = 80, HeightMetres = 140, SizeOrigin = ValueOrigin.Estimated, OrientationDegrees = 0,
+                });
+                break;
+            default:
+                parts.Surfaces.Add(Patch(SurfaceClass.Water, Box(0, 10, 0, 20)));
+                break;
+        }
+
+        Scene scene = Scene.Create(parts);
+        Assert.NotNull(SceneMesh.Create(scene, 0.5, TestContext.Current.CancellationToken));
+        Assert.Throws<OperationCanceledException>(() => SceneMesh.Create(scene, 0.5, new CancellationToken(true)));
+    }
+
     [Fact]
     public void TheLastPatchWinsAndHolesStayOpen()
     {

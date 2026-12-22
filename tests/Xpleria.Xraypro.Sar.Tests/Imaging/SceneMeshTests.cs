@@ -230,10 +230,6 @@ public sealed class SceneMeshTests
     }
 
     [Fact]
-    public void BuildingTheSurfacesCanBeCancelled() => Assert.Throws<OperationCanceledException>(
-        () => SceneMesh.Create(Town(Block(Square, Yard)), 1, new CancellationToken(true)));
-
-    [Fact]
     public void CoordinatesBeyondAnySceneAreRefusedByName()
     {
         foreach (float far in new[] { 3e6f, 1e38f, float.NaN })

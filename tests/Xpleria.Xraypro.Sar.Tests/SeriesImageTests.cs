@@ -321,27 +321,16 @@ public sealed class SeriesImageTests
         }
     }
 
-    [Fact]
-    public async Task TheLastPixelIsWholeFarFromTheAnchor()
-    {
-        // 10 km from the anchor the rounding moves a ray by up to 1 mm. If the ray at the edge of the image falls short,
-        // the last pixel of 10 cm misses up to 1 % of its energy, which a wider image has.
-        SarSeries series = Series(10000, 10000);
-        GeoPoint place = Geodesy.From(Target, 90, 10000).Point;
-        var imager = new SarImager(new SarImagerTests.Country());
-        SarImage image = await imager.RenderAsync(Request(series, place, 20, 12, null, 0.1), Token);
-        SarImage wider = await imager.RenderAsync(Request(series, place, 40, 12, null, 0.1), Token);
-        Assert.InRange(Same(image, wider), image.Mask.Length * 9 / 10, image.Mask.Length);
-    }
-
     [Theory]
     [InlineData(45)]
-    [InlineData(53.13010235415598)]
-    public void ExactlyBetweenTwoPixelsAllPicturesChooseTheSame(double orientation)
+    [InlineData(-45)]
+    [InlineData(135)]
+    public void ExactlyBetweenTwoPixelsAllPicturesChooseTheSame(double turn)
     {
-        // At these angles the centres of many pixels lie exactly halfway between two of the radar's grid. The states there
-        // must not depend on where a picture starts.
+        // Turned by 45 degrees against the view, the pixels on a diagonal through the anchor have their centres exactly
+        // between two of the radar's grid. The states there must not depend on where a picture starts.
         SarSeries series = Series();
+        double orientation = Request(series, Target, 60, 60, null).Area.LookDirectionDegrees + turn;
         (ImageGrid first, byte[] one) = Turn(Target);
         (ImageGrid second, byte[] other) = Turn(Geodesy.From(Target, 70, 23.4).Point);
         PixelPosition shift = second.ToPixel(first.ToGeographic(new PixelPosition(0, 0)));
@@ -357,7 +346,23 @@ public sealed class SeriesImageTests
         }
 
         Assert.True(compared > 3000);
+        Assert.InRange(Halfway(first), 100, 1000);
         Assert.Equal(0, different);
+
+        int Halfway(ImageGrid grid)
+        {
+            (double sine, double cosine) = Math.SinCos(turn * Math.PI / 180);
+            int found = 0;
+            for (int i = 0; i < grid.Rows * grid.Columns; i++)
+            {
+                (double right, double down) = grid.ToPlane(new PixelPosition((i / grid.Columns) + 0.5, (i % grid.Columns) + 0.5));
+                double along = ((right * cosine) - (down * sine)) / grid.PixelSpacingMetres;
+                double across = ((right * sine) + (down * cosine)) / grid.PixelSpacingMetres;
+                found += Math.Abs(along - Math.Round(along)) < 1e-6 || Math.Abs(across - Math.Round(across)) < 1e-6 ? 1 : 0;
+            }
+
+            return found;
+        }
 
         (ImageGrid Grid, byte[] States) Turn(GeoPoint centre)
         {

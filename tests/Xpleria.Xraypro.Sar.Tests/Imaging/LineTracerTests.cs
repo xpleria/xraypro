@@ -100,6 +100,49 @@ public sealed class LineTracerTests
     }
 
     [Fact]
+    public async Task TheOuterPixelsAreWholeFarFromTheAnchor()
+    {
+        // Level ground needs no margins. 10 km from the anchor the rounding moves a ray by up to 1 mm, so in many lines
+        // one aimed at the edge itself falls short, and a pixel of 10 cm would miss up to 1 % that a wider image has.
+        var parts = new SceneParts
+        {
+            Frame = new LocalFrame(new GeoPosition(50, 9, 0, VerticalReference.MeanSeaLevel)),
+            Terrain = GroundGrid.Create(new TerrainLayout(9000, 3000, 100, 9, 9), new float[81], new VerticalDatum("test")),
+            Credits = CreditSet.None,
+        };
+        SceneMesh mesh = SceneMesh.Create(Scene.Create(parts), 0.5, TestContext.Current.CancellationToken);
+        ImageFrame frame = Frame with
+        {
+            LookDirectionDegrees = 70, RadarAcrossMetres = 0, StartAcrossMetres = 10000, StartAlongMetres = -2,
+            Columns = 100, Rows = 40, SpacingMetres = 0.1, NearMarginMetres = 0, FarMarginMetres = 0,
+        };
+        (RowSums sums, _) = await Render(mesh, frame);
+        (RowSums wider, _) = await Render(mesh, frame with { StartAcrossMetres = 9998, Columns = 140 });
+        for (int row = 0; row < frame.Rows; row++)
+        {
+            foreach (int column in new[] { 0, 1, 98, 99 })
+            {
+                Assert.InRange(sums.Value(row, column) / wider.Value(row, column + 20), 0.99999, 1.00001);
+            }
+        }
+    }
+
+    [Fact]
+    public void OneMoreRayLiesOutsideEachEnd()
+    {
+        double ray = Frame.LineSpacingMetres;
+        double end = Frame.StartAcrossMetres + Frame.WidthMetres + Frame.FarMarginMetres;
+        Assert.InRange(Frame.StartAcrossMetres - Frame.NearMarginMetres - Frame.TargetAcross(0), ray - 1e-9, (2 * ray) + 1e-9);
+        Assert.InRange(Frame.TargetAcross(Frame.RaysPerLine - 1) - end, ray - 1e-9, (2 * ray) + 1e-9);
+
+        // The same for the part of a line that a turned picture needs. Its ends lie between two rays.
+        (double near, double far) = (10 + (0.4 * ray), 20 + (0.4 * ray));
+        (int first, int after) = SceneMargins.Section(Frame, 3, near, far, 0, 0);
+        Assert.InRange(near - Frame.TargetAcross(first), ray, 2 * ray);
+        Assert.InRange(Frame.TargetAcross(after - 1) - far, ray, 2 * ray);
+    }
+
+    [Fact]
     public async Task LevelGroundHasTheValueOfItsClassInEveryPixel()
     {
         (RowSums sums, LineTracer tracer) = await Render(Mesh((_, _) => 0), Frame);
