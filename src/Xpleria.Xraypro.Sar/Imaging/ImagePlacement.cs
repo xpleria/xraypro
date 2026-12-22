@@ -139,6 +139,10 @@ internal sealed class ImagePlacement
         Grid.ToGeographic(_left - border, _top - border), Grid.ToGeographic(_right + border, _top - border),
         Grid.ToGeographic(_right + border, _bottom + border), Grid.ToGeographic(_left - border, _bottom + border));
 
+    /// <summary>True if the picture does not lie in the radar's own grid.</summary>
+    public bool IsTurned =>
+        Math.Abs(Math.IEEERemainder(Grid.OrientationDegrees - _view.LookDirectionDegrees + 90, 360)) > 1e-9;
+
     /// <summary>What must be loaded so that everything that affects the picture is there.</summary>
     /// <param name="lowest">Lowest ground in and around the area, above mean sea level.</param>
     /// <param name="highest">Highest top in and around it.</param>
@@ -178,7 +182,7 @@ internal sealed class ImagePlacement
     /// <exception cref="InvalidOperationException">The picture is turned.</exception>
     public ImageFrame ToFrame(double lowest, double highest)
     {
-        if (Math.Abs(Math.IEEERemainder(Grid.OrientationDegrees - _view.LookDirectionDegrees + 90, 360)) > 1e-9)
+        if (IsTurned)
         {
             throw new InvalidOperationException("The picture is turned; its rays need a grid of their own.");
         }

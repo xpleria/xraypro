@@ -1,0 +1,248 @@
+using Xpleria.Xraypro.Core;
+using Xpleria.Xraypro.Sar.Imaging;
+using Xpleria.Xraypro.Sar.Tests.Imaging;
+
+namespace Xpleria.Xraypro.Sar.Tests;
+
+/// <summary>Whole images from a scene source, with the area it is asked for.</summary>
+public sealed class SarImagerTests
+{
+    private static readonly GeoPoint Target = new(50, 9);
+    private static readonly LocalFrame Frame = new(new GeoPosition(50, 9, 0, VerticalReference.MeanSeaLevel));
+
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    private static PlatformState Radar(double distance, double height, Velocity? velocity = null)
+    {
+        GeoPoint below = Geodesy.From(Target, 270, distance).Point;
+        return new PlatformState(
+            new GeoPosition(below.LatitudeDegrees, below.LongitudeDegrees, height, VerticalReference.MeanSeaLevel),
+            velocity, null, DateTimeOffset.UnixEpoch);
+    }
+
+    private static SarRequest Request(
+        double width = 60, PlatformState? radar = null, double ground = 0, RangeProjection projection = RangeProjection.Ground) => new()
+        {
+            Area = RequestConvention.Default.ToSarArea(
+                new SarInputs { CentrePoint = Target, SwathWidthMetres = width }, radar ?? Radar(3000, 3000), ground).Value,
+            PixelSpacingMetres = 0.5,
+            Projection = projection,
+        };
+
+    /// <summary>
+    /// A hilly country with towers, of which every request gets only the part it asks for. Its bounds are made wider by
+    /// the given heights.
+    /// </summary>
+    private sealed class Country(double tooLow = 0, double tooHigh = 0) : ISceneSource
+    {
+        private const double Spacing = 2;
+
+        public List<GeoBounds> Asked { get; } = [];
+
+        public GeoBounds? Given { get; private set; }
+
+        /// <summary>Gives this much more on every side than it is asked for.</summary>
+        public double MoreMetres { get; init; }
+
+        public Func<int, HeightExtent, HeightExtent> Change { get; init; } = (_, extent) => extent;
+
+        private static double Ground(double east, double north) =>
+            (15 * Math.Sin(east / 37) * Math.Cos(north / 29)) - (25 * Math.Exp(-((east + 60) * (east + 60)) / 400));
+
+        public ValueTask<TerrainResult> GetTerrainAsync(SceneRequest request, CancellationToken ct) => throw new NotSupportedException();
+
+        public ValueTask<HeightExtent> GetHeightExtentAsync(SceneRequest request, CancellationToken ct)
+        {
+            Asked.Add(request.LoadedArea);
+            return new ValueTask<HeightExtent>(Change(Asked.Count, new HeightExtent(-40 - tooLow, 16 + tooHigh, 60 + tooHigh)));
+        }
+
+        public ValueTask<Scene> GetSceneAsync(SceneRequest request, CancellationToken ct)
+        {
+            Given = request.LoadedArea;
+            GeoBounds area = request.LoadedArea;
+            LocalPoint[] corners = [.. new[]
+            {
+                new GeoPoint(area.SouthDegrees, area.WestDegrees), new(area.SouthDegrees, area.EastDegrees),
+                new(area.NorthDegrees, area.WestDegrees), new(area.NorthDegrees, area.EastDegrees),
+            }.Select(point => request.Frame.ToLocal(
+                new GeoPosition(point.LatitudeDegrees, point.LongitudeDegrees, 0, VerticalReference.MeanSeaLevel)))];
+            (double west, double east) = (Down(corners.Min(c => c.EastMetres) - MoreMetres), Up(corners.Max(c => c.EastMetres) + MoreMetres));
+            (double south, double north) = (Down(corners.Min(c => c.NorthMetres) - MoreMetres), Up(corners.Max(c => c.NorthMetres) + MoreMetres));
+            var layout = new TerrainLayout(west, south, Spacing, (int)((east - west) / Spacing) + 1, (int)((north - south) / Spacing) + 1);
+            var builder = new TerrainGridBuilder(layout, new VerticalDatum("test"));
+            for (int row = 0; row < layout.Rows; row++)
+            {
+                for (int column = 0; column < layout.Columns; column++)
+                {
+                    builder.Set(column, row, (float)Ground(west + (column * Spacing), south + (row * Spacing)));
+                }
+            }
+
+            var parts = new SceneParts { Frame = request.Frame, Terrain = builder.ToGround(), Credits = CreditSet.None };
+
+            // Towers in front of the image, in it and behind it. Only those that touch the area are in the scene.
+            for (int i = -30; i <= 30; i++)
+            {
+                (float x, float y) = ((i * 11) + 3, (i * 7 % 25) + 1);
+                if (x + 6 > west && x < east && y + 6 > south && y < north)
+                {
+                    parts.Solids.Add(LineTracerTests.Box(x, x + 6, y, y + 6, 20 + (Math.Abs(i) % 5 * 10)) with { BaseUpMetres = -45 });
+                }
+            }
+
+            return new ValueTask<Scene>(Scene.Create(parts));
+        }
+
+        private static double Down(double metres) => Math.Floor(metres / Spacing) * Spacing;
+
+        private static double Up(double metres) => Math.Ceiling(metres / Spacing) * Spacing;
+    }
+
+    [Theory]
+    [InlineData(RangeProjection.Ground)]
+    [InlineData(RangeProjection.Slant)]
+    public async Task BoundsThatAreFarTooWideChangeNoBit(RangeProjection projection)
+    {
+        SarRequest request = Request(projection: projection);
+        var tight = new Country();
+        var wide = new Country(300, 500);
+        SarImage image = await new SarImager(tight).RenderAsync(request, Token);
+        SarImage other = await new SarImager(wide).RenderAsync(request, Token);
+        Assert.True(Width(wide.Given!.Value) > 4 * Width(tight.Given!.Value));
+        Assert.True(image.Mask.Span.SequenceEqual(other.Mask.Span));
+        Assert.True(image.Intensity.Span.SequenceEqual(other.Intensity.Span));
+
+        // Nor does more of the country than was asked for: the margins hold everything that matters.
+        SarImage more = await new SarImager(new Country { MoreMetres = 500 }).RenderAsync(request, Token);
+        Assert.True(image.Mask.Span.SequenceEqual(more.Mask.Span));
+        Assert.True(image.Intensity.Span.SequenceEqual(more.Intensity.Span));
+
+        // Lit places and shadows both appear, or the test shows little.
+        int lit = image.Mask.Span.Count((byte)SarPixelState.Lit);
+        Assert.InRange(lit, image.Mask.Length / 10, image.Mask.Length * 9 / 10);
+
+        static double Width(GeoBounds area) => area.EastDegrees - area.WestDegrees;
+    }
+
+    [Fact]
+    public async Task TheRoundsEndAsSoonAsTheMarginsFit()
+    {
+        var steady = new Country();
+        await new SarImager(steady).RenderAsync(Request(), Token);
+        Assert.Equal(2, steady.Asked.Count);
+        Assert.Equal(steady.Asked[1], steady.Given);
+
+        // A hill that comes into the bounds only with the second area.
+        var growing = new Country { Change = (round, extent) => round == 1 ? extent with { HighestGroundMetres = 0, HighestTopMetres = 1 } : extent };
+        await new SarImager(growing).RenderAsync(Request(), Token);
+        Assert.Equal(3, growing.Asked.Count);
+    }
+
+    [Fact]
+    public async Task HeightsThatGrowWithEveryRoundAreRefused()
+    {
+        var endless = new Country { Change = (round, extent) => extent with { HighestTopMetres = 60 + (round * 10) } };
+        var refusal = await Assert.ThrowsAsync<InvalidRequestException>(() => new SarImager(endless).RenderAsync(Request(), Token));
+        Assert.Equal("Area", refusal.Field);
+        Assert.Contains("140 m", refusal.Message, StringComparison.Ordinal);
+        Assert.Equal(SceneLoader.MostRounds, endless.Asked.Count);
+        Assert.Null(endless.Given);
+
+        foreach (HeightExtent bad in new HeightExtent[] { new(double.NaN, 0, 0), new(5, 0, 10), new(0, 10, 5), new(0, 1, double.PositiveInfinity) })
+        {
+            await Assert.ThrowsAsync<InvalidRequestException>(
+                () => new SarImager(new Country { Change = (_, _) => bad }).RenderAsync(Request(), Token));
+        }
+    }
+
+    [Fact]
+    public async Task ASceneInAnotherFrameIsRefused()
+    {
+        var country = new Country();
+        Scene here = await country.GetSceneAsync(
+            new SceneRequest
+            {
+                Frame = Frame, LoadedArea = new GeoBounds(49.999, 8.999, 50.001, 9.001), SmallestDetailMetres = 1,
+                RequestedArea = SceneFootprint.FromQuad(Request().Area.Corners), Time = DateTimeOffset.UnixEpoch,
+            },
+            Token);
+        var fixedScene = new SarImager(new FixedSceneSource(here));
+        Assert.NotNull(await fixedScene.RenderAsync(Request(), Token));
+
+        GeoPoint beside = Geodesy.From(Target, 0, 20).Point;
+        SarArea area = RequestConvention.Default.ToSarArea(
+            new SarInputs { CentrePoint = beside, SwathWidthMetres = 60 }, Radar(3000, 3000), 0).Value;
+        var refusal = await Assert.ThrowsAsync<InvalidRequestException>(
+            () => fixedScene.RenderAsync(new SarRequest { Area = area, PixelSpacingMetres = 0.5 }, Token));
+        Assert.Contains("frame", refusal.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task TheKnownShadowComesOutOfTheWholeLibrary()
+    {
+        // Radar 3,000 m high, far edge of a 20 m box 10,000 m away: dark from the roof's far edge at -5.98 m to 67.11 m,
+        // on the curved Earth to 67.32 m.
+        var parts = new SceneParts
+        {
+            Frame = Frame, Credits = CreditSet.None,
+            Terrain = GroundGrid.Create(new TerrainLayout(-300, -300, 600, 2, 2), [0, 0, 0, 0], new VerticalDatum("test")),
+        };
+        parts.Solids.Add(LineTracerTests.Box(-20, 0, -15, 15, 20));
+        SarImage image = await new SarImager(new FixedSceneSource(Scene.Create(parts)), new SarOptions { MaxDegreeOfParallelism = 2 })
+            .RenderAsync(Request(200, Radar(10000, 3000)), Token);
+        Assert.Equal((400, 400), (image.Grid.Rows, image.Grid.Columns));
+        ReadOnlySpan<byte> middle = image.Mask.Span.Slice(200 * 400, 400);
+        int first = middle.IndexOf((byte)SarPixelState.Shadow);
+        int last = middle.LastIndexOf((byte)SarPixelState.Shadow);
+        Assert.InRange((first * 0.5) - 100, -6.5, -5.0);
+        Assert.InRange(((last + 1) * 0.5) - 100, 66.5, 67.5);
+        Assert.Equal("test", image.Info.VerticalDatum);
+        Assert.Contains("visual/1", image.Info.Profiles);
+        Assert.Empty(image.Info.Notices);
+    }
+
+    [Fact]
+    public async Task ATowerBehindTheImageStandsInItWithItsTop()
+    {
+        // Seen at 45 degrees, the top of a 60 m tower 10 m behind the far edge appears 50 m inside.
+        SarImage with = await Render(LineTracerTests.Box(40, 46, -10, 10, 60));
+        SarImage without = await Render(null);
+        int column = with.Grid.Columns - 60;
+        Assert.True(with.Intensity.Span[(60 * with.Grid.Columns) + column] > without.Intensity.Span[(60 * with.Grid.Columns) + column]);
+
+        // Beside the tower nothing changes but the rounding: rays start above the highest place of the scene.
+        float beside = with.Intensity.Span[column] / without.Intensity.Span[column];
+        Assert.InRange(beside, 0.999, 1.001);
+
+        static Task<SarImage> Render(Solid? tower)
+        {
+            var parts = new SceneParts
+            {
+                Frame = Frame, Credits = CreditSet.None,
+                Terrain = GroundGrid.Create(new TerrainLayout(-300, -300, 600, 2, 2), [0, 0, 0, 0], new VerticalDatum("test")),
+            };
+            if (tower is not null)
+            {
+                parts.Solids.Add(tower);
+            }
+
+            return new SarImager(new FixedSceneSource(Scene.Create(parts))).RenderAsync(Request(), Token);
+        }
+    }
+
+    [Fact]
+    public async Task AnAircraftFlyingAtTheAreaGetsTheSameImageAndANotice()
+    {
+        SarImage beside = await Fly(new Velocity(0, 200, 0));
+        SarImage towards = await Fly(new Velocity(200, 0, 0));
+        Assert.Empty(beside.Info.Notices);
+        Notice notice = Assert.Single(towards.Info.Notices);
+        Assert.Equal("sar.virtual-path", notice.Code);
+        Assert.Contains("90 degrees", notice.Text, StringComparison.Ordinal);
+        Assert.True(beside.Intensity.Span.SequenceEqual(towards.Intensity.Span));
+
+        static Task<SarImage> Fly(Velocity velocity) =>
+            new SarImager(new Country()).RenderAsync(Request(radar: Radar(3000, 3000, velocity)), Token);
+    }
+}

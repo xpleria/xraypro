@@ -4,17 +4,27 @@ override Xpleria.Xraypro.Sar.PixelPosition.GetHashCode() -> int
 override Xpleria.Xraypro.Sar.SarImageHeader.Equals(object? obj) -> bool
 override Xpleria.Xraypro.Sar.SarImageHeader.GetHashCode() -> int
 override Xpleria.Xraypro.Sar.SarImageHeader.ToString() -> string!
+override Xpleria.Xraypro.Sar.SarOptions.Equals(object? obj) -> bool
+override Xpleria.Xraypro.Sar.SarOptions.GetHashCode() -> int
+override Xpleria.Xraypro.Sar.SarOptions.ToString() -> string!
 override Xpleria.Xraypro.Sar.SarPlacement.Equals(object? obj) -> bool
 override Xpleria.Xraypro.Sar.SarPlacement.GetHashCode() -> int
 override Xpleria.Xraypro.Sar.SarPlacement.ToString() -> string!
+override Xpleria.Xraypro.Sar.SarRequest.Equals(object? obj) -> bool
+override Xpleria.Xraypro.Sar.SarRequest.GetHashCode() -> int
+override Xpleria.Xraypro.Sar.SarRequest.ToString() -> string!
 override Xpleria.Xraypro.Sar.Tracing.Ray.GetHashCode() -> int
 override Xpleria.Xraypro.Sar.Tracing.RayHit.GetHashCode() -> int
 static Xpleria.Xraypro.Sar.PixelPosition.operator !=(Xpleria.Xraypro.Sar.PixelPosition left, Xpleria.Xraypro.Sar.PixelPosition right) -> bool
 static Xpleria.Xraypro.Sar.PixelPosition.operator ==(Xpleria.Xraypro.Sar.PixelPosition left, Xpleria.Xraypro.Sar.PixelPosition right) -> bool
 static Xpleria.Xraypro.Sar.SarImageHeader.operator !=(Xpleria.Xraypro.Sar.SarImageHeader? left, Xpleria.Xraypro.Sar.SarImageHeader? right) -> bool
 static Xpleria.Xraypro.Sar.SarImageHeader.operator ==(Xpleria.Xraypro.Sar.SarImageHeader? left, Xpleria.Xraypro.Sar.SarImageHeader? right) -> bool
+static Xpleria.Xraypro.Sar.SarOptions.operator !=(Xpleria.Xraypro.Sar.SarOptions? left, Xpleria.Xraypro.Sar.SarOptions? right) -> bool
+static Xpleria.Xraypro.Sar.SarOptions.operator ==(Xpleria.Xraypro.Sar.SarOptions? left, Xpleria.Xraypro.Sar.SarOptions? right) -> bool
 static Xpleria.Xraypro.Sar.SarPlacement.operator !=(Xpleria.Xraypro.Sar.SarPlacement? left, Xpleria.Xraypro.Sar.SarPlacement? right) -> bool
 static Xpleria.Xraypro.Sar.SarPlacement.operator ==(Xpleria.Xraypro.Sar.SarPlacement? left, Xpleria.Xraypro.Sar.SarPlacement? right) -> bool
+static Xpleria.Xraypro.Sar.SarRequest.operator !=(Xpleria.Xraypro.Sar.SarRequest? left, Xpleria.Xraypro.Sar.SarRequest? right) -> bool
+static Xpleria.Xraypro.Sar.SarRequest.operator ==(Xpleria.Xraypro.Sar.SarRequest? left, Xpleria.Xraypro.Sar.SarRequest? right) -> bool
 static Xpleria.Xraypro.Sar.Tracing.Ray.operator !=(Xpleria.Xraypro.Sar.Tracing.Ray left, Xpleria.Xraypro.Sar.Tracing.Ray right) -> bool
 static Xpleria.Xraypro.Sar.Tracing.Ray.operator ==(Xpleria.Xraypro.Sar.Tracing.Ray left, Xpleria.Xraypro.Sar.Tracing.Ray right) -> bool
 static Xpleria.Xraypro.Sar.Tracing.RayHit.operator !=(Xpleria.Xraypro.Sar.Tracing.RayHit left, Xpleria.Xraypro.Sar.Tracing.RayHit right) -> bool
@@ -67,6 +77,16 @@ Xpleria.Xraypro.Sar.SarImageHeader.Placement.get -> Xpleria.Xraypro.Sar.SarPlace
 Xpleria.Xraypro.Sar.SarImageHeader.Placement.init -> void
 Xpleria.Xraypro.Sar.SarImageHeader.Rows.get -> int
 Xpleria.Xraypro.Sar.SarImageHeader.SarImageHeader() -> void
+Xpleria.Xraypro.Sar.SarImager
+Xpleria.Xraypro.Sar.SarImager.RenderAsync(Xpleria.Xraypro.Sar.SarRequest! request, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Xpleria.Xraypro.Sar.SarImage!>!
+Xpleria.Xraypro.Sar.SarImager.RenderAsync(Xpleria.Xraypro.Sar.SarRequest! request, Xpleria.Xraypro.Sar.ISarImageSink! sink, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Xpleria.Xraypro.Core.ProductInfo!>!
+Xpleria.Xraypro.Sar.SarImager.SarImager(Xpleria.Xraypro.Core.ISceneSource! scenes, Xpleria.Xraypro.Sar.SarOptions? options = null, Xpleria.Xraypro.Sar.Tracing.IRayTracer? tracer = null) -> void
+Xpleria.Xraypro.Sar.SarOptions
+Xpleria.Xraypro.Sar.SarOptions.<Clone>$() -> Xpleria.Xraypro.Sar.SarOptions!
+Xpleria.Xraypro.Sar.SarOptions.Equals(Xpleria.Xraypro.Sar.SarOptions? other) -> bool
+Xpleria.Xraypro.Sar.SarOptions.MaxDegreeOfParallelism.get -> int?
+Xpleria.Xraypro.Sar.SarOptions.MaxDegreeOfParallelism.init -> void
+Xpleria.Xraypro.Sar.SarOptions.SarOptions() -> void
 Xpleria.Xraypro.Sar.SarPixelState
 Xpleria.Xraypro.Sar.SarPixelState.Lit = 0 -> Xpleria.Xraypro.Sar.SarPixelState
 Xpleria.Xraypro.Sar.SarPixelState.Outside = 2 -> Xpleria.Xraypro.Sar.SarPixelState
@@ -94,6 +114,16 @@ Xpleria.Xraypro.Sar.SarPlacement.Series.init -> void
 Xpleria.Xraypro.Sar.SarPlacement.SlantRangeDifferenceMetres.get -> double?
 Xpleria.Xraypro.Sar.SarPlacement.SlantRangeMetres.get -> double
 Xpleria.Xraypro.Sar.SarPlacement.SlantRangeMetres.init -> void
+Xpleria.Xraypro.Sar.SarRequest
+Xpleria.Xraypro.Sar.SarRequest.<Clone>$() -> Xpleria.Xraypro.Sar.SarRequest!
+Xpleria.Xraypro.Sar.SarRequest.Area.get -> Xpleria.Xraypro.Core.SarArea!
+Xpleria.Xraypro.Sar.SarRequest.Area.init -> void
+Xpleria.Xraypro.Sar.SarRequest.Equals(Xpleria.Xraypro.Sar.SarRequest? other) -> bool
+Xpleria.Xraypro.Sar.SarRequest.PixelSpacingMetres.get -> double
+Xpleria.Xraypro.Sar.SarRequest.PixelSpacingMetres.init -> void
+Xpleria.Xraypro.Sar.SarRequest.Projection.get -> Xpleria.Xraypro.Sar.RangeProjection
+Xpleria.Xraypro.Sar.SarRequest.Projection.init -> void
+Xpleria.Xraypro.Sar.SarRequest.SarRequest() -> void
 Xpleria.Xraypro.Sar.Tracing.HeightField
 Xpleria.Xraypro.Sar.Tracing.HeightField.Columns.get -> int
 Xpleria.Xraypro.Sar.Tracing.HeightField.HeightField(System.Numerics.Vector2 origin, float spacing, int rows, int columns, System.ReadOnlyMemory<float> heights) -> void

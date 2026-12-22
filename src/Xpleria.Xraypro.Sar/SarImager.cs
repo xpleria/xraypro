@@ -1,0 +1,154 @@
+using System.Globalization;
+using System.Reflection;
+using Xpleria.Xraypro.Core;
+using Xpleria.Xraypro.Sar.Imaging;
+using Xpleria.Xraypro.Sar.Tracing;
+
+namespace Xpleria.Xraypro.Sar;
+
+/// <summary>How an image is made. Place, time and series are part of the area.</summary>
+public sealed record SarRequest
+{
+    /// <summary>The area.</summary>
+    public required SarArea Area { get; init; }
+
+    /// <summary>Side of a pixel.</summary>
+    public required double PixelSpacingMetres { get; init; }
+
+    /// <summary>What the columns count.</summary>
+    public RangeProjection Projection { get; init; } = RangeProjection.Ground;
+}
+
+/// <summary>Settings for all images of a <see cref="SarImager"/>.</summary>
+public sealed record SarOptions
+{
+    /// <summary>Cores for one image; null means all but one.</summary>
+    public int? MaxDegreeOfParallelism { get; init; }
+}
+
+/// <summary>Makes radar images. It may be used by several threads at once.</summary>
+public sealed class SarImager
+{
+    // Greatest number of rays in one call of the tracer.
+    private const int Batch = 32768;
+
+    private static readonly string Version =
+        typeof(SarImager).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion;
+
+    private readonly ISceneSource _scenes;
+    private readonly IRayTracer _tracer;
+    private readonly int _threads;
+
+    /// <summary>Creates the service.</summary>
+    /// <param name="scenes">Gives terrain and scenes.</param>
+    /// <param name="options">Settings.</param>
+    /// <param name="tracer">Finds what the rays hit; null means the processor.</param>
+    /// <exception cref="InvalidRequestException">A setting is out of range.</exception>
+    public SarImager(ISceneSource scenes, SarOptions? options = null, IRayTracer? tracer = null)
+    {
+        ArgumentNullException.ThrowIfNull(scenes);
+        _scenes = scenes;
+        _tracer = tracer ?? new ProcessorRayTracer();
+        _threads = options?.MaxDegreeOfParallelism ?? Math.Max(1, Environment.ProcessorCount - 1);
+        if (_threads < 1)
+        {
+            throw new InvalidRequestException(nameof(SarOptions.MaxDegreeOfParallelism), "at least 1 is expected.");
+        }
+    }
+
+    // The two differ in a parameter that is not optional, so no call can mean both.
+#pragma warning disable RS0026
+
+    /// <summary>Makes an image in memory.</summary>
+    /// <exception cref="InvalidRequestException">The request cannot be met.</exception>
+    /// <exception cref="RequestTooLargeException">The image has too many pixels.</exception>
+    /// <exception cref="DataUnavailableException">Data is missing.</exception>
+    public async Task<SarImage> RenderAsync(SarRequest request, CancellationToken ct = default)
+    {
+        var collector = new ImageCollector();
+        await RenderAsync(request, collector, ct).ConfigureAwait(false);
+        return collector.Image!;
+    }
+
+    /// <summary>Makes an image and hands it over row by row, so it is never in memory as a whole.</summary>
+    /// <exception cref="InvalidRequestException">The request cannot be met.</exception>
+    /// <exception cref="RequestTooLargeException">The image has too many pixels.</exception>
+    /// <exception cref="DataUnavailableException">Data is missing.</exception>
+    public async Task<ProductInfo> RenderAsync(SarRequest request, ISarImageSink sink, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(sink);
+        SarArea area = request.Area ?? throw new InvalidRequestException(nameof(request.Area), "a value is expected.");
+        ImagePlacement placement = ImagePlacement.Create(area, request.PixelSpacingMetres, request.Projection);
+        if (placement.IsTurned)
+        {
+            throw new InvalidRequestException(nameof(SarInputs.OrientationDegrees), "a turned picture cannot be made yet.");
+        }
+
+        Scene scene = await SceneLoader.LoadAsync(_scenes, placement, area, 0, 0, ct).ConfigureAwait(false);
+
+        // The rest is calculation, so it leaves the caller's thread.
+        return await Task.Run(() => TraceAsync(request, placement, scene, sink, ct), ct).ConfigureAwait(false);
+    }
+
+#pragma warning restore RS0026
+
+    private async Task<ProductInfo> TraceAsync(
+        SarRequest request, ImagePlacement placement, Scene scene, ISarImageSink sink, CancellationToken ct)
+    {
+        SarArea area = request.Area;
+        SarGeometry geometry = area.Series.Geometry;
+        SceneMesh mesh = SceneMesh.Create(scene, request.PixelSpacingMetres);
+        ct.ThrowIfCancellationRequested();
+        await using IRayScene prepared = await _tracer.PrepareAsync(mesh.Geometry, ct).ConfigureAwait(false);
+        ImageFrame frame = placement.ToFrame(mesh.LowestMetres, mesh.HighestMetres);
+
+        var notices = new List<Notice>(scene.Report.Notices);
+        if (VirtualPath(geometry, scene.Frame) is Notice notice)
+        {
+            notices.Add(notice);
+        }
+
+        var info = new ProductInfo
+        {
+            Time = geometry.Radar.Time,
+            Seeds = scene.Report.Seeds,
+            LibraryVersion = Version,
+            Radar = geometry.Radar,
+            VerticalDatum = scene.Terrain.Datum.Name,
+            BuildingHeights = scene.Report.BuildingHeights,
+            Credits = scene.Credits,
+            Profiles = [.. area.Series.Scene.Profiles, SurfaceBrightness.Profile, _tracer.Name],
+            Notices = notices,
+        };
+        var header = new SarImageHeader
+        {
+            Placement = placement.Describe(area), Grid = placement.Grid, Credits = scene.Credits, Notices = notices,
+        };
+        Action<int, Memory<byte>>? outside = area.Polygon is GeoQuad polygon
+            ? (row, mask) => placement.MarkOutside(polygon, row, mask.Span, (byte)SarPixelState.Outside)
+            : null;
+        var renderer = new BlockRenderer(() => new LineTracer(mesh, prepared, frame, Batch), _threads);
+        return await new SinkDelivery(sink, header, outside).RunAsync(
+            (deliver, stop) => renderer.RenderAsync(frame.Rows, frame.Columns, deliver, stop), () => info, ct).ConfigureAwait(false);
+    }
+
+    // The image is made from a path at right angles to the view, whatever the real course is.
+    private static Notice? VirtualPath(SarGeometry geometry, LocalFrame atAnchor)
+    {
+        if (geometry.Radar.Velocity is not Velocity v || geometry.Radar.GroundSpeedMetresPerSecond is not > 0.1)
+        {
+            return null;
+        }
+
+        // Counted from north at the anchor, like the path.
+        GeoPosition position = geometry.Radar.Position;
+        LocalVector local = atAnchor.ToLocalDirection(
+            new GeoPoint(position.LatitudeDegrees, position.LongitudeDegrees),
+            new LocalVector(v.EastMetresPerSecond, v.NorthMetresPerSecond, 0));
+        double course = Math.Atan2(local.East, local.North) * 180 / Math.PI;
+        double angle = Math.Abs(Math.IEEERemainder(course - geometry.PathDirectionDegrees, 360));
+        return angle <= 5 ? null : new Notice("sar.virtual-path", string.Create(
+            CultureInfo.InvariantCulture, $"The image is made from a straight path {angle:0} degrees off the aircraft's real course."));
+    }
+}

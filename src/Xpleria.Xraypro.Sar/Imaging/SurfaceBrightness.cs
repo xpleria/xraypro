@@ -8,6 +8,9 @@ namespace Xpleria.Xraypro.Sar.Imaging;
 /// </summary>
 internal static class SurfaceBrightness
 {
+    /// <summary>Name and version, as recorded with every image.</summary>
+    public const string Profile = "visual/1";
+
     /// <summary>Greatest value of <see cref="PerArea"/>, which keeps the integer sums from overflowing.</summary>
     public const double Greatest = 1000;
 
