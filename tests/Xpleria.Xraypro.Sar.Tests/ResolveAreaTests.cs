@@ -33,9 +33,27 @@ public sealed class ResolveAreaTests
 
         public HeightExtent Extent { get; init; } = new(-100, 900, 1200);
 
+        /// <summary>Whether the bounds are those of the area asked for, and not <see cref="Extent"/>.</summary>
+        public bool Exact { get; init; }
+
+        public List<SceneRequest> Asked { get; } = [];
+
         public ValueTask<Scene> GetSceneAsync(SceneRequest request, CancellationToken ct) => throw new NotSupportedException();
 
-        public ValueTask<HeightExtent> GetHeightExtentAsync(SceneRequest request, CancellationToken ct) => new(Extent);
+        public ValueTask<HeightExtent> GetHeightExtentAsync(SceneRequest request, CancellationToken ct)
+        {
+            Asked.Add(request);
+            if (!Exact)
+            {
+                return new(Extent);
+            }
+
+            // About every metre.
+            (double west, double east) = (request.LoadedArea.WestDegrees, request.LoadedArea.EastDegrees);
+            int steps = (int)((east - west) * 72000) + 1;
+            double[] heights = [.. Enumerable.Range(0, steps + 1).Select(i => height(west + ((east - west) * i / steps)))];
+            return new(new HeightExtent(heights.Min(), heights.Max(), heights.Max()));
+        }
 
         public ValueTask<TerrainResult> GetTerrainAsync(SceneRequest request, CancellationToken ct)
         {
@@ -115,6 +133,26 @@ public sealed class ResolveAreaTests
         Assert.Equal(height, resolved.Value.Series.Geometry.ReferenceHeightMetres, 0.01);
         Assert.InRange(resolved.Value.SlantRangeDifferenceMetres!.Value, -0.02, 0.02);
         Assert.Empty(resolved.Notices);
+    }
+
+    [Fact]
+    public async Task OfSeveralPlacesAtOneRangeTheNearestCounts()
+    {
+        // Level ground, and in front of the place a valley 400 m deep from 9,880 to 9,920 m. Its near slope passes the
+        // same range at 9,896 m and its far slope at 9,905 m.
+        double perDegree = 10000 / (Middle.LongitudeDegrees - Below.LongitudeDegrees);
+        var valley = new Ground(longitude =>
+            -400 * Math.Max(0, 1 - (Math.Abs(((longitude - Below.LongitudeDegrees) * perDegree) - 9900) / 20))) { Exact = true };
+        double radius = Geodesy.RadiusOfCurvatureMetres(Below, Azimuth);
+        double range = Math.Sqrt((3000.0 * 3000) + (4 * (radius + 3000) * radius * Math.Pow(Math.Sin(10000 / (2 * radius)), 2)));
+        Resolved<SarArea> resolved = await new SarImager(valley).ResolveAsync(At(range, Azimuth), Radar(), Token);
+        Assert.InRange(Geodesy.Between(Below, resolved.Value.Centre).DistanceMetres, 9894, 9898);
+        Notice notice = Assert.Single(resolved.Notices);
+        Assert.Equal("sar.range-ambiguous", notice.Code);
+        Assert.StartsWith("3 places", notice.Text, StringComparison.Ordinal);
+
+        // A coarser question could be answered with averages, which hide a peak or a valley.
+        Assert.All(valley.Asked, request => Assert.Equal(1, request.SmallestDetailMetres));
     }
 
     [Fact]

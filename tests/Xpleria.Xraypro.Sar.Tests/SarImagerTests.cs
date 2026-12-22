@@ -134,29 +134,104 @@ public sealed class SarImagerTests
     }
 
     [Fact]
-    public async Task TheRoundsEndAsSoonAsTheMarginsFit()
+    public async Task TheAreaShrinksUntilItHardlyChanges()
     {
+        // The first question reaches from the point below the radar to where a top at its height appears at the far edge:
+        // that lies sqrt(3030^2 + 3000^2) - 3030 = 1,234 m behind it.
         var steady = new Country();
         await new SarImager(steady).RenderAsync(Request(), Token);
         Assert.Equal(2, steady.Asked.Count);
         Assert.Equal(steady.Asked[1], steady.Given);
+        Assert.True(steady.Asked[0].Contains(Geodesy.From(Target, 270, 2999).Point));
+        Assert.True(steady.Asked[0].Contains(Geodesy.From(Target, 90, 1262).Point));
+        Assert.False(steady.Asked[0].Contains(Geodesy.From(Target, 90, 1270).Point));
 
-        // A hill that comes into the bounds only with the second area.
-        var growing = new Country { Change = (round, extent) => round == 1 ? extent with { HighestGroundMetres = 0, HighestTopMetres = 1 } : extent };
-        await new SarImager(growing).RenderAsync(Request(), Token);
-        Assert.Equal(3, growing.Asked.Count);
+        // A high mast that leaves the area with the second question.
+        var shrinking = new Country { Change = (round, extent) => round == 1 ? extent with { HighestTopMetres = 2000 } : extent };
+        await new SarImager(shrinking).RenderAsync(Request(), Token);
+        Assert.Equal(3, shrinking.Asked.Count);
+        Assert.Equal(steady.Given, shrinking.Given);
+
+        // Bounds that fall slowly. Every area on the way is right, so the last one is taken.
+        var slow = new Country { Change = (round, extent) => extent with { HighestTopMetres = 2900 * Math.Pow(0.7, round) } };
+        SarImage image = await new SarImager(slow).RenderAsync(Request(), Token);
+        Assert.Equal(SceneLoader.MostRounds, slow.Asked.Count);
+        for (int i = 1; i < slow.Asked.Count; i++)
+        {
+            Assert.True(Holds(slow.Asked[i - 1], slow.Asked[i]));
+        }
+
+        Assert.True(Holds(slow.Asked[^1], slow.Given!.Value));
+        Assert.True(Holds(slow.Given.Value, steady.Given!.Value));
+        Assert.NotNull(image);
+
+        static bool Holds(GeoBounds outer, GeoBounds inner) =>
+            outer.Contains(new GeoPoint(inner.SouthDegrees, inner.WestDegrees))
+            && outer.Contains(new GeoPoint(inner.NorthDegrees, inner.EastDegrees));
     }
 
     [Fact]
-    public async Task HeightsThatGrowWithEveryRoundAreRefused()
+    public async Task ABuildingInFrontOfTheImageThrowsItsShadowIntoIt()
     {
-        var endless = new Country { Change = (round, extent) => extent with { HighestTopMetres = 60 + (round * 10) } };
-        var refusal = await Assert.ThrowsAsync<InvalidRequestException>(() => new SarImager(endless).RenderAsync(Request(), Token));
-        Assert.Equal("Area", refusal.Field);
-        Assert.Contains("140 m", refusal.Message, StringComparison.Ordinal);
-        Assert.Equal(SceneLoader.MostRounds, endless.Asked.Count);
-        Assert.Null(endless.Given);
+        // Level ground at the reference height, and 20 m in front of the near edge the end of a building of 20 m. The
+        // radar is 3,000 m high and 9,980 m from that end: the shadow is 66.98 m long, so 47 m of it lie in the image.
+        SarImage image = await new SarImager(new LevelTown(-60, -50, 20)).RenderAsync(Request(60, Radar(10030, 3000)), Token);
+        ReadOnlySpan<byte> middle = image.Mask.Span.Slice(60 * image.Grid.Columns, image.Grid.Columns);
+        Assert.Equal(0, middle.IndexOf((byte)SarPixelState.Shadow));
+        Assert.InRange((middle.LastIndexOf((byte)SarPixelState.Shadow) + 1) * 0.5, 46.4, 47.8);
+        Assert.InRange(middle.IndexOf((byte)SarPixelState.Lit) * 0.5, 46.4, 47.8);
+    }
 
+    [Theory]
+    [InlineData(100, false)]
+    [InlineData(299, true)]
+    [InlineData(400, true)]
+    public async Task ATopThatNoRayReachesIsReported(float top, bool reported)
+    {
+        var parts = new SceneParts
+        {
+            Frame = Frame, Credits = CreditSet.None,
+            Terrain = GroundGrid.Create(new TerrainLayout(-300, -300, 600, 2, 2), [0, 0, 0, 0], new VerticalDatum("test")),
+        };
+        parts.Solids.Add(LineTracerTests.Box(100, 106, -10, 10, top));
+        SarImage image = await new SarImager(new FixedSceneSource(Scene.Create(parts)))
+            .RenderAsync(Request(10, Radar(300, 300)), Token);
+        Assert.Equal(reported ? ["sar.high-top"] : [], image.Info.Notices.Select(notice => notice.Code));
+    }
+
+    /// <summary>Level ground at height 0 with one building. Its bounds are exact for the area asked for.</summary>
+    private sealed class LevelTown(float west, float east, float top) : ISceneSource
+    {
+        public ValueTask<TerrainResult> GetTerrainAsync(SceneRequest request, CancellationToken ct) => throw new NotSupportedException();
+
+        public ValueTask<HeightExtent> GetHeightExtentAsync(SceneRequest request, CancellationToken ct) =>
+            new(new HeightExtent(0, 0, Touches(request) ? top : 0));
+
+        public ValueTask<Scene> GetSceneAsync(SceneRequest request, CancellationToken ct)
+        {
+            var parts = new SceneParts
+            {
+                Frame = request.Frame, Credits = CreditSet.None,
+                Terrain = GroundGrid.Create(new TerrainLayout(-500, -500, 1000, 2, 2), [0, 0, 0, 0], new VerticalDatum("test")),
+            };
+            if (Touches(request))
+            {
+                parts.Solids.Add(LineTracerTests.Box(west, east, -15, 15, top));
+            }
+
+            return new ValueTask<Scene>(Scene.Create(parts));
+        }
+
+        private bool Touches(SceneRequest request) =>
+            East(request, request.LoadedArea.WestDegrees) < east && East(request, request.LoadedArea.EastDegrees) > west;
+
+        private static double East(SceneRequest request, double longitude) =>
+            request.Frame.ToLocal(new GeoPosition(Target.LatitudeDegrees, longitude, 0, VerticalReference.MeanSeaLevel)).EastMetres;
+    }
+
+    [Fact]
+    public async Task BoundsThatAreNotInOrderAreRefused()
+    {
         foreach (HeightExtent bad in new HeightExtent[] { new(double.NaN, 0, 0), new(5, 0, 10), new(0, 10, 5), new(0, 1, double.PositiveInfinity) })
         {
             await Assert.ThrowsAsync<InvalidRequestException>(
