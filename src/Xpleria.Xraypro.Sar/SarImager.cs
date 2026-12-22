@@ -1,6 +1,8 @@
 using System.Globalization;
 using System.Reflection;
+using System.Text.Json.Serialization;
 using Xpleria.Xraypro.Core;
+using Xpleria.Xraypro.Sar.Appearance;
 using Xpleria.Xraypro.Sar.Imaging;
 using Xpleria.Xraypro.Sar.Tracing;
 
@@ -17,13 +19,61 @@ public sealed record SarRequest
 
     /// <summary>What the columns count.</summary>
     public RangeProjection Projection { get; init; } = RangeProjection.Ground;
+
+    /// <summary>
+    /// Smallest distance at which two things are still apart, from one to 16 pixels; null means 1.5 pixels. Without
+    /// speckle 0 is possible as well and leaves the pixels as sharp as they are.
+    /// </summary>
+    public double? ResolutionMetres { get; init; }
+
+    /// <summary>Independent speckle patterns that are averaged, from 1 to 64. More of them make the image smoother.</summary>
+    public int Looks { get; init; } = 4;
+
+    /// <summary>
+    /// Changes the speckle. Images of a series match only if it is equal; other images differ in speckle in any case.
+    /// It is text in JSON, because it can exceed what a JavaScript number holds.
+    /// </summary>
+    [JsonNumberHandling(JsonNumberHandling.AllowReadingFromString | JsonNumberHandling.WriteAsString)]
+    public ulong MeasurementSeed { get; init; }
 }
 
 /// <summary>Settings for all images of a <see cref="SarImager"/>.</summary>
 public sealed record SarOptions
 {
+    // One for all, so that two default settings are equal.
+    private static readonly VisualBrightness Visual = new();
+
     /// <summary>Cores for one image; null means all but one.</summary>
     public int? MaxDegreeOfParallelism { get; init; }
+
+    /// <summary>Largest image accepted, in pixels.</summary>
+    public long MaxPixels { get; init; } = 110_000_000;
+
+    /// <summary>
+    /// Memory for one image with its scene (start value). It is checked before the scene is loaded and again when its
+    /// size is known. If it is short, fewer cores are used before the image is refused.
+    /// It counts what is kept while the image is made. The process can need more for a time, because .NET does not clear
+    /// memory at once; leave room for that.
+    /// </summary>
+    public long MaxMemoryBytes { get; init; } = 2_000_000_000;
+
+    /// <summary>
+    /// Greatest distance between the two surfaces of a double reflection, from 0 to 1,000 m; 0 leaves such reflections
+    /// out (start value).
+    /// </summary>
+    public double MaxReflectionMetres { get; init; } = 100;
+
+    /// <summary>How bright surfaces are.</summary>
+    public IBrightnessProfile Brightness { get; init; } = Visual;
+
+    /// <summary>
+    /// The radar's own noise in decibels, from -100 to 0; 0 dB is a surface that returns as much as its own area. Null
+    /// leaves it out (start value).
+    /// </summary>
+    public double? NoiseFloorDecibels { get; init; } = -25;
+
+    /// <summary>Whether images have speckle, the grain of a real radar image. Without it they show its mean.</summary>
+    public bool Speckle { get; init; } = true;
 
     /// <summary>Gives the time of a request that names none.</summary>
     public TimeProvider Clock { get; init; } = TimeProvider.System;
@@ -35,6 +85,12 @@ public sealed class SarImager
     // Greatest number of rays in one call of the tracer.
     private const int Batch = 32768;
 
+    // Purpose of the random numbers. It is part of their key.
+    private const string Speckle = "speckle";
+
+    private const int MostLooks = 64;
+    private const double MostResolutionPixels = 16;
+
     private static readonly string Version =
         typeof(SarImager).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion;
 
@@ -44,6 +100,13 @@ public sealed class SarImager
     private readonly TimeProvider _clock;
     private readonly IRayTracer _tracer;
     private readonly int _threads;
+    private readonly long _mostPixels;
+    private readonly long _mostBytes;
+    private readonly double _reflection;
+    private readonly string _profile;
+    private readonly SurfaceBrightness _brightness;
+    private readonly double _noise;
+    private readonly bool _speckle;
 
     /// <summary>Creates the service.</summary>
     /// <param name="scenes">Gives terrain and scenes.</param>
@@ -64,6 +127,36 @@ public sealed class SarImager
         if (_threads < 1)
         {
             throw new InvalidRequestException(nameof(SarOptions.MaxDegreeOfParallelism), "at least 1 is expected.");
+        }
+
+        options ??= new SarOptions();
+        (_mostPixels, _mostBytes) = (options.MaxPixels, options.MaxMemoryBytes);
+        if (_mostPixels < 1)
+        {
+            throw new InvalidRequestException(nameof(SarOptions.MaxPixels), "at least 1 is expected.");
+        }
+
+        if (_mostBytes < 1)
+        {
+            throw new InvalidRequestException(nameof(SarOptions.MaxMemoryBytes), "at least 1 is expected.");
+        }
+
+        _reflection = options.MaxReflectionMetres;
+        if (!(_reflection >= 0 && _reflection <= 1000))
+        {
+            throw new InvalidRequestException(nameof(SarOptions.MaxReflectionMetres), "a value from 0 to 1000 is expected.");
+        }
+
+        IBrightnessProfile profile = options.Brightness
+            ?? throw new InvalidRequestException(nameof(SarOptions.Brightness), "a value is expected.");
+        _brightness = new SurfaceBrightness(profile);
+        _profile = profile.Name;
+        _speckle = options.Speckle;
+        if (options.NoiseFloorDecibels is double decibels)
+        {
+            _noise = decibels is >= -100 and <= 0
+                ? Math.Pow(10, decibels / 10)
+                : throw new InvalidRequestException(nameof(SarOptions.NoiseFloorDecibels), "a value from -100 to 0 is expected.");
         }
     }
 
@@ -106,7 +199,7 @@ public sealed class SarImager
 
     /// <summary>Makes an image in memory.</summary>
     /// <exception cref="InvalidRequestException">The request cannot be met.</exception>
-    /// <exception cref="RequestTooLargeException">The image has too many pixels.</exception>
+    /// <exception cref="RequestTooLargeException">The image is above a limit of the settings.</exception>
     /// <exception cref="DataUnavailableException">Data is missing.</exception>
     public async Task<SarImage> RenderAsync(SarRequest request, CancellationToken ct = default)
     {
@@ -117,7 +210,7 @@ public sealed class SarImager
 
     /// <summary>Makes an image and hands it over row by row, so it is never in memory as a whole.</summary>
     /// <exception cref="InvalidRequestException">The request cannot be met.</exception>
-    /// <exception cref="RequestTooLargeException">The image has too many pixels.</exception>
+    /// <exception cref="RequestTooLargeException">The image is above a limit of the settings.</exception>
     /// <exception cref="DataUnavailableException">Data is missing.</exception>
     public async Task<ProductInfo> RenderAsync(SarRequest request, ISarImageSink sink, CancellationToken ct = default)
     {
@@ -125,26 +218,59 @@ public sealed class SarImager
         ArgumentNullException.ThrowIfNull(sink);
         SarArea area = request.Area ?? throw new InvalidRequestException(nameof(request.Area), "a value is expected.");
         ImagePlacement placement = ImagePlacement.Create(area, request.PixelSpacingMetres, request.Projection);
-        if (placement.IsTurned || sink is ImageCollector)
-        {
-            placement.CheckFitsInArray();
-        }
-
-        Scene scene = await SceneLoader.LoadAsync(_scenes, placement, area, 0, placement.BorderMetres, ct).ConfigureAwait(false);
+        double resolution = ResolutionPixels(request);
+        var limits = new SizeLimits(
+            placement, sink is ImageCollector, request.ResolutionMetres, _speckle, request.Looks, Batch, _reflection,
+            _mostPixels, _mostBytes);
+        limits.Check(0);
+        ImagePlacement picture = placement.Widened(ImageFinish.Border(resolution));
+        Scene scene = await SceneLoader.LoadAsync(
+            _scenes, picture, area, _reflection, picture.BorderMetres, ct).ConfigureAwait(false);
 
         // The rest is calculation, so it leaves the caller's thread.
-        return await Task.Run(() => TraceAsync(request, placement, scene, sink, ct), ct).ConfigureAwait(false);
+        return await Task.Run(() => TraceAsync(request, placement, picture, resolution, limits, scene, sink, ct), ct).ConfigureAwait(false);
     }
 
 #pragma warning restore RS0026
 
+    private double ResolutionPixels(SarRequest request)
+    {
+        if (request.Looks is < 1 or > MostLooks)
+        {
+            throw new InvalidRequestException(nameof(request.Looks), $"a value from 1 to {MostLooks} is expected.");
+        }
+
+        if (request.ResolutionMetres is not double metres)
+        {
+            return ImageFinish.UsualResolution;
+        }
+
+        if (metres == 0 && !_speckle)
+        {
+            return 0;
+        }
+
+        // The quotient of two equal sizes in decimals can be a little off.
+        double pixels = metres / request.PixelSpacingMetres;
+        return pixels is >= 1 - 1e-9 and <= MostResolutionPixels + 1e-9
+            ? Math.Clamp(pixels, 1, MostResolutionPixels)
+            : throw new InvalidRequestException(nameof(request.ResolutionMetres), string.Create(
+                CultureInfo.InvariantCulture,
+                $"a value from {request.PixelSpacingMetres} to {MostResolutionPixels * request.PixelSpacingMetres} m is expected, that is 1 to {MostResolutionPixels} pixels."));
+    }
+
+    // The picture is what is traced: the image with the border that its filter needs.
     private async Task<ProductInfo> TraceAsync(
-        SarRequest request, ImagePlacement placement, Scene scene, ISarImageSink sink, CancellationToken ct)
+        SarRequest request, ImagePlacement placement, ImagePlacement picture, double resolution, SizeLimits limits, Scene scene,
+        ISarImageSink sink, CancellationToken ct)
     {
         SarArea area = request.Area;
         SarGeometry geometry = area.Series.Geometry;
         SceneMesh mesh = SceneMesh.Create(scene, request.PixelSpacingMetres, ct);
-        ImageFrame frame = placement.ToFrame(mesh.LowestMetres, mesh.HighestMetres);
+
+        // For another tracer this is only an estimate; its real size is checked as well.
+        limits.Check(mesh.SizeBytes, ProcessorRayScene.GreatestBytes(mesh.Geometry));
+        ImageFrame frame = picture.ToFrame(mesh.LowestMetres, mesh.HighestMetres, _reflection);
 
         var notices = new List<Notice>(scene.Report.Notices);
         if (VirtualPath(geometry, scene.Frame) is Notice notice)
@@ -164,13 +290,13 @@ public sealed class SarImager
         var info = new ProductInfo
         {
             Time = geometry.Radar.Time,
-            Seeds = scene.Report.Seeds,
+            Seeds = _speckle ? [.. scene.Report.Seeds, new SeedUse(Speckle, request.MeasurementSeed)] : scene.Report.Seeds,
             LibraryVersion = Version,
             Radar = geometry.Radar,
             VerticalDatum = scene.Terrain.Datum.Name,
             BuildingHeights = scene.Report.BuildingHeights,
             Credits = scene.Credits,
-            Profiles = [.. area.Series.Scene.Profiles, SurfaceBrightness.Profile, _tracer.Name],
+            Profiles = [.. area.Series.Scene.Profiles, _profile, _tracer.Name],
             Notices = known,
         };
         var header = new SarImageHeader
@@ -180,7 +306,17 @@ public sealed class SarImager
         Action<int, Memory<byte>>? outside = area.Polygon is GeoQuad polygon
             ? (row, mask) => placement.MarkOutside(polygon, row, mask.Span, (byte)SarPixelState.Outside)
             : null;
-        var delivery = new SinkDelivery(sink, header, outside);
+        PhiloxKey? key = _speckle
+            ? RandomKeys.ForMeasurement(request.MeasurementSeed, Speckle, geometry.Radar.Position, geometry.Radar.Time)
+            : null;
+        ImageFinish? finish = _speckle || resolution > 0 || _noise > 0
+            ? new ImageFinish(placement.Grid, resolution, _noise, key, request.Looks)
+            : null;
+
+        // Filled when the number of threads is known. A turned picture is filtered after the tracing has ended.
+        using var cores = new SemaphoreSlim(0);
+        finish?.Share(cores);
+        var delivery = new SinkDelivery(sink, header, outside, finish);
         return placement.IsTurned
             ? await delivery.RunWholeAsync(TurnAsync, () => info, ct).ConfigureAwait(false)
             : await delivery.RunAsync(RenderAsync, () => info, ct).ConfigureAwait(false);
@@ -192,7 +328,13 @@ public sealed class SarImager
             IRayScene prepared = await _tracer.PrepareAsync(mesh.Geometry, stop).ConfigureAwait(false);
             try
             {
-                var renderer = new BlockRenderer(() => new LineTracer(mesh, prepared, frame, Batch), _threads);
+                long size = mesh.SizeBytes + prepared.SizeBytes;
+                limits.Check(size);
+                (int threads, long left) = limits.Share(size, _threads);
+                cores.Release(threads);
+                var renderer = new BlockRenderer(
+                    () => new LineTracer(mesh, prepared, frame, _brightness, Batch), threads, reach: frame.BorderRows,
+                    mostDistantBytes: left, cores: cores);
                 await renderer.RenderAsync(frame.Rows, frame.Columns, deliver, stop).ConfigureAwait(false);
             }
             catch (Exception)
@@ -215,7 +357,7 @@ public sealed class SarImager
         // A finished row of a turned picture needs nearly all lines, so the picture is made as a whole.
         async Task<TurnedImage> TurnAsync(CancellationToken stop)
         {
-            var image = new TurnedImage(placement.Grid, frame);
+            var image = new TurnedImage(picture.Grid, frame);
             await RenderAsync(
                 (sums, first, rows, _) =>
                 {

@@ -9,8 +9,13 @@ internal interface IBlockTracer
     /// <summary>Rays traced so far.</summary>
     long Rays { get; }
 
-    /// <summary>Traces some rows. Contributions may land in every row the sums hold.</summary>
-    Task TraceAsync(RowSums sums, int firstRow, int rows, CancellationToken ct);
+    /// <summary>Traces some rows.</summary>
+    /// <param name="sums">Takes what lands in these rows.</param>
+    /// <param name="elsewhere">Takes what lands in others.</param>
+    /// <param name="firstRow">First row; negative if it lies before the image.</param>
+    /// <param name="rows">Number of rows.</param>
+    /// <param name="ct">Cancels the work.</param>
+    Task TraceAsync(RowSums sums, DistantContributions elsewhere, int firstRow, int rows, CancellationToken ct);
 }
 
 /// <summary>
@@ -30,28 +35,39 @@ internal sealed class BlockRenderer
     private readonly int _blockRows;
     private readonly int _reach;
     private readonly Func<DistantContributions, CancellationToken, Task<long>>? _distant;
+    private readonly long _mostDistantBytes;
+    private readonly SemaphoreSlim? _cores;
 
     /// <param name="tracer">Makes a tracer; called at most once for each thread.</param>
     /// <param name="threads">Blocks traced at the same time.</param>
     /// <param name="blockRows">Rows of a block.</param>
-    /// <param name="reach">How many rows beside its block a contribution may land; at most a block.</param>
+    /// <param name="reach">
+    /// How many rows away from its own a contribution may land. As many rows are traced before and after the image.
+    /// </param>
     /// <param name="distant">
     /// Traces what may land farther away, before the first block, and returns the number of its rays.
     /// </param>
+    /// <param name="mostDistantBytes">Memory that contributions to other blocks may take.</param>
+    /// <param name="cores">Taken by each block while it is traced, if other work shares the cores.</param>
     public BlockRenderer(
         Func<IBlockTracer> tracer, int threads, int blockRows = UsualRows, int reach = 0,
-        Func<DistantContributions, CancellationToken, Task<long>>? distant = null)
+        Func<DistantContributions, CancellationToken, Task<long>>? distant = null, long mostDistantBytes = long.MaxValue,
+        SemaphoreSlim? cores = null)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(threads, 1);
         ArgumentOutOfRangeException.ThrowIfLessThan(blockRows, 1);
         ArgumentOutOfRangeException.ThrowIfNegative(reach);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(reach, blockRows);
         _tracer = tracer;
         _threads = threads;
         _blockRows = blockRows;
         _reach = reach;
         _distant = distant;
+        _mostDistantBytes = mostDistantBytes;
+        _cores = cores;
     }
+
+    /// <summary>Blocks that are traced but wait for others that may still add to them.</summary>
+    public static long Held(double reach, int blockRows = UsualRows) => (long)Math.Ceiling(reach / blockRows);
 
     /// <summary>Takes finished rows. The sums are used again once the task has completed.</summary>
     /// <param name="sums">Holds the rows, and others that are not finished.</param>
@@ -67,16 +83,18 @@ internal sealed class BlockRenderer
     /// <returns>The number of rays.</returns>
     public async Task<long> RenderAsync(int rows, int columns, Deliver deliver, CancellationToken ct)
     {
-        int blocks = (int)(((long)rows + _blockRows - 1) / _blockRows);
+        int held = (int)Held(_reach, _blockRows);
+        int blocks = rows == 0 ? 0 : (int)(((long)rows + _blockRows - 1) / _blockRows) + (2 * held);
         int threads = Math.Clamp(blocks, 1, _threads);
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        using var free = new SemaphoreSlim(threads);
+        using var own = new SemaphoreSlim(threads);
+        SemaphoreSlim free = _cores ?? own;
         var tracers = new ConcurrentBag<IBlockTracer>();
         var unused = new ConcurrentBag<RowSums>();
         var waiting = new ConcurrentQueue<(int Block, TaskCompletionSource<RowSums> Result)>();
         var results = new Queue<Task<RowSums>>();
         var work = new List<Task>();
-        var distant = new DistantContributions(rows);
+        var distant = new DistantContributions(rows, _mostDistantBytes);
         long distantRays = 0;
         ExceptionDispatchInfo? failure = null;
         try
@@ -87,7 +105,7 @@ internal sealed class BlockRenderer
             }
 
             int next = 0;
-            RowSums? before = null;
+            var traced = new Queue<RowSums>();
             for (int block = 0; block < blocks; block++)
             {
                 for (; next < blocks && results.Count < threads + Spare; next++)
@@ -101,20 +119,15 @@ internal sealed class BlockRenderer
                 // A block that fails gives no result, but it cancels this wait.
                 RowSums current = await results.Dequeue().WaitAsync(stop.Token).ConfigureAwait(false);
                 work.RemoveAll(task => task.IsCompletedSuccessfully);
-                if (before is not null)
+                traced.Enqueue(current);
+                if (traced.Count > held)
                 {
-                    // A block is finished once its neighbour is, because no contribution reaches further.
-                    RowSums.Share(before, current);
-                    await HandOver(before, block - 1).ConfigureAwait(false);
+                    // No contribution of a later block reaches this one.
+                    await HandOver(traced.Dequeue()).ConfigureAwait(false);
                 }
-
-                before = current;
             }
 
-            if (before is not null)
-            {
-                await HandOver(before, blocks - 1).ConfigureAwait(false);
-            }
+            // What is left lies behind the image.
         }
         catch (Exception reason)
         {
@@ -151,12 +164,19 @@ internal sealed class BlockRenderer
 
                     if (!unused.TryTake(out RowSums? sums))
                     {
-                        sums = new RowSums(0, _blockRows + (2 * _reach), columns);
+                        sums = new RowSums(0, _blockRows, columns);
                     }
 
-                    int first = next.Block * _blockRows;
-                    sums.Restart(first - _reach);
-                    await tracer.TraceAsync(sums, first, Math.Min(_blockRows, rows - first), stop.Token).ConfigureAwait(false);
+                    // The image starts with a block of its own, so its rows are handed over in whole blocks.
+                    int start = (next.Block - held) * _blockRows;
+                    sums.Restart(start);
+                    int first = Math.Max(start, -_reach);
+                    int end = Math.Min(start + _blockRows, rows + _reach);
+                    if (first < end)
+                    {
+                        await tracer.TraceAsync(sums, distant, first, end - first, stop.Token).ConfigureAwait(false);
+                    }
+
                     tracers.Add(tracer);
                     next.Result.SetResult(sums);
                 }
@@ -171,15 +191,17 @@ internal sealed class BlockRenderer
             }
         }
 
-        async ValueTask HandOver(RowSums sums, int block)
+        async ValueTask HandOver(RowSums sums)
         {
             stop.Token.ThrowIfCancellationRequested();
-            int first = block * _blockRows;
+            int first = sums.FirstRow;
             int count = Math.Min(_blockRows, rows - first);
+            if (first >= 0 && count > 0)
+            {
+                distant.MoveTo(sums, first, count);
+                await deliver(sums, first, count, stop.Token).ConfigureAwait(false);
+            }
 
-            // Only now, after the neighbours have shared their rows, so that nothing is counted twice.
-            distant.MoveTo(sums, first, count);
-            await deliver(sums, first, count, stop.Token).ConfigureAwait(false);
             unused.Add(sums);
         }
 

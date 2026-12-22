@@ -21,6 +21,8 @@ jobs:
       - run: dotnet build Xpleria.Xraypro.slnx -c Release
       - run: dotnet test --solution Xpleria.Xraypro.slnx -c Release --no-build 2>&1 | tee test.log
         shell: bash
+      # Only shows that the image measurement runs; its times mean nothing here.
+      - run: dotnet run --project benchmarks/Xpleria.Xraypro.Benchmarks -c Release --no-build -- image 60 0.5 2 1
       - run: bash tools/ci/annotate_failures.sh test.log
         if: failure()
         shell: bash

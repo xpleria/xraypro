@@ -35,7 +35,11 @@ internal static class ImageMeasurement
             var source = new TimedSource(new TownSource());
             var tracer = new TimedTracer(new ProcessorRayTracer());
             var sink = new TimedSink();
-            var imager = new SarImager(source, options: new SarOptions { MaxDegreeOfParallelism = threads }, tracer: tracer);
+            var options = new SarOptions
+            {
+                MaxDegreeOfParallelism = threads, MaxPixels = long.MaxValue, MaxMemoryBytes = long.MaxValue,
+            };
+            var imager = new SarImager(source, options: options, tracer: tracer);
             long start = Stopwatch.GetTimestamp();
             SarArea area = (await imager.ResolveAsync(inputs, radar).ConfigureAwait(false)).Value;
             long resolved = Stopwatch.GetTimestamp();
@@ -104,6 +108,8 @@ internal static class ImageMeasurement
         private sealed class Counted(TimedTracer owner, IRayScene inner) : IRayScene
         {
             public int PreferredBatchSize => inner.PreferredBatchSize;
+
+            public long SizeBytes => inner.SizeBytes;
 
             public async ValueTask TraceAsync(ReadOnlyMemory<Ray> rays, Memory<RayHit> hits, RayQuery query, CancellationToken ct)
             {

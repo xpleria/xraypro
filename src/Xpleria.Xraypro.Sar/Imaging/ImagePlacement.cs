@@ -91,12 +91,10 @@ internal sealed class ImagePlacement
         int columns;
         if (slant)
         {
-            // On a curved Earth the same place across has a slightly different distance on every line.
             LinePlane[] planes = [.. Lines(top, bottom).Select(view.Plane)];
             (firstColumn, columns) = Whole(
                 planes.Min(plane => plane.RangeTo(left)), planes.Max(plane => plane.RangeTo(right)), spacing, "Columns");
-            left = planes.Min(plane => plane.AcrossAt(firstColumn * spacing));
-            right = planes.Max(plane => plane.AcrossAt((firstColumn + columns) * spacing));
+            (left, right) = Across(view, top, bottom, firstColumn * spacing, (firstColumn + columns) * spacing);
         }
         else
         {
@@ -113,6 +111,44 @@ internal sealed class ImagePlacement
             grid, view, (left, right, top, bottom), Math.Sqrt((shiftDown * shiftDown) + (shiftRight * shiftRight)));
         placement.CheckAngles();
         return placement;
+    }
+
+    /// <summary>
+    /// The same picture with more pixels on every side, for a filter that reads beyond the edge. The angles are checked
+    /// less strictly there, because nobody sees these pixels.
+    /// </summary>
+    /// <exception cref="InvalidRequestException">The border reaches the point below the radar or the horizon.</exception>
+    public ImagePlacement Widened(int pixels)
+    {
+        if (pixels == 0)
+        {
+            return this;
+        }
+
+        double spacing = Grid.PixelSpacingMetres;
+        (double firstRow, double firstColumn) = (Grid.FirstRow - pixels, Grid.FirstColumn - pixels);
+        (int rows, int columns) = (Grid.Rows + (2 * pixels), Grid.Columns + (2 * pixels));
+        (double top, double bottom) = (firstRow * spacing, (firstRow + rows) * spacing);
+        (double left, double right) = (firstColumn * spacing, (firstColumn + columns) * spacing);
+        if (Grid.Projection == RangeProjection.Slant)
+        {
+            (left, right) = Across(_view, top, bottom, left, right);
+        }
+
+        var wide = new ImagePlacement(
+            Grid.With(firstRow, firstColumn, rows, columns), _view, (left, right, top, bottom), CentreShiftMetres);
+        (double near, double far, double from, double to) = wide.Seen(wide.BorderMetres);
+        foreach (LinePlane plane in Lines(from, to).Select(_view.Plane))
+        {
+            if (!(plane.FromVerticalDegrees(near) >= SteepestDegrees / 2 && far <= plane.HorizonAcross(0.95)))
+            {
+                throw new InvalidRequestException(nameof(SarRequest.ResolutionMetres), string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"the filter needs {pixels * spacing:0.###} m around the image, which reaches the point below the radar or the horizon; a finer resolution is expected."));
+            }
+        }
+
+        return wide;
     }
 
     /// <summary>What the result says about its place.</summary>
@@ -170,7 +206,8 @@ internal sealed class ImagePlacement
 
         (double sine, double cosine) = Math.SinCos((_view.LookDirectionDegrees - Grid.OrientationDegrees) * Math.PI / 180);
 
-        double first = nearEdge - near;
+        // The second surface of a double reflection can lie in front of the first, and what hides it still further.
+        double first = nearEdge - near - reflection;
         double last = farEdge + far;
         double start = from - reflection;
         double end = to + reflection;
@@ -216,40 +253,18 @@ internal sealed class ImagePlacement
         }
     }
 
-    /// <summary>Refuses a picture that no array can hold. A picture that is streamed in the radar's grid needs none.</summary>
-    /// <exception cref="RequestTooLargeException">The picture has too many pixels.</exception>
-    public void CheckFitsInArray()
-    {
-        long pixels = (long)Grid.Rows * Grid.Columns;
-        if (pixels <= Array.MaxLength)
-        {
-            return;
-        }
-
-        // Each side may get two pixels more, because both ends are rounded outwards: (w / s + 2) (h / s + 2) = most.
-        double width = Grid.Columns * Grid.PixelSpacingMetres;
-        double height = Grid.Rows * Grid.PixelSpacingMetres;
-        double sum = width + height;
-        double fitting = width * height / (Math.Sqrt((sum * sum) + (width * height * (Array.MaxLength - 4.0))) - sum);
-        throw new RequestTooLargeException(string.Create(
-            CultureInfo.InvariantCulture,
-            $"{pixels} pixels; at most {Array.MaxLength} fit in memory, with pixels of {fitting:0.######} m or more."))
-        {
-            FittingPixelSpacingMetres = fitting,
-        };
-    }
-
     /// <summary>
     /// The image in the radar's own grid, with rays for the lowest and the highest place of a scene. For a turned
     /// picture it is the part of the radar's grid around it, and each line has only the rays that the picture needs.
     /// </summary>
     /// <param name="lowest">Lowest height in the scene's frame.</param>
     /// <param name="highest">Greatest height in the scene's frame.</param>
-    public ImageFrame ToFrame(double lowest, double highest)
+    /// <param name="reflection">Greatest distance over which a reflection is followed.</param>
+    public ImageFrame ToFrame(double lowest, double highest, double reflection = 0)
     {
         if (IsTurned)
         {
-            return Around(lowest, highest);
+            return Around(lowest, highest, reflection);
         }
 
         ImageFrame frame = _view with
@@ -260,6 +275,7 @@ internal sealed class ImagePlacement
             StartAlongMetres = _top,
             Columns = Grid.Columns,
             Rows = Grid.Rows,
+            ReflectionMetres = reflection,
         };
         return SceneMargins.Aim(frame, lowest, highest);
 
@@ -298,7 +314,7 @@ internal sealed class ImagePlacement
     }
 
     // The part of the radar's grid around a turned picture. Its pixels too are whole multiples from the anchor.
-    private ImageFrame Around(double lowest, double highest)
+    private ImageFrame Around(double lowest, double highest, double reflection)
     {
         double spacing = Grid.PixelSpacingMetres;
         (double near, double far, double from, double to) = Seen(BorderMetres);
@@ -310,14 +326,27 @@ internal sealed class ImagePlacement
                 StartAlongMetres = firstRow * spacing,
                 Columns = (int)(Math.Ceiling(far / spacing) - firstColumn),
                 Rows = (int)(Math.Ceiling(to / spacing) - firstRow),
+                ReflectionMetres = reflection,
             },
             lowest, highest);
-        var sections = new (int First, int End)[frame.Lines];
-        for (int line = 0; line < sections.Length; line++)
+
+        // A line also needs the rays whose reflections land in the lines around it.
+        int border = frame.BorderRows * ImageFrame.Density;
+        (double Near, double Far)?[] covered = [.. Enumerable.Range(0, frame.Lines).Select(line => Covered(frame.Line(line).Along))];
+        var sections = new (int First, int End)[frame.Lines + (2 * border)];
+        for (int i = 0; i < sections.Length; i++)
         {
-            sections[line] = Covered(frame.Line(line).Along) is (double start, double end)
-                ? SceneMargins.Section(frame, line, start, end, lowest, highest)
-                : (0, 0);
+            int line = i - border;
+            (double start, double end) = (double.PositiveInfinity, double.NegativeInfinity);
+            for (int other = Math.Max(0, line - border); other <= Math.Min(frame.Lines - 1, line + border); other++)
+            {
+                if (covered[other] is (double nearer, double farther))
+                {
+                    (start, end) = (Math.Min(start, nearer), Math.Max(end, farther));
+                }
+            }
+
+            sections[i] = start < end ? SceneMargins.Section(frame, line, start, end, lowest, highest) : (0, 0);
         }
 
         return frame with { Sections = sections };
@@ -385,6 +414,14 @@ internal sealed class ImagePlacement
         {
             FittingPixelSpacingMetres = fitting,
         };
+    }
+
+    // The part of the ground between two distances from the radar. On a curved Earth the same place across has a slightly
+    // different distance on every line.
+    private static (double Left, double Right) Across(ImageFrame view, double top, double bottom, double near, double far)
+    {
+        LinePlane[] planes = [.. Lines(top, bottom).Select(view.Plane)];
+        return (planes.Min(plane => plane.AcrossAt(near)), planes.Max(plane => plane.AcrossAt(far)));
     }
 
     // Both edges and, where it lies between them, the line through the anchor: there the surface is highest.

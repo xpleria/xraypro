@@ -184,10 +184,11 @@ public sealed class SeriesImageTests
     [InlineData(300)]
     public async Task ATurnedPictureShowsWhatTheRadarsOwnGridShowsThere(double orientation)
     {
+        // The filter and the speckle belong to the finished picture, so they are left out here.
         SarSeries series = Series();
-        var imager = new SarImager(new SarImagerTests.Country());
-        SarImage plain = await imager.RenderAsync(Request(series, Target, 120, 120, null), Token);
-        SarImage turned = await imager.RenderAsync(Request(series, Target, 70, 60, orientation), Token);
+        var imager = new SarImager(new SarImagerTests.Country(), options: SarImagerTests.Plain);
+        SarImage plain = await imager.RenderAsync(Request(series, Target, 120, 120, null) with { ResolutionMetres = 0 }, Token);
+        SarImage turned = await imager.RenderAsync(Request(series, Target, 70, 60, orientation) with { ResolutionMetres = 0 }, Token);
         Assert.Equal((120, 140), (turned.Grid.Rows, turned.Grid.Columns));
         Assert.Equal(orientation, turned.Placement.OrientationDegrees);
         Assert.Equal(plain.Placement.LookDirectionDegrees, turned.Placement.LookDirectionDegrees);
@@ -302,7 +303,10 @@ public sealed class SeriesImageTests
                 parts.Solids.Add(LineTracerTests.Box(x - 3, x + 3, y - 3, y + 3, up + 0.2f) with { BaseUpMetres = up - 1 });
             }
 
-            return new SarImager(new FixedSceneSource(Scene.Create(parts))).RenderAsync(request, Token);
+            // Without the corner between the plate and the ground, which would draw the middle towards the radar.
+            return new SarImager(
+                new FixedSceneSource(Scene.Create(parts)), options: SarImagerTests.Plain with { MaxReflectionMetres = 0 })
+                .RenderAsync(request, Token);
         }
     }
 

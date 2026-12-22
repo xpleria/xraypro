@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using Xpleria.Xraypro.Core;
 using Xpleria.Xraypro.Sar.Tracing;
 
@@ -21,8 +22,12 @@ internal sealed class SceneMesh
     private readonly ClassGrid? _classes;
 
     /// <summary>Called by <see cref="MeshBuilder"/> only.</summary>
-    internal SceneMesh(RayGeometry geometry, Face[] faces, int[] faceOfTriangle, ClassGrid? classes)
+    internal SceneMesh(RayGeometry geometry, Face[] faces, int[] faceOfTriangle, ClassGrid? classes, long objectBytes)
     {
+        SizeBytes = objectBytes + (classes?.SizeBytes ?? 0)
+            + ((long)geometry.Vertices.Length * Unsafe.SizeOf<Vector3>()) + ((long)geometry.Indices.Length * sizeof(uint))
+            + ((long)geometry.Terrain!.Heights.Length * sizeof(float))
+            + ((long)faces.Length * Unsafe.SizeOf<Face>()) + ((long)faceOfTriangle.Length * sizeof(int));
         _classes = classes;
         Geometry = geometry;
         _faces = faces;
@@ -64,6 +69,9 @@ internal sealed class SceneMesh
 
     /// <summary>Greatest height in the scene.</summary>
     public double HighestMetres { get; private set; }
+
+    /// <summary>Memory of the mesh, the terrain, the materials and the scene's objects.</summary>
+    public long SizeBytes { get; }
 
     /// <summary>What the rays hit.</summary>
     public RayGeometry Geometry { get; }
@@ -138,8 +146,27 @@ internal sealed class SceneMesh
         var terrain = new HeightField(
             new Vector2((float)layout.WestMetres, (float)layout.SouthMetres), (float)layout.SpacingMetres,
             layout.Rows - 1, layout.Columns - 1, scene.Terrain.Heights);
-        return builder.ToMesh(terrain, ClassGrid.Create(scene, classSpacing, ct));
+        return builder.ToMesh(terrain, ClassGrid.Create(scene, classSpacing, ct), ObjectBytes(scene));
 
         static string Entry(int i) => string.Create(CultureInfo.InvariantCulture, $"entry {i} of the list");
+    }
+
+    // The lists of the scene stay in memory beside the mesh. An object without its outline is counted as 300 bytes
+    // (estimated).
+    private static long ObjectBytes(Scene scene)
+    {
+        long points = 0;
+        foreach (Solid solid in scene.Solids)
+        {
+            points += solid.Outline.Length + solid.Holes.Sum(hole => (long)hole.Length);
+        }
+
+        foreach (SurfacePatch patch in scene.Surfaces)
+        {
+            points += patch.Outline.Length + patch.Holes.Sum(hole => (long)hole.Length);
+        }
+
+        long objects = (long)scene.Solids.Length + scene.Surfaces.Length + scene.Bridges.Length + scene.Props.Length;
+        return (points * Unsafe.SizeOf<PlanePoint>()) + (300 * objects);
     }
 }

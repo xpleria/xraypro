@@ -10,6 +10,12 @@ public interface IRayScene : IAsyncDisposable
     int PreferredBatchSize { get; }
 
     /// <summary>
+    /// Main memory that the prepared scene keeps, without the geometry it was made from. It counts toward the limit for
+    /// an image.
+    /// </summary>
+    long SizeBytes { get; }
+
+    /// <summary>
     /// Traces a batch: <c>hits[i]</c> belongs to <c>rays[i]</c>. Until the returned task has completed, also after a
     /// cancellation, both memories belong to the tracer; afterwards it never touches them again.
     /// </summary>

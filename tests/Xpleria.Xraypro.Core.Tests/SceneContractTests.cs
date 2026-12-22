@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Globalization;
 
 namespace Xpleria.Xraypro.Core.Tests;
 
@@ -128,6 +129,32 @@ public sealed class SceneContractTests
             UndersideUpMetres = From(2f), Roof = From(RoofShape.Gabled), RoofHeightMetres = From(3f),
         });
         Assert.Single(Scene.Create(holed).Solids);
+    }
+
+    [Fact]
+    public void ARefusedRoofIsNamedWithItsNumbers()
+    {
+        Solid high = Building("way/7") with { Roof = From(RoofShape.Gabled), RoofHeightMetres = From(6.5f) };
+        Assert.EndsWith("the Gabled roof of way/7 is 6.5 m high, the top at 5 m, the base at 0 m.", Message(high), StringComparison.Ordinal);
+        Assert.EndsWith(
+            "the Gabled roof is 6.5 m high, the top at 5 m, the underside at 1.25 m.",
+            Message(high with { Id = null, UndersideUpMetres = From(1.25f) }), StringComparison.Ordinal);
+
+        static string Message(Solid solid)
+        {
+            CultureInfo before = CultureInfo.CurrentCulture;
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("de-DE");
+            try
+            {
+                SceneParts parts = Parts();
+                parts.Solids.Add(solid);
+                return Assert.Throws<InvalidRequestException>(() => Scene.Create(parts)).Message;
+            }
+            finally
+            {
+                CultureInfo.CurrentCulture = before;
+            }
+        }
     }
 
     [Fact]

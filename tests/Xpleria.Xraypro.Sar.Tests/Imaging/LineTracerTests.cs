@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using Xpleria.Xraypro.Core;
+using Xpleria.Xraypro.Sar.Appearance;
 using Xpleria.Xraypro.Sar.Imaging;
 using Xpleria.Xraypro.Sar.Tracing;
 
@@ -10,6 +11,8 @@ public sealed class LineTracerTests
     // The known answers: radar 3,000 m high, far edge of a 20 m high box 10,000 m away.
     private const double ShadowEnd = 10000.0 * 3000 / 2980;
     private static readonly double RoofEnd = Math.Sqrt((10000.0 * 10000) + (2980.0 * 2980) - (3000.0 * 3000));
+
+    internal static readonly SurfaceBrightness Brightness = new(new VisualBrightness());
 
     // Rows of 0.5 m from -30 to 30 m along, columns from 60 m before the box's far edge to 140 m behind it.
     internal static readonly ImageFrame Frame = new()
@@ -75,7 +78,7 @@ public sealed class LineTracerTests
     {
         await using IRayScene scene = await new ProcessorRayTracer().PrepareAsync(mesh.Geometry, CancellationToken.None);
         var sums = new RowSums(0, frame.Rows, frame.Columns);
-        var tracer = new LineTracer(mesh, scene, frame, batch, mostHalvings);
+        var tracer = new LineTracer(mesh, scene, frame, LineTracerTests.Brightness, batch, mostHalvings);
         await tracer.TraceAsync(sums, CancellationToken.None);
         return (sums, tracer);
     }
@@ -152,7 +155,7 @@ public sealed class LineTracerTests
             {
                 double distance = 10000 - 60 + ((column + 0.5) * 0.5);
                 double cosine = 3000 / Math.Sqrt((distance * distance) + (3000.0 * 3000));
-                double expected = cosine * SurfaceBrightness.PerArea(SurfaceClass.UnknownGround, cosine);
+                double expected = cosine * LineTracerTests.Brightness.PerArea(SurfaceClass.UnknownGround, cosine);
                 Assert.InRange(sums.Value(row, column) / expected, 0.98, 1.02);
             }
         }
@@ -231,7 +234,7 @@ public sealed class LineTracerTests
         // The front wall's echo lies over the roof's as far as the wall's foot, 20 m before the origin.
         double roofTo = Math.Sqrt((10005.0 * 10005) + (2980.0 * 2980) - (3000.0 * 3000)) - 10000;
         double cosine = 2980 / Math.Sqrt((10000.0 * 10000) + (2980.0 * 2980));
-        double roof = cosine * SurfaceBrightness.PerArea(SurfaceClass.Roof, cosine);
+        double roof = cosine * LineTracerTests.Brightness.PerArea(SurfaceClass.Roof, cosine);
         for (int row = 46; row < 75; row++)
         {
             for (int column = (int)Frame.Column(-20) + 2; column < (int)Frame.Column(roofTo) - 1; column++)
@@ -272,7 +275,7 @@ public sealed class LineTracerTests
                 double range = Math.Sqrt((across * across) + (3000.0 * 3000));
                 double place = Math.Sqrt((range * range) - ((3000 - height) * (3000 - height)));
                 double cosine = (3000 - height) / range;
-                double expected = across / place * cosine * SurfaceBrightness.PerArea(SurfaceClass.UnknownGround, cosine);
+                double expected = across / place * cosine * LineTracerTests.Brightness.PerArea(SurfaceClass.UnknownGround, cosine);
                 Assert.True(sums.IsLit(row, column), $"row {row}, column {column}");
                 Assert.True(slope != 0 || sums.Value(row, column) / expected is > 0.97 and < 1.03, $"row {row}, column {column}");
             }
@@ -364,7 +367,7 @@ public sealed class LineTracerTests
         // Energy: echo x length of the wall along the path x (range x angle); the angle is distance x range / (range^2 x up).
         double up = Math.Sqrt((3040.0 * 3040) - (565.5 * 565.5));
         double metresOnGround = 3040 / Math.Sqrt((3040.0 * 3040) - (3000.0 * 3000));
-        double expected = SurfaceBrightness.PerArea(SurfaceClass.Concrete, 565.5 / 3040) * 80 * (80 * 565.5 / up)
+        double expected = LineTracerTests.Brightness.PerArea(SurfaceClass.Concrete, 565.5 / 3040) * 80 * (80 * 565.5 / up)
             / (80 * 80 * metresOnGround);
         Assert.InRange(sums.Value(0, 0), 0.9 * expected, 1.1 * expected);
         Assert.InRange(sums.Value(1, 0), 0.9 * expected, 1.1 * expected);
