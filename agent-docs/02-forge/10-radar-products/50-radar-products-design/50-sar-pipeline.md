@@ -18,17 +18,17 @@ The requirement, correct geometry with simplified reflections, matches this clas
 
 ## From request to image
 
-1. **Resolve** the polygon, or slant range and swath width, into a `SarArea`: a rectangle with one side in the direction of view.
+1. **Resolve** the point, slant range or polygon into a `SarArea`: a rectangle on the ground, in the radar's own grid or turned (see [53-sar-area-and-neighbours.md](53-sar-area-and-neighbours.md)).
 2. **Estimate** pixels, rays and memory. Refuse what exceeds the limits.
 3. **Get the scene**, enlarged by margins (below).
 4. **Build geometry:** terrain as a height field with a grid of surface classes; buildings, bridge decks and props as triangles with a search tree.
 5. **Trace and accumulate** energy per pixel, block by block.
-6. **Finish rows:** noise floor, resolution and speckle, display scale.
+6. **Finish rows:** transfer to the turned grid if an orientation is given; noise floor, resolution and speckle, display scale.
 7. **Deliver** rows to a sink, or collect them in a `SarImage`.
 
 ### Line by line along a virtual path
 
-The image is made as if the radar flew a straight, level path past the area, at right angles to the direction of view. The path passes through the aircraft's real position at the time of the request, at its real altitude, and the centre of the area lies exactly abeam of that point. Each image line belongs to one radar position on the path, and its rays fan out in the vertical plane at right angles to it. A hit's image position is its line and its distance to the radar.
+The image is made as if the radar flew a straight, level path past the area, at right angles to the direction of view. The path passes through the aircraft's real position at the time of the request, at its real altitude, and the centre of the area lies exactly abeam of that point. A series of images shares the path of its first image. Each image line belongs to one radar position on the path, and its rays fan out in the vertical plane at right angles to it. A hit's image position is its line and its distance to the radar.
 
 - **The real heading is not used.** Altitude, distance and bearing of the radar fix the shadows, as the requirement asks, and they are exact. If the real course differs from the virtual path by more than 5 degrees, the product carries the notice `sar.virtual-path` with the angle. Refusing instead would reject most requests, since an aircraft is rarely abeam of the area at that moment.
 - Images with a slanted view (squint) are outside the first version.
@@ -55,6 +55,8 @@ Objects outside the area affect it. With *h* the greatest height of any object a
 - **along the path:** the greatest distance over which a reflection between two surfaces is followed.
 
 Moving vehicles can appear far from their true place. They have a larger search area of their own, on page 57.
+
+The greatest height comes from the stored maximum of the map tiles around the area, before the scene is loaded.
 
 Terrain counts as well: *h* includes the height of the ground above the lowest point of the area.
 
@@ -117,7 +119,7 @@ The two versions need not agree bit for bit. They must agree on the reference te
 | Speed | Vector instructions from .NET, wider tree nodes | Second step, only if the measured speed calls for it |
 
 - **Precision:** rays start where they enter the scene's bounds, computed in `double`, not at a radar 100 km away. The range of a hit is computed in `double` from the hit point and the radar position.
-- **Ties** between two surfaces at the same distance go to the lower primitive number, so the answer does not depend on the shape of the tree.
+- **Ties** between two surfaces at the same distance go to the lower primitive number, so the answer does not depend on the shape of the tree. Primitives are numbered in the order of object identities, so it does not depend on the loaded area either.
 
 ## Large areas
 
@@ -135,7 +137,7 @@ So cost grows with the pixel count, and halving the pixel size costs four times 
 
 - **Blocks:** the image is worked on in blocks of consecutive lines (start value 64). Only blocks in progress hold 64-bit sums: at 20,000 pixels per line, about 10 MB each.
 - **Reflections across block borders:** a double reflection can land some lines away. Such contributions go to the neighbouring block. A line is finished when every block within the greatest possible shift is done, plus the few lines that the resolution filter needs. With integer sums the order does not matter.
-- **Streaming:** finished lines go to an `ISarImageSink` in order, so an image never has to fit in memory as a whole.
+- **Streaming:** finished lines go to an `ISarImageSink` in order, so an image never has to fit in memory as a whole. The exception is a turned image (see [53-sar-area-and-neighbours.md](53-sar-area-and-neighbours.md)).
 - **Scene memory:** 5 x 5 km at the test place's building density (741 per square kilometre) is about 18,500 buildings. At an assumed 40 triangles each and 100 bytes per triangle, that is about 75 MB. The grid of surface classes takes 100 MB at 0.5 m.
 - **Larger still:** because a line only sees a strip of the scene, the scene can be loaded strip by strip. The structure allows this; the first version does not include it and refuses such areas through its limits.
 - **Cancellation** is checked between ray batches, also while the scene is loaded and the tree is built. Target: work stops within 250 ms.
@@ -147,7 +149,8 @@ public sealed class SarImager {
     public SarImager(ISceneSource scenes, ITargetSource? targets = null,
                      IPlatformSource? platforms = null, SarOptions? options = null, IRayTracer? tracer = null);
 
-    public Task<Resolved<SarArea>> ResolveAsync(SarInputs inputs, PlatformState radar, CancellationToken ct = default);
+    public Task<Resolved<SarArea>> ResolveAsync(SarInputs inputs, PlatformState radar,
+        SarSeries? series = null, CancellationToken ct = default);
     public SarEstimate Estimate(SarRequest request);     // pixels, rays, memory; no data access
     public Task<SarImage> RenderAsync(SarRequest request,
         IProgress<SarProgress>? progress = null, CancellationToken ct = default);
@@ -156,7 +159,7 @@ public sealed class SarImager {
 }
 
 public sealed record SarRequest {
-    public required SarArea Area { get; init; }          // from a polygon or from SarInputs
+    public required SarArea Area { get; init; }          // from a point, slant range or polygon
     public required double PixelSpacingMetres { get; init; }
     public double? ResolutionMetres { get; init; }       // default 1.5 x pixel spacing
     public int Looks { get; init; } = 4;
@@ -164,13 +167,14 @@ public sealed record SarRequest {
     public DateTimeOffset? Time { get; init; }           // centre of the exposure
     public SarExposure? Exposure { get; init; }          // default: from speed and resolution, page 57
     public ulong MeasurementSeed { get; init; }
+    public SarSeries? Series { get; init; }              // from an earlier image, page 53
 }
 ```
 
 - `ResolveAsync` exists because slant range leads to a place only with the ground height there. How it works is on [55-sar-image-formation.md](55-sar-image-formation.md).
 - `SarArea` keeps the `PlatformState` it was made with. So position, speed and region of the aircraft belong to the request and cannot change between the steps.
-- `SarImage` holds the pixels, the `ProductInfo` with credits, and an `ImageGrid` that converts between pixels and geographic positions.
-- The image is the rectangle around the polygon. A mask marks the pixels outside it.
+- `SarImage` holds the pixels, the `ProductInfo` with credits, a `SarPlacement` with exact corners and orientation, and an `ImageGrid` that converts between pixels and geographic positions.
+- For a polygon, the image is the smallest rectangle around it in the given or default orientation. A mask marks the pixels outside it.
 
 ## Rejected alternatives
 

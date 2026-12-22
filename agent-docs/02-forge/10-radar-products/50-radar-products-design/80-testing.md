@@ -52,6 +52,7 @@ The scene is flat by construction, so Earth curvature plays no part. The box sta
 | SAR | Slant range shorter than the height; near edge behind the point below the aircraft; area partly outside the region | Refused, naming the field |
 | SAR | Aircraft flying straight at the area | Same pixels as from the side, plus the notice `sar.virtual-path` |
 | SAR | Speckle on an even area, 1 and 4 looks | Spread of 1 and 0.5 times the mean; neighbours correlate as on page 55 |
+| SAR | Neighbouring images, orientation and point requests | The table of tests in [53-sar-area-and-neighbours.md](53-sar-area-and-neighbours.md) |
 | SAR, moving | The six vehicles of the table in [57-sar-moving-vehicles.md](57-sar-moving-vehicles.md) | Displacement, range shift and smear as listed, within one pixel |
 | SAR, moving | Standing vehicle, once as a target and once as a prop | The same pixels |
 | SAR, moving | Vehicle outside the area whose echo falls inside, and the reverse | Echo without shadow; shadow without echo |

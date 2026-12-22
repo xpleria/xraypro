@@ -65,6 +65,7 @@ public sealed record SarExposure(
 - **Path speed** is the aircraft's real speed over ground at that time, applied along the virtual path of [50-sar-pipeline.md](50-sar-pipeline.md). The direction along that path is the one closer to the real course; if both are equally close, the radar looks to the right.
   Using only the part of the speed that lies along the virtual path was rejected: an aircraft flying towards the area would get nearly zero and unlimited displacements.
 - **Duration** follows from the resolution *ρ* along the path: *T = λ · R / (2 · V · ρ)*, from the azimuth frequency rate in the paper above. The wavelength *λ* is an option (start value 0.031 m). With the values above and *ρ* = 0.75 m this gives 2.16 s.
+- In a series of images all share the exposure of the first, so an echo at a shared edge appears the same in both (see [53-sar-area-and-neighbours.md](53-sar-area-and-neighbours.md)).
 - An application can set the exposure itself. The product's metadata always contain it.
 - If the path speed is unknown or below 20 m/s (start value), no moving vehicles are drawn, with a notice.
 

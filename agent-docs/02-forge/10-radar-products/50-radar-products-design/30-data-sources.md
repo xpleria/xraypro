@@ -165,8 +165,9 @@ A `CreditSet` is an immutable set without duplicates. Loading data creates a cre
 
 ## Reading the files
 
-- **Map:** a regional extract in PBF format. It is not sorted by place, so the first use reads it once completely and sorts the needed features into tiles in the cache folder. Later requests read tiles only.
+- **Map:** a regional extract in PBF format. It is not sorted by place, so the first use reads it once completely and sorts the needed features into tiles in the cache folder. Later requests read tiles only. A tile holds every feature that touches it, complete and not cut.
 - **Elevation:** a folder of GeoTIFF tiles. Position, spacing and the value for "no data" come from each file. Kind and vertical datum come from the application's `ElevationDescriptor`, because files often do not state them; if a file does and it differs, loading fails.
+- **Nothing depends on the requested area.** Heights, bases, water levels and estimated ground come from whole objects or fixed tiles, so neighbouring requests agree (see [53-sar-area-and-neighbours.md](53-sar-area-and-neighbours.md)).
 - **Resampling** to the scene's grid is bilinear and counts as a change for the credits. If one of the four cells has no data, so does the result.
 - Unknown or malformed tags are skipped and counted in a notice, never guessed.
 

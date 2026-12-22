@@ -22,6 +22,9 @@ Decided on 2026-12-22, before approval of the design as a whole.
 | Q-6 | Slant range and swath width | Distance to the centre of the swath; width measured on the ground | [55](55-sar-image-formation.md) |
 | Q-7 | Inputs of a scan | Sector angle is the opening of the whole sector, sector beam width the width of the single beam, and the centre direction a separate, required input | [20](20-shared-types.md) |
 | Q-8 | Order of the height rule | Tag, then floor count, then type and footprint | [35](35-height-and-terrain-rules.md) |
+| Q-9 | How is a SAR area placed? | By a point as the image centre with a swath width, by slant range with swath width, or by a polygon. If point and slant range are both given, the point wins and the difference is reported | [53](53-sar-area-and-neighbours.md) |
+| Q-10 | Orientation of a SAR image | Optional in the request; exact corners and orientation are in every result | [53](53-sar-area-and-neighbours.md) |
+| Q-11 | Neighbouring images | Show the same buildings, estimated heights, trees and parked cars, in any order of requests. Imaging a line is the application's task | [53](53-sar-area-and-neighbours.md) |
 
 ## Proposed choices
 
@@ -60,6 +63,9 @@ These become decided when the design is approved.
 | P-29 | A moving vehicle lands where a standing point with the same range and range rate would lie | Shifting vehicles in the finished picture: loses hiding by buildings and the shadow that stays behind | [57](57-sar-moving-vehicles.md) |
 | P-30 | The real speed over ground applies along the virtual path | Only its part along the path: nearly zero when flying towards the area, so unlimited displacement | [57](57-sar-moving-vehicles.md) |
 | P-31 | A block without a measurement has a state of its own | The value 0 for both: clear sky and "not looked" could not be told apart | [20](20-shared-types.md) |
+| P-32 | The orientation turns the picture's rectangle on the ground, never the look direction; calculated in the radar's grid, then transferred | Adding up directly in the turned grid: leaves a visible pattern | [53](53-sar-area-and-neighbours.md) |
+| P-33 | A result's `SarSeries`, passed to the next request, fixes geometry, terrain source and speckle | Remembering earlier requests inside the library: results would depend on their order | [53](53-sar-area-and-neighbours.md) |
+| P-34 | Scene content depends on objects and fixed cells, never on the requested area | Generating per request: trees and levels change from one image to the next | [53](53-sar-area-and-neighbours.md) |
 
 ## Questions for the approver
 
@@ -84,6 +90,7 @@ The design follows each recommendation already. None blocks the review.
 | The lake is cut off or broken in the map extract | Wrong water level, or a fall back to the 30 m model | Checked first in slice S7. The test block names DGM1 as required, so a fall back fails loudly |
 | Map outlines are broken or overlap | Holes, double walls | A tolerant triangulation; a building with parts is drawn from its parts; broken outlines are skipped and counted in a notice |
 | A PPI or MTI region needs map data for thousands of square kilometres | Memory, loading time | Coarse detail on request, tiles, a size limit |
+| Users expect neighbouring images to join without a setting | Shadows that break at the edge look like a fault | The guide and the demo program show the series; the page explains why two free images differ |
 | Displaced vehicles look like errors: an echo on a roof, a dark trace on the road | Users report a fault that is none | The guide explains it with the known example; the notice gives the number of vehicles drawn and displaced |
 | Preparing for moving vehicles is forgotten in the first image | Step 5 changes finished code | Page 57 lists what the first image must contain; slice S4 checks it |
 | Halving creates many small batches | A graphics card would wait for the processor | At most 7 rounds per block, with a whole block in each batch |

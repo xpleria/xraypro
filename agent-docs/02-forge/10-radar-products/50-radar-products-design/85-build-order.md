@@ -24,11 +24,11 @@ Proposed. Nothing starts before the design is approved.
 | S1 Skeleton | Solution, build settings, automatic build on both systems, dependency test, public API file | `Directory.*.props`, `src/*.Core`, `src/*.Sar`, `tests/`, the build workflow | - | An empty library builds and tests on both systems; a forbidden reference makes the build fail |
 | S2 Ray tracer | `IRayTracer`, tree, triangle test, height field, measuring program | `Sar/Tracing/`, `benchmarks/` | S1 | Equal to the test of every triangle on random scenes; no leak at edges; **rays per second and tree build time measured** |
 | S3 Core | Frames, geodesy, sector, areas, `RequestConvention`, random numbers, credits, scene types | `Core/` | S1 | Published reference points and random vectors match; every row of the input table has a test, including each refusal |
-| S4 Geometry of the image | Virtual path, exposure in the request, coverage by intervals, integer sums, `ImageGrid`, both projections, blocks, cancellation | `Sar/Imaging/` | S2, S3 | Box: 67.11 m hidden ground and 73.10 m dark strip; slope facing away has no dark pixel; image not mirrored; same bits for any thread count |
-| S5 Look of the image | Profile, double reflection, resolution, speckle, display, PNG with credits | `Sar/Appearance/`, `Sar/Output/` | S4 | Even ground gives the profile's value at any ray density; corner fixture at 141.421 m, counted once; speckle statistics; credits read back from the file |
+| S4 Geometry of the image | Virtual path, exposure in the request, coverage by intervals, integer sums, `ImageGrid`, placement by point, slant range and polygon, orientation, series, both projections, blocks, cancellation | `Sar/Imaging/` | S2, S3 | Box: 67.11 m hidden ground and 73.10 m dark strip; slope facing away has no dark pixel; image not mirrored; two adjoining squares of a series equal one large image; same bits for any thread count |
+| S5 Look of the image | Profile, double reflection, resolution, speckle, display, PNG with credits | `Sar/Appearance/`, `Sar/Output/` | S4 | Even ground gives the profile's value at any ray density; corner fixture at 141.421 m, counted once; speckle statistics, and speckle that continues across a shared edge; credits read back from the file |
 | S6 Terrain data | GeoTIFF reader, UTM, coverage, gaps, water level, cache | `Geo/Elevation/` | S3 | A real DGM1 tile of the test place loads; the synthetic lakeshore stays on the first source; two datums do not mix |
 | S7 Map data | PBF reader, tags, `height/1`, roofs, `bridge/1`, roads, scene assembly | `Geo/Map/`, `Geo/Rules/`, `Geo/Scenes/` | S6 | Worked examples of [35-height-and-terrain-rules.md](35-height-and-terrain-rules.md); the lake is complete; heights by origin for the test block; error of step 3 of the height rule measured |
-| S8 First real image | Test block on DGM1, a simple placement of trees and parked cars, a command-line sample | `samples/` | S5, S7 | See milestone M2 |
+| S8 First real image | Test block on DGM1, trees and parked cars placed per fixed cell, a command-line sample | `samples/` | S5, S7 | See milestone M2 |
 
 S2 comes before S3 because its speed is the greatest unknown. S6 and S7 can run beside S4 and S5.
 
@@ -61,7 +61,7 @@ E1 needs only S3 and can run beside step 3, as can W1 and M1. The demo page is p
 | Milestone | Reached with | Check |
 | --- | --- | --- |
 | M1 The geometry is right | S1 to S4 | All known answers for shadow, slope, layover and orientation pass on both systems. The measured speed replaces the guess in [50-sar-pipeline.md](50-sar-pipeline.md), and the size limits are set from it |
-| M2 First real image | S5 to S8 | The test block on DGM1, with the shares of tagged, level-based and estimated heights. Position of five recognisable buildings checked against the map. Time and memory on a named machine. **The approver accepts the look** |
+| M2 First real image | S5 to S8 | The test block on DGM1, with the shares of tagged, level-based and estimated heights. Position of five recognisable buildings checked against the map. Two adjoining squares match along the shared edge: content without a series, pixels with one. Time and memory on a named machine. **The approver accepts the look** |
 | M3 A living world | W1 to W3, E1, M1 | Two aircraft with overlapping regions; a hundred mixed requests in any order give the same results; first ground scan measured |
 | M4 All products | P1, G1, L1 | Each product module works without `Geo` and `World`; a SAR image somewhere without a ground model, with its marks |
 | M5 Moving vehicles | V1, V2 | A vehicle with known speed and direction appears at the calculated displacement and smear, a standing one in its true place, and an image and an MTI scan of one moment show the same vehicles |

@@ -50,6 +50,7 @@ One large image can occupy every core for minutes. `SarOptions` therefore has:
 - Every method that can take noticeable time accepts a `CancellationToken`. In a web backend that is the request's own token, so a closed browser tab stops the work.
 - Progress is reported per phase, with the finished fraction.
 - `ISarImageSink` receives finished rows in order. The PNG writer is such a sink and can write straight into a response body. Once the first bytes are sent, a later error can only break off the response. A backend that prefers clean errors uses the variant that returns a whole `SarImage`.
+- **Several images along a line** are the application's loop. Passing the `SarSeries` of the first result to the following requests avoids seams (see [53-sar-area-and-neighbours.md](53-sar-area-and-neighbours.md)).
 - For long images the backend should start a job and let the frontend ask for the result. The library offers what that needs (estimate, progress, cancellation) but has no job queue of its own.
 
 ## Errors

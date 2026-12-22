@@ -41,7 +41,7 @@ A counter-based generator, Philox 4x32-10 ([Salmon et al. 2011](https://www.thes
 | Measurement seed | The request, optional, default 0 | Speckle, detection, measurement errors | What exists |
 
 - The weather has its own seed because `Weather` works without `World`. An application normally gives both the same value; the purpose in the key keeps them independent.
-- The key of a measurement also contains the radar's position and the time. So two images taken at different moments differ in speckle even with the same measurement seed, and the same request repeats exactly.
+- The key of a measurement also contains the radar's position and the time. So two images taken at different moments differ in speckle even with the same measurement seed, and the same request repeats exactly. Images of one series share the key of the first image, so that speckle continues across their edges.
 - `ProductInfo.Seeds` lists each seed that had an influence, with its purpose. Every source reports its own; a composite source reports all.
 
 ## Aircraft and regions
@@ -129,7 +129,7 @@ Invented for a plausible picture, not taken from statistics. All are options.
 
 ## Props
 
-`World` also places the things that need not be exact: trees in woodland, cars in car parks and at roadsides. Their number and position come from the world seed and the `FeatureId` of the area they stand in, so they do not move between two images. **A vehicle is either a target or a prop, never both.** Parked cars are props. A ground target that waits between two trips is still a target: MTI and SAR get it from `ITargetSource` with speed zero, and `IPropSource` never returns it. So that the two do not stand in the same place, targets wait on the carriageway, and parked cars stand beside it or in car parks, at least 10 m from any road node where a target can wait.
+`World` also places the things that need not be exact: trees in woodland, cars in car parks and at roadsides. Their number and position come from the world seed and the `FeatureId` of the area they stand in, so they do not move between two images. They are generated per fixed cell of 100 m on the Earth and do not depend on the time or on the requested area. So neighbouring images show the same trees and cars (see [53-sar-area-and-neighbours.md](53-sar-area-and-neighbours.md)). **A vehicle is either a target or a prop, never both.** Parked cars are props. A ground target that waits between two trips is still a target: MTI and SAR get it from `ITargetSource` with speed zero, and `IPropSource` never returns it. So that the two do not stand in the same place, targets wait on the carriageway, and parked cars stand beside it or in car parks, at least 10 m from any road node where a target can wait.
 
 Objects that OSM maps individually, such as single trees and wind turbines, are placed where the map says.
 

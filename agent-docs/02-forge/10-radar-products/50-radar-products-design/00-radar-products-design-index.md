@@ -44,6 +44,7 @@ No code exists. The C# in these pages sketches the shape of the API; names may s
 | [35-height-and-terrain-rules.md](35-height-and-terrain-rules.md) | By which fixed rules are missing heights, roofs, bridges, water levels and ground filled in? |
 | [40-simulation.md](40-simulation.md) | How does the world run, repeatably, around several aircraft and for concurrent requests? |
 | [50-sar-pipeline.md](50-sar-pipeline.md) | How does an area become a SAR image, and what does it cost? |
+| [53-sar-area-and-neighbours.md](53-sar-area-and-neighbours.md) | How is a SAR area placed and turned, and what makes neighbouring images match? |
 | [55-sar-image-formation.md](55-sar-image-formation.md) | Where does a hit land in the image, how bright is it, and how do speckle and display work? |
 | [57-sar-moving-vehicles.md](57-sar-moving-vehicles.md) | Where does a moving vehicle appear, and what must the first image prepare for it? |
 | [60-weather-mti-ppi.md](60-weather-mti-ppi.md) | How do the other three products sample a sector, and what do they return? |

@@ -18,7 +18,8 @@ Proposed. The readings of slant range (distance to the swath's centre) and swath
 
 A distance alone does not say where on the ground something lies. The conversion needs a reference height *z₀*:
 
-- **From a polygon:** the mean ground height inside the area.
+- **From a point or a polygon:** the ground height at the centre. A mean over the area was rejected, because it would tie the position of a pixel to the size of the area.
+- **In a series of images:** the value of the first image.
 - **From slant range and swath width:** the ground height at the centre of the swath. That centre depends on the height, so `ResolveAsync` starts with the height below the radar, computes the centre, reads the height there and repeats until it changes by less than 1 m, at most 5 times. If it does not settle, the last value is used with a notice.
 - An error of 1 m in *z₀* moves a point by 0.30 m in the example of [80-testing.md](80-testing.md).
 
@@ -42,7 +43,7 @@ Ground range is still a radar image, not a map. A roof is nearer to the radar th
 - Columns run from near to far.
 - Rows run in the direction 90 degrees clockwise from the viewing direction, seen from above. Shown in the usual way, with row 0 at the top, the image is then a turned map and never a mirrored one.
 - Note 42 suggests rows in order of time. That mirrors the image when the radar looks to the right, so it is not used; `ImageGrid` states in which direction time runs instead.
-- `ImageGrid` also gives the four corners and the viewing direction. The frontend turns the image if it wants north at the top. Turned images from the library itself are not in the first version.
+- `ImageGrid` also gives the four corners and the viewing direction. This is the default orientation. The request can turn the picture's rectangle on the ground, for example along a road or with north at the top (see [53-sar-area-and-neighbours.md](53-sar-area-and-neighbours.md)).
 - Pixel *j* of *N* covers the range from *start + j · spacing* to *start + (j + 1) · spacing*; its centre is at *j + 0.5*.
 
 ## Brightness
@@ -107,7 +108,7 @@ Pixel spacing and resolution are two things. Pixels are the grid of the image; t
 
 Per look and pixel, with *I* the sum from above and *N₀* the noise floor:
 
-1. Take a random complex number with independent normal parts and mean power 1. Its counter is row, column and look, so blocks and threads do not matter.
+1. Take a random complex number with independent normal parts and mean power 1. Its counter is row, column and look, with rows and columns counted from the grid's anchor. So blocks and threads do not matter, and in a series the pattern continues from one image to the next. The filter reads a few pixels beyond the image's edge.
 2. Multiply by √(I + N₀).
 3. Filter with a bell curve *h* along rows and columns, whose squares add up to 1 and whose *h²* has the resolution as its width at half height.
 4. Take the squared magnitude, and average over the looks.

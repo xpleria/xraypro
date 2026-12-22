@@ -12,6 +12,7 @@ The order of the height rule (tag, floor count, type and footprint) is decided. 
 
 ## Principles
 
+- No rule looks at the requested area. Each uses the whole object or a fixed tile, so neighbouring images agree (see [53-sar-area-and-neighbours.md](53-sar-area-and-neighbours.md)).
 - Each rule uses only map data, the terrain and the tables on this page. **No rule uses a seed**, so a town looks the same in every simulation.
 - There is no random variation. It would look like knowledge the library does not have.
 - Each rule has a name and a version, written into `Sourced<T>.Method`. Changing a table value makes a new version.
@@ -114,7 +115,7 @@ A source rarely covers a rectangle completely. Ground models end at the shore or
 The requested area is the image rectangle or the sector. The margins around it do not count. In detail:
 
 1. **Water is taken out first.** Water areas come from the map, so missing data on a lake never rejects a source.
-2. **Level of standing water** (lake, pond, basin, harbour, sea): the 10th percentile of the valid ground heights within 10 m of the shoreline (start values). The low percentile avoids quay walls. The same level applies to the whole water body, also where the source has data for it. Origin: `Estimated`, notice `water.level-estimated`.
+2. **Level of standing water** (lake, pond, basin, harbour, sea): the 10th percentile of the valid ground heights within 10 m of the shoreline (start values). The low percentile avoids quay walls. All of the water body's shore counts as far as the source has data, not only the part in the requested area, so neighbouring images get the same level. It is calculated once per water body and source. The same level applies to the whole water body, also where the source has data for it. Origin: `Estimated`, notice `water.level-estimated`.
 3. **Rivers:** valid cells keep their height; missing ones are interpolated from the nearest valid cells along the banks.
 4. **Small gaps on land,** up to 5 m wide, are interpolated.
 5. **Missing land in the margins** continues the nearest valid height, with the notice `terrain.margin-filled` and the share of filled cells.
@@ -129,8 +130,9 @@ A water body may be cut off at the edge of a map extract. Its outline is then cl
 For places with only a surface model:
 
 1. Mark cells that buildings or woodland touch, and their direct neighbours.
-2. For each marked cell take the 20th percentile of the unmarked cells within 5 cells; widen the search until at least 8 are found (start values).
+2. For each marked cell take the 20th percentile of the unmarked cells within 5 cells; widen the search until at least 8 are found, up to 20 cells (start values). If there are still fewer, use those found; if there are none, the cell keeps its height and is counted in the notice.
 3. Smooth the seam over 2 cells. Never raise a cell above its original height.
+4. Work in fixed tiles of the source's own grid with a margin of 22 cells, the farthest reach of steps 2 and 3. The result then does not depend on the requested area.
 
 Published filters for laser scans work on dense points and expect bare ground between buildings; a 30 m grid does not show that. A trained correction was not considered for the first version: the known worldwide result of that kind excludes commercial use (note 41).
 

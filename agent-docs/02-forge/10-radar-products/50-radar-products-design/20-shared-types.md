@@ -54,6 +54,7 @@ public readonly record struct GeoPosition(
 
 | Input | Meaning |
 | --- | --- |
+| Centre point | Geographic point that becomes the centre of a SAR image |
 | Slant range | Distance from the radar to the centre of the swath |
 | Swath width | Extent of the area on the ground, across the flight path |
 | Centre direction | Direction from the radar to the centre of the sector |
@@ -78,6 +79,8 @@ public sealed record ScanInputs {                            // MTI, weather, PP
 }
 
 public sealed record SarInputs {
+    public GeoPoint? CentrePoint { get; init; }              // image centre
+    public double? OrientationDegrees { get; init; }         // see page 53
     public double? SlantRangeMetres { get; init; }
     public double? SwathWidthMetres { get; init; }
     public double? CentreDirectionDegrees { get; init; }
@@ -89,7 +92,7 @@ public sealed class RequestConvention {
     public static RequestConvention Default { get; }
     public Resolved<Scan>    ToScan(ScanInputs inputs, ScanDefaults defaults, PlatformState radar);
     public Resolved<SarArea> ToSarArea(SarInputs inputs, PlatformState radar, double groundHeightMetres);
-    public Resolved<SarArea> FromPolygon(GeoQuad polygon, PlatformState radar);
+    public Resolved<SarArea> FromPolygon(GeoQuad polygon, PlatformState radar, double groundHeightMetres);
 }
 ```
 
@@ -101,11 +104,12 @@ The inputs are nullable so that a missing value is noticed. A plain number would
 
 | Input | Missing | Impossible |
 | --- | --- | --- |
-| Centre direction | Refused, also for a full circle, where it sets the first spoke | Any finite number is accepted and brought into 0 to 360 |
-| Direction reference | **Refused.** Message: state true north or aircraft nose | Aircraft nose without a known heading: refused |
+| Centre direction | Refused, also for a full circle, where it sets the first spoke. Not needed for a SAR point or polygon | Any finite number is accepted and brought into 0 to 360 |
+| Direction reference | **Refused** wherever a direction is given or needed. Message: state true north or aircraft nose | Aircraft nose without a known heading: refused |
 | Sector angle | Refused | Not above 0, or above 360: refused |
 | Sector beam width | Refused | Not above 0, or above 360: refused. Wider than the sector: one beam, with a notice |
-| Slant range (SAR) | Refused, unless a polygon is given | Shorter than the height above ground, or near edge at or behind the point below the aircraft: refused |
+| Slant range (SAR) | Refused, unless a point or a polygon is given. With a point, the point wins and the difference is reported | Shorter than the height above ground, or near edge at or behind the point below the aircraft: refused |
+| Orientation (SAR) | The radar's own grid | Any finite number is accepted. Together with slant-range output: refused |
 | Swath width (SAR) | Refused, unless a polygon is given | Not above 0: refused |
 | Length along the path (SAR) | **Decided:** equals the swath width | Not above 0: refused |
 | Nearest range | 0 | Not below the farthest: refused |
@@ -122,7 +126,8 @@ The inputs say nothing about elevation, so each product brings its own `ScanDefa
 
 - `Resolved<T>` carries the result and a list of notices. `SarInputs` and `ScanInputs` are separate, so an input that a product does not use cannot be given.
 - For SAR the centre direction points to the centre of the area.
-- The four-point polygon remains the direct way and needs none of these inputs. `GeoQuad` accepts any four-sided polygon that does not cross itself and refuses others with the reason.
+- A SAR area comes from a point, a slant range or a polygon. Placement, orientation and what makes neighbouring images match are on [53-sar-area-and-neighbours.md](53-sar-area-and-neighbours.md).
+- The four-point polygon needs none of these inputs. `GeoQuad` accepts any four-sided polygon that does not cross itself and refuses others with the reason.
 - `PlatformState` holds position, velocity and heading. If it comes from an `IPlatformSource`, it also holds the aircraft's identity and region.
 
 ## Sector, spokes, areas
