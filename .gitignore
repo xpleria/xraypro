@@ -1,0 +1,31 @@
+# Secrets and local-only folders
+.env
+*.env
+auth.json
+.local/
+.hermes/
+.ref/
+
+# Raw map and elevation data, and generated output
+/data/
+/out/
+
+# .NET
+[Bb]in/
+[Oo]bj/
+artifacts/
+TestResults/
+BenchmarkDotNet.Artifacts/
+*.user
+*.nupkg
+*.snupkg
+
+# Editors, Python, OS
+.vs/
+.vscode/
+.idea/
+__pycache__/
+*.pyc
+Thumbs.db
+desktop.ini
+.DS_Store

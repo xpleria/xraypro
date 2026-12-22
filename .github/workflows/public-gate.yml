@@ -1,0 +1,19 @@
+name: Public gate
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  public-gate:
+    runs-on: ubuntu-latest
+    env:
+      XRAYPRO_DENYLIST: ${{ secrets.XRAYPRO_DENYLIST }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - run: python -m unittest discover -s tools/sanitize/tests -v
+      - run: python tools/sanitize/check_public.py
+      - run: python tools/sanitize/check_public.py --history
