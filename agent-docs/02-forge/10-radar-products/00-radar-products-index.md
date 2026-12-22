@@ -7,7 +7,7 @@ classification: [ATTN-PUBLIC]
 - **Status:** forge: active
 - **Updated:** 2026-12-22
 - **Sources:** the plan and progress files in this folder
-- **Sign-off:** commenced by the owner on 2026-12-22; reference: owner decision of that date; design approval is delegated to the owner's representative and is needed before module code is written
+- **Sign-off:** commenced by the owner on 2026-12-22; reference: owner decision of that date; design approved on 2026-12-22 by the owner's representative
 
 ## Goal
 
@@ -19,13 +19,13 @@ In: the research, the design, the modules Core, Geo, World, Weather, Mti, Ppi an
 
 ## Status
 
-Research is complete and the design is written and independently reviewed. The corrections of both checks are written; approval is still to come. Full state: [30-radar-products-progress.md](30-radar-products-progress.md).
+Research is complete and the design is written and independently reviewed. It was approved on 2026-12-22, and building has started with slice S1. Full state: [30-radar-products-progress.md](30-radar-products-progress.md).
 
 ## Reading guide
 
 - Read the progress file first for the current state.
 - Read the plan for the steps, their acceptance checks and the shape of each deliverable.
-- Read the design index for the proposed structure, and its page on choices and risks for what needs a judgement.
+- Read the design index for the structure, and its page on the build order for the slices and their checks.
 
 ## Map
 
@@ -37,5 +37,5 @@ Research is complete and the design is written and independently reviewed. The c
 | [42-radar-products-sar-geometry.md](42-radar-products-sar-geometry.md) | Which SAR geometry, sampling and image effects should the simulation reproduce? |
 | [43-radar-products-radar-formats.md](43-radar-products-radar-formats.md) | Which measurements, tracks, spokes and image formats should the library model or export? |
 | [44-radar-products-graphics-card.md](44-radar-products-graphics-card.md) | Which graphics-card backends fit the SAR ray tracer, and what must its interface guarantee? |
-| [50-radar-products-design/](50-radar-products-design/00-radar-products-design-index.md) | How is the library built, module by module? (proposed) |
+| [50-radar-products-design/](50-radar-products-design/00-radar-products-design-index.md) | How is the library built, module by module? |
 | [60-radar-products-design-review.md](60-radar-products-design-review.md) | What did the independent review of the design find, and what has to change before approval? |

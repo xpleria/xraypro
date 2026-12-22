@@ -2,8 +2,8 @@
 
 classification: [ATTN-PUBLIC]
 
-- **Scope:** Which choices are decided or proposed, what was rejected, what could go wrong, and what is still open?
-- **Keywords:** decided choices, proposed choices, rejected alternatives, risks, open questions, recommendations
+- **Scope:** Which choices are decided, what was rejected, what could go wrong, and what is still open?
+- **Keywords:** decided choices, rejected alternatives, risks, open questions, recommendations
 - **Status:** forge: active
 - **Updated:** 2026-12-22
 - **Sources:** the other pages of this design; decisions of the owner's representative of 2026-12-22
@@ -27,9 +27,9 @@ Decided on 2026-12-22, before approval of the design as a whole.
 | Q-11 | Neighbouring images | Show the same buildings, estimated heights, trees and parked cars, in any order of requests. Imaging a line is the application's task | [53](53-sar-area-and-neighbours.md) |
 | Q-12 | What is version `0.1.0`, and when is the project finished? | `0.1.0`: all modules without a graphics card, demo program, documentation. Finished: `0.1.0`, then moving vehicles in SAR, then the graphics-card version | [85](85-build-order.md) |
 
-## Proposed choices
+## Decided with the design
 
-These become decided when the design is approved, except P-41.
+Decided with the approval of the design on 2026-12-22. Two exceptions: **P-02 is provisional** until the first user's .NET version is known, and **P-41 stays open** until step 6.
 
 | No. | Choice | Main alternative rejected, and why | Page |
 | --- | --- | --- | --- |
@@ -75,9 +75,9 @@ These become decided when the design is approved, except P-41.
 | P-40 | If a graphics card fails, the whole image starts again on the processor; a stream with rows already out is broken off | Continuing on the processor: two versions in one image | [50](50-sar-pipeline.md) |
 | P-41 | Technology for the graphics card: Vulkan through Silk.NET, second choice ILGPU. **To be decided at step 6**, not with this design; nothing in `0.1.0` depends on it | ComputeSharp: Windows only. OptiX: one maker only, with licence terms of its own. OpenCL and WebGPU: no hardware ray tracing that works everywhere | [note 44](../44-radar-products-graphics-card.md) |
 
-## Questions for the approver
+## Questions answered with the approval
 
-The design follows each recommendation already. None blocks the review.
+The approver chose (a), the recommendation, for all four on 2026-12-22.
 
 1. **Default form of a SAR image.** (a) Ground range: equal metres, can be laid on a map; (b) slant range: as the radar measures. *Recommendation: a, with b selectable.* The frontend shows a map.
 2. **What do the weather values 0 to 1023 mean?** (a) A plain scale without unit; (b) a rain rate in millimetres per hour. *Recommendation: a.* The simulated weather has no measured basis, and (b) would suggest one.

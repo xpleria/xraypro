@@ -3,17 +3,17 @@
 classification: [ATTN-PUBLIC]
 
 - **Scope:** How is the library built, module by module, and which page answers which question?
-- **Keywords:** design, index, modules, principles, decided and proposed choices, reading guide
+- **Keywords:** design, index, modules, principles, decided choices, reading guide
 - **Status:** forge: active
 - **Updated:** 2026-12-22
 - **Sources:** [requirements](../../../../docs/02-requirements.md); [plan, step 2](../20-radar-products-plan.md); the pages in this folder
-- **Sign-off:** none yet; the design needs an independent review and approval before module code is written
+- **Sign-off:** approved on 2026-12-22 by the owner's representative at commit `c6cd2fc`; conditions on [85-build-order.md](85-build-order.md)
 
 ## State
 
-The design is complete. The independent review asked for changes, which are included; what changed where is in the [review page](../60-radar-products-design-review.md). The second check asked for ten more corrections, which are included too. The approval is still to come. It is **proposed**, except for the points listed as decided in [90-choices-and-risks.md](90-choices-and-risks.md).
+The design is complete. The independent review asked for changes, which are included; what changed where is in the [review page](../60-radar-products-design-review.md). The second check asked for ten more corrections, which are included too. It was **approved on 2026-12-22**. The choices are on [90-choices-and-risks.md](90-choices-and-risks.md); P-02 is provisional and P-41 is open. The conditions of the approval are on [85-build-order.md](85-build-order.md).
 
-No code exists. The C# in these pages sketches the shape of the API; names may still change. Performance figures are planning figures from arithmetic, not measurements, unless a source is named.
+The C# in these pages sketches the shape of the API; names may still change. Performance figures are planning figures from arithmetic, not measurements, unless a source is named.
 
 ## The design in ten points
 
@@ -51,4 +51,4 @@ No code exists. The C# in these pages sketches the shape of the API; names may s
 | [70-backend-use.md](70-backend-use.md) | How does a C# backend register, limit, cancel and stream the library's work? |
 | [80-testing.md](80-testing.md) | How is correctness shown, with which known answers? |
 | [85-build-order.md](85-build-order.md) | In which slices is it built, how is each checked, and when are version `0.1.0` and the project finished? |
-| [90-choices-and-risks.md](90-choices-and-risks.md) | Which choices are decided or proposed, what was rejected, what could go wrong, and what is still open? |
+| [90-choices-and-risks.md](90-choices-and-risks.md) | Which choices are decided, what was rejected, what could go wrong, and what is still open? |

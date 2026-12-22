@@ -129,7 +129,7 @@ Two independent reviewers checked the corrections at commit `429ca3a`, and the O
 
 ### Comparison with the pages
 
-The Orchestrator compared H-01 to H-10 and J-01 to J-07 with the pages at commit `b10075d`. All are corrected. The limit of 3.5 batches, the memory per block and the shortest periods were worked through again and agree. The two reviewers have not seen these last corrections. **The design is ready for approval.**
+The Orchestrator compared H-01 to H-10 and J-01 to J-07 with the pages at commit `b10075d`. All are corrected. The limit of 3.5 batches, the memory per block and the shortest periods were worked through again and agree. The two reviewers have not seen these last corrections. **The design was approved on 2026-12-22**, on the condition that the independent reviewer checks the code of slice S4 against rows H-01 to H-10.
 
 ## For the approver
 

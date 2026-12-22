@@ -8,7 +8,7 @@ classification: [ATTN-PUBLIC]
 - **Updated:** 2026-12-22
 - **Sources:** [requirements, "World"](../../../../docs/02-requirements.md); Salmon et al. 2011 and .NET documentation, linked in place, read 2026-12-22; arithmetic on this page
 
-Proposed, except where marked as decided.
+Approved on 2026-12-22.
 
 ## The world is a function, not a loop
 

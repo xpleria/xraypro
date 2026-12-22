@@ -8,7 +8,7 @@ classification: [ATTN-PUBLIC]
 - **Updated:** 2026-12-22
 - **Sources:** [plan, steps 3 to 6](../20-radar-products-plan.md); [requirements, "Constraints"](../../../../docs/02-requirements.md); the other pages of this design
 
-Proposed. Nothing starts before the design is approved.
+Approved on 2026-12-22. Building has started.
 
 ## Rules for every slice
 
@@ -18,6 +18,15 @@ Proposed. Nothing starts before the design is approved.
 - **Shared files have one owner, the lead engineer:** the solution file, `Directory.*.props`, the public API files, everything in `Core`, and the build workflow. A slice that needs a change there asks for it, and it is merged as a small change of its own before the slice.
 - "Needs" in the tables lists slices that must be merged first.
 - A slice that shows a design error stops, and the design page changes first.
+- **`Core` in slice S3** is written by the senior developer and reviewed by the lead engineer, so that S2 and S3 can run at the same time. After S3 the rule above applies again.
+
+### Conditions of the approval
+
+1. `net10.0` as the only target is provisional. If the first user's backend needs an older version, the approver decides again before S3 fixes the public types.
+2. The rays per second measured in S2 go to the approver at once, whatever the result. The measurement runs on a machine that is otherwise idle.
+3. The independent reviewer gets the code of S4 with rows H-01 to H-10 of the [design review](../60-radar-products-design-review.md) as a checklist, because no independent reviewer has seen those corrections.
+4. The first real image (M2) goes to the approver together with the map section, before it counts as accepted. Earlier pictures are marked as test images.
+5. S6, E1, W1 and M1 run beside the image slices, as long as the reviews keep up.
 
 ## Step 3: first SAR image
 

@@ -8,7 +8,7 @@ classification: [ATTN-PUBLIC]
 - **Updated:** 2026-12-22
 - **Sources:** [note 42](../42-radar-products-sar-geometry.md), for geometry, speckle and display formulas; papers linked in place, read 2026-12-22 as abstracts and quoted parts; arithmetic on this page
 
-Proposed. The readings of slant range (distance to the swath's centre) and swath width (on the ground) are decided.
+Approved on 2026-12-22. Slant range is the distance to the swath's centre; swath width is measured on the ground.
 
 **Brightness is synthetic.** Note 42 found no reflection values that hold for a material as such; published figures belong to one scene, band and angle. The library therefore uses an invented, versioned profile and claims no calibration, in the documentation and in `ProductInfo`.
 

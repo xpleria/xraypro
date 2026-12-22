@@ -8,7 +8,7 @@ classification: [ATTN-PUBLIC]
 - **Updated:** 2026-12-22
 - **Sources:** [note 41](../41-radar-products-data-sources.md); [progress, "Findings that shape the design"](../30-radar-products-progress.md); OpenStreetMap wiki, linked in place, read 2026-12-22
 
-The order of the height rule (tag, floor count, type and footprint) is decided. Everything else is proposed. Values marked **start value** have no source; the slices in [85-build-order.md](85-build-order.md) check them.
+Approved on 2026-12-22. Values marked **start value** have no source; the slices in [85-build-order.md](85-build-order.md) check them.
 
 ## Principles
 

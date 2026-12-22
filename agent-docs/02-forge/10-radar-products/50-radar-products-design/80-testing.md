@@ -8,7 +8,7 @@ classification: [ATTN-PUBLIC]
 - **Updated:** 2026-12-22
 - **Sources:** [requirements](../../../../docs/02-requirements.md); arithmetic on this page; Random123 test vectors, linked in place, read 2026-12-22
 
-Proposed.
+Approved on 2026-12-22.
 
 ## Rules
 

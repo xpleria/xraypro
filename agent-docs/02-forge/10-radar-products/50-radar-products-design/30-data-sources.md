@@ -8,7 +8,7 @@ classification: [ATTN-PUBLIC]
 - **Updated:** 2026-12-22
 - **Sources:** [requirements](../../../../docs/02-requirements.md); [note 41](../41-radar-products-data-sources.md) for licences, datums and data properties; [progress, "Findings that shape the design"](../30-radar-products-progress.md); OpenStreetMap wiki, linked in place, read 2026-12-22
 
-Proposed, except the order of the height rule (tag, then floor count, then type and footprint), which is decided. Licence statements here come from [note 41](../41-radar-products-data-sources.md) and are a reading, not legal advice.
+Approved on 2026-12-22. Licence statements here come from [note 41](../41-radar-products-data-sources.md) and are a reading, not legal advice.
 
 ## Sources are parts the application plugs in
 

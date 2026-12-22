@@ -8,7 +8,7 @@ classification: [ATTN-PUBLIC]
 - **Updated:** 2026-12-22
 - **Sources:** [requirements, "Constraints"](../../../../docs/02-requirements.md); .NET release list and NuGet package metadata, linked in place, read 2026-12-22
 
-Proposed.
+Approved on 2026-12-22. `net10.0` as the only target is **provisional** until the first user's .NET version is known.
 
 ## Module map
 
@@ -54,7 +54,7 @@ The hand-built scene is also what the reference tests use, so standalone use is 
 
 ## Target framework
 
-`net10.0` only. .NET 10 is the long-term support release, supported until 14 November 2028. .NET 11 is a standard-term release with the same end date, and .NET 8 and 9 ended on 10 November 2026 ([.NET releases](https://github.com/dotnet/core/blob/main/releases.md)). A `net10.0` library also runs in a .NET 11 application. Older targets would cost the hardware vector types that the ray tracer relies on and serve nobody known.
+`net10.0` only (provisional: if the first user's backend runs on an older version, this is decided again before slice S3 fixes the public types). .NET 10 is the long-term support release, supported until 14 November 2028. .NET 11 is a standard-term release with the same end date, and .NET 8 and 9 ended on 10 November 2026 ([.NET releases](https://github.com/dotnet/core/blob/main/releases.md)). A `net10.0` library also runs in a .NET 11 application. Older targets would cost the hardware vector types that the ray tracer relies on and serve nobody known.
 
 Plain managed code, `AnyCPU`. Windows and Linux on x64 are built and tested on every push. Arm64 should work but is not claimed until tested.
 

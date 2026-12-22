@@ -8,7 +8,7 @@ classification: [ATTN-PUBLIC]
 - **Updated:** 2026-12-22
 - **Sources:** [requirements, "SAR images"](../../../../docs/02-requirements.md); [note 42](../42-radar-products-sar-geometry.md); papers linked in place, read 2026-12-22 (abstracts and the parts quoted by the search service, not every full text); arithmetic on this page
 
-Proposed, except where marked as decided. What a hit contributes to the image is on [55-sar-image-formation.md](55-sar-image-formation.md).
+Approved on 2026-12-22. What a hit contributes to the image is on [55-sar-image-formation.md](55-sar-image-formation.md).
 
 ## Approach
 

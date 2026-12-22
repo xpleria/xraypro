@@ -8,7 +8,7 @@ classification: [ATTN-PUBLIC]
 - **Updated:** 2026-12-22
 - **Sources:** [requirements, "SAR images"](../../../../docs/02-requirements.md); [50-sar-pipeline.md](50-sar-pipeline.md); [55-sar-image-formation.md](55-sar-image-formation.md); arithmetic on this page
 
-**Decided:** the three ways to give an area, the square default, the returned corners and orientation, the optional orientation in the request, and that neighbouring images show the same things. How this is done is proposed here.
+**Decided:** the three ways to give an area, the square default, the returned corners and orientation, the optional orientation in the request, and that neighbouring images show the same things. How this is done was approved with this page on 2026-12-22.
 
 ## Placing the area
 

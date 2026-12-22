@@ -8,7 +8,7 @@ classification: [ATTN-PUBLIC]
 - **Updated:** 2026-12-22
 - **Sources:** [requirements](../../../../docs/02-requirements.md); [plan, step 2](../20-radar-products-plan.md); [note 43](../43-radar-products-radar-formats.md), "Request terminology"; arithmetic on this page
 
-Proposed, except where marked as decided.
+Approved on 2026-12-22.
 
 ## Units
 

@@ -8,7 +8,7 @@ classification: [ATTN-PUBLIC]
 - **Updated:** 2026-12-22
 - **Sources:** [requirements, "Purpose"](../../../../docs/02-requirements.md); the other pages of this design
 
-Proposed.
+Approved on 2026-12-22.
 
 ## Registration
 

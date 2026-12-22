@@ -20,7 +20,7 @@ This file is the single source of status for the topic.
 
 ## Built but unverified
 
-- The complete design: [50-radar-products-design/](50-radar-products-design/00-radar-products-design-index.md). The Orchestrator accepted the structure of its first part and asked for corrections, which are included. The independent review of the whole design asked for changes. They are written, and so are the ten corrections from the second check, which the Orchestrator compared with the pages; findings, rulings and answers: [60-radar-products-design-review.md](60-radar-products-design-review.md).
+- The approved design, on paper only: [50-radar-products-design/](50-radar-products-design/00-radar-products-design-index.md). The Orchestrator accepted the structure of its first part and asked for corrections, which are included. The independent review of the whole design asked for changes. They are written, and so are the ten corrections from the second check, which the Orchestrator compared with the pages; findings, rulings and answers: [60-radar-products-design-review.md](60-radar-products-design-review.md).
 
 ## Broken
 
@@ -28,14 +28,15 @@ This file is the single source of status for the topic.
 
 ## Blockers
 
-- None. Module code waits for approval of the design, as planned.
+- None. One answer is awaited: which .NET version the first user's backend runs on. It is needed before slice S3 fixes the public types.
 
 ## Standing list
 
-- **Accepted:** none yet
+- **Accepted:** the design, 2026-12-22, with conditions on [the build order page](50-radar-products-design/85-build-order.md)
 - **Implemented, awaiting owner check:** none yet
 - **Blocked on an owner answer:** none yet
-- **Queued:** steps 3 to 6 of the plan
+- **In work:** S1 (skeleton)
+- **Queued:** S2 (ray tracer) and S3 (`Core`) side by side after S1; then S4, and beside it S6, E1, W1 and M1; the rest of steps 3 to 6
 
 ## To verify
 
@@ -58,5 +59,5 @@ None.
 ## Next actions
 
 1. Research (step 1) is complete.
-2. Approval of the design. It is ready; see the [design review](60-radar-products-design-review.md).
+2. Slice S1, then S2 and S3. In parallel: published reference values for the tests of S3, and local copies of the terrain and map data for S6 and S7.
 3. Test block, approved 2026-12-22: the lakefront block around the town hall and the K42 media centre, near 47.651 north, 9.481 east. Report the share of tagged, level-based and otherwise estimated building heights with the first image.
