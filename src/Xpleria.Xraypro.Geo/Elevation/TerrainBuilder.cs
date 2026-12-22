@@ -15,12 +15,13 @@ namespace Xpleria.Xraypro.Geo.Elevation;
 public sealed class TerrainBuilder
 {
     private const long MaximumCorners = 64_000_000;
+    private const double WaterReachMetres = 200;
 
     private readonly ImmutableArray<IElevationSource> _sources;
     private readonly SurfaceModelPolicy _policy;
 
     // A water level is found once per body and source; a changed outline is a new body.
-    private readonly ConcurrentDictionary<(string Source, FeatureId Water, string Shape), double?> _levels = new();
+    private readonly ConcurrentDictionary<(IElevationSource Source, FeatureId Water, string Shapes), double?> _levels = new();
 
     /// <summary>Creates a builder; the sources are tried in their order.</summary>
     public TerrainBuilder(
@@ -112,9 +113,11 @@ public sealed class TerrainBuilder
         GeoBounds near = Around(request.Frame, west, south, columns, rows, spacing, 2 * spacing + 10);
         (double, double, double, double) envelope = plane.Envelope(near);
         var shapes = new List<(WaterShape, double?)>();
-        foreach (WaterBody body in water.OrderBy(body => body.Id.Value, StringComparer.Ordinal))
+        WaterShape[] all = [.. water.OrderBy(body => body.Id.Value, StringComparer.Ordinal)
+            .Select(body => new WaterShape(body, plane))];
+        foreach (WaterShape shape in all)
         {
-            var shape = new WaterShape(body, plane);
+            WaterBody body = shape.Body;
             if (!Touches(shape, envelope, plane, CellFiller.MarginReachMetres))
             {
                 continue;
@@ -123,10 +126,13 @@ public sealed class TerrainBuilder
             double? level = null;
             if (body.Kind == WaterKind.Standing)
             {
-                var key = (descriptor.Source.Id, body.Id, Fingerprint(body));
+                // Other water beside the shore is not land, so it belongs to what the level depends on.
+                WaterShape[] neighbours = [.. all.Where(other => other != shape
+                    && Touches(other, (shape.West, shape.South, shape.East, shape.North), plane, WaterReachMetres))];
+                var key = (source, body.Id, string.Concat(neighbours.Prepend(shape).Select(s => Fingerprint(s.Body))));
                 if (!_levels.TryGetValue(key, out level))
                 {
-                    level = await WaterLevel.FindAsync(source, plane, shape, ct).ConfigureAwait(false);
+                    level = await WaterLevel.FindAsync(source, plane, shape, neighbours, ct).ConfigureAwait(false);
                     _levels[key] = level;
                 }
             }
@@ -145,7 +151,12 @@ public sealed class TerrainBuilder
         var filler = new CellFiller(grid, plane, shapes);
         var lattice = Lattice.Of(grid);
         var builder = new TerrainGridBuilder(layout, descriptor.Datum);
-        long margin = 0, filled = 0, empty = 0;
+        if (!Covers(request, plane, grid, lattice, filler, shapes, ct))
+        {
+            return null;
+        }
+
+        long margin = 0, filled = 0, empty = 0, valid = 0;
         bool gaps = false, levelled = false, river = false;
         for (int row = 0; row < rows; row++)
         {
@@ -164,7 +175,8 @@ public sealed class TerrainBuilder
                     return null;
                 }
 
-                if (!requested)
+                valid += worst == CellState.None ? 0 : 1;
+                if (!requested && request.LoadedArea.Contains(place))
                 {
                     margin++;
                     filled += worst == CellState.Margin ? 1 : 0;
@@ -173,7 +185,54 @@ public sealed class TerrainBuilder
             }
         }
 
+        if (valid == 0)
+        {
+            return null;
+        }
+
         return Result(request, descriptor, builder, shapes, levelled, gaps || river, margin, filled, empty);
+    }
+
+    // Page 35: every cell of the source in the requested area that is not water has a height after
+    // the gaps are filled. Only cells without data, or on water without a level, can fail this.
+    private static bool Covers(
+        SceneRequest request, SourcePlane plane, ElevationGrid grid, Lattice lattice, CellFiller filler,
+        List<(WaterShape Shape, double? Level)> water, CancellationToken ct)
+    {
+        bool waterWithoutLevel = water.Exists(entry => entry.Shape.Body.Kind == WaterKind.Standing && entry.Level is null);
+
+        // The requested area lies in the loaded one; the far reach around it need not be looked at.
+        (double west, double south, double east, double north) = plane.Envelope(request.LoadedArea);
+        double middle = grid.WestX + (grid.Columns * grid.SpacingX / 2);
+        double turn = plane.Near(west, middle) - west;
+        (int firstColumn, int firstRow, _, _) = lattice.Locate(west + turn, south);
+        (int lastColumn, int lastRow, _, _) = lattice.Locate(east + turn, north);
+        for (int row = Math.Max(0, firstRow); row <= Math.Min(grid.Rows - 1, lastRow + 1); row++)
+        {
+            ct.ThrowIfCancellationRequested();
+            for (int column = Math.Max(0, firstColumn); column <= Math.Min(grid.Columns - 1, lastColumn + 1); column++)
+            {
+                if (!waterWithoutLevel && float.IsFinite(grid.At(column, row)))
+                {
+                    continue;
+                }
+
+                double x = lattice.X(column), y = lattice.Y(row);
+                if (!request.RequestedArea.Contains(plane.ToGeographic(x, y)))
+                {
+                    continue;
+                }
+
+                CellState state = filler.At(column, row).State;
+                if (state == CellState.None
+                    || (state == CellState.Margin && !water.Exists(entry => entry.Shape.Contains(x, y))))
+                {
+                    return false;
+                }
+            }
+        }
+
+        return true;
     }
 
     private static TerrainBuildResult Result(
@@ -304,6 +363,9 @@ public sealed class TerrainBuilder
         WaterShape shape, (double West, double South, double East, double North) area, SourcePlane plane, double reach)
     {
         (double mx, double my) = plane.MetresPerUnit((area.South + area.North) / 2);
+        double middle = (shape.West + shape.East) / 2;
+        double turn = plane.Near((area.West + area.East) / 2, middle) - ((area.West + area.East) / 2);
+        area = (area.West + turn, area.South, area.East + turn, area.North);
         return shape.West - (reach / mx) <= area.East && shape.East + (reach / mx) >= area.West
             && shape.South - (reach / my) <= area.North && shape.North + (reach / my) >= area.South;
     }

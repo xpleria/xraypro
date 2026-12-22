@@ -44,6 +44,10 @@ internal static class XyzTileReader
         }
         var (minX, spacingX, columns) = Axis(xs);
         var (minY, spacingY, rows) = Axis(ys);
+        if (Math.Abs(spacingX - spacingY) > spacingX * 1e-3)
+        {
+            throw Error("XYZ coordinates do not form a grid of square cells.");
+        }
         var count = (long)columns * rows;
         if (count > Array.MaxLength)
         {
@@ -67,11 +71,29 @@ internal static class XyzTileReader
         {
             throw Error("XYZ spacing cannot be inferred from a single coordinate.");
         }
+        // The largest step that all coordinates share: a gappy grid need not show it between neighbours.
         var spacing = double.PositiveInfinity;
         for (var i = 1; i < coordinates.Length; i++)
         {
             spacing = Math.Min(spacing, coordinates[i] - coordinates[i - 1]);
         }
+
+        var slack = spacing * 1e-3;
+        for (var i = 1; i < coordinates.Length; i++)
+        {
+            var other = coordinates[i] - coordinates[i - 1];
+            while (other > slack)
+            {
+                (spacing, other) = (other, spacing % other);
+                if (spacing - other < slack)
+                {
+                    other = 0;
+                }
+            }
+        }
+
+        // The whole width gives the step more exactly than one difference does.
+        spacing = (coordinates[^1] - coordinates[0]) / Math.Round((coordinates[^1] - coordinates[0]) / spacing);
         var extent = (coordinates[^1] - coordinates[0]) / spacing;
         if (!double.IsFinite(extent) || extent >= int.MaxValue)
         {

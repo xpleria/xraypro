@@ -13,6 +13,12 @@ internal sealed class SourcePlane
     internal SourcePlane(ElevationCrs crs) =>
         _utm = crs.UtmZone == 0 ? null : TransverseMercator.Wgs84Utm(crs.UtmZone, crs.IsNorth);
 
+    /// <summary>True if X is a longitude.</summary>
+    internal bool IsDegrees => _utm is null;
+
+    /// <summary>X, moved by whole turns to within half a turn of the other value if X is a longitude.</summary>
+    internal double Near(double x, double other) => IsDegrees ? x + (360 * Math.Round((other - x) / 360)) : x;
+
     internal (double X, double Y) ToSource(GeoPoint point)
     {
         if (_utm is null)

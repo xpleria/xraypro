@@ -8,10 +8,12 @@ internal sealed class WaterShape
     private readonly List<(double X1, double Y1, double X2, double Y2)> _edges = [];
     private readonly List<int>[] _bands;
     private readonly double _bandHeight;
+    private readonly SourcePlane _plane;
 
     internal WaterShape(WaterBody body, SourcePlane plane)
     {
         Body = body;
+        _plane = plane;
         double reference = body.Outline[0].LongitudeDegrees;
         foreach (var ring in body.Islands.Prepend(body.Outline))
         {
@@ -65,10 +67,7 @@ internal sealed class WaterShape
     /// <summary>True on the water; islands are land.</summary>
     internal bool Contains(double x, double y)
     {
-        if (x < West && West - x > 180)
-        {
-            x += 360;
-        }
+        x = _plane.Near(x, (West + East) / 2);
 
         if (y < South || y > North || x < West || x > East)
         {

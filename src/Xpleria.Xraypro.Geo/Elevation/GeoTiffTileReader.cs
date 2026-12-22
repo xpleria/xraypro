@@ -46,6 +46,7 @@ internal static class GeoTiffTileReader
                 throw new InvalidDataException("Invalid georeference.");
             bool area = true;
             int? epsg = null;
+            int? vertical = null;
             ushort[]? keys = tiff.GetField((TiffTag)34735)?[1].ToUShortArray();
             if (keys is not null)
             {
@@ -54,6 +55,7 @@ internal static class GeoTiffTileReader
                 for (int i = 4; i < 4 + (keys[3] * 4); i += 4)
                 {
                     if (keys[i + 1] != 0 || keys[i + 2] != 1) continue;
+                    if (keys[i] == 4096 && keys[i + 3] != 32767) vertical = keys[i + 3];
                     if (keys[i] == 1025) area = keys[i + 3] != 2;
                     if ((keys[i] == 2048 || keys[i] == 3072) && keys[i + 3] != 32767)
                     {
@@ -97,7 +99,7 @@ internal static class GeoTiffTileReader
             double shift = area ? 0.5 : 0;
             double west = tie[3] + ((shift - tie[0]) * scale[0]);
             double south = tie[4] - (((height - 1 + shift) - tie[1]) * scale[1]);
-            return new ElevationRaster(width, height, west, south, scale[0], scale[1], heights, epsg);
+            return new ElevationRaster(width, height, west, south, scale[0], scale[1], heights, epsg, vertical);
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or OverflowException or IndexOutOfRangeException)
         {

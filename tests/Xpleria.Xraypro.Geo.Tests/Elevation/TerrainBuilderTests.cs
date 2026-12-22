@@ -226,6 +226,137 @@ public sealed class TerrainBuilderTests : IDisposable
             _folder, descriptor with { Source = new SourceDescriptor(descriptor.Source.Credit with { DatasetUrl = null }) }));
     }
 
+    [Fact]
+    public async Task WaterAndBlocksAtTheAntimeridianGiveTheSameCorners()
+    {
+        // Degrees, 0.0001 degrees apart, one file on each side of the 180 degree meridian.
+        const double Step = 0.0001;
+        string folder = Directory.CreateDirectory(Path.Combine(_folder, "d")).FullName;
+        foreach ((string name, double west) in new[] { ("east.xyz", 179.99), ("west.xyz", -180.0) })
+        {
+            var text = new StringBuilder();
+            for (int y = 0; y < 100; y++)
+            {
+                for (int x = 0; x < 100; x++)
+                {
+                    text.Append(CultureInfo.InvariantCulture,
+                        $"{west + ((x + 0.5) * Step):F5} {(y + 0.5) * Step:F5} {10 + (x % 7) + (y % 3):F1}\n");
+                }
+            }
+
+            File.WriteAllText(Path.Combine(folder, name), text.ToString());
+        }
+
+        var source = new ElevationTileSource(
+            folder,
+            Descriptor("d", ElevationKind.Ground, null) with { Crs = ElevationCrs.Wgs84, NativeSpacingMetres = 11 });
+        var frame = new LocalFrame(new GeoPosition(0.005, 179.9995, 0, VerticalReference.MeanSeaLevel));
+        var lake = new WaterBody(
+            new FeatureId("lake"), WaterKind.Standing,
+            [new(0.004, -179.9995), new(0.006, -179.9995), new(0.006, -179.9985), new(0.004, -179.9985)]);
+        SceneRequest Area(double half, double loaded) => new()
+        {
+            Frame = frame,
+            RequestedArea = SceneFootprint.FromQuad(new GeoQuad(
+                new(0.005 - half, 179.9995 - half), new(0.005 - half, -180 + half - 0.0005),
+                new(0.005 + half, -180 + half - 0.0005), new(0.005 + half, 179.9995 - half))),
+            LoadedArea = new GeoBounds(0.005 - loaded, 179.9995 - loaded, 0.005 + loaded, -180 + loaded - 0.0005),
+            SmallestDetailMetres = 70,
+            Time = DateTimeOffset.UnixEpoch,
+        };
+
+        TerrainBuildResult small = await Build(source, Area(0.0015, 0.002), lake);
+        TerrainBuildResult large = await Build(source, Area(0.0015, 0.008), lake);
+        TerrainLayout a = small.Terrain.Terrain.Layout, b = large.Terrain.Terrain.Layout;
+        int dx = (int)Math.Round((a.WestMetres - b.WestMetres) / a.SpacingMetres);
+        int dy = (int)Math.Round((a.SouthMetres - b.SouthMetres) / a.SpacingMetres);
+        for (int row = 0; row < a.Rows; row++)
+        {
+            for (int column = 0; column < a.Columns; column++)
+            {
+                Assert.Equal(
+                    large.Terrain.Terrain.Heights.Span[((row + dy) * b.Columns) + column + dx],
+                    small.Terrain.Terrain.Heights.Span[(row * a.Columns) + column]);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task AnEmptyFirstSourceFallsBack()
+    {
+        string empty = Directory.CreateDirectory(Path.Combine(_folder, "empty")).FullName;
+        var builder = new TerrainBuilder(
+            [new ElevationTileSource(empty, Descriptor("a", ElevationKind.Ground, null)), Source("b", (x, y) => 400)]);
+        LocalFrame frame = Frame(200, 200, 400);
+        TerrainBuildResult result = await builder.BuildAsync(
+            Request(frame, 150, 150, 250, 250), [], TestContext.Current.CancellationToken);
+
+        Assert.Equal("b", result.Terrain.Origin!.SourceId);
+    }
+
+    [Fact]
+    public async Task ATileChangedUnderARunningSourceIsRefused()
+    {
+        ElevationTileSource source = Source("a", (x, y) => 400);
+        var other = new ElevationTileSource(
+            Path.Combine(_folder, "a"), source.Descriptor, new ElevationCacheOptions(MemoryLimitBytes: 0));
+        GeoBounds bounds = GeoBounds.From(Ring(100, 100, 140, 140));
+        await other.GetElevationAsync(bounds, 1, TestContext.Current.CancellationToken);
+        File.AppendAllText(Path.Combine(_folder, "a", "tile.xyz"), "533400.50 5276000.50 1\n");
+
+        await Assert.ThrowsAsync<DataUnavailableException>(
+            async () => await other.GetElevationAsync(bounds, 1, TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task WaterFarToTheEastDoesNotCoverLandInUtm()
+    {
+        ElevationTileSource source = Source("a", (x, y) => 400);
+        LocalFrame frame = Frame(100, 200, 400);
+        TerrainBuildResult result = await Build(
+            source, Request(frame, 50, 150, 150, 250, loadedEast: 390),
+            Water("lake", WaterKind.Standing, 340, 150, 380, 250));
+
+        Assert.Equal(400, Above(frame, result, 100, 200), 0.01);
+    }
+
+    [Fact]
+    public async Task ANeighbouringLakeIsNotShore()
+    {
+        // The second lake lies against the first one and has noise far below the land.
+        ElevationTileSource source = Source("a", (x, y) => y is < 100 or >= 300 ? 400 : x is >= 200 and < 260 ? 5 : x is >= 100 and < 200 ? 390 : 400);
+        LocalFrame frame = Frame(150, 200, 400);
+        TerrainBuildResult result = await Build(
+            source, Request(frame, 110, 120, 190, 280),
+            Water("first", WaterKind.Standing, 100, 100, 200, 300), Water("second", WaterKind.Standing, 200, 100, 260, 300));
+
+        Assert.Equal(400, Above(frame, result, 150, 200), 0.01);
+    }
+
+    [Fact]
+    public async Task OverlappingTilesCountEachCellOnce()
+    {
+        // A quarter of the block of 4 m has data; a second copy of the file must not make it half.
+        ElevationTileSource source = Source("a", (x, y) => x is >= 120 and < 124 && y == 120 ? 400 : y < 100 ? 400 : null);
+        string folder = Path.Combine(_folder, "a");
+        File.Copy(Path.Combine(folder, "tile.xyz"), Path.Combine(folder, "copy.xyz"));
+        ElevationGrid grid = await source.GetElevationAsync(
+            GeoBounds.From(Ring(110, 90, 130, 130)), 4, TestContext.Current.CancellationToken);
+
+        int column = (int)((East + 122 - grid.WestX) / 4), row = (int)((North + 122 - grid.SouthY) / 4);
+        Assert.True(float.IsNaN(grid.At(column, row)));
+    }
+
+    [Fact]
+    public async Task ASourceWithoutASingleHeightBetweenTheCornersDoesNotCover()
+    {
+        ElevationTileSource source = Source("a", (x, y) => x < 10 ? 400 : null);
+        LocalFrame frame = Frame(200, 200, 400);
+
+        await Assert.ThrowsAsync<DataUnavailableException>(
+            () => Build(source, Request(frame, 200.1, 200.1, 200.9, 200.9)));
+    }
+
     private static Task<TerrainBuildResult> Build(
         IElevationSource source, SceneRequest request, params WaterBody[] water) =>
         new TerrainBuilder([source]).BuildAsync(request, water, TestContext.Current.CancellationToken).AsTask();

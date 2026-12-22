@@ -9,11 +9,12 @@ internal static class WaterLevel
     private const long MedianSamples = 4_000_000;
 
     internal static async ValueTask<double?> FindAsync(
-        IElevationSource source, SourcePlane plane, WaterShape shape, CancellationToken ct)
+        IElevationSource source, SourcePlane plane, WaterShape shape, IReadOnlyList<WaterShape> neighbours,
+        CancellationToken ct)
     {
         foreach (double reach in (double[])[10, 50, 200])
         {
-            List<float> shore = await ShoreAsync(source, plane, shape, reach, ct).ConfigureAwait(false);
+            List<float> shore = await ShoreAsync(source, plane, shape, neighbours, reach, ct).ConfigureAwait(false);
             if (shore.Count > 0)
             {
                 // The 10th percentile by nearest rank.
@@ -34,7 +35,8 @@ internal static class WaterLevel
 
     // Heights of the land cells within the reach of the shoreline, each once.
     private static async ValueTask<List<float>> ShoreAsync(
-        IElevationSource source, SourcePlane plane, WaterShape shape, double reach, CancellationToken ct)
+        IElevationSource source, SourcePlane plane, WaterShape shape, IReadOnlyList<WaterShape> neighbours,
+        double reach, CancellationToken ct)
     {
         var seen = new HashSet<(long, long)>();
         var heights = new List<float>();
@@ -57,11 +59,13 @@ internal static class WaterLevel
                 {
                     for (int column = 0; column < grid.Columns; column++)
                     {
-                        double x = grid.WestX + (column * grid.SpacingX), y = grid.SouthY + (row * grid.SpacingY);
+                        double x = plane.Near(grid.WestX + (column * grid.SpacingX), ax);
+                        double y = grid.SouthY + (row * grid.SpacingY);
                         float height = grid.At(column, row);
                         if (float.IsFinite(height)
                             && Distance((x - ax) * mx, (y - ay) * my, (bx - ax) * mx, (by - ay) * my) <= reach
                             && !shape.Contains(x, y)
+                            && !neighbours.Any(other => other.Contains(x, y))
                             && seen.Add(((long)Math.Round(x / grid.SpacingX * 2), (long)Math.Round(y / grid.SpacingY * 2))))
                         {
                             heights.Add(height);

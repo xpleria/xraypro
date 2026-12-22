@@ -71,6 +71,51 @@ public sealed class GeoTiffTileReaderTests
     }
 
     [Fact]
+    public async Task AnotherVerticalSystemThanTheDescriptorsIsRefused()
+    {
+        string folder = Directory.CreateTempSubdirectory().FullName;
+        try
+        {
+            using (Tiff tiff = Tiff.Open(Path.Combine(folder, "tile.tif"), "w"))
+            {
+                tiff.SetField(TiffTag.IMAGEWIDTH, 2);
+                tiff.SetField(TiffTag.IMAGELENGTH, 1);
+                tiff.SetField(TiffTag.SAMPLESPERPIXEL, 1);
+                tiff.SetField(TiffTag.BITSPERSAMPLE, 16);
+                tiff.SetField(TiffTag.SAMPLEFORMAT, SampleFormat.INT);
+                tiff.SetField(TiffTag.PHOTOMETRIC, Photometric.MINISBLACK);
+                tiff.SetField(TiffTag.PLANARCONFIG, PlanarConfig.CONTIG);
+                tiff.SetField((TiffTag)33550, 3, new double[] { 0.1, 0.1, 0 });
+                tiff.SetField((TiffTag)33922, 6, new double[] { 0, 0, 0, 9, 48, 0 });
+                // GeoKeys: geographic WGS 84 and the vertical system EPSG:5773, EGM96.
+                tiff.SetField((TiffTag)34735, 12, new ushort[] { 1, 1, 0, 2, 2048, 0, 1, 4326, 4096, 0, 1, 5773 });
+                Assert.True(tiff.WriteScanline(new byte[4], 0));
+            }
+
+            var source = new ElevationTileSource(folder, new ElevationDescriptor(
+                new SourceDescriptor(new DataCredit
+                {
+                    SourceId = "v",
+                    AttributionText = "Synthetic heights",
+                    LicenceName = "CC0",
+                    LicenceUrl = new Uri("https://example.org/licence"),
+                    DatasetUrl = new Uri("https://example.org/data"),
+                    DatasetVersion = "1",
+                    Duties = LicenceDuties.Attribution,
+                }),
+                ElevationKind.Ground, ElevationCrs.Wgs84, 11_000, new VerticalDatum("DHHN2016"), null));
+
+            var error = await Assert.ThrowsAsync<DataUnavailableException>(async () => await source.GetElevationAsync(
+                new GeoBounds(47.99, 9, 48.01, 9.1), 1, TestContext.Current.CancellationToken));
+            Assert.Contains("5773", error.Message, StringComparison.Ordinal);
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    [Fact]
     public void RejectsFileWithoutGeoreference()
     {
         string path = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.tif");

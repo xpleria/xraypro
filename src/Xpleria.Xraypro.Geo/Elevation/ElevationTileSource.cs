@@ -22,8 +22,7 @@ public sealed class ElevationTileSource : IElevationSource
     private readonly Dictionary<string, Load> _loading = new(StringComparer.Ordinal);
     private readonly Dictionary<string, LinkedListNode<(string Path, ElevationRaster Raster)>> _held = new(StringComparer.Ordinal);
     private readonly LinkedList<(string Path, ElevationRaster Raster)> _recent = new();
-    private readonly SemaphoreSlim _indexGate = new(1, 1);
-    private Tile[]? _tiles;
+    private Task<Index>? _index;
     private long _heldBytes;
 
     /// <summary>Creates a source.</summary>
@@ -52,16 +51,29 @@ public sealed class ElevationTileSource : IElevationSource
     /// <inheritdoc/>
     public async ValueTask<ElevationGrid> GetElevationAsync(GeoBounds bounds, double spacingMetres, CancellationToken ct)
     {
-        Tile[] tiles = await IndexAsync(ct).ConfigureAwait(false);
+        Index index = await IndexAsync(ct).ConfigureAwait(false);
+        Tile[] tiles = index.Tiles;
         var plane = new SourcePlane(Descriptor.Crs);
         (double west, double south, double east, double north) = plane.Envelope(bounds);
-        double sx = tiles[0].SpacingX, sy = tiles[0].SpacingY;
-        double phaseX = tiles[0].West - (Math.Floor(tiles[0].West / sx) * sx);
-        double phaseY = tiles[0].South - (Math.Floor(tiles[0].South / sy) * sy);
+        // A folder without tiles answers with no data, so that the next source can be tried.
+        double nominal = Descriptor.NativeSpacingMetres / (Descriptor.Crs.UtmZone == 0 ? SourcePlane.MetresPerDegree : 1);
+        double sx = tiles.Length > 0 ? tiles[0].SpacingX : nominal, sy = tiles.Length > 0 ? tiles[0].SpacingY : nominal;
+        double phaseX = tiles.Length > 0 ? tiles[0].West - (Math.Floor(tiles[0].West / sx) * sx) : 0;
+        double phaseY = tiles.Length > 0 ? tiles[0].South - (Math.Floor(tiles[0].South / sy) * sy) : 0;
 
         // Whole blocks, counted from the same place for every request.
-        double cell = sy * plane.MetresPerUnit(tiles[0].South).Y;
+        double cell = sy * plane.MetresPerUnit(south).Y;
         int block = (int)Math.Clamp(Math.Floor((spacingMetres / cell) + 1e-6), 1, 4096);
+        if (Descriptor.Crs.UtmZone == 0)
+        {
+            // Blocks must be the same on both sides of the 180 degree meridian.
+            long turn = (long)Math.Round(360 / sx);
+            while (turn % block != 0)
+            {
+                block--;
+            }
+        }
+
         long firstColumn = FloorDivide((long)Math.Floor((west - phaseX) / sx) - block, block);
         long lastColumn = FloorDivide((long)Math.Ceiling((east - phaseX) / sx) + block, block);
         long firstRow = FloorDivide((long)Math.Floor((south - phaseY) / sy) - block, block);
@@ -74,6 +86,8 @@ public sealed class ElevationTileSource : IElevationSource
 
         var sums = new double[columns * rows];
         var counts = new int[columns * rows];
+        // Where tiles overlap, each cell counts once; the first tile by name gives it.
+        System.Collections.BitArray? taken = index.Overlap ? new(checked((int)(columns * rows * block * block))) : null;
         foreach (Tile tile in tiles)
         {
             // Lattice index of the tile's south-west sample, moved by whole turns to the window.
@@ -91,7 +105,7 @@ public sealed class ElevationTileSource : IElevationSource
                 continue;
             }
 
-            ElevationRaster raster = await RasterAsync(tile.Path, ct).ConfigureAwait(false);
+            ElevationRaster raster = await RasterAsync(tile, ct).ConfigureAwait(false);
             for (long j = bottom; j < top; j++)
             {
                 ct.ThrowIfCancellationRequested();
@@ -101,6 +115,17 @@ public sealed class ElevationTileSource : IElevationSource
                     float height = raster.Heights[((j - j0) * tile.Columns) + (i - i0)];
                     if (float.IsFinite(height))
                     {
+                        if (taken is not null)
+                        {
+                            int cellAt = (int)(((j - (firstRow * block)) * columns * block) + i - (firstColumn * block));
+                            if (taken[cellAt])
+                            {
+                                continue;
+                            }
+
+                            taken[cellAt] = true;
+                        }
+
                         long at = row + FloorDivide(i, block) - firstColumn;
                         sums[at] += height;
                         counts[at]++;
@@ -125,45 +150,67 @@ public sealed class ElevationTileSource : IElevationSource
 
     private static long FloorDivide(long value, long by) => (value / by) - (value % by < 0 ? 1 : 0);
 
-    // Extent and lattice of each file; each file is read once for this.
-    private async ValueTask<Tile[]> IndexAsync(CancellationToken ct)
+    // The list is made once and runs to its end; a cancelled request only stops waiting for it.
+    private async Task<Index> IndexAsync(CancellationToken ct)
     {
-        await _indexGate.WaitAsync(ct).ConfigureAwait(false);
-        try
+        Task<Index> index;
+        lock (_gate)
         {
-            if (_tiles is not null)
+            if (_index is null || _index.IsFaulted || _index.IsCanceled)
             {
-                return _tiles;
+                _index = Task.Run(ListAsync, CancellationToken.None);
             }
 
-            if (!Directory.Exists(_folder))
-            {
-                throw Unavailable("The elevation folder does not exist.");
-            }
-
-            var tiles = new List<Tile>();
-            foreach (string path in Directory.EnumerateFiles(_folder)
-                .Where(path => Extension(path) is ".tif" or ".tiff" or ".xyz")
-                .Order(StringComparer.Ordinal))
-            {
-                ElevationRaster raster = await RasterAsync(path, ct).ConfigureAwait(false);
-                var tile = new Tile(
-                    path, raster.SouthWestX, raster.SouthWestY, raster.SpacingX, raster.SpacingY,
-                    raster.Columns, raster.Rows);
-                if (tiles.Count > 0 && !SameLattice(tiles[0], tile))
-                {
-                    throw Unavailable("The tiles of the folder do not lie on one grid.");
-                }
-
-                tiles.Add(tile);
-            }
-
-            return _tiles = tiles.Count > 0 ? [.. tiles] : throw Unavailable("The folder holds no elevation tiles.");
+            index = _index;
         }
-        finally
+
+        return await index.WaitAsync(ct).ConfigureAwait(false);
+    }
+
+    // Extent and lattice of each file; each file is read once for this.
+    private async Task<Index> ListAsync()
+    {
+        if (!Directory.Exists(_folder))
         {
-            _indexGate.Release();
+            throw Unavailable("The elevation folder does not exist.");
         }
+
+        var tiles = new List<Tile>();
+        bool overlap = false;
+        foreach (string path in Directory.EnumerateFiles(_folder)
+            .Where(path => Extension(path) is ".tif" or ".tiff" or ".xyz")
+            .Order(StringComparer.Ordinal))
+        {
+            var file = new FileInfo(path);
+            var found = new Tile(path, file.Length, file.LastWriteTimeUtc, 0, 0, 0, 0, 0, 0);
+            ElevationRaster raster = await RasterAsync(found, CancellationToken.None).ConfigureAwait(false);
+            Tile tile = found with
+            {
+                West = raster.SouthWestX,
+                South = raster.SouthWestY,
+                SpacingX = raster.SpacingX,
+                SpacingY = raster.SpacingY,
+                Columns = raster.Columns,
+                Rows = raster.Rows,
+            };
+            if (tiles.Count > 0 && !SameLattice(tiles[0], tile))
+            {
+                throw Unavailable("The tiles of the folder do not lie on one grid.");
+            }
+
+            overlap |= tiles.Exists(other => Overlaps(other, tile));
+            tiles.Add(tile);
+        }
+
+        return new Index([.. tiles], overlap);
+    }
+
+    private static bool Overlaps(Tile a, Tile b)
+    {
+        static bool Spans(double a, int countA, double b, int countB, double spacing) =>
+            b < a + ((countA - 0.5) * spacing) && a < b + ((countB - 0.5) * spacing);
+        return Spans(a.West, a.Columns, b.West, b.Columns, a.SpacingX)
+            && Spans(a.South, a.Rows, b.South, b.Rows, a.SpacingY);
     }
 
     private static string Extension(string path) => Path.GetExtension(path).ToLowerInvariant();
@@ -171,13 +218,14 @@ public sealed class ElevationTileSource : IElevationSource
     private static bool SameLattice(Tile a, Tile b)
     {
         static bool Whole(double value) => Math.Abs(value - Math.Round(value)) < 1e-4;
-        return Math.Abs((a.SpacingX / b.SpacingX) - 1) < 1e-9 && Math.Abs((a.SpacingY / b.SpacingY) - 1) < 1e-9
+        return Math.Abs((a.SpacingX / b.SpacingX) - 1) < 1e-7 && Math.Abs((a.SpacingY / b.SpacingY) - 1) < 1e-7
             && Whole((b.West - a.West) / a.SpacingX) && Whole((b.South - a.South) / a.SpacingY);
     }
 
     // A tile is loaded once however many requests wait; the load stops when nobody waits any more.
-    private async ValueTask<ElevationRaster> RasterAsync(string path, CancellationToken ct)
+    private async ValueTask<ElevationRaster> RasterAsync(Tile tile, CancellationToken ct)
     {
+        string path = tile.Path;
         Load load;
         lock (_gate)
         {
@@ -193,7 +241,7 @@ public sealed class ElevationTileSource : IElevationSource
                 var cancel = new CancellationTokenSource();
                 load = new Load(cancel);
                 _loading[path] = load;
-                load.Task = Task.Run(() => Decode(path, cancel.Token), cancel.Token);
+                load.Task = Task.Run(() => Decode(tile, cancel.Token), cancel.Token);
             }
 
             load.Waiting++;
@@ -241,8 +289,16 @@ public sealed class ElevationTileSource : IElevationSource
         }
     }
 
-    private ElevationRaster Decode(string path, CancellationToken ct)
+    private ElevationRaster Decode(Tile tile, CancellationToken ct)
     {
+        // The data of a source and version do not change under a running instance.
+        string path = tile.Path;
+        var file = new FileInfo(path);
+        if (!file.Exists || file.Length != tile.Length || file.LastWriteTimeUtc != tile.Changed)
+        {
+            throw Unavailable("A tile changed after the folder was listed.");
+        }
+
         string? cached = CachePath(path);
         if (cached is not null && File.Exists(cached) && TileFile.Read(cached) is { } held)
         {
@@ -261,6 +317,7 @@ public sealed class ElevationTileSource : IElevationSource
         }
 
         CheckSystem(raster.EpsgCode);
+        CheckDatum(raster.VerticalEpsgCode);
         if (cached is not null)
         {
             Directory.CreateDirectory(Path.GetDirectoryName(cached)!);
@@ -312,10 +369,32 @@ public sealed class ElevationTileSource : IElevationSource
         }
     }
 
+    // A vertical system that a file states must be the descriptor's datum.
+    private void CheckDatum(int? epsg)
+    {
+        string? name = epsg switch
+        {
+            null => Descriptor.Datum.Name,
+            3855 => "EGM2008",
+            5773 => "EGM96",
+            7837 => "DHHN2016",
+            _ => null,
+        };
+        if (!string.Equals(name, Descriptor.Datum.Name, StringComparison.OrdinalIgnoreCase))
+        {
+            throw Unavailable(string.Create(
+                System.Globalization.CultureInfo.InvariantCulture,
+                $"A tile states the vertical system EPSG:{epsg}, which the descriptor does not name."));
+        }
+    }
+
     private DataUnavailableException Unavailable(string message) => new(Descriptor.Source.Id, message, false);
 
     private sealed record Tile(
-        string Path, double West, double South, double SpacingX, double SpacingY, int Columns, int Rows);
+        string Path, long Length, DateTime Changed, double West, double South, double SpacingX, double SpacingY,
+        int Columns, int Rows);
+
+    private sealed record Index(Tile[] Tiles, bool Overlap);
 
     private sealed class Load(CancellationTokenSource cancel)
     {

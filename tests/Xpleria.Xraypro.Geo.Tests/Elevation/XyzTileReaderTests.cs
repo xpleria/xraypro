@@ -33,4 +33,16 @@ public sealed class XyzTileReaderTests
         using var input = new StringReader(text);
         Assert.Throws<DataUnavailableException>(() => XyzTileReader.Read(input, TestContext.Current.CancellationToken));
     }
+
+    [Fact]
+    public void AGappyGridNeedsNoNeighbouringColumns()
+    {
+        using var input = new StringReader("0 0 1\n2 0 2\n5 0 3\n0 1 4\n");
+
+        var raster = XyzTileReader.Read(input, TestContext.Current.CancellationToken);
+
+        Assert.Equal((6, 2), (raster.Columns, raster.Rows));
+        Assert.Equal(1, raster.SpacingX);
+        Assert.True(float.IsNaN(raster.Heights[1]));
+    }
 }
