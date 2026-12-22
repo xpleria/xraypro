@@ -1,3 +1,4 @@
+using System.Globalization;
 namespace Xpleria.Xraypro.Core;
 
 /// <summary>
@@ -40,7 +41,8 @@ public sealed class RequestConvention
         double opening = inputs.ElevationOpeningDegrees ?? defaults.ElevationOpeningDegrees ?? Math.Min(beam, 180);
         if (inputs.CentreElevationDegrees is null || inputs.ElevationOpeningDegrees is null)
         {
-            notices.Add(new Notice("input.defaulted", $"Elevation centre {elevation:0.###} and opening {opening:0.###} degrees."));
+            notices.Add(new Notice("input.defaulted", string.Create(
+                CultureInfo.InvariantCulture, $"Elevation centre {elevation:0.###} and opening {opening:0.###} degrees.")));
         }
 
         Scan.CheckElevation(elevation, opening,
@@ -305,7 +307,7 @@ public sealed class RequestConvention
 
         if (maximum > edge)
         {
-            notices.Add(new Notice("range.clipped-to-region", $"The range ends at the region's edge, {edge:0} m."));
+            notices.Add(new Notice("range.clipped-to-region", string.Create(CultureInfo.InvariantCulture, $"The range ends at the region's edge, {edge:0} m.")));
             return edge;
         }
 
@@ -435,7 +437,9 @@ public sealed class RequestConvention
             if (farthest > radius)
             {
                 throw new InvalidRequestException(
-                    field, $"an area inside the region is expected; it is exceeded by {Math.Ceiling(farthest - radius):0} m.");
+                    field, string.Create(
+                        CultureInfo.InvariantCulture,
+                        $"an area inside the region is expected; it is exceeded by {Math.Ceiling(farthest - radius):0} m."));
             }
         }
     }

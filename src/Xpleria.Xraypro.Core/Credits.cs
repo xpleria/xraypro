@@ -69,7 +69,8 @@ public sealed class CreditSet : IReadOnlyCollection<DataCredit>
     public CreditSet(IEnumerable<DataCredit> credits)
     {
         ArgumentNullException.ThrowIfNull(credits);
-        var bySource = new SortedDictionary<(string, string, string), DataCredit>();
+        var bySource = new SortedDictionary<(string Source, string Version, string Licence), DataCredit>(
+            Comparer<(string Source, string Version, string Licence)>.Create(Ordinal));
         foreach (DataCredit credit in credits)
         {
             ArgumentNullException.ThrowIfNull(credit, nameof(credits));
@@ -104,6 +105,19 @@ public sealed class CreditSet : IReadOnlyCollection<DataCredit>
     public IEnumerator<DataCredit> GetEnumerator() => ((IEnumerable<DataCredit>)_credits).GetEnumerator();
 
     IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+
+    // The same order and the same identities on every server, whatever its language.
+    private static int Ordinal(
+        (string Source, string Version, string Licence) a, (string Source, string Version, string Licence) b)
+    {
+        int order = string.CompareOrdinal(a.Source, b.Source);
+        if (order == 0)
+        {
+            order = string.CompareOrdinal(a.Version, b.Version);
+        }
+
+        return order != 0 ? order : string.CompareOrdinal(a.Licence, b.Licence);
+    }
 
     private static string Text(DataCredit credit)
     {

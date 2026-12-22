@@ -62,9 +62,9 @@ public sealed record TerrainLayout(
         Require.Finite(WestMetres, nameof(WestMetres));
         Require.Finite(SouthMetres, nameof(SouthMetres));
         Require.Positive(SpacingMetres, nameof(SpacingMetres));
-        if (Columns < 1 || Rows < 1 || (long)Columns * Rows > int.MaxValue)
+        if (Columns < 2 || Rows < 2 || (long)Columns * Rows > int.MaxValue)
         {
-            throw new InvalidRequestException(nameof(Columns), "at least one column and row is expected.");
+            throw new InvalidRequestException(nameof(Columns), "at least two columns and rows are expected.");
         }
     }
 }
@@ -113,6 +113,7 @@ public sealed class TerrainGridBuilder
     {
         ArgumentNullException.ThrowIfNull(layout);
         layout.Check();
+        ArgumentNullException.ThrowIfNull(datum);
         _layout = layout;
         _datum = datum;
         _heights = new float[layout.Columns * layout.Rows];
