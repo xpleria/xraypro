@@ -1,0 +1,208 @@
+using System.Numerics;
+using Xpleria.Xraypro.Core;
+using Xpleria.Xraypro.Sar.Imaging;
+using Xpleria.Xraypro.Sar.Tracing;
+
+namespace Xpleria.Xraypro.Sar.Tests.Imaging;
+
+public sealed class SceneMeshTests
+{
+    private static readonly PlanePoint[] Square = [new(0, 0), new(10, 0), new(10, 10), new(0, 10)];
+    private static readonly PlanePoint[] Yard = [new(3, 3), new(3, 7), new(7, 7), new(7, 3)];
+
+    private static PlanePoint[] Divide(PlanePoint[] outline, params PlanePoint[][] holes) =>
+        Triangulation.Divide(outline, holes, "Solids", "osm:way/1");
+
+    private static double Covered(PlanePoint[] corners) =>
+        corners.Chunk(3).Sum(triangle => Triangulation.Area(triangle));
+
+    private static bool Inside(ReadOnlySpan<PlanePoint> ring, double east, double north)
+    {
+        bool inside = false;
+        for (int i = 0, j = ring.Length - 1; i < ring.Length; j = i++)
+        {
+            (PlanePoint a, PlanePoint b) = (ring[i], ring[j]);
+            if (a.NorthMetres > north != b.NorthMetres > north
+                && east < (((double)b.EastMetres - a.EastMetres) * (north - a.NorthMetres) / ((double)b.NorthMetres - a.NorthMetres)) + a.EastMetres)
+            {
+                inside = !inside;
+            }
+        }
+
+        return inside;
+    }
+
+    [Fact]
+    public void TrianglesCoverTheOutlineOnceAndLeaveTheHoleOpen()
+    {
+        var random = new Random(5);
+        for (int run = 0; run < 300; run++)
+        {
+            // A star around a centre up to 14 km from the origin, with a hole that keeps clear of its sides.
+            double e = (random.NextDouble() - 0.5) * 20000, n = (random.NextDouble() - 0.5) * 20000;
+            int count = random.Next(3, 40);
+            PlanePoint On(double angle, double radius) =>
+                new((float)(e + (radius * Math.Cos(angle))), (float)(n + (radius * Math.Sin(angle))));
+            PlanePoint[] outline = [.. Enumerable.Range(0, count).Select(i =>
+                On(2 * Math.PI * i / count, 10 + (30 * random.NextDouble())))];
+            PlanePoint[] hole = [.. Enumerable.Range(0, 5).Select(i => On(-2 * Math.PI * i / 5, 2))];
+
+            PlanePoint[] corners = Divide(outline, hole);
+
+            Assert.All(corners.Chunk(3), triangle => Assert.True(Triangulation.Area(triangle) >= 0));
+            Assert.Equal(Triangulation.Area(outline) + Triangulation.Area(hole), Covered(corners), 2);
+            for (int k = 0; k < 40; k++)
+            {
+                double x = e + ((random.NextDouble() - 0.5) * 80), y = n + ((random.NextDouble() - 0.5) * 80);
+                int found = corners.Chunk(3).Count(triangle => Inside(triangle, x, y));
+                Assert.Equal(Inside(outline, x, y) && !Inside(hole, x, y) ? 1 : 0, found);
+            }
+        }
+    }
+
+    [Fact]
+    public void OutlinesThatCrossOrHolesOutsideAreRefusedByName()
+    {
+        PlanePoint[] bow = [new(0, 0), new(4, 0), new(1, 3), new(3, 3)];
+        PlanePoint[] bowThroughAPoint = [new(0, 0), new(5, 5), new(10, 5), new(5, 5), new(5, 9), new(0, 9)];
+        PlanePoint[] twice = [.. Square, .. Square];
+        PlanePoint[] Moved(float east) => [.. Yard.Select(p => p with { EastMetres = p.EastMetres + east })];
+        PlanePoint[] smaller = [new(4, 4), new(4, 6), new(6, 6), new(6, 4)];
+
+        foreach (Action action in new Action[]
+        {
+            () => Divide(bow),
+            () => Divide(twice),
+            () => Divide(Square, Moved(5)),
+            () => Divide(Square, Moved(20)),
+            () => Divide(Square, Yard, smaller),
+        })
+        {
+            var refusal = Assert.Throws<InvalidRequestException>(action);
+            Assert.Equal("Solids", refusal.Field);
+            Assert.Contains("osm:way/1", refusal.Message, StringComparison.Ordinal);
+        }
+
+        // Sides that only touch are no crossing.
+        Assert.Equal(Triangulation.Area(bowThroughAPoint), Covered(Divide(bowThroughAPoint)), 3);
+    }
+
+    [Fact]
+    public void AnyOutlineEndsInTrianglesOrARefusal()
+    {
+        var random = new Random(9);
+        int refused = 0;
+        int divided = 0;
+        for (int run = 0; run < 5000; run++)
+        {
+            // Whole numbers make coincident points and overlapping sides common.
+            PlanePoint[] ring = [.. Enumerable.Range(0, random.Next(3, 9)).Select(_ =>
+                new PlanePoint(random.Next(6), random.Next(6)))];
+            if (Triangulation.Area(ring) < 0)
+            {
+                Array.Reverse(ring);
+            }
+
+            try
+            {
+                Assert.Equal(Triangulation.Area(ring), Covered(Divide(ring)), 1);
+                divided++;
+            }
+            catch (InvalidRequestException)
+            {
+                refused++;
+            }
+        }
+
+        Assert.True(refused > 500 && divided > 500, $"{refused} refused, {divided} divided");
+    }
+
+    private static Sourced<T> From<T>(T value) => new(value, ValueOrigin.Estimated, "test", "test", null);
+
+    private static Scene Town(params Solid[] solids)
+    {
+        float[] ground = new float[21 * 21];
+        var parts = new SceneParts
+        {
+            Frame = new LocalFrame(new GeoPosition(50, 9, 0, VerticalReference.MeanSeaLevel)),
+            Terrain = GroundGrid.Create(new TerrainLayout(-50, -50, 5, 21, 21), ground, new VerticalDatum("test")),
+            Credits = CreditSet.None,
+        };
+        foreach (Solid solid in solids)
+        {
+            parts.Solids.Add(solid);
+        }
+
+        return Scene.Create(parts);
+    }
+
+    private static Solid Block(PlanePoint[] outline, params PlanePoint[][] holes) => new()
+    {
+        Id = new FeatureId("osm:way/7"),
+        Outline = [.. outline],
+        Holes = [.. holes.Select(hole => (System.Collections.Immutable.ImmutableArray<PlanePoint>)[.. hole])],
+        BaseUpMetres = -1,
+        TopUpMetres = From(20f),
+        Roof = From(RoofShape.Flat),
+        RoofHeightMetres = From(0f),
+    };
+
+    private static async Task<(RayHit Hit, Face? Face)> Look(SceneMesh mesh, Vector3 from, Vector3 to)
+    {
+        await using IRayScene scene = await new ProcessorRayTracer().PrepareAsync(mesh.Geometry, CancellationToken.None);
+        var hits = new RayHit[1];
+        Ray[] rays = [new(from, 0, Vector3.Normalize(to - from), 1000)];
+        await scene.TraceAsync(rays, hits, RayQuery.Nearest, CancellationToken.None);
+        int face = hits[0].IsMiss ? -1 : mesh.FaceOf(hits[0].PrimitiveId);
+        return (hits[0], face < 0 ? null : mesh.Faces[face]);
+    }
+
+    [Fact]
+    public async Task RaysMeetRoofYardAndWallsWithTheirNormals()
+    {
+        SceneMesh mesh = SceneMesh.Create(Town(Block(Square, Yard)));
+
+        (RayHit roof, Face? onRoof) = await Look(mesh, new(1, 1, 100), new(1, 1, 0));
+        Assert.Equal(80, roof.Distance, 3);
+        Assert.Equal(new Face(SurfaceClass.Roof, Vector3.UnitZ), onRoof);
+
+        (RayHit yard, Face? inYard) = await Look(mesh, new(5, 5, 100), new(5, 5, 0));
+        Assert.Equal(100, yard.Distance, 3);
+        Assert.Null(inYard);
+
+        // From outside each side, and from inside the yard: the normal always points to the viewer.
+        var inside = new Vector3(5, 5, 10);
+        foreach (Vector3 side in new[] { Vector3.UnitX, -Vector3.UnitX, Vector3.UnitY, -Vector3.UnitY })
+        {
+            (RayHit outer, Face? wall) = await Look(mesh, inside + (30 * side), inside);
+            Assert.Equal(25, outer.Distance, 3);
+            Assert.Equal(new Face(SurfaceClass.Concrete, side), wall);
+
+            (RayHit inner, Face? yardWall) = await Look(mesh, inside, inside + (30 * side));
+            Assert.Equal(2, inner.Distance, 3);
+            Assert.Equal(new Face(SurfaceClass.Concrete, -side), yardWall);
+        }
+    }
+
+    [Fact]
+    public async Task ARaisedPartIsClosedFromBelow()
+    {
+        Solid raised = Block(Square) with { UndersideUpMetres = From(8f) };
+        SceneMesh mesh = SceneMesh.Create(Town(raised));
+        (RayHit hit, Face? face) = await Look(mesh, new(5, 5, 1), new(5, 5, 50));
+        Assert.Equal(7, hit.Distance, 3);
+        Assert.Equal(new Face(SurfaceClass.Concrete, -Vector3.UnitZ), face);
+        Assert.True((await Look(mesh, new(-20, 5, 4), new(30, 5, 4))).Hit.IsMiss);
+    }
+
+    [Fact]
+    public void TheRefusalNamesTheObjectOrItsPlace()
+    {
+        PlanePoint[] bow = [new(0, 0), new(4, 0), new(1, 3), new(3, 3)];
+        Solid broken = Block(bow);
+        Assert.Contains("osm:way/7", Assert.Throws<InvalidRequestException>(
+            () => SceneMesh.Create(Town(Block(Square), broken))).Message, StringComparison.Ordinal);
+        Assert.Contains("entry 1 of the list", Assert.Throws<InvalidRequestException>(
+            () => SceneMesh.Create(Town(Block(Square), broken with { Id = null }))).Message, StringComparison.Ordinal);
+    }
+}

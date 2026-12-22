@@ -5,6 +5,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="LibTessDotNet" />
     <ProjectReference Include="../Xpleria.Xraypro.Core/Xpleria.Xraypro.Core.csproj" />
   </ItemGroup>
 
