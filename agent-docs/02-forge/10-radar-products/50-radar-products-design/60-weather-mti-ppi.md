@@ -53,6 +53,15 @@ public interface IWeatherField {
 - `IWeatherField` lives in `Weather`. An application can supply its own field, for example from recorded weather.
 - Terrain does not block weather beams, and rain does not weaken the beam behind it, in the first version.
 
+**As built:**
+
+- `WeatherRequest` holds the aircraft's identity or the radar's state, an optional time, the `Scan` and an optional block length; without one, 250 m is used (a start value) and `input.defaulted` says so.
+- A spoke has as many blocks as reach the farthest range, so the last block may end beyond it.
+- Samples are spread evenly over the beam's opening in both directions and travel on straight lines; "below the surface" means a height below 0.
+- A block takes the invalid state that more of its samples have. A sample outside the region counts as outside, whatever its height.
+- The wind of a seed is 5 to 15 m/s. A storm cell lives 30 to 60 minutes. All of these are invented.
+- The field is called from several threads, one spoke each.
+
 ## MTI
 
 ```csharp

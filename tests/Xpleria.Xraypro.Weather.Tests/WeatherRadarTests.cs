@@ -1,0 +1,184 @@
+using Xpleria.Xraypro.Core;
+
+namespace Xpleria.Xraypro.Weather.Tests;
+
+public sealed class WeatherRadarTests
+{
+    private static readonly DateTimeOffset Noon = new(2026, 6, 1, 12, 0, 0, TimeSpan.Zero);
+
+    private static PlatformState Radar(double height = 3_000, double? region = null) =>
+        new(new GeoPosition(48, 9, height, VerticalReference.MeanSeaLevel), null, null, Noon)
+        {
+            RegionRadiusMetres = region,
+        };
+
+    private static Scan Scan(
+        double opening = 40, double beam = 3, double maximum = 10_000, double elevation = 0, double? height = null) =>
+        Core.Scan.Create(new Sector(90, opening, elevation, height ?? beam, 0, maximum), beam);
+
+    private static ValueTask<SpokeSet> Ask(
+        IWeatherField field, Scan scan, PlatformState? radar = null, double? length = 500) =>
+        new WeatherRadar(field).ScanAsync(
+            new WeatherRequest { Radar = radar ?? Radar(), Scan = scan, BlockLengthMetres = length },
+            TestContext.Current.CancellationToken);
+
+    [Fact]
+    public async Task AUniformCellGivesTheSameValueInEveryBlock()
+    {
+        SpokeSet set = await Ask(new Field((_, _) => 0.5f), Scan());
+
+        // 40 degrees with a beam of 3 degrees: 14 spokes (page 60); 0.5 of 1023, rounded.
+        Assert.Equal(14, set.Spokes.Length);
+        Assert.Equal(40.0 / 14, set.SpokeSpacingDegrees, 1e-12);
+        Assert.Equal(SpokeQuantity.PrecipitationIntensity, set.Quantity);
+        Assert.All(set.Spokes, spoke =>
+        {
+            Assert.Equal(3, spoke.AzimuthOpeningDegrees);
+            Assert.Equal(20, spoke.Blocks.Length);
+            Assert.Null(spoke.States);
+            Assert.All(spoke.Blocks.ToArray(), value => Assert.Equal(512, value));
+        });
+    }
+
+    [Fact]
+    public async Task AWiderElevationOpeningGivesRowsFromLowToHigh()
+    {
+        SpokeSet set = await Ask(new Field((_, _) => 1f), Scan(opening: 3, height: 10));
+
+        // 10 degrees with a beam of 3 degrees: 4 rows of 2.5 degrees.
+        Assert.Equal([-3.75, -1.25, 1.25, 3.75], set.Spokes.Select(spoke => spoke.ElevationDegrees));
+        Assert.All(set.Spokes, spoke => Assert.Equal(1023, spoke.Blocks.Span[0]));
+    }
+
+    [Fact]
+    public async Task BlocksBelowTheSurfaceAreNotObserved()
+    {
+        // 30 degrees down from 1,000 m meets the surface at a slant range of about 2,000 m.
+        SpokeSet set = await Ask(
+            new Field((_, _) => 1f), Scan(opening: 1, beam: 1, maximum: 4_000, elevation: -30), Radar(1_000));
+
+        BlockState[] states = set.Spokes[0].States!.Value.ToArray();
+        Assert.All(states.Take(3), state => Assert.Equal(BlockState.Valid, state));
+        Assert.All(states.Skip(5), state => Assert.Equal(BlockState.NotObserved, state));
+        Assert.All(set.Spokes[0].Blocks.ToArray().Skip(5), value => Assert.Equal(0, value));
+    }
+
+    [Fact]
+    public async Task ABlockWithHalfOfItsSamplesValidTakesTheirMean()
+    {
+        // One block of 1,000 m is sampled at 250 and at 750 m.
+        SpokeSet half = await Ask(
+            new Field((at, frame) => Range(frame, at) < 500 ? 0.2f : float.NaN), Scan(1, 1, 1_000), length: 1_000);
+        SpokeSet none = await Ask(
+            new Field((at, frame) => Range(frame, at) < 100 ? 0.2f : float.NaN), Scan(1, 1, 1_000), length: 1_000);
+
+        Assert.Null(half.Spokes[0].States);
+        Assert.Equal(205, half.Spokes[0].Blocks.Span[0]);
+        Assert.Equal(BlockState.NotObserved, none.Spokes[0].States!.Value.Span[0]);
+    }
+
+    [Fact]
+    public async Task AsManySamplesOutsideTheRegionAsUnseenCountAsOutside()
+    {
+        SpokeSet set = await Ask(
+            new Field((_, _) => float.NaN), Scan(1, 1, 1_000), Radar(100, region: 500), length: 1_000);
+
+        Assert.Equal(BlockState.OutsideCoverage, set.Spokes[0].States!.Value.Span[0]);
+        Assert.Contains(set.Info.Notices, notice => notice.Code == "range.clipped-to-region");
+    }
+
+    [Theory]
+    [InlineData(1, 1.0, 100_000, 4.0)] // 360 spokes leave 27,777 blocks each: 3.6 m, rounded up.
+    [InlineData(0.05, 500.0, 100_000, null)] // 7,200 spokes: no block length helps.
+    public async Task TooManyBlocksAreRefusedBeforeTheFieldIsAsked(double beam, double length, double maximum, double? fits)
+    {
+        var field = new Field((_, _) => throw new InvalidOperationException("asked"));
+
+        RequestTooLargeException error = await Assert.ThrowsAsync<RequestTooLargeException>(
+            async () => await Ask(field, Scan(360, beam, maximum), length: length));
+
+        Assert.Equal(fits, error.FittingBlockLengthMetres);
+        Assert.NotNull(error.FittingBeamWidthDegrees);
+    }
+
+    [Fact]
+    public async Task AMissingBlockLengthIsSaid()
+    {
+        SpokeSet set = await Ask(new Field((_, _) => 0f), Scan(), length: null);
+
+        Assert.Equal(250, set.Spokes[0].BlockLengthMetres);
+        Assert.Contains(set.Info.Notices, notice => notice.Code == "input.defaulted");
+        Assert.Empty(set.Info.Seeds);
+        await Assert.ThrowsAsync<InvalidRequestException>(async () => await Ask(new Field((_, _) => 0f), Scan(), length: 0));
+    }
+
+    [Fact]
+    public async Task TheBuiltInWeatherRepeatsAndSaysItsSeed()
+    {
+        Scan scan = Scan(360, 5, 100_000);
+        SpokeSet first = await Ask(Built(7), scan);
+        SpokeSet again = await Ask(Built(7), scan);
+        SpokeSet other = await Ask(Built(8), scan);
+
+        Assert.Equal(new SeedUse("weather", 7), Assert.Single(first.Info.Seeds));
+        Assert.Equal(Values(first), Values(again));
+        Assert.NotEqual(Values(first), Values(other));
+        Assert.All(Values(first), value => Assert.InRange(value, 0, 1023));
+        Assert.Contains(Values(first), value => value > 0);
+
+        static int[] Values(SpokeSet set) => [.. set.Spokes.SelectMany(spoke => spoke.Blocks.ToArray().Select(v => (int)v))];
+    }
+
+    [Fact]
+    public void AStormCellDriftsWithTheWind()
+    {
+        WeatherField field = Built(7);
+        var frame = new LocalFrame(new GeoPosition(48, 9, 0, VerticalReference.MeanSeaLevel));
+
+        // At 5,000 m there is no rain area, only storm cells.
+        (double East, double North) Strongest(double east, double north, double reach, double step, DateTimeOffset time)
+        {
+            var best = (Value: 0f, East: east, North: north);
+            for (double y = north - reach; y <= north + reach; y += step)
+            {
+                for (double x = east - reach; x <= east + reach; x += step)
+                {
+                    GeoPoint point = frame.ToGeographic(new LocalPoint(x, y, 0)).Point;
+                    float value = field.IntensityAt(
+                        new GeoPosition(point.LatitudeDegrees, point.LongitudeDegrees, 5_000, VerticalReference.MeanSeaLevel), time);
+                    best = value > best.Value ? (value, x, y) : best;
+                }
+            }
+
+            Assert.True(best.Value > 0.1f, $"strongest {best.Value}");
+            return (best.East, best.North);
+        }
+
+        (double east, double north) = Strongest(0, 0, 60_000, 1_000, Noon);
+        (east, north) = Strongest(east, north, 1_500, 100, Noon);
+        double movedEast = field.WindEast * 120, movedNorth = field.WindNorth * 120;
+        (double laterEast, double laterNorth) = Strongest(
+            east + movedEast, north + movedNorth, 800, 50, Noon.AddSeconds(120));
+
+        Assert.InRange(laterEast - east, movedEast - 300, movedEast + 300);
+        Assert.InRange(laterNorth - north, movedNorth - 300, movedNorth + 300);
+    }
+
+    private static WeatherField Built(ulong seed) => new(new WeatherFieldOptions { Seed = seed });
+
+    private static double Range(LocalFrame frame, GeoPosition at)
+    {
+        LocalPoint point = frame.ToLocal(at);
+        return Math.Sqrt((point.EastMetres * point.EastMetres) + (point.NorthMetres * point.NorthMetres));
+    }
+
+    // A field given by a function; the frame is that of the default radar.
+    private sealed class Field(Func<GeoPosition, LocalFrame, float> value) : IWeatherField
+    {
+        private readonly LocalFrame _frame = new(new GeoPosition(48, 9, 3_000, VerticalReference.MeanSeaLevel));
+
+        public ulong? Seed => null;
+
+        public float IntensityAt(in GeoPosition position, DateTimeOffset time) => value(position, _frame);
+    }
+}

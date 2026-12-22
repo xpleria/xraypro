@@ -1,1 +1,58 @@
 #nullable enable
+override Xpleria.Xraypro.Weather.WeatherFieldOptions.Equals(object? obj) -> bool
+override Xpleria.Xraypro.Weather.WeatherFieldOptions.GetHashCode() -> int
+override Xpleria.Xraypro.Weather.WeatherFieldOptions.ToString() -> string!
+static Xpleria.Xraypro.Weather.WeatherFieldOptions.operator !=(Xpleria.Xraypro.Weather.WeatherFieldOptions? left, Xpleria.Xraypro.Weather.WeatherFieldOptions? right) -> bool
+static Xpleria.Xraypro.Weather.WeatherFieldOptions.operator ==(Xpleria.Xraypro.Weather.WeatherFieldOptions? left, Xpleria.Xraypro.Weather.WeatherFieldOptions? right) -> bool
+Xpleria.Xraypro.Weather.WeatherFieldOptions
+Xpleria.Xraypro.Weather.WeatherFieldOptions.<Clone>$() -> Xpleria.Xraypro.Weather.WeatherFieldOptions!
+Xpleria.Xraypro.Weather.WeatherFieldOptions.Equals(Xpleria.Xraypro.Weather.WeatherFieldOptions? other) -> bool
+Xpleria.Xraypro.Weather.WeatherFieldOptions.WeatherFieldOptions() -> void
+Xpleria.Xraypro.Weather.WeatherFieldOptions.Seed.get -> ulong
+Xpleria.Xraypro.Weather.WeatherFieldOptions.Seed.init -> void
+override Xpleria.Xraypro.Weather.WeatherRequest.Equals(object? obj) -> bool
+override Xpleria.Xraypro.Weather.WeatherRequest.GetHashCode() -> int
+override Xpleria.Xraypro.Weather.WeatherRequest.ToString() -> string!
+static Xpleria.Xraypro.Weather.WeatherRequest.operator !=(Xpleria.Xraypro.Weather.WeatherRequest? left, Xpleria.Xraypro.Weather.WeatherRequest? right) -> bool
+static Xpleria.Xraypro.Weather.WeatherRequest.operator ==(Xpleria.Xraypro.Weather.WeatherRequest? left, Xpleria.Xraypro.Weather.WeatherRequest? right) -> bool
+Xpleria.Xraypro.Weather.WeatherRequest
+Xpleria.Xraypro.Weather.WeatherRequest.<Clone>$() -> Xpleria.Xraypro.Weather.WeatherRequest!
+Xpleria.Xraypro.Weather.WeatherRequest.Equals(Xpleria.Xraypro.Weather.WeatherRequest? other) -> bool
+Xpleria.Xraypro.Weather.WeatherRequest.WeatherRequest() -> void
+Xpleria.Xraypro.Weather.WeatherRequest.PlatformId.get -> string?
+Xpleria.Xraypro.Weather.WeatherRequest.PlatformId.init -> void
+Xpleria.Xraypro.Weather.WeatherRequest.Radar.get -> Xpleria.Xraypro.Core.PlatformState?
+Xpleria.Xraypro.Weather.WeatherRequest.Radar.init -> void
+Xpleria.Xraypro.Weather.WeatherRequest.Time.get -> System.DateTimeOffset?
+Xpleria.Xraypro.Weather.WeatherRequest.Time.init -> void
+Xpleria.Xraypro.Weather.WeatherRequest.Scan.get -> Xpleria.Xraypro.Core.Scan!
+Xpleria.Xraypro.Weather.WeatherRequest.Scan.init -> void
+Xpleria.Xraypro.Weather.WeatherRequest.BlockLengthMetres.get -> double?
+Xpleria.Xraypro.Weather.WeatherRequest.BlockLengthMetres.init -> void
+override Xpleria.Xraypro.Weather.WeatherRadarOptions.Equals(object? obj) -> bool
+override Xpleria.Xraypro.Weather.WeatherRadarOptions.GetHashCode() -> int
+override Xpleria.Xraypro.Weather.WeatherRadarOptions.ToString() -> string!
+static Xpleria.Xraypro.Weather.WeatherRadarOptions.operator !=(Xpleria.Xraypro.Weather.WeatherRadarOptions? left, Xpleria.Xraypro.Weather.WeatherRadarOptions? right) -> bool
+static Xpleria.Xraypro.Weather.WeatherRadarOptions.operator ==(Xpleria.Xraypro.Weather.WeatherRadarOptions? left, Xpleria.Xraypro.Weather.WeatherRadarOptions? right) -> bool
+Xpleria.Xraypro.Weather.WeatherRadarOptions
+Xpleria.Xraypro.Weather.WeatherRadarOptions.<Clone>$() -> Xpleria.Xraypro.Weather.WeatherRadarOptions!
+Xpleria.Xraypro.Weather.WeatherRadarOptions.Equals(Xpleria.Xraypro.Weather.WeatherRadarOptions? other) -> bool
+Xpleria.Xraypro.Weather.WeatherRadarOptions.WeatherRadarOptions() -> void
+Xpleria.Xraypro.Weather.WeatherRadarOptions.BlockLengthMetres.get -> double
+Xpleria.Xraypro.Weather.WeatherRadarOptions.BlockLengthMetres.init -> void
+Xpleria.Xraypro.Weather.WeatherRadarOptions.MaximumSpokes.get -> int
+Xpleria.Xraypro.Weather.WeatherRadarOptions.MaximumSpokes.init -> void
+Xpleria.Xraypro.Weather.WeatherRadarOptions.MaximumBlocks.get -> int
+Xpleria.Xraypro.Weather.WeatherRadarOptions.MaximumBlocks.init -> void
+Xpleria.Xraypro.Weather.WeatherRadarOptions.Clock.get -> System.TimeProvider!
+Xpleria.Xraypro.Weather.WeatherRadarOptions.Clock.init -> void
+Xpleria.Xraypro.Weather.IWeatherField
+Xpleria.Xraypro.Weather.IWeatherField.IntensityAt(in Xpleria.Xraypro.Core.GeoPosition position, System.DateTimeOffset time) -> float
+Xpleria.Xraypro.Weather.IWeatherField.Seed.get -> ulong?
+Xpleria.Xraypro.Weather.WeatherField
+Xpleria.Xraypro.Weather.WeatherField.WeatherField(Xpleria.Xraypro.Weather.WeatherFieldOptions! options) -> void
+Xpleria.Xraypro.Weather.WeatherField.IntensityAt(in Xpleria.Xraypro.Core.GeoPosition position, System.DateTimeOffset time) -> float
+Xpleria.Xraypro.Weather.WeatherField.Seed.get -> ulong?
+Xpleria.Xraypro.Weather.WeatherRadar
+Xpleria.Xraypro.Weather.WeatherRadar.WeatherRadar(Xpleria.Xraypro.Weather.IWeatherField! field, Xpleria.Xraypro.Core.IPlatformSource? platforms = null, Xpleria.Xraypro.Weather.WeatherRadarOptions? options = null) -> void
+Xpleria.Xraypro.Weather.WeatherRadar.ScanAsync(Xpleria.Xraypro.Weather.WeatherRequest! request, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<Xpleria.Xraypro.Core.SpokeSet!>
