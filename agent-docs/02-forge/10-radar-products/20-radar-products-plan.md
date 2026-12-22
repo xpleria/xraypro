@@ -79,3 +79,11 @@ World, Weather, Mti and Ppi, plus the demo program, in the slices set by the app
 Required before the project counts as finished. The simulated vehicles that MTI reports also appear in SAR images, displaced or smeared by their motion. This step needs the first SAR image (step 3) and the ground vehicles of World (step 4).
 
 **Done when** a vehicle with known speed and direction appears at the calculated displacement and with the calculated smear, a standing vehicle appears in its true place, and a SAR image and an MTI scan of the same moment use the same vehicles.
+
+## Step 6: graphics-card version
+
+Required before the project counts as finished. It follows version `0.1.0` (steps 3 and 4) and step 5, and plugs into the ray-tracing interface. The processor version stays and is used where no suitable card exists.
+
+Its research is done early, in parallel with step 2, so that the interface is checked before it is frozen: **`44-radar-products-graphics-card.md`: which technology can run the ray tracing on a graphics card from C#, and does the designed interface fit it?**
+
+**Done when** its image of the test block matches the processor version within a stated tolerance, and it is measurably faster on a named configuration.
