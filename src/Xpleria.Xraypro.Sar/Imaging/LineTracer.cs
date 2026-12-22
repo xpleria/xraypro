@@ -10,7 +10,7 @@ namespace Xpleria.Xraypro.Sar.Imaging;
 /// line: the interval is lit as a whole, is halved, or is an edge. So a slope never gets dark pixels only because its
 /// rays lie far apart. One instance works for one thread.
 /// </summary>
-internal sealed class LineTracer
+internal sealed class LineTracer : IBlockTracer
 {
     /// <summary>How often the interval between two first rays is halved at most.</summary>
     public const int MostHalvings = 6;
@@ -34,6 +34,7 @@ internal sealed class LineTracer
     private readonly bool[] _starts;
     private readonly int[] _lineOfRay;
     private readonly List<Pair>[] _waiting;
+    private int _firstRow;
 
     /// <param name="mesh">The scene.</param>
     /// <param name="scene">The same scene, prepared for rays.</param>
@@ -67,16 +68,20 @@ internal sealed class LineTracer
     /// <summary>Most pairs that ever waited at once.</summary>
     public int MostWaiting { get; private set; }
 
-    /// <summary>Traces whole rows into their sums.</summary>
-    public async Task TraceAsync(RowSums sums, CancellationToken ct)
+    /// <summary>Traces all rows of the sums.</summary>
+    public Task TraceAsync(RowSums sums, CancellationToken ct) => TraceAsync(sums, sums.FirstRow, sums.Rows, ct);
+
+    /// <inheritdoc/>
+    public async Task TraceAsync(RowSums sums, int firstRow, int rows, CancellationToken ct)
     {
+        _firstRow = firstRow;
         foreach (List<Pair> list in _waiting)
         {
             list.Clear();
         }
 
-        int firstLine = sums.FirstRow * ImageFrame.Density;
-        var planes = new LinePlane[sums.Rows * ImageFrame.Density];
+        int firstLine = firstRow * ImageFrame.Density;
+        var planes = new LinePlane[rows * ImageFrame.Density];
         for (int i = 0; i < planes.Length; i++)
         {
             planes[i] = _frame.Line(firstLine + i);
@@ -212,7 +217,7 @@ internal sealed class LineTracer
             double range = (a.Range + b.Range) / 2;
             double area = _frame.LineSpacingMetres * range * Math.Abs(b.Angle - a.Angle);
             double energy = (a.Echo + b.Echo) / 2 * area / _frame.PixelArea(plane, range);
-            sums.Add(sums.FirstRow + (pair.Line / ImageFrame.Density), a.Column, b.Column, energy);
+            sums.Add(_firstRow + (pair.Line / ImageFrame.Density), a.Column, b.Column, energy);
         }
         else if (halvings < _mostHalvings)
         {

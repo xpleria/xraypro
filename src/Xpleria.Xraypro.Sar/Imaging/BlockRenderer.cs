@@ -1,0 +1,172 @@
+using System.Collections.Concurrent;
+using System.Runtime.ExceptionServices;
+
+namespace Xpleria.Xraypro.Sar.Imaging;
+
+/// <summary>Traces rows of an image. One instance works for one thread at a time.</summary>
+internal interface IBlockTracer
+{
+    /// <summary>Rays traced so far.</summary>
+    long Rays { get; }
+
+    /// <summary>Traces some rows. Contributions may land in every row the sums hold.</summary>
+    Task TraceAsync(RowSums sums, int firstRow, int rows, CancellationToken ct);
+}
+
+/// <summary>
+/// Works on an image in blocks of rows, several at a time, and hands the finished rows over in order. The sums are
+/// integers, so the result depends neither on the number of threads nor on the size of the blocks.
+/// </summary>
+internal sealed class BlockRenderer
+{
+    /// <summary>Rows of a block (start value).</summary>
+    public const int UsualRows = 64;
+
+    // Blocks beyond the working threads, so that a thread finds work while the oldest block is not finished.
+    private const int Spare = 2;
+
+    private readonly Func<IBlockTracer> _tracer;
+    private readonly int _threads;
+    private readonly int _blockRows;
+    private readonly int _reach;
+
+    /// <param name="tracer">Makes a tracer; called at most once for each thread.</param>
+    /// <param name="threads">Blocks traced at the same time.</param>
+    /// <param name="blockRows">Rows of a block.</param>
+    /// <param name="reach">How many rows beside its block a contribution may land; at most a block.</param>
+    public BlockRenderer(Func<IBlockTracer> tracer, int threads, int blockRows = UsualRows, int reach = 0)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(threads, 1);
+        ArgumentOutOfRangeException.ThrowIfLessThan(blockRows, 1);
+        ArgumentOutOfRangeException.ThrowIfNegative(reach);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(reach, blockRows);
+        _tracer = tracer;
+        _threads = threads;
+        _blockRows = blockRows;
+        _reach = reach;
+    }
+
+    /// <summary>Takes finished rows. The sums are used again once the task has completed.</summary>
+    /// <param name="sums">Holds the rows, and others that are not finished.</param>
+    /// <param name="firstRow">First finished row.</param>
+    /// <param name="rows">Number of finished rows.</param>
+    /// <param name="ct">Cancelled when the image is given up.</param>
+    public delegate ValueTask Deliver(RowSums sums, int firstRow, int rows, CancellationToken ct);
+
+    /// <summary>
+    /// Makes the image. The calls to <paramref name="deliver"/> never overlap. When this ends, also with an exception,
+    /// nothing runs any more. Of several failures the first one is thrown.
+    /// </summary>
+    /// <returns>The number of rays.</returns>
+    public async Task<long> RenderAsync(int rows, int columns, Deliver deliver, CancellationToken ct)
+    {
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        using var free = new SemaphoreSlim(_threads);
+        var tracers = new ConcurrentBag<IBlockTracer>();
+        var unused = new ConcurrentBag<RowSums>();
+        var waiting = new ConcurrentQueue<(int Block, TaskCompletionSource<RowSums> Result)>();
+        var results = new Queue<Task<RowSums>>();
+        var work = new List<Task>();
+        ExceptionDispatchInfo? failure = null;
+        try
+        {
+            int blocks = (int)(((long)rows + _blockRows - 1) / _blockRows);
+            int next = 0;
+            RowSums? before = null;
+            for (int block = 0; block < blocks; block++)
+            {
+                for (; next < blocks && results.Count < _threads + Spare; next++)
+                {
+                    var result = new TaskCompletionSource<RowSums>(TaskCreationOptions.RunContinuationsAsynchronously);
+                    waiting.Enqueue((next, result));
+                    results.Enqueue(result.Task);
+                    work.Add(Task.Run(TraceNextAsync, CancellationToken.None));
+                }
+
+                // A block that fails gives no result, but it cancels this wait.
+                RowSums current = await results.Dequeue().WaitAsync(stop.Token).ConfigureAwait(false);
+                if (before is not null)
+                {
+                    // A block is finished once its neighbour is, because no contribution reaches further.
+                    RowSums.Share(before, current);
+                    await HandOver(before, block - 1).ConfigureAwait(false);
+                }
+
+                before = current;
+            }
+
+            if (before is not null)
+            {
+                await HandOver(before, blocks - 1).ConfigureAwait(false);
+            }
+        }
+        catch (Exception reason)
+        {
+            await GiveUp(reason).ConfigureAwait(false);
+        }
+
+        await Task.WhenAll(work).ConfigureAwait(false);
+
+        if (failure?.SourceException is OperationCanceledException)
+        {
+            ct.ThrowIfCancellationRequested();
+        }
+
+        failure?.Throw();
+        return tracers.Sum(tracer => tracer.Rays);
+
+        async Task TraceNextAsync()
+        {
+            try
+            {
+                await free.WaitAsync(stop.Token).ConfigureAwait(false);
+                try
+                {
+                    // Taken only now, so blocks start in order: the oldest never waits for a slot that a younger one holds.
+                    if (!waiting.TryDequeue(out (int Block, TaskCompletionSource<RowSums> Result) next))
+                    {
+                        throw new InvalidOperationException("Every slot has a block.");
+                    }
+
+                    if (!tracers.TryTake(out IBlockTracer? tracer))
+                    {
+                        tracer = _tracer();
+                    }
+
+                    if (!unused.TryTake(out RowSums? sums))
+                    {
+                        sums = new RowSums(0, _blockRows + (2 * _reach), columns);
+                    }
+
+                    int first = next.Block * _blockRows;
+                    sums.Restart(first - _reach);
+                    await tracer.TraceAsync(sums, first, Math.Min(_blockRows, rows - first), stop.Token).ConfigureAwait(false);
+                    tracers.Add(tracer);
+                    next.Result.SetResult(sums);
+                }
+                finally
+                {
+                    free.Release();
+                }
+            }
+            catch (Exception reason)
+            {
+                await GiveUp(reason).ConfigureAwait(false);
+            }
+        }
+
+        async ValueTask HandOver(RowSums sums, int block)
+        {
+            stop.Token.ThrowIfCancellationRequested();
+            int first = block * _blockRows;
+            await deliver(sums, first, Math.Min(_blockRows, rows - first), stop.Token).ConfigureAwait(false);
+            unused.Add(sums);
+        }
+
+        async Task GiveUp(Exception reason)
+        {
+            Interlocked.CompareExchange(ref failure, ExceptionDispatchInfo.Capture(reason), null);
+            await stop.CancelAsync().ConfigureAwait(false);
+        }
+    }
+}

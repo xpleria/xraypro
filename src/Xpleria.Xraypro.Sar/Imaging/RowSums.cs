@@ -24,11 +24,35 @@ internal sealed class RowSums
         _lit = new bool[_sums.Length];
     }
 
-    public int FirstRow { get; }
+    public int FirstRow { get; private set; }
 
     public int Rows { get; }
 
     public int Columns { get; }
+
+    /// <summary>Forgets everything and starts at another row.</summary>
+    public void Restart(int firstRow)
+    {
+        FirstRow = firstRow;
+        Array.Clear(_sums);
+        Array.Clear(_lit);
+    }
+
+    /// <summary>Adds up the rows that two neighbouring parts both hold. Afterwards each has the whole sum.</summary>
+    public static void Share(RowSums before, RowSums after)
+    {
+        int count = Math.Max(0, before.FirstRow + before.Rows - after.FirstRow) * before.Columns;
+        int start = before._sums.Length - count;
+        for (int i = 0; i < count; i++)
+        {
+            long sum = checked(before._sums[start + i] + after._sums[i]);
+            before._sums[start + i] = sum;
+            after._sums[i] = sum;
+            bool lit = before._lit[start + i] || after._lit[i];
+            before._lit[start + i] = lit;
+            after._lit[i] = lit;
+        }
+    }
 
     /// <summary>Value of a pixel; 1 is a surface as bright as its own area.</summary>
     public double Value(int row, int column) => _sums[Index(row, column)] / Scale;
@@ -45,6 +69,8 @@ internal sealed class RowSums
     /// </summary>
     public void Add(int row, double from, double to, double energy)
     {
+        // A wrong row would silently land in another one.
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual((uint)(row - FirstRow), (uint)Rows, nameof(row));
         (double low, double high) = from <= to ? (from, to) : (to, from);
         if (!(high > 0 && low < Columns))
         {
