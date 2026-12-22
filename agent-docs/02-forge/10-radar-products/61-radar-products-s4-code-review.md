@@ -15,7 +15,7 @@ Both reviewers ended with **"rework"**. They read the code and calculated exampl
 - **Confirmed:** the code does what the finding says. "Recalculated" means that the example was also calculated again.
 - **Not checked:** taken over from the reviewer, not yet compared.
 
-J-01 to J-06 are corrected. J-01, J-02 and J-10 were faults of the design pages, which changed first.
+J-01 to J-09 and J-11 to J-20 are corrected; J-21 and J-22 need no change to the code. J-01, J-02 and J-10 were faults of the design pages, which changed first.
 
 ## Serious findings
 
@@ -37,30 +37,32 @@ J-01 to J-06 are corrected. J-01, J-02 and J-10 were faults of the design pages,
 
 | No. | Finding | Checked | Proposal |
 | --- | --- | --- | --- |
-| J-07 | The last pixel of an image can lose a tiny part of its energy that a larger image has (0.00002 m in the example) | Not checked | One more ray at each end |
-| J-08 | In slant range, close to steep incidence, an interval that starts in front of the image is scaled at its middle. Its pixels can be lit with the value 0 | Confirmed in the code | Cut first, then scale |
-| J-09 | Turned images: exactly halfway between two pixels, two images of a series can choose different states | Confirmed in the code; example not recalculated | Choose from coordinates of the series |
+| J-07 | The last pixel of an image can lose a tiny part of its energy that a larger image has (0.00002 m in the example) | Confirmed, recalculated: the ray at the edge falls short in 41 to 50 % of the lines, by up to 0.15 mm near the anchor and 1.1 mm at 10 km from it. That is 1 % of a pixel of 10 cm | **Corrected:** one more ray at each end |
+| J-08 | In slant range, close to steep incidence, an interval that starts in front of the image is scaled at its middle. Its pixels can be lit with the value 0 | Confirmed in the code | **Corrected:** each pixel gets its part, divided by its own area |
+| J-09 | Turned images: exactly halfway between two pixels, two images of a series can choose different states | Confirmed in the code; example not recalculated | **Corrected:** the places are calculated from pixels counted from the anchor |
 | J-10 | The build order lists the exposure in the request of S4; the code has none | Confirmed | Move it to V1, where it is first used |
-| J-11 | The scene that a source returns is not compared with the required terrain | Confirmed in the code | Refuse with `DataUnavailableException` |
-| J-12 | If releasing the ray scene fails, the sink may already have completed the image, or the first failure is hidden | Confirmed in the code | Release before `CompleteAsync`, keep the first failure |
-| J-13 | A hole of a few centimetres outside its building is not refused; its walls stand alone | Confirmed in the code | Check that each hole lies inside |
-| J-14 | A car or tree on a steep slope can stand partly above the ground (0.5 m for a car on a slope of 75 %) | Confirmed in the code; example not recalculated | Reach down to the lowest ground below the object |
-| J-15 | Cancellation is not looked at while the surfaces are built | Confirmed in the code | Check in the loops |
-| J-16 | An image in memory of 50,000 x 50,000 pixels fails late and with `OverflowException` | Confirmed in the code | Check at the start, `RequestTooLargeException` |
-| J-17 | A sink that cancels in `BeginAsync` still gets rows; a failure of `AbortAsync` is swallowed silently | Confirmed in the code | Check after `BeginAsync`; the second is intended, state it |
-| J-18 | `MaxDegreeOfParallelism = int.MaxValue` overflows; one finished task per block is kept until the end | Confirmed in the code | Limit the threads to the number of blocks |
-| J-19 | The list of notices given to the sink is the one in the result, so a sink could change it | Confirmed in the code | Hand over a fixed copy |
-| J-20 | Pixels of less than a thousandth of a millimetre overflow the number of rays; coordinates of 10^38 m overflow in the triangulation | Overflow confirmed in the code | Smallest pixel size and greatest coordinate, refused by name |
+| J-11 | The scene that a source returns is not compared with the required terrain | Confirmed in the code | **Corrected:** refused with `DataUnavailableException` |
+| J-12 | If releasing the ray scene fails, the sink may already have completed the image, or the first failure is hidden | Confirmed in the code | **Corrected:** released before `CompleteAsync`, the first failure is kept |
+| J-13 | A hole of a few centimetres outside its building is not refused; its walls stand alone | Confirmed in the code | **Corrected:** a place inside each hole must lie in the outline and in no other hole |
+| J-14 | A car or tree on a steep slope can stand partly above the ground (0.5 m for a car on a slope of 75 %) | Confirmed in the code; example not recalculated | **Corrected:** objects reach down to the lowest corner of the terrain cells below them |
+| J-15 | Cancellation is not looked at while the surfaces are built | Confirmed in the code | **Corrected:** checked before each object and each patch |
+| J-16 | An image in memory of 50,000 x 50,000 pixels fails late and with `OverflowException` | Confirmed in the code | **Corrected:** `RequestTooLargeException` before anything is loaded, with a pixel size that fits. It covers turned pictures for a sink as well, because they are made as a whole |
+| J-17 | A sink that cancels in `BeginAsync` still gets rows; a failure of `AbortAsync` is swallowed silently | Confirmed in the code | **Corrected:** checked after `BeginAsync`. The second is intended, and `ISarImageSink` says so |
+| J-18 | `MaxDegreeOfParallelism = int.MaxValue` overflows; one finished task per block is kept until the end | Confirmed in the code | **Corrected:** never more threads than blocks, and finished tasks are let go |
+| J-19 | The list of notices given to the sink is the one in the result, so a sink could change it | Confirmed in the code | **Corrected:** the list can no longer be changed |
+| J-20 | Pixels of less than a thousandth of a millimetre overflow the number of rays; coordinates of 10^38 m overflow in the triangulation | Overflow confirmed in the code | **Corrected:** pixels of 1 cm or more, coordinates within 1,000 km (start values), refused by name |
 | J-21 | Two surfaces in exactly the same place: the order of the scene's list decides | Confirmed; the page makes the order the source's duty | No change to the code; a test of the source in S7 |
 | J-22 | An interval narrower than a billionth of a column goes wholly into one pixel | Confirmed in the code | No change: the error is far below the promise |
 
-**Tests:** the review names four gaps. The test for bounds that are too wide starts with bounds that are not 0, so it cannot show J-01. The mast tests cannot show J-05; the tracer has its own test for it now. Simultaneous requests are tested with one imager each, not with a shared one. Two tests depend on waiting times.
+**Found while correcting:** the loaded area was taken from points along its edges. Between them a parallel of latitude bends, so an area 100 km wide could be up to 15 m too narrow (3 cm for one of 4 km). Its true extremes are searched for now.
+
+**Tests:** the review names four gaps, all closed now. The test for bounds that are too wide starts with bounds that are not 0, so it cannot show J-01. The mast tests cannot show J-05; the tracer has its own test for it now. Simultaneous requests were tested with one imager each; now they share one. Two tests depended on waiting times; now they wait for signals.
 
 ## The corrections H-01 to H-10
 
 Rows of the [design review](60-radar-products-design-review.md), as the reviewers judge them:
 
-- **H-01, partly met.** Calls are limited and cancellation is checked between them. The lists keep more memory than page 50 states: 17.9 instead of 15.7 MB per thread (reviewer's figure, not checked).
+- **H-01, partly met.** Calls are limited and cancellation is checked between them. The lists keep more memory than page 50 states: 17.9 instead of 15.7 MB per thread. Recalculated from the types; page 50 is corrected.
 - **H-02, partly met.** The two steps towards the radar are right and tested. J-03 and J-04 concern the far side.
 - **H-03, H-07, H-09:** not part of S4. The corrected rules are right.
 - **H-04, partly met:** J-12 and J-17.
@@ -71,4 +73,4 @@ Rows of the [design review](60-radar-products-design-review.md), as the reviewer
 
 ## The fixed layers
 
-The reviewers found no fault in the layers themselves: no gap at a limit, also with a negative reference height and with the radar inside a layer. The overlap stays at 0.09998 m or more in the examples. **The promise of identical bits did not hold in every case,** because of J-05 (corrected) and, for turned images, J-09 (open).
+The reviewers found no fault in the layers themselves: no gap at a limit, also with a negative reference height and with the radar inside a layer. The overlap stays at 0.09998 m or more in the examples. **The promise of identical bits did not hold in every case,** because of J-05 (corrected) and, for turned images, J-09 (corrected).

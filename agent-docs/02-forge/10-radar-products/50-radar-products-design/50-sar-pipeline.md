@@ -311,16 +311,16 @@ With margins of 200 m towards the radar and 100 m on the other sides (assumed), 
 | Result, 32 bit | 16 MB | 400 MB | 1,600 MB |
 | Mask | 4 MB | 100 MB | 400 MB |
 | Blocks in progress | 8 MB | 41 MB | 82 MB |
-| Rays, hits and waiting lists | 126 MB | 126 MB | 126 MB |
+| Rays, hits and waiting lists | 168 MB | 168 MB | 168 MB |
 | Surface classes, with margins | 6 MB | 110 MB | 441 MB |
 | Terrain and its pyramid, with margins | 11 MB | 193 MB | 193 MB |
 | Buildings, with margins | 5 MB | 82 MB | 82 MB |
-| **Total** | **176 MB** | **1,052 MB** | **2,923 MB** |
-| **Total when streamed** (no result, no mask) | **156 MB** | **552 MB** | **923 MB** |
+| **Total** | **218 MB** | **1,094 MB** | **2,965 MB** |
+| **Total when streamed** (no result, no mask) | **198 MB** | **594 MB** | **965 MB** |
 
 What follows from it:
 
-- **Rays, hits and waiting lists** take 480 bytes x *B* for each block in progress, whatever the size of the image: three batches of 48 bytes per ray (first rays, reflections, return paths), and 3.5 *B* waiting pairs of 96 bytes (two rays with their hits). With *B* = 32,768 that is 15.7 MB, for 8 blocks 126 MB. A graphics card that asks for a million rays per batch needs about 500 MB for each block, so fewer blocks run at once; `Estimate` counts it.
+- **Rays, hits and waiting lists** take 641 bytes x *B* for each block in progress, whatever the size of the image. The first rays take 545 of them, calculated from the types in the code: 113 for the batch itself (rays, hits, angles and the part that goes on into lower layers), and six waiting lists that each grow to *B* pairs of 72 bytes and keep that size. Reflections and return paths come with S5 and are counted with 48 bytes each. With *B* = 32,768 the first rays take 17.9 MB, all together 21.0 MB, for 8 blocks 168 MB. A graphics card that asks for a million rays per batch needs about 640 MB for each block, so fewer blocks run at once; `Estimate` counts it.
 - **Blocks:** the image is worked on in blocks of consecutive lines (start value 64). Only blocks in progress hold 64-bit sums: at 20,000 pixels per line, about 10 MB each.
 - **Reflections across block borders:** a double reflection can land some lines away. Such contributions go to the neighbouring block. A line is finished when every block within the greatest possible shift is done, plus the few lines that the resolution filter needs. With integer sums the order does not matter.
 - **Streaming:** finished lines go to an `ISarImageSink` in order, so an image never has to fit in memory as a whole. The exception is a turned image (see [53-sar-area-and-neighbours.md](53-sar-area-and-neighbours.md)).
