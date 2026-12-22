@@ -19,4 +19,8 @@ jobs:
         with:
           global-json-file: global.json
       - run: dotnet build Xpleria.Xraypro.slnx -c Release
-      - run: dotnet test --solution Xpleria.Xraypro.slnx -c Release --no-build
+      - run: dotnet test --solution Xpleria.Xraypro.slnx -c Release --no-build 2>&1 | tee test.log
+        shell: bash
+      - run: bash tools/ci/annotate_failures.sh test.log
+        if: failure()
+        shell: bash
