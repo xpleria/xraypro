@@ -17,6 +17,7 @@ This tree holds settled facts only. Requirements and accepted decisions are norm
 | Entry | What question it answers |
 | --- | --- |
 | [02-requirements.md](02-requirements.md) | What must the library do, and within which constraints? |
+| [03-architecture.md](03-architecture.md) | How are map data represented and read? |
 | [04-public-repository-gate.md](04-public-repository-gate.md) | How is private material kept out of this public repository? |
 
 ## Tiers in authority order
@@ -24,7 +25,7 @@ This tree holds settled facts only. Requirements and accepted decisions are norm
 | Tier | Holds | Exists |
 | --- | --- | --- |
 | `02-requirements` | What the library must do, and the owner's accepted constraints | yes |
-| `03-architecture` | How the library is built | planned |
+| `03-architecture` | How the library is built | yes, one page |
 | `04-development` | How code is written, built, checked and released | yes, one page |
 | `05-testing` | How correctness is shown | planned |
 | `06-user-guide` | How an application uses the library | planned |

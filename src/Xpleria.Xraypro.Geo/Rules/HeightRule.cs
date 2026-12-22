@@ -54,10 +54,13 @@ internal static class HeightRule
         bool roofHeight = building.RoofHeightMetres is > 0 && double.IsFinite(building.RoofHeightMetres.Value);
         bool roofAngle = building.RoofAngleDegrees is > 0 and < 80 && double.IsFinite(building.RoofAngleDegrees.Value);
         bool roofLevels = building.RoofLevels is > 0 and <= 200;
-        bool anyRoofMeasure = roofHeight || roofAngle || roofLevels;
+        bool noRoof = building.RoofHeightMetres == 0;
+        bool anyRoofMeasure = !noRoof && (roofHeight || roofAngle || roofLevels);
         bool defaultGable = (living || (!small && !industrial && !religious && !commercial)) && area > 30 && area <= 400;
-        RoofShape shape = building.Roof ?? (anyRoofMeasure || defaultGable ? RoofShape.Gabled : RoofShape.Flat);
-        ValueOrigin shapeOrigin = building.Roof.HasValue && !building.RoofIsApproximated ? ValueOrigin.Tagged : ValueOrigin.Estimated;
+        RoofShape shape = noRoof ? RoofShape.Flat
+            : building.Roof ?? (anyRoofMeasure || defaultGable ? RoofShape.Gabled : RoofShape.Flat);
+        ValueOrigin shapeOrigin = noRoof || (building.Roof.HasValue && !building.RoofIsApproximated)
+            ? ValueOrigin.Tagged : ValueOrigin.Estimated;
         if (shape == RoofShape.Flat && anyRoofMeasure)
         {
             counts.Add("height.roof-contradiction", "roof measurements contradicted a flat roof");
@@ -67,7 +70,7 @@ internal static class HeightRule
         double roof = shape == RoofShape.Flat ? 0 : roofHeight ? building.RoofHeightMetres!.Value
             : roofAngle ? shorter * 0.5 * Math.Tan(building.RoofAngleDegrees!.Value * Math.PI / 180)
             : roofLevels ? building.RoofLevels!.Value * 3 : Math.Clamp(shorter * 0.5 * Math.Tan(35 * Math.PI / 180), 1, 6);
-        ValueOrigin roofOrigin = shape != RoofShape.Flat && anyRoofMeasure ? ValueOrigin.Tagged : ValueOrigin.Estimated;
+        ValueOrigin roofOrigin = noRoof || (shape != RoofShape.Flat && anyRoofMeasure) ? ValueOrigin.Tagged : ValueOrigin.Estimated;
 
         bool validLevels = building.Levels is >= 1 and <= 200;
         double height;

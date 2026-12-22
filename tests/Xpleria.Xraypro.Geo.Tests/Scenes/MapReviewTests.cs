@@ -241,6 +241,44 @@ public sealed class MapReviewTests
         Assert.Equal(15, result.TopUpMetres.Value);
     }
 
+    private static HeightResult Roofed(double? height, int? levels)
+    {
+        var building = new MapBuilding
+        {
+            Id = new FeatureId("osm:way/1"),
+            Area = new MapPolygon { Outer = [At(0, 0), At(1, 0), At(1, 1), At(0, 1)] },
+            Type = "house",
+            Levels = 2,
+            Roof = RoofShape.Gabled,
+            RoofHeightMetres = height,
+            RoofAngleDegrees = height.HasValue ? 45 : null,
+            RoofLevels = levels,
+        };
+        ImmutableArray<PlanePoint> square = [new(0, 0), new(10, 0), new(10, 10), new(0, 10)];
+
+        return HeightRule.Apply(building, "house", square, 0, "test", new NoticeCounts());
+    }
+
+    [Fact]
+    public void ARoofHeightOfZeroIsAFlatRoofWhateverTheShapeSays()
+    {
+        HeightResult result = Roofed(0, null);
+
+        Assert.Equal(RoofShape.Flat, result.Roof.Value);
+        Assert.Equal(0, result.RoofHeightMetres.Value);
+        Assert.Equal(6, result.TopUpMetres.Value);
+    }
+
+    [Fact]
+    public void RoofLevelsOfZeroGiveNoHeightAndTheNextRuleApplies()
+    {
+        HeightResult result = Roofed(null, 0);
+
+        // Half of 10 m at 35 degrees.
+        Assert.Equal(RoofShape.Gabled, result.Roof.Value);
+        Assert.Equal(3.501, result.RoofHeightMetres.Value, 0.001);
+    }
+
     private static TagsCollection Tags(params string[] values)
     {
         var tags = new TagsCollection();
