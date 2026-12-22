@@ -10,9 +10,10 @@ classification: [ATTN-PUBLIC]
 
 ## Result so far
 
-- **Position: seven of eleven walls lie within 0.11 m of where they belong.** Two of the other four are explained by the place itself. Two are open, and M2 waits for them.
+- **Position: seven of eleven walls lie within 0.11 m of where they belong.** The other four are explained by the place itself: the line is right, but it is not the line of the ground at that wall. No fault was found in the base heights or in the double reflection.
 - **Direction and sides are right:** north is up, nothing is mirrored, and shadows fall away from the radar.
-- **Look and time:** in work.
+- **Look:** four variants are made; the choice is open.
+- **Time:** a first image of 0.5 m takes 25 to 29 s, a repeated one 9 to 11 s. Loading, not imaging, sets the peak memory.
 
 ## What was imaged
 
@@ -41,22 +42,44 @@ The walls were chosen by shape. Both rounds needed a wall across the beam: the f
 | `way/97758869` | 1 | −0.09 | +0.02 | −0.11 | |
 | `way/93784372` | 2 | −0.04 | −0.77 | +0.73 | Explained: another wall |
 | `way/561751027` | 1 | 0.00 | +0.80 | −0.80 | Explained: a bank |
-| `relation/4648943` | 1 | −1.18 | −0.14 | −1.05 | **Open** |
-| `way/97318099` | 1 | −2.00 | −0.78 | −1.22 | **Open** |
+| `relation/4648943` | 1 | −1.18 | −0.14 | −1.05 | Explained: higher ground in front |
+| `way/97318099` | 1 | −2.00 | −0.78 | −1.22 | Explained: a neighbour's roof |
 
 - **`way/561751027`:** a bank ends 1 to 2 m in front of the wall and drops 3 m to its foot. The radar sees the top of the bank, at 399.2 m, and the line lies where that height puts it.
 - **`way/93784372`:** the line belongs to a straight wall of 20 m inside the same outline, not to the wall of 10 m that was measured.
-- **The two open ones:** the line is sharp, but lies where a corner about 4 m above the ground would be. A neighbour's flat roof in front of the wall could take the part of the ground. A wrong base height or a fault in the double reflection would look alike, so this needs a proof: the heights in the scene, and an image without the neighbour.
+- **`way/97318099`:** the flat roof of `way/97318049`, 13 m in front, lies at 407.20 m and takes the part of the ground. The line lies where a corner at 407.0 to 407.8 m belongs. In an image without that building it moves to −0.80 m, against −0.78 m by height.
+- **`relation/4648943`:** the wall stands in a cutting. The street in front of it lies at 398.5 to 400.2 m, but from 30 m on the ground is at 403.6 to 404.2 m. The beam comes from that higher ground and meets the wall above the cutting, so the line belongs to a corner at 403.4 to 404.0 m. If the middle leg may be only 20 m long, that line is gone and a weak one lies at the foot, at −0.10 to +0.22 m. From 40 m on it is back. A footbridge nearby plays no part: without it the image has the same line.
+
+The base heights of both buildings in the scene, 402.34 m and 400.04 m, fit the ground around them.
 
 Along the wall, the ends of `way/97758883`, `way/97758911`, `way/97758917` and `way/97758878` match the map within 0.1 m.
 
+## Look: variants after the first image
+
+All at 0.5 m with the same seeds. Nothing is decided yet; `visual/1` is unchanged. Grey values are medians with speckle.
+
+| Variant | Lit asphalt | Open ground | Grass | Water | At the west wall of `way/97758883`: wall strip, then foot |
+| --- | --- | --- | --- | --- | --- |
+| Today | 53 | 72 | 80 | 40 | 249 to 255, then 255 |
+| Asphalt *d* 0.05 instead of 0.02 | 64 | 72 | 80 | 40 | as today |
+| Concrete *p* 0.02 instead of 0.2 | 53 | 72 | 80 | 40 | 224 to 241, then 255 |
+| Concrete *p* 0 | 53 | 72 | 80 | 40 | 214 to 232, then 250 to 255 |
+| Upper end of the display +5 dB | not measured | 61 | 68 | 34 | 214 to 228, then 236 to 240 |
+
+- "Lit asphalt" is every street pixel that the asphalt value changes. The other street pixels, 60 %, have a median of 43: shadow, or something else lies over them.
+- The display change darkens the whole image. The two others change only their own surfaces.
+
 ## Time and memory
 
-One run each, with loading:
+Three processes for each pixel size, three images of the same area in each. The map was sorted and the elevation unpacked before.
 
-| Pixel | Time | Peak memory of the process |
-| --- | --- | --- |
-| 0.5 m, nothing of the scene in the cache | 13.3 s | 1,547 MB |
-| 0.25 m | 31.5 s | 1,500 MB |
+| Pixel | Image of the process | Loading | Imaging | Together |
+| --- | --- | --- | --- | --- |
+| 0.5 m | first | 16.7 to 19.4 s | 8.4 to 9.6 s | 25.2 to 29.0 s |
+| 0.5 m | second and third | 2.8 to 3.5 s | 6.3 to 7.2 s | 9.1 to 10.5 s |
+| 0.25 m | first | 15.7 to 18.6 s | 23.2 to 24.2 s | 38.9 to 42.7 s |
+| 0.25 m | second and third | 2.7 to 4.3 s | 20.9 to 23.9 s | 24.3 to 27.8 s |
 
-Sorting the map extract of 130 MB, once for each data folder, took 429 s. Loading and imaging are still to be measured apart.
+- **Loading** is all time inside the scene source. Of the first loading, 10 to 13 s fall into `ResolveAsync`, which asks for the heights. The sample's line "image written" starts after that call, so its 13.3 s and 31.5 s do not hold this part.
+- **Loading sets the peak memory, not imaging.** The peak was 1,254 to 2,064 MB. In 14 of 18 images it did not grow by more than 6 MB after the scene was there; in the others by 65 to 160 MB.
+- Sorting the map extract of 130 MB, once for each data folder, took 429 s.

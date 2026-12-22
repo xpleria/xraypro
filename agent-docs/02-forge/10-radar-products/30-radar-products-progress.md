@@ -64,7 +64,7 @@ This file is the single source of status for the topic.
 
 ## Notes for S8
 
-**State, 2026-12-22:** the sample and the first image of the test block exist. [Page 62](62-radar-products-first-image.md) has the positions of eleven walls. Open: the cause at two walls, the look, loading and imaging measured apart, and adjoining squares.
+**State, 2026-12-22:** the sample and the first image of the test block exist. [Page 62](62-radar-products-first-image.md) has the positions of eleven walls with the cause of every difference, the look variants, and loading and imaging measured apart. Open: the choice of the look (`visual/2`) and adjoining squares.
 
 Two tests of [page 53](50-radar-products-design/53-sar-area-and-neighbours.md) need real map data and terrain, so they belong to S8 and not to S4:
 
