@@ -39,7 +39,7 @@ public sealed class CoastMeasurements
                     DatasetVersion = "1",
                     Duties = LicenceDuties.Attribution,
                 });
-                await Timed(report!, $"{name}: preparing", () => new PbfMapSource(extract, credit, cache).PrepareAsync(ct).AsTask());
+                await Timed(report!, $"{name}: preparing", () => new PbfMapSource(extract, credit, cache).PrepareAsync(ct));
 
                 var middle = new GeoPoint(
                     (box.SouthDegrees + box.NorthDegrees) / 2, (box.WestDegrees + box.EastDegrees) / 2);
