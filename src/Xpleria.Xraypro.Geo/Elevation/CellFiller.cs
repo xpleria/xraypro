@@ -14,7 +14,8 @@ internal enum CellState : byte
 /// <summary>
 /// Gives each cell of a source window its height (page 35, "Elevation coverage, gaps and water").
 /// A value depends on the source's data and the water bodies only, never on the requested area, as
-/// long as the window reaches <see cref="MarginReachMetres"/> beyond the cell.
+/// long as the window reaches <see cref="MarginReachMetres"/> beyond the cell. Safe to ask from
+/// several threads.
 /// </summary>
 internal sealed class CellFiller
 {
@@ -29,9 +30,12 @@ internal sealed class CellFiller
     private readonly Lattice _lattice;
     private readonly SourcePlane _plane;
     private readonly IReadOnlyList<(WaterShape Shape, double? Level)> _water;
-    private readonly Dictionary<long, (float Height, CellState State)> _cells = [];
-    private int[]? _below;
-    private int[]? _above;
+    // Each cell is filled when first asked. 0 is not yet filled, else the state plus 1; it is written
+    // after the height. Two threads that fill one cell at once write the same.
+    private readonly float[] _heights;
+    private readonly byte[] _states;
+    private readonly Lock _indexing = new();
+    private Columns? _index;
 
     internal CellFiller(ElevationGrid grid, SourcePlane plane, IReadOnlyList<(WaterShape, double?)> water)
     {
@@ -39,16 +43,22 @@ internal sealed class CellFiller
         _lattice = Lattice.Of(grid);
         _plane = plane;
         _water = water;
+        _heights = new float[(long)grid.Columns * grid.Rows];
+        _states = new byte[_heights.Length];
     }
 
     internal (float Height, CellState State) At(int column, int row)
     {
-        long key = ((long)row * _grid.Columns) + column;
-        if (!_cells.TryGetValue(key, out (float, CellState) cell))
+        long at = ((long)row * _grid.Columns) + column;
+        byte state = Volatile.Read(ref _states[at]);
+        if (state != 0)
         {
-            _cells[key] = cell = Fill(column, row);
+            return (_heights[at], (CellState)(state - 1));
         }
 
+        (float Height, CellState State) cell = Fill(column, row);
+        _heights[at] = cell.Height;
+        Volatile.Write(ref _states[at], (byte)(cell.State + 1));
         return cell;
     }
 
@@ -107,10 +117,10 @@ internal sealed class CellFiller
             : across.Value;
     }
 
-    // The run of missing cells through this cell in one direction, at most 5 m long, between two heights.
+    // The run of missing cells through this cell in one direction, at most 5 m or one cell long, between two heights.
     private (int Cells, double Length, float Value) Run(int column, int row, int dx, int dy, double cell)
     {
-        int limit = (int)Math.Floor((GapMetres / cell) + 1e-9);
+        int limit = Math.Max(1, (int)Math.Floor((GapMetres / cell) + 1e-9));
         (int before, float first) = End(column, row, -dx, -dy, limit);
         (int after, float last) = End(column, row, dx, dy, limit);
         int missing = before + after - 1;
@@ -174,7 +184,7 @@ internal sealed class CellFiller
     // The nearest height of the source within 1 km; of two equally near, the lower row, then column.
     private (float, CellState) Nearest(int column, int row)
     {
-        Index();
+        (int[] below, int[] above) = Index();
         (double width, double height) = CellMetres(row);
         double best = MarginReachMetres * MarginReachMetres;
         int bestRow = -1, bestColumn = -1;
@@ -189,7 +199,7 @@ internal sealed class CellFiller
                 }
 
                 long at = ((long)row * _grid.Columns) + c;
-                foreach (int r in (ReadOnlySpan<int>)[_below![at], _above![at]])
+                foreach (int r in (ReadOnlySpan<int>)[below[at], above[at]])
                 {
                     if (r < 0)
                     {
@@ -211,31 +221,45 @@ internal sealed class CellFiller
     }
 
     // For each cell the nearest row with a height in its column, downwards and upwards.
-    private void Index()
+    private Columns Index()
     {
-        if (_below is not null)
+        if (Volatile.Read(ref _index) is { } made)
         {
-            return;
+            return made;
         }
 
-        int columns = _grid.Columns, rows = _grid.Rows;
-        _below = new int[(long)columns * rows];
-        _above = new int[(long)columns * rows];
-        for (int c = 0; c < columns; c++)
+        lock (_indexing)
         {
-            int last = -1;
-            for (int r = 0; r < rows; r++)
+            if (_index is { } other)
             {
-                last = float.IsFinite(_grid.At(c, r)) ? r : last;
-                _below[((long)r * columns) + c] = last;
+                return other;
             }
 
-            last = -1;
-            for (int r = rows - 1; r >= 0; r--)
+            int columns = _grid.Columns, rows = _grid.Rows;
+            var below = new int[(long)columns * rows];
+            var above = new int[(long)columns * rows];
+            for (int c = 0; c < columns; c++)
             {
-                last = float.IsFinite(_grid.At(c, r)) ? r : last;
-                _above[((long)r * columns) + c] = last;
+                int last = -1;
+                for (int r = 0; r < rows; r++)
+                {
+                    last = float.IsFinite(_grid.At(c, r)) ? r : last;
+                    below[((long)r * columns) + c] = last;
+                }
+
+                last = -1;
+                for (int r = rows - 1; r >= 0; r--)
+                {
+                    last = float.IsFinite(_grid.At(c, r)) ? r : last;
+                    above[((long)r * columns) + c] = last;
+                }
             }
+
+            var index = new Columns(below, above);
+            Volatile.Write(ref _index, index);
+            return index;
         }
     }
+
+    private sealed record Columns(int[] Below, int[] Above);
 }

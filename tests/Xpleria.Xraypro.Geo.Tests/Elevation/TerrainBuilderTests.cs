@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Globalization;
 using System.Text;
 using Xpleria.Xraypro.Core;
@@ -406,6 +407,60 @@ public sealed class TerrainBuilderTests : IDisposable
         IElevationSource source, SceneRequest request, params WaterBody[] water) =>
         new TerrainBuilder([source]).BuildAsync(request, water, TestContext.Current.CancellationToken).AsTask();
 
+    // Blocks of 30 m start 10 m east of the tile's corner: the one from 190 m has data in a third
+    // of its cells only, and lies between the last land block and the lake.
+    [Fact]
+    public async Task OneCellOfACoarseAnswerIsAGapOnAShore()
+    {
+        ElevationTileSource source = Source("a", (x, y) => x < 200 ? 400 : null);
+        LocalFrame frame = Frame(200, 200, 400);
+        SceneRequest request = Request(frame, 100, 100, 300, 300, detail: 30);
+
+        TerrainBuildResult result = await Build(
+            source, request, Water("lake", WaterKind.Standing, 218, 10, 390, 390));
+
+        Assert.Equal(400, Above(frame, result, 210, 210), 0.01);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(7)]
+    public async Task TheSameBitsForAnyNumberOfThreads(double detail)
+    {
+        ElevationTileSource source = Source(
+            "a", (x, y) => x is > 150 and < 153 || y is > 300 and < 303 ? null : x < 200 ? 400 + (y % 17) : 390);
+        LocalFrame frame = Frame(200, 200, 400);
+        SceneRequest request = Request(frame, 100, 100, 300, 300, detail: detail);
+        WaterBody lake = Water("lake", WaterKind.Standing, 210, 100, 280, 280);
+
+        byte[] one = await Bits(1);
+        byte[] many = await Bits(16);
+
+        Assert.Equal(one, many);
+
+        async Task<byte[]> Bits(int threads)
+        {
+            var builder = new TerrainBuilder([source]) { Threads = threads };
+            TerrainBuildResult result = await builder.BuildAsync(request, [lake], CancellationToken.None);
+            return MemoryMarshal.AsBytes(result.Terrain.Terrain.Heights.Span).ToArray();
+        }
+    }
+
+    // The conversion is good to 0.5 mm: a corner on the last centre with data may come out beside it.
+    [Fact]
+    public void ACentreThePlaceMayNotReachNeitherSpoilsNorMarks()
+    {
+        var descriptor = Descriptor("a", ElevationKind.Ground, null) with { Crs = ElevationCrs.Utm(32, true) };
+        var grid = ElevationGrid.Take(descriptor, 500000, 5300000, 1, 1, 2, 2, [400, float.NaN, 402, float.NaN]);
+        var filler = new CellFiller(grid, new SourcePlane(descriptor.Crs), []);
+        var lattice = Lattice.Of(grid);
+
+        (double height, CellState state) = TerrainBuilder.Sample(grid, lattice, filler, 500000.0003, 5300000.5, 0.5e-3);
+
+        Assert.Equal(401, height, 0.01);
+        Assert.Equal(CellState.Source, state);
+    }
+
     private static ElevationDescriptor Descriptor(string id, ElevationKind kind, VerticalDatum? datum) => new(
         new SourceDescriptor(new DataCredit
         {
@@ -464,13 +519,13 @@ public sealed class TerrainBuilderTests : IDisposable
 
     private SceneRequest Request(
         LocalFrame frame, double west, double south, double east, double north, double? loadedEast = null,
-        SurfaceModelPolicy? policy = null) => new()
+        SurfaceModelPolicy? policy = null, double detail = 0.5) => new()
         {
             Frame = frame,
             RequestedArea = SceneFootprint.FromQuad(new GeoQuad(
                 Place(west, south), Place(east, south), Place(east, north), Place(west, north))),
             LoadedArea = GeoBounds.From(Ring(west, south, loadedEast ?? east, north)),
-            SmallestDetailMetres = 0.5,
+            SmallestDetailMetres = detail,
             Time = DateTimeOffset.UnixEpoch,
             SurfacePolicy = policy,
         };
