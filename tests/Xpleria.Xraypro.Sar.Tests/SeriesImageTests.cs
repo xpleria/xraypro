@@ -9,11 +9,6 @@ public sealed class SeriesImageTests
     // Promised for the same place in two images of a series.
     private const double Tolerance = 0.001;
 
-    // Rays start above the highest place of their scene, which differs between two images. So at an edge the rounding can
-    // put a ray on the other side. The finest interval is 1/64 of a ray distance, on one of two lines: 1/256 of a pixel.
-    private const double EdgeTolerance = 0.01;
-    private const double EdgePixels = 0.001;
-
     private static readonly GeoPoint Target = new(50, 9);
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
@@ -46,8 +41,7 @@ public sealed class SeriesImageTests
     {
         (int compared, int values, int states, double worst) = Compare(one, other);
         Assert.True(
-            values <= compared * EdgePixels && worst <= EdgeTolerance && states == 0,
-            $"Of {compared} pixels {values} differ in value, at most by {worst}, and {states} in state.");
+            values == 0 && states == 0, $"Of {compared} pixels {values} differ in value, at most by {worst}, and {states} in state.");
         return compared;
     }
 
@@ -112,17 +106,22 @@ public sealed class SeriesImageTests
     }
 
     [Fact]
-    public async Task TheHeightAtWhichRaysStartMovesOnlySingleRaysAtEdges()
+    public async Task AMastBesideTheImageDoesNotMoveTheRays()
     {
-        // The mast is in neither image. It only raises the height at which the rays start, so this is the whole
-        // difference between two images of a series, and the reason for the tolerance above.
+        // The mast is in neither image, but it raises the highest place of the scene.
         SarRequest request = Request(Series(), Target, 120, 120, null, 0.3);
-        SarImage low = await new SarImager(new SarImagerTests.Country(0, 200)).RenderAsync(request, Token);
-        SarImage high = await new SarImager(new SarImagerTests.Country(0, 200) { MastTopMetres = 200 }).RenderAsync(request, Token);
-        (int compared, int values, int states, double worst) = Compare(low, high);
-        Assert.True(
-            values >= 1 && values <= compared * EdgePixels && worst <= EdgeTolerance && states == 0,
-            $"Of {compared} pixels {values} differ in value, at most by {worst}, and {states} in state.");
+        SarImage without = await Render(null);
+        SarImage with = await Render(200);
+        Assert.True(without.Intensity.Span.SequenceEqual(with.Intensity.Span));
+        Assert.True(without.Mask.Span.SequenceEqual(with.Mask.Span));
+
+        // Above 500 m the rays start one step higher. The rounding then puts single rays on the other side of an edge.
+        (int compared, int values, int states, _) = Compare(without, await Render(600));
+        Assert.InRange(values, 1, compared / 1000);
+        Assert.InRange(states, 0, compared / 10000);
+
+        Task<SarImage> Render(float? mast) =>
+            new SarImager(new SarImagerTests.Country(0, 600) { MastTopMetres = mast }).RenderAsync(request, Token);
     }
 
     [Theory]

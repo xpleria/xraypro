@@ -19,6 +19,11 @@ internal sealed class LineTracer : IBlockTracer
     private const double PlaneTolerance = 0.005;
     private const double ParallelCosine = 0.9999;
 
+    // Rays start at a whole number of these steps above the reference height, so that images of a series share their rays
+    // although the highest places of their scenes differ. Otherwise the rounding of the start moves rays across edges.
+    // Even at the flattest permitted angle a ray is then less than 6 km longer, which a float direction meets to 0.4 mm.
+    private const double StartStep = 500;
+
     private readonly SceneMesh _mesh;
     private readonly IRayScene _scene;
     private readonly ImageFrame _frame;
@@ -52,7 +57,8 @@ internal sealed class LineTracer : IBlockTracer
         (double sine, double cosine) = Math.SinCos(frame.LookDirectionDegrees * Math.PI / 180);
         _across = new Vector3((float)sine, (float)cosine, 0);
         _along = new Vector3((float)cosine, (float)-sine, 0);
-        _ceiling = mesh.HighestMetres + 1;
+        double steps = Math.Ceiling((mesh.HighestMetres + 1 - frame.ReferenceHeightMetres) / StartStep);
+        _ceiling = frame.ReferenceHeightMetres + (Math.Max(1, steps) * StartStep);
         _floor = mesh.LowestMetres - 1;
         _rays = new Ray[batch];
         _hits = new RayHit[batch];
@@ -165,7 +171,7 @@ internal sealed class LineTracer : IBlockTracer
         }
     }
 
-    // The ray starts just above the scene, not at the radar, where a float would be too coarse.
+    // The ray starts above the scene, not at the radar, where a float would be too coarse.
     private void Aim(int slot, int line, in LinePlane plane, double angle)
     {
         (double sine, double cosine) = Math.SinCos(angle);
