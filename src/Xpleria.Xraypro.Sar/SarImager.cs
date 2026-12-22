@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Reflection;
+using System.Text.Json.Serialization;
 using Xpleria.Xraypro.Core;
 using Xpleria.Xraypro.Sar.Appearance;
 using Xpleria.Xraypro.Sar.Imaging;
@@ -30,7 +31,9 @@ public sealed record SarRequest
 
     /// <summary>
     /// Changes the speckle. Images of a series match only if it is equal; other images differ in speckle in any case.
+    /// It is text in JSON, because it can exceed what a JavaScript number holds.
     /// </summary>
+    [JsonNumberHandling(JsonNumberHandling.AllowReadingFromString | JsonNumberHandling.WriteAsString)]
     public ulong MeasurementSeed { get; init; }
 }
 
