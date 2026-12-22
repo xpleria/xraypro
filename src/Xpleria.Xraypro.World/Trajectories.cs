@@ -21,6 +21,12 @@ public sealed record RadarPlatform(string Id, ITrajectory Trajectory, double Reg
 /// A level racetrack at a constant speed: two straight legs joined by right-hand half circles. The heading
 /// is the direction of flight.
 /// </summary>
+/// <remarks>
+/// The path is laid out in a plane around its centre. Across the direction to the centre the plane stretches
+/// distances, by up to 0.4 % at 1,000 km, and there the aircraft moves that much faster or slower over the
+/// ground than it reports. Radii, legs and waypoints are limited to 1,000 km; a longer route needs an
+/// <see cref="ITrajectory"/> of its own.
+/// </remarks>
 public sealed class RacetrackTrajectory : ITrajectory
 {
     private readonly FlightPath _path;
@@ -49,7 +55,7 @@ public sealed class RacetrackTrajectory : ITrajectory
 
         if (!(legLengthMetres >= 0 && legLengthMetres <= Trajectories.Farthest))
         {
-            throw new ArgumentException("A length from 0 to 5,000 km is expected.", nameof(legLengthMetres));
+            throw new ArgumentException("A length from 0 to 1,000 km is expected.", nameof(legLengthMetres));
         }
 
         _path = FlightPath.Racetrack(centre, legHeadingDegrees, legLengthMetres, turnRadiusMetres);
@@ -67,6 +73,12 @@ public sealed class RacetrackTrajectory : ITrajectory
 /// A level closed loop through waypoints at a constant speed. Each corner is cut by an arc that touches both
 /// legs, so the aircraft passes inside its waypoints. The heading is the direction of flight.
 /// </summary>
+/// <remarks>
+/// The path is laid out in a plane around its centre. Across the direction to the centre the plane stretches
+/// distances, by up to 0.4 % at 1,000 km, and there the aircraft moves that much faster or slower over the
+/// ground than it reports. Radii, legs and waypoints are limited to 1,000 km; a longer route needs an
+/// <see cref="ITrajectory"/> of its own.
+/// </remarks>
 public sealed class WaypointTrajectory : ITrajectory
 {
     private readonly FlightPath _path;
@@ -99,7 +111,7 @@ public sealed class WaypointTrajectory : ITrajectory
             GroundPath path = Geodesy.Between(centre, waypoints[i]);
             if (path.DistanceMetres > Trajectories.Farthest)
             {
-                throw new ArgumentException("Waypoints within 5,000 km of the first are expected.", nameof(waypoints));
+                throw new ArgumentException("Waypoints within 1,000 km of the first are expected.", nameof(waypoints));
             }
 
             (double sin, double cos) = Math.SinCos(path.StartAzimuthDegrees * Math.PI / 180);
@@ -120,7 +132,7 @@ public sealed class WaypointTrajectory : ITrajectory
 
 internal static class Trajectories
 {
-    public const double Farthest = 5_000_000;
+    public const double Farthest = 1_000_000;
 
     public static void Check(GeoPoint centre, double height, double speed, double radius)
     {
@@ -141,7 +153,7 @@ internal static class Trajectories
 
         if (!(radius > 0 && radius <= Farthest))
         {
-            throw new ArgumentException("A radius above 0 and up to 5,000 km is expected.", nameof(radius));
+            throw new ArgumentException("A radius above 0 and up to 1,000 km is expected.", nameof(radius));
         }
     }
 

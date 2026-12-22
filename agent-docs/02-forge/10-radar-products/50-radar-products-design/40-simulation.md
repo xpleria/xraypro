@@ -161,6 +161,8 @@ If it is too slow, the fallback is a fixed set of routes per cell that targets s
 - Size: length 8 to 70 m, width 0.8 to 1.1 of it, height a quarter of it.
 - A path is laid out in a plane around its centre (distances and directions from the centre are true). On a loop of 300 km the speed over the ground differs from *v* by less than 0.05 %.
 - Waypoint loops pass inside their waypoints by an arc; a racetrack turns right. A route whose legs are too short for the arcs is refused.
+- Air targets know no terrain, because `World` has none: between 1,500 and 11,500 m, one can be inside a high mountain. Accepted as a simplification; MTI counts a target below the terrain as hidden.
+- Trajectories: radii, legs and waypoints up to 1,000 km.
 - Until W2 and W3, ground and maritime requests return nothing, with the notice `targets.unsupported`.
 
 ## Props
