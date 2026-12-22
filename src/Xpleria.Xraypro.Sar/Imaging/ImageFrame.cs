@@ -10,6 +10,9 @@ internal sealed record ImageFrame
     /// <summary>First lines per row and first rays per pixel on level ground.</summary>
     public const int Density = 2;
 
+    // A start is a whole number of ray distances except for the rounding of its calculation.
+    private const double Rounding = 1e-6;
+
     private readonly double? _width;
 
     /// <summary>Direction of view from north, clockwise.</summary>
@@ -67,9 +70,16 @@ internal sealed record ImageFrame
     /// <summary>Distance of the lines.</summary>
     public double LineSpacingMetres => SpacingMetres / Density;
 
-    /// <summary>First rays of a line.</summary>
-    public int RaysPerLine => (int)Math.Ceiling(
-        (WidthMetres + NearMarginMetres + FarMarginMetres) / LineSpacingMetres) + 1;
+    /// <summary>
+    /// First rays of a line. They point to whole multiples of their distance, and the first and the last lie on the
+    /// ends of the image with its margins or less than one distance outside.
+    /// </summary>
+    public int RaysPerLine => (int)(Math.Ceiling(
+        ((StartAcrossMetres + WidthMetres + FarMarginMetres) / LineSpacingMetres) - Rounding) - FirstRay) + 1;
+
+    // Number of the first ray, counted from the origin. Each ray is calculated from one whole number, so it is the same
+    // to the last bit in every image of a series, wherever the image starts.
+    private double FirstRay => Math.Floor(((StartAcrossMetres - NearMarginMetres) / LineSpacingMetres) + Rounding);
 
     /// <summary>
     /// First ray of every line and the one after its last, if the picture needs only a part of each line; null means
@@ -81,7 +91,7 @@ internal sealed record ImageFrame
     public (int First, int End) RaysOf(int line) => Sections is null ? (0, RaysPerLine) : Sections[line];
 
     /// <summary>Across of the place on the reference surface that a first ray points to.</summary>
-    public double TargetAcross(int ray) => StartAcrossMetres - NearMarginMetres + (ray * LineSpacingMetres);
+    public double TargetAcross(int ray) => (FirstRay + ray) * LineSpacingMetres;
 
     /// <summary>Column coordinate of a place in a ground-range image; pixel j reaches from j to j + 1.</summary>
     public double Column(double across) => (across - StartAcrossMetres) / SpacingMetres;
@@ -95,8 +105,9 @@ internal sealed record ImageFrame
     public double PixelArea(in LinePlane plane, double range) =>
         SpacingMetres * SpacingMetres * (StartRangeMetres is null ? 1 : plane.GroundPerRange(range));
 
-    /// <summary>The plane of a line.</summary>
-    public LinePlane Line(int line) => Plane(StartAlongMetres + ((line + 0.5) * LineSpacingMetres));
+    /// <summary>The plane of a line. Like the rays, the lines of a series are the same to the last bit.</summary>
+    public LinePlane Line(int line) =>
+        Plane((Math.Round(StartAlongMetres / LineSpacingMetres, 6) + line + 0.5) * LineSpacingMetres);
 
     /// <summary>The plane at a place along the path.</summary>
     public LinePlane Plane(double along) =>

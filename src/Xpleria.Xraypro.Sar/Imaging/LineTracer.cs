@@ -19,17 +19,21 @@ internal sealed class LineTracer : IBlockTracer
     private const double PlaneTolerance = 0.005;
     private const double ParallelCosine = 0.9999;
 
-    // Rays start at a whole number of these steps above the reference height, so that images of a series share their rays
-    // although the highest places of their scenes differ. Otherwise the rounding of the start moves rays across edges.
-    // Even at the flattest permitted angle a ray is then less than 6 km longer, which a float direction meets to 0.4 mm.
-    private const double StartStep = 500;
+    // Rays run through fixed layers, counted from the reference height, and start anew in each. If they started above
+    // the highest place of the scene, a mast outside the image would change their rounding and move them across edges.
+    private const double LayerHeight = 500;
+
+    // How far a ray runs on below its layer, so that no gap opens. It must stay below the room above the highest place,
+    // or a hit there could depend on whether the scene has the layer above.
+    private const double Overlap = 0.1;
+    private const double Room = 1;
 
     private readonly SceneMesh _mesh;
     private readonly IRayScene _scene;
     private readonly ImageFrame _frame;
     private readonly Vector3 _across;
     private readonly Vector3 _along;
-    private readonly double _ceiling;
+    private readonly int _layers;
     private readonly double _floor;
     private readonly int _mostHalvings;
 
@@ -39,6 +43,11 @@ internal sealed class LineTracer : IBlockTracer
     private readonly bool[] _starts;
     private readonly int[] _lineOfRay;
     private readonly List<Pair>[] _waiting;
+
+    // The rays that hit nothing in the layers above, with their places in the batch. Empty if there is one layer.
+    private readonly Ray[] _lowerRays;
+    private readonly RayHit[] _lowerHits;
+    private readonly int[] _lowerSlots;
     private int _firstRow;
 
     /// <param name="mesh">The scene.</param>
@@ -57,18 +66,22 @@ internal sealed class LineTracer : IBlockTracer
         (double sine, double cosine) = Math.SinCos(frame.LookDirectionDegrees * Math.PI / 180);
         _across = new Vector3((float)sine, (float)cosine, 0);
         _along = new Vector3((float)cosine, (float)-sine, 0);
-        double steps = Math.Ceiling((mesh.HighestMetres + 1 - frame.ReferenceHeightMetres) / StartStep);
-        _ceiling = frame.ReferenceHeightMetres + (Math.Max(1, steps) * StartStep);
-        _floor = mesh.LowestMetres - 1;
+        double highest = Math.Min(mesh.HighestMetres + Room, frame.RadarHeightMetres);
+        _layers = (int)Math.Max(1, Math.Ceiling((highest - frame.ReferenceHeightMetres) / LayerHeight));
+        _floor = mesh.LowestMetres - Room;
         _rays = new Ray[batch];
         _hits = new RayHit[batch];
         _angles = new double[batch];
         _starts = new bool[batch];
         _lineOfRay = new int[batch];
+        int lower = _layers > 1 ? batch : 0;
+        _lowerRays = new Ray[lower];
+        _lowerHits = new RayHit[lower];
+        _lowerSlots = new int[lower];
         _waiting = [.. Enumerable.Range(0, MostHalvings).Select(_ => new List<Pair>())];
     }
 
-    /// <summary>Rays traced so far.</summary>
+    /// <summary>Rays traced so far. A ray counts once for each layer it is traced in.</summary>
     public long Rays { get; private set; }
 
     /// <summary>Most pairs that ever waited at once.</summary>
@@ -131,7 +144,7 @@ internal sealed class LineTracer : IBlockTracer
                     return;
                 }
 
-                await TraceBatchAsync(count, ct).ConfigureAwait(false);
+                await TraceBatchAsync(planes, count, ct).ConfigureAwait(false);
                 for (int i = 0; i < count; i++)
                 {
                     int of = _lineOfRay[i];
@@ -155,7 +168,7 @@ internal sealed class LineTracer : IBlockTracer
                     Aim(i, pair.Line, planes[pair.Line], (pair.Near.Angle + pair.Far.Angle) / 2);
                 }
 
-                await TraceBatchAsync(count, ct).ConfigureAwait(false);
+                await TraceBatchAsync(planes, count, ct).ConfigureAwait(false);
                 for (int i = 0; i < count; i++)
                 {
                     Pair pair = list[start + i];
@@ -171,17 +184,25 @@ internal sealed class LineTracer : IBlockTracer
         }
     }
 
-    // The ray starts above the scene, not at the radar, where a float would be too coarse.
     private void Aim(int slot, int line, in LinePlane plane, double angle)
     {
-        (double sine, double cosine) = Math.SinCos(angle);
-        double skipped = Math.Max(0, (plane.RadarUp - _ceiling) / cosine);
-        double up = plane.RadarUp - (skipped * cosine);
-        Vector3 origin = Place(plane.RadarAcross + (skipped * sine), plane.Along, up);
-        Vector3 direction = ((float)sine * _across) - ((float)cosine * Vector3.UnitZ);
-        _rays[slot] = new Ray(origin, 0, direction, (float)((up - _floor) / cosine));
+        _rays[slot] = RayIn(_layers - 1, plane, angle);
         _angles[slot] = angle;
         _lineOfRay[slot] = line;
+    }
+
+    // The part of a ray in a layer. It starts there, not at the radar, where a float would be too coarse. In a
+    // layer above the radar the ray has no length and hits nothing.
+    private Ray RayIn(int layer, in LinePlane plane, double angle)
+    {
+        double bottom = _frame.ReferenceHeightMetres + (layer * LayerHeight);
+        (double sine, double cosine) = Math.SinCos(angle);
+        double skipped = Math.Max(0, (plane.RadarUp - (bottom + LayerHeight)) / cosine);
+        double up = plane.RadarUp - (skipped * cosine);
+        double end = layer == 0 ? _floor : bottom - Overlap;
+        Vector3 origin = Place(plane.RadarAcross + (skipped * sine), plane.Along, up);
+        Vector3 direction = ((float)sine * _across) - ((float)cosine * Vector3.UnitZ);
+        return new Ray(origin, 0, direction, (float)(Math.Max(0, up - end) / cosine));
     }
 
     private Vector3 Place(double across, double along, double up) => new(
@@ -189,12 +210,44 @@ internal sealed class LineTracer : IBlockTracer
         (float)((across * _across.Y) + (along * _along.Y)),
         (float)up);
 
-    private async ValueTask TraceBatchAsync(int count, CancellationToken ct)
+    // The first layer from above with a hit counts, and its ray replaces the one of the layers above.
+    private async ValueTask TraceBatchAsync(LinePlane[] planes, int count, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         await _scene.TraceAsync(_rays.AsMemory(0, count), _hits.AsMemory(0, count), RayQuery.Nearest, ct)
             .ConfigureAwait(false);
         Rays += count;
+        for (int layer = _layers - 2; layer >= 0; layer--)
+        {
+            int left = 0;
+            for (int i = 0; i < count; i++)
+            {
+                if (_hits[i].IsMiss)
+                {
+                    _lowerSlots[left] = i;
+                    _lowerRays[left] = RayIn(layer, planes[_lineOfRay[i]], _angles[i]);
+                    left++;
+                }
+            }
+
+            if (left == 0)
+            {
+                return;
+            }
+
+            ct.ThrowIfCancellationRequested();
+            await _scene.TraceAsync(_lowerRays.AsMemory(0, left), _lowerHits.AsMemory(0, left), RayQuery.Nearest, ct)
+                .ConfigureAwait(false);
+            Rays += left;
+            for (int i = 0; i < left; i++)
+            {
+                if (!_lowerHits[i].IsMiss)
+                {
+                    _rays[_lowerSlots[i]] = _lowerRays[i];
+                    _hits[_lowerSlots[i]] = _lowerHits[i];
+                }
+            }
+        }
     }
 
     private Sample Read(int slot, in LinePlane plane)

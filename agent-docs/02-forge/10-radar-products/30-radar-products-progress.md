@@ -43,16 +43,8 @@ This file is the single source of status for the topic.
 - **Accepted:** the design, 2026-12-22, with conditions on [the build order page](50-radar-products-design/85-build-order.md); slice S1 (skeleton), checked and merged by the Orchestrator on 2026-12-22: seven empty modules with test projects, the build workflow, the module rule and the public API files
 - **Implemented, awaiting owner check:** none yet
 - **Blocked on an owner answer:** none yet
-- **In work:** S4 (geometry of the image): steps 1 to 8 are written, one design question from step 8 is open (below), step 9 is the independent review; speed of the terrain grid (follow-up to S6), then S7 (map data)
+- **In work:** S4 (geometry of the image): steps 1 to 8 are written, step 9 is the independent review; speed of the terrain grid (follow-up to S6), then S7 (map data)
 - **Queued:** S4, and beside it S6, E1, W1 and M1; the rest of steps 3 to 6
-
-## Open design question from S4
-
-**A series can break its promise where the highest places of two scenes lie on different sides of a 500 m step.** [Page 53](50-radar-products-design/53-sar-area-and-neighbours.md) promises a relative difference below 0.001 where two images overlap.
-
-- **Cause:** rays start above the highest place of the scene. Another start height rounds the rays differently, and at edges some then hit another surface.
-- **Done:** rays start at whole steps of 500 m above the reference height. Images whose scenes need the same step get the same rays, and a test shows them equal bit for bit.
-- **Left:** with scenes on both sides of a step, 1554 of 160,000 pixels differed by more than 0.001, the worst by 12 percent, and 3 changed between lit and shadow. This is most likely in mountains and beside very tall masts.
 
 ## Notes for S5
 

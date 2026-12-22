@@ -26,7 +26,7 @@ internal static class SceneMargins
 
     /// <summary>
     /// Adds rays in front of and behind an image, so that they reach every place between the lowest and the highest that
-    /// appears inside it. Both margins are whole ray distances, so the rays of a series stay the same.
+    /// appears inside it. Both margins are whole ray distances.
     /// </summary>
     /// <param name="frame">The image.</param>
     /// <param name="lowest">Lowest height in the scene's frame.</param>
