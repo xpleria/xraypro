@@ -216,6 +216,7 @@ public sealed class RealMapMeasurements
         foreach (bool full in new[] { false, true })
         {
             map.FullTilesOnly = full;
+            map.Trace = say;
             var clock = Stopwatch.StartNew();
             MapData data = await map.GetFeaturesAsync(bounds, MapLayers.Water, ct);
             say(F($"water request {Size(bounds)} from {(full ? "full" : "water")} tiles: {clock.Elapsed.TotalSeconds:F2} s, {data.Water.Length} water body parts, {data.Ways.Length} lines"));
@@ -226,6 +227,7 @@ public sealed class RealMapMeasurements
         }
 
         map.FullTilesOnly = false;
+        map.Trace = null;
         say(F($"water answers identical apart from the notices: {answers[0] == answers[1]}"));
     }
 

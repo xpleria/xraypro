@@ -41,6 +41,9 @@ public sealed partial class PbfMapSource : IMapSource
     // For tests: called when a sort starts, with the token that stops it.
     internal Action<CancellationToken>? SortStarts { get; set; }
 
+    // For a measuring run: where the time of a request goes.
+    internal Action<string>? Trace { get; set; }
+
     // For tests: answer requests for water from the tiles that hold everything.
     internal bool FullTilesOnly { get; set; }
 
@@ -88,6 +91,7 @@ public sealed partial class PbfMapSource : IMapSource
         var objects = new Objects();
         while (true)
         {
+            var clock = System.Diagnostics.Stopwatch.StartNew();
             foreach (string key in keys)
             {
                 ct.ThrowIfCancellationRequested();
@@ -97,9 +101,11 @@ public sealed partial class PbfMapSource : IMapSource
                 }
             }
 
+            double loaded = clock.Elapsed.TotalSeconds;
             var counts = new NoticeCounts { Rejected = Rejected };
             MapData all = OsmFeatures.Read(
                 objects.Nodes, objects.Ways, [.. objects.Relations.Values], prepared.Box, counts);
+            double read = clock.Elapsed.TotalSeconds;
             MapBuilding[] buildings = [.. all.Buildings.Where(b => Touches(bounds, b.Area.Outer))];
 
             // A part may lie in a tile that the request does not touch, inside an outline that it does.
@@ -114,7 +120,10 @@ public sealed partial class PbfMapSource : IMapSource
                 continue;
             }
 
-            return Selected(all, buildings, bounds, layers, counts);
+            MapData selected = Selected(all, buildings, bounds, layers, counts);
+            Trace?.Invoke(string.Create(CultureInfo.InvariantCulture,
+                $"map tiles {keys.Count}: parsed in {loaded:F2} s, objects built in {read - loaded:F2} s, selected in {clock.Elapsed.TotalSeconds - read:F2} s"));
+            return selected;
         }
     }
 

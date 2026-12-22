@@ -171,6 +171,24 @@ public sealed class MapReviewTests
     }
 
     [Fact]
+    public async Task ADeckThatEndsOnABridgeOutsideTheAreaTakesItsHeight()
+    {
+        // way/1 ends on the middle of way/2, which runs outside the small area and crosses a road there.
+        var map = new Map(
+            Road(1, 1, At(10, 10), At(60, 10)),
+            Road(2, 1, At(60, -10), At(60, 10), At(60, 40)),
+            Road(3, 0, At(55, 0), At(65, 0)));
+
+        Scene small = await SceneOf(map, (_, _) => 400, Request());
+        Scene large = await SceneOf(map, (_, _) => 400, Request(north: 60, east: 80));
+
+        // way/2 is 405.5 m over the road, 10 steps from its start, and falls to 400 m at 50 steps. The road
+        // is 6 m wide, so the level reaches 3 m further; the joint is 20 steps from the start of 11.12 m.
+        Assert.Equal(404.15, Top(small, 1), 0.05);
+        Assert.Equal(Top(large, 1), Top(small, 1), 0.001);
+    }
+
+    [Fact]
     public async Task AllBridgesOfOneOutlineAreLoaded()
     {
         // Two bridge ways in one outline; the longer one, outside the area, carries the deck.

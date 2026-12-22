@@ -392,7 +392,7 @@ public sealed class GeoSceneSource : ISceneSource
         MapWay[] bridges = [.. map.Ways.Where(w => w.Bridge && !w.Tunnel)];
         List<MapWay> found = [.. bridges.Where(w => Touches(area, w.Line))];
         var taken = new HashSet<MapWay>(found);
-        var ends = bridges.SelectMany(w => new[] { (At: w.Line[0], Way: w), (At: w.Line[^1], Way: w) })
+        var through = bridges.SelectMany(w => w.Line.Select(at => (At: at, Way: w)))
             .ToLookup(e => e.At, e => e.Way);
         var outlines = new HashSet<MapBridgeOutline>();
 
@@ -423,7 +423,8 @@ public sealed class GeoSceneSource : ISceneSource
         for (int i = 0; i < found.Count; i++)
         {
             MapWay way = found[i];
-            foreach (MapWay next in ends[way.Line[0]].Concat(ends[way.Line[^1]]).Where(w => w.Layer == way.Layer))
+            // Those it is joined with and the decks it ends on.
+            foreach (MapWay next in through[way.Line[0]].Concat(through[way.Line[^1]]))
             {
                 Take(next);
             }

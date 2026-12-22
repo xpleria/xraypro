@@ -343,15 +343,127 @@ public sealed class BridgeRuleTests
     {
         MapWay[] ways =
         [
-            Way("osm:way/1", 0, 0, 30, 0, bridge: true),
-            Way("osm:way/4", 60, 0, 30, 0, bridge: true),
-            Way("osm:way/2", 15, -20, 15, 20),
+            Way("osm:way/1", 0, 0, 20, 0, bridge: true),
+            Way("osm:way/4", 60, 0, 20, 0, bridge: true),
+            Way("osm:way/5", 20, 0, 20, 30, bridge: true),
+            Way("osm:way/2", 30, -20, 30, 20),
         ];
 
-        BridgeDeck forward = Single(new NoticeCounts(), ways);
-        BridgeDeck backward = Single(new NoticeCounts(), [.. ways.Reverse()]);
+        IReadOnlyList<BridgeDeck> forward = Build(ways);
+        IReadOnlyList<BridgeDeck> backward = Build([.. ways.Reverse()]);
 
-        Assert.Equal("osm:way/1", forward.Id!.Value.Value);
-        Assert.Equal(forward.Sections.Value, backward.Sections.Value);
+        Assert.Equal(forward.Select(d => d.Id), backward.Select(d => d.Id));
+        Assert.All(forward.Zip(backward), p => Assert.Equal(p.First.Sections.Value, p.Second.Sections.Value));
+    }
+
+    private static IReadOnlyList<BridgeDeck> Build(params MapWay[] ways) =>
+        BridgeRule.Build(new MapData { Ways = [.. ways] }, Plane, Ground, "osm", new NoticeCounts());
+
+    // 60 m over a road in the middle: 403 m there, so 402 m at 20 m.
+    [Fact]
+    public void ABridgeInTwoPiecesHasTheProfileOfOneWay()
+    {
+        MapWay road = Way("osm:way/2", 30, -20, 30, 20);
+        BridgeDeck whole = Assert.Single(Build(Way("osm:way/1", 0, 0, 60, 0, bridge: true), road));
+
+        IReadOnlyList<BridgeDeck> pieces = Build(
+            Way("osm:way/1", 0, 0, 20, 0, bridge: true), Way("osm:way/3", 20, 0, 60, 0, bridge: true, layer: 2), road);
+
+        Assert.Equal(["osm:way/1", "osm:way/3"], pieces.Select(d => d.Id!.Value.Value));
+        Assert.Equal(402, TopAt(pieces[0], 20), 0.01);
+        Assert.Equal(402, TopAt(pieces[1], 20), 0.01);
+        Assert.Equal(403, TopAt(pieces[1], 30), 0.01);
+        Assert.Equal(TopAt(whole, 10), TopAt(pieces[0], 10), 0.001);
+        Assert.Equal(TopAt(whole, 45), TopAt(pieces[1], 45), 0.001);
+    }
+
+    [Fact]
+    public void ABranchMeetsItsDeckWithoutAStep()
+    {
+        // Three bridge ways at 20 m: the two straight ones are one deck, the third ends on its middle.
+        IReadOnlyList<BridgeDeck> decks = Build(
+            Way("osm:way/1", 0, 0, 20, 0, bridge: true), Way("osm:way/3", 20, 0, 60, 0, bridge: true),
+            Way("osm:way/5", 20, 0, 20, 30, bridge: true), Way("osm:way/2", 30, -20, 30, 20));
+
+        DeckSection[] branch = [.. decks[2].Sections.Value];
+        Assert.Equal(402, branch.MinBy(s => s.Left.NorthMetres).UpMetres, 0.01);
+        Assert.Equal(399, branch.MaxBy(s => s.Left.NorthMetres).UpMetres, 0.01);
+        Assert.Equal(0, branch.Min(s => s.Left.NorthMetres), 0.01);
+    }
+
+    private static MapWay Bent(string id, params GeoPoint[] line) => new()
+    {
+        Id = new FeatureId(id), Kind = MapWayKind.Road, Class = "residential", Line = [.. line],
+        WidthMetres = 10, Bridge = true, Layer = 1,
+    };
+
+    // Each deck ends on the middle of the other. way/1 crosses a road 10 m wide at 15 m; way/3 ends on it at 30 m.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void OfTwoDecksThatEndOnEachOtherTheSmallerIdComesFirst(bool reversed)
+    {
+        static double? Level(PlanePoint p) => 400;
+        MapWay[] ways =
+        [
+            Bent("osm:way/1", At(0, 0), At(30, 0), At(60, 20)),
+            Bent("osm:way/3", At(30, 0), At(60, 20), At(60, 40)),
+            Way("osm:way/2", 15, -20, 15, 20, physical: 4.5),
+        ];
+        var data = new MapData { Ways = [.. reversed ? ways.Reverse() : ways] };
+
+        IReadOnlyList<BridgeDeck> decks = BridgeRule.Build(data, Plane, Level, "osm", new NoticeCounts());
+
+        // way/1: 405.5 m from 10 to 20 m, then straight to the ground at 30 + 36.056 m.
+        double at30 = 405.5 - (5.5 * 10 / (10 + Math.Sqrt(1300)));
+        Assert.Equal(400, Near(decks[0], 60, 20), 0.01);
+        Assert.Equal(at30, Near(decks[0], 30, 0), 0.01);
+        Assert.Equal(at30, Near(decks[1], 30, 0), 0.01);
+        Assert.Equal(400, Near(decks[1], 60, 40), 0.01);
+    }
+
+    // The height of the section whose middle is nearest to a place.
+    private static double Near(BridgeDeck deck, double east, double north) => deck.Sections.Value.MinBy(s =>
+        Math.Pow(((s.Left.EastMetres + s.Right.EastMetres) / 2) - east, 2)
+        + Math.Pow(((s.Left.NorthMetres + s.Right.NorthMetres) / 2) - north, 2)).UpMetres;
+
+    [Fact]
+    public void AMappedHeightOnOnePieceIsLevelUpToTheJoint()
+    {
+        var data = new MapData
+        {
+            Ways = [Way("osm:way/1", 0, 0, 20, 0, bridge: true), Way("osm:way/3", 20, 0, 60, 0, bridge: true)],
+            BridgeOutlines =
+            [
+                new MapBridgeOutline
+                {
+                    Id = new FeatureId("osm:way/4"),
+                    Area = new MapPolygon { Outer = [At(0, -5), At(20, -5), At(20, 5), At(0, 5)] },
+                    HeightMetres = 6,
+                },
+            ],
+        };
+
+        IReadOnlyList<BridgeDeck> decks = BridgeRule.Build(data, Plane, Ground, "osm", new NoticeCounts());
+
+        // Lowest ground under the outline 399 m. Level from the middle of the way to the joint, then down.
+        Assert.Equal(405, TopAt(decks[0], 10), 0.01);
+        Assert.Equal(405, TopAt(decks[0], 20), 0.01);
+        Assert.Equal(405, TopAt(decks[1], 20), 0.01);
+        Assert.Equal(402.5, TopAt(decks[1], 40), 0.01);
+        Assert.Equal(ValueOrigin.Tagged, decks[0].Sections.Origin);
+        Assert.Equal(ValueOrigin.Estimated, decks[1].Sections.Origin);
+    }
+
+    [Fact]
+    public void AWayOnTheGroundKeepsTwoPiecesApart()
+    {
+        IReadOnlyList<BridgeDeck> decks = Build(
+            Way("osm:way/1", 0, 0, 20, 0, bridge: true), Way("osm:way/3", 20, 0, 60, 0, bridge: true),
+            Way("osm:way/2", 20, 0, 20, 30));
+
+        // Each ends on the ground at 20 m: 399 m.
+        Assert.Equal(399, TopAt(decks[0], 20), 0.01);
+        Assert.Equal(399, TopAt(decks[1], 20), 0.01);
     }
 }
