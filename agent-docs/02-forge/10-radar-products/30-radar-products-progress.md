@@ -19,7 +19,7 @@ This file is the single source of status for the topic.
 
 ## Built but unverified
 
-- The complete design: [50-radar-products-design/](50-radar-products-design/00-radar-products-design-index.md). The Orchestrator accepted the structure of its first part and asked for corrections, which are included. The rest, and the corrections, are not yet reviewed.
+- The complete design: [50-radar-products-design/](50-radar-products-design/00-radar-products-design-index.md). The Orchestrator accepted the structure of its first part and asked for corrections, which are included. The independent review of the whole design asks for changes; findings and rulings: [60-radar-products-design-review.md](60-radar-products-design-review.md).
 
 ## Broken
 
@@ -57,5 +57,5 @@ None.
 ## Next actions
 
 1. Research (step 1) is complete.
-2. Independent review of the complete design, then its approval.
+2. Lead Engineer: findings F-01 to F-24 and G-01 to G-08 of the [design review](60-radar-products-design-review.md). Then a second check of the corrections, then approval.
 3. Test block, approved 2026-12-22: the lakefront block around the town hall and the K42 media centre, near 47.651 north, 9.481 east. Report the share of tagged, level-based and otherwise estimated building heights with the first image.

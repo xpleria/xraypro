@@ -1,0 +1,87 @@
+# Design review: findings and rulings
+
+classification: [ATTN-PUBLIC]
+
+- **Scope:** What did the independent review of the design find, and what has to change before approval?
+- **Keywords:** review, findings, rulings, approval, corrections, coverage, series, trips, contracts, build order
+- **Status:** forge: active
+- **Updated:** 2026-12-22
+- **Sources:** two independent reviews of the design at commit `6e9368c` (S1 to S15 for SAR, A1 to A22 for everything else); the design pages at that commit; [requirements](../../../docs/02-requirements.md); own recalculation of the figures marked "recalculated"
+
+## Result
+
+Both reviewers ended with "rework". The Orchestrator checked their findings against the pages. **Ruling: approve after fixes.** Module structure, ray tracing into the image, the world as a function and the series stay. The rules and contracts below change on the pages; none needs code.
+
+- **Before approval:** F-01 to F-24.
+- **In the named slice:** G-01 to G-08. The page only has to state the rule or the check.
+- **Not accepted:** N-01 to N-10, with reasons.
+
+The lead engineer fills in "Resolved" with page and section, or objects with a reason.
+
+## Fix before approval
+
+### SAR
+
+| No. | From | Finding | Required | Resolved |
+| --- | --- | --- | --- | --- |
+| F-01 | S1, S3, own check | Flat ground has a hit every 0.25 m, exactly the half-pixel threshold. So **every** slope facing away is halved: 0.5 degrees doubles the rays, 10 degrees costs 4 times, 14 degrees 8 times (recalculated). "15 percent more, at edges only" is wrong for real terrain, and with it the cost table | A threshold with room above the flat spacing, or another rule; a cost estimate for rolling terrain. Keep the slope test | |
+| F-02 | S1 | The rule cannot see an obstacle that is narrower than the ray spacing | State the smallest object that is found for certain, and what happens below it (masts, thin walls) | |
+| F-03 | S3 | The limits check an expected cost, but halving, margins and reflections can exceed it | Separate expected from greatest cost; enforce the limit while rendering too; count mask, margins and scene in the memory figure | |
+| F-04 | S2 | The near margin is too short if the beam angle is taken at the box: 66.67 m against 67.11 m (recalculated). The page does not say where the angle is taken | Take it at the receiving edge, with the lowest ground there | |
+| F-05 | S2 | The dark strip is 73.10 m only if the box is at least 6 m deep. At 2 m depth its lit front wall fills part of it, leaving 69.11 m (recalculated) | Give the box a depth of 20 m in the test; speckle, resolution filter and double reflection off | |
+| F-06 | S5 | `cos^60` has an even exponent, so an echo leaving in the opposite direction counts in full (recalculated: 1.0 at 180 degrees) | Zero for angles of 90 degrees and more, with a test | |
+| F-07 | S7 | Page 55 defines *H* above the reference plane and then subtracts *z₀* again | One definition | |
+| F-08 | S7 | A roof can be nearer than the reference height. At 10 degrees from the vertical, 1,000 m up, a 20 m roof lies at 995.74 m (recalculated), and the ground-range root is negative | A rule for such hits, with a test | |
+| F-09 | S7, A2 | The slant-range repetition can swing between two places and then returns a place that does not have the requested range | Solve along the centre direction with a bracket; state which solution counts if there are several; refuse if the remaining error exceeds a stated tolerance | |
+| F-10 | S8, own check | Inside a series the flat reference plane lies up to 14.4 m above the Earth's surface at the far corner of a 5 km square, 7.9 m at 10 km. In the box example that shifts ground by 4.3 m and 2.4 m (recalculated), so the image is no longer exact on a map | Follow the curvature in the ground-range conversion, or lower the limit so that the error stays below a stated bound. Say whether the limit counts to the centre or the farthest corner | |
+| F-11 | A2 | The centre moves by up to half a pixel, although the requested point is the image centre | Without a series: no shift. In a series: a shift of at most half a pixel is accepted and reported | |
+| F-12 | S11 | Mask and dark areas have no rule when a picture is turned; four corners do not describe a slant-range image | Rules for the mask and for pixels without data; for slant range, the pixel-to-ground conversion comes from `ImageGrid`, and the corners are named as those of the ground area | |
+| F-13 | S14, A2 | A given slant range could be refused as impossible although the point wins. The polygon form has no orientation in the API although page 50 promises it. A series can be given twice, to `ResolveAsync` and to `SarRequest`. Position and request time come separately, so a picture could mix two moments | Precedence before validation; orientation for polygons; one place for the series; time belongs to the resolved area | |
+| F-14 | S9 | The table on page 57 means horizontal speed; along the line of sight, 10 m/s gives 1,044.03 m (recalculated). The braking vehicle also smears across the range, by about 20 m on the ground | Name the speed component; add the second smear; say how the width is measured | |
+| F-15 | S10 | The search area reaches along the path only. A vehicle at 36 m/s also moves 670 m towards the radar (recalculated), so vehicles beyond the far edge can appear inside. The length along the path is 3.9 km, not 3.8 km | Search area in both directions, with a test for entry from the far side | |
+| F-16 | S10, S13 | Not stated: which moments of the exposure belong to an image line, that hiding is judged from the line's own station, and that the pulse rate is taken as high enough for every speed | State all three as model assumptions and limits | |
+| F-17 | S13 | Page 90 says that slice S4 checks the preparation for moving vehicles. The done-check of S4 does not | Add the check: a contribution with a weight and a foreign target line, in a streamed image | |
+
+### Data, simulation, other products
+
+| No. | From | Finding | Required | Resolved |
+| --- | --- | --- | --- | --- |
+| F-18 | A3 | "Cannot be constructed" is not true for a public record: `with` can put a surface model under existing buildings, and a list can be changed from outside | Checked creation for `Scene`, `Scan` and `SarArea`; copied or immutable lists | |
+| F-19 | A4 | `ITargetSource` returns only targets. Credits and notices such as `roads.unavailable` have no way into the product, although page 30 requires the OSM credit on MTI tracks. `IPlatformSource` and `IPropSource` are named but not defined | A result type with credits and notices for targets and props; define both interfaces | |
+| F-20 | A6 | Gaps in the height rule: a garage above 30 m² has no row; `roof:height` without `roof:shape` is ignored; a tagged roof height is cut to half the building; walls of raised parts reach the ground | A table without gaps; tagged values win and are limited only by the total height; raised parts keep their underside | |
+| F-21 | A7 | **One parabola between two equal ends peaks in the middle**, not at an off-centre crossing: at a quarter of a 60 m bridge, the example would rise to 406.0 m in the middle (recalculated). Several crossings have no rule. A mapped bridge height is not used. The road widths give only the two ends of the table. `man_made=windmill` is missing | A deck shape that meets every clearance; mapped values first; the full width table; windmills | |
+| F-22 | S12, A8, A9 | Rules still depend on what is loaded, or fail: filled margins; a water body without a valid shore cell; `ground/1` keeps the surface height if no open cell is found, and a building on it is then counted twice | Fill margins from the source, not from the loaded part; a rule for each failure; an unresolved cell is "no data" or takes a wider fixed tile, never the surface height | |
+| F-23 | A10 | **Trips can jump.** "If the route is too long, a nearer destination is drawn" changes A(k+1), while the next trip still starts at the old one. One-way streets can also make a point unreachable | End points that both periods calculate alike and that are always reachable; a test across the period border in both query orders | |
+| F-24 | A21 | The build order does not work as written. S8 needs trees and parked cars, which W3 makes later. P1 needs the surface model of G1. D1 needs "all of step 4", itself included. Shared files have no owner | Move the props slice before S8; name the dependencies; name one owner for solution, package and API files | |
+
+## Fix in the named slice
+
+| No. | From | Slice | Rule or check to add |
+| --- | --- | --- | --- |
+| G-01 | S4 | S4 | Spread energy by the overlap with each pixel; define the pixel's ground area for slant-range images; limit the values of a custom profile so that the 64-bit sum cannot overflow |
+| G-02 | S6 | S5 | Name the finite filter kernel. Test the correlation of that kernel, not of the continuous curve (0.539 against 0.540 at 1.5 pixels, 0.199 against 0.25 at 1 pixel; the reviewer's figures) |
+| G-03 | S12 | S4 | The reversed-order test starts from a series given beforehand; otherwise the first request sets another geometry |
+| G-04 | A12, A15 | S3 | The region cuts by distance on the ground and is applied per sample, not turned into a slant range (10 km on the ground is 11.18 km slant at 5 km height, recalculated). The elevation limit of 90 degrees applies to the sector's edges, not to its opening |
+| G-05 | A14 | M1 | The smallest speed applies to approaching **and** receding targets, with the radar's own motion removed. A target without a plot can still have a simulation track; the tests say so |
+| G-06 | A15, A16 | E1, P1 | A rule for blocks with some invalid samples. PPI weights each piece by its area, so finer steps do not change the brightness |
+| G-07 | A17, A18 | L1, E1, P1 | The sink's steps with start, end and abort, with placement and credits available before the first row; a limit on blocks in total, not only spokes; 64-bit numbers as text in JSON |
+| G-08 | A11, A13, A19, A20 | W2, R1 | A time limit for the first scan that triggers the shared routes; one rule for decisions at a threshold across systems (pages 40 and 80 disagree); a dataset link in the credits; third-party notices with the release |
+
+## Not accepted
+
+| No. | From | Objection | Reason |
+| --- | --- | --- | --- |
+| N-01 | S4 | Sums change with the splitting because of rounding and the area formula | The rounding unit is 2^-32, about 96 dB below 1 and far below the noise floor of −25 dB. The area example uses one interval 40 m wide; real ones are below a metre |
+| N-02 | S5 | Finding a double reflection only from the steeper surface may miss it | A valid path must be visible from both ends, so the start at the steeper surface finds it. The middle between the hits is a published approximation; state it as one |
+| N-03 | S8 | Distance and incidence change across a series | True and intended: the same point is seen from the same place in every image |
+| N-04 | S10 | Pulse rate and Doppler folding must be modelled | Beyond "correct geometry with simplified reflections". Stated as a limit (F-16) |
+| N-05 | A1 | The direction reference must also be given for a point or polygon | No direction is given there, so there is nothing to refer to. Checking the values of `Scan` is part of F-18 |
+| N-06 | A5 | An aircraft changes height with the vertical datum | The datum is named in the result, and the difference is small against flight altitudes. PPI over 50 km must not claim the 16 km limit for `float` coordinates; correct that sentence |
+| N-07 | A7, A10 | Estimated bridge heights; heading jumps at a junction | The first is question 3 for the approver. The second is an accepted simplification |
+| N-08 | A9, S12 | Different terrain sources in two free requests break the content rule | Building heights, trees and cars stay the same; only the ground below differs, and a notice says so. Named to the approver as a known limit |
+| N-09 | A13 | Sharing one `ValueTask` between waiting requests | An implementation detail for the code review of S6 |
+| N-10 | A19 | The ODbL class of exports must be settled now | Already listed as open, with a duty to answer or name it before release |
+
+## For the approver
+
+**The graphics-card version (S15, A22).** The requirements say that both versions are built, the one without a graphics card first. The build order leaves the second out of the first version and gives it no milestone. The design adds a milestone for it; whether it belongs to "finished" is asked separately.
