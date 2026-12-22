@@ -155,7 +155,7 @@ public sealed partial class PbfMapSource
 
             water.AddRange(sea.Parts.Select((part, i) => new WaterBody(
                 new FeatureId(FormattableString.Invariant($"sea/{key.Row}/{key.Column}/{i}")),
-                WaterKind.Sea, part.Outline, part.Islands)));
+                WaterKind.Sea, part.Outline, part.Islands.Select(ring => (IReadOnlyList<GeoPoint>)ring))));
         }
 
         return water;
