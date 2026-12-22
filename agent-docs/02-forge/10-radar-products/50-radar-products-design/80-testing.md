@@ -153,7 +153,7 @@ Random models are tested with fixed seeds and enough samples, against bounds der
 
 Measured with BenchmarkDotNet on a named machine, never as a pass or fail in the shared CI, whose machines vary. Recorded per slice: tree building time, rays per second by scene, seconds per image, peak memory, and time for an MTI scan with a cold and a warm cache.
 
-The first slice of the ray tracer replaces the assumed 1 million rays per second and core in [50-sar-pipeline.md](50-sar-pipeline.md) with a measurement. The size limits are set from that.
+The ray tracer's speed was measured in slice S2 and is in [50-sar-pipeline.md](50-sar-pipeline.md). The size limits are set when slice S4 has measured a whole image.
 
 ## Real data
 
