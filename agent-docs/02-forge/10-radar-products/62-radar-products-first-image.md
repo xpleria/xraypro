@@ -62,11 +62,12 @@ All at 0.5 m with the same seeds. Nothing is decided yet; `visual/1` is unchange
 | --- | --- | --- | --- | --- | --- |
 | Today | 53 | 72 | 80 | 40 | 249 to 255, then 255 |
 | Asphalt *d* 0.05 instead of 0.02 | 64 | 72 | 80 | 40 | as today |
-| Concrete *p* 0.02 instead of 0.2 | 53 | 72 | 80 | 40 | 224 to 241, then 255 |
+| Concrete *p* 0.2 instead of 1 | 53 | 72 | 80 | 40 | 224 to 241, then 255 |
 | Concrete *p* 0 | 53 | 72 | 80 | 40 | 214 to 232, then 250 to 255 |
 | Upper end of the display +5 dB | not measured | 61 | 68 | 34 | 214 to 228, then 236 to 240 |
 
 - "Lit asphalt" is every street pixel that the asphalt value changes. The other street pixels, 60 %, have a median of 43: shadow, or something else lies over them.
+- "Today" is the library's own `visual/1`, and its image equals the first picture bit for bit. The variants change one value of it each.
 - The display change darkens the whole image. The two others change only their own surfaces.
 
 ## Time and memory
@@ -80,6 +81,6 @@ Three processes for each pixel size, three images of the same area in each. The 
 | 0.25 m | first | 15.7 to 18.6 s | 23.2 to 24.2 s | 38.9 to 42.7 s |
 | 0.25 m | second and third | 2.7 to 4.3 s | 20.9 to 23.9 s | 24.3 to 27.8 s |
 
-- **Loading** is all time inside the scene source. Of the first loading, 10 to 13 s fall into `ResolveAsync`, which asks for the heights. The sample's line "image written" starts after that call, so its 13.3 s and 31.5 s do not hold this part.
+- **Loading** is all time inside the scene source. Of the first loading, 10 to 13 s fall into `ResolveAsync`, which asks for the heights. The sample first started its clock after that call, so the 13.3 s and 31.5 s it printed for the first images lack this part. Now it counts the whole request.
 - **Loading sets the peak memory, not imaging.** The peak was 1,254 to 2,064 MB. In 14 of 18 images it did not grow by more than 6 MB after the scene was there; in the others by 65 to 160 MB.
 - Sorting the map extract of 130 MB, once for each data folder, took 429 s.

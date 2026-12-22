@@ -85,6 +85,9 @@ static async Task RunAsync(Arguments given, CancellationToken ct)
     var imager = new SarImager(scenes, options: new SarOptions { Speckle = speckle });
     Report("data ready", clock);
 
+    // From here on it is the request: the heights of the place, the scene and the image.
+    clock.Restart();
+
     // Where the radar is and what it looks at.
     var inputs = new SarInputs { CentrePoint = place, SwathWidthMetres = size, AlongTrackLengthMetres = size };
     Resolved<SarArea> area;
@@ -107,7 +110,6 @@ static async Task RunAsync(Arguments given, CancellationToken ct)
     var request = new SarRequest { Area = area.Value, PixelSpacingMetres = pixel, MeasurementSeed = seed };
 
     // The image goes into the file row by row and is never in memory as a whole.
-    clock.Restart();
     if (Path.GetDirectoryName(Path.GetFullPath(output)) is string folder)
     {
         Directory.CreateDirectory(folder);
@@ -121,7 +123,7 @@ static async Task RunAsync(Arguments given, CancellationToken ct)
         info = await imager.RenderAsync(request, sink, ct);
     }
 
-    Report("image written", clock);
+    Report("request to finished image", clock);
     SarImageHeader header = sink.Header!;
     var indented = new JsonSerializerOptions { WriteIndented = true };
     await File.WriteAllTextAsync(Path.ChangeExtension(output, ".info.json"), JsonSerializer.Serialize(info, indented), ct);
