@@ -43,7 +43,7 @@ This file is the single source of status for the topic.
 - **Accepted:** the design, 2026-12-22, with conditions on [the build order page](50-radar-products-design/85-build-order.md); slice S1 (skeleton), checked and merged by the Orchestrator on 2026-12-22: seven empty modules with test projects, the build workflow, the module rule and the public API files
 - **Implemented, awaiting owner check:** none yet
 - **Blocked on an owner answer:** none yet
-- **In work:** S4 (geometry of the image): steps 1 to 8 are written, step 9 is the independent review; speed of the terrain grid (follow-up to S6), then S7 (map data)
+- **In work:** S4 (geometry of the image): steps 1 to 8 are written; the independent review (step 9) asks for changes, and three of its findings need a decision on the design pages first: [61-radar-products-s4-code-review.md](61-radar-products-s4-code-review.md); speed of the terrain grid (follow-up to S6), then S7 (map data)
 - **Queued:** S4, and beside it S6, E1, W1 and M1; the rest of steps 3 to 6
 
 ## Notes for S5

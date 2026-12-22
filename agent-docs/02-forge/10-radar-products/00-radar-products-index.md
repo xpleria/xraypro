@@ -40,3 +40,4 @@ Research is complete and the design is written and independently reviewed. It wa
 | [45-radar-products-test-references.md](45-radar-products-test-references.md) | Which published coordinate, geodesic and random-stream values can be used as test expectations? |
 | [50-radar-products-design/](50-radar-products-design/00-radar-products-design-index.md) | How is the library built, module by module? |
 | [60-radar-products-design-review.md](60-radar-products-design-review.md) | What did the independent review of the design find, and what has to change before approval? |
+| [61-radar-products-s4-code-review.md](61-radar-products-s4-code-review.md) | What did the independent review of the image geometry (S4) find, which findings hold, and what is proposed for each? |

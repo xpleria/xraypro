@@ -1,0 +1,74 @@
+# Code review of slice S4: findings and answers
+
+classification: [ATTN-PUBLIC]
+
+- **Scope:** What did the independent review of the image geometry (S4) find, which findings hold, and what is proposed for each?
+- **Keywords:** review, S4, height bounds, margins, slant range, series, layers, cancellation, sink, H-01 to H-10
+- **Status:** forge: active
+- **Updated:** 2026-12-22
+- **Sources:** two independent reviews of the code at commit `dab97f1`, one for rays, margins and series, one for loading, meshes, threads and delivery; the code at that commit; own recalculation where marked
+
+## Result
+
+Both reviewers ended with **"rework"**. They read the code and calculated examples; they ran no build and no test. The implementer then compared the findings with the code.
+
+- **Confirmed:** the code does what the finding says. "Recalculated" means that the example was also calculated again.
+- **Not checked:** taken over from the reviewer, not yet compared.
+
+Nothing is corrected yet. J-01, J-02 and J-10 are faults of the design pages, so the pages change first.
+
+## Serious findings
+
+| No. | Finding | Checked | Proposal |
+| --- | --- | --- | --- |
+| J-01 | **A building outside the image can be missed, with its shadow.** `SceneLoader` first asks for the heights of the image alone. If that is level ground at the reference height, the margin is 0 and the loader stops. A building of 20 m that ends 20 m in front of the near edge (radar 3,000 m high, 10 km away) throws its shadow 47 m into the image and is never loaded. The page itself prescribes this order, so the page is wrong. | Confirmed, recalculated | Shrink instead of grow, see below |
+| J-02 | **The search from a slant range can return a farther place and give no notice.** `AreaResolver` has the same order. Example: level ground, and a valley 400 m deep at 9.9 km. The range of the place at 10,000 m is also reached at about 9,896 and 9,905 m, but only 9,976 to 10,024 m are looked at. Two crossings between two steps of the search are missed as well. | Confirmed, recalculated | Shrink instead of grow. Two crossings inside one step: state as a limit |
+| J-03 | **The far margin is wrong if a top is higher than the radar.** It is greatest for a top at the radar's height and falls again above it. Radar 100 m high, far edge at 505 m: 9.8 m for a top of 100 m, 0 m for one of 200 m. | Confirmed, recalculated | Use at most the radar's height for this margin |
+| J-04 | **Rays end about one degree below the horizontal,** so a top almost as high as the radar can be missed at the far edge. | Confirmed in the code; example not recalculated | State as a limit, with a notice |
+| J-05 | **The distance of a hit can depend on the size of the scene.** `TracedRay.Test` limits the distance to the triangle's box, and that box is widened by the extent of the whole scene. For badly shaped triangles the distance changes by about a centimetre, and another surface can win. This breaks the promise of a series. | Confirmed in the code; example not recalculated | Widen the box in this test by the triangle's own coordinates and the ray's start. The boxes of the tree stay as they are |
+| J-06 | **An exception in the caller's or sink's cancellation callback** makes `BlockRenderer` leave without waiting for its threads, and hides the first failure. | Confirmed in the code | Always wait for the threads, always keep the first failure |
+
+**Shrink instead of grow (J-01, J-02).** Start with the widest area that can matter: from the point below the radar to the place where a top at the radar's height still appears at the far edge. Ask for its heights, calculate the margins, ask again for the smaller area, and so on. Every area on the way holds everything that matters, so the loop may stop at any round, and the refusal after 8 rounds goes away.
+
+- **Its price:** the first question can cover 100 km. A source with an index of its tiles answers it at once. For any other source the grid is loaded today, which would be far too slow. Such a source needs a cheaper answer.
+- **Rejected:** a fixed first margin, for example for tops of 500 m. It only moves the fault to higher tops.
+
+## Other findings
+
+| No. | Finding | Checked | Proposal |
+| --- | --- | --- | --- |
+| J-07 | The last pixel of an image can lose a tiny part of its energy that a larger image has (0.00002 m in the example) | Not checked | One more ray at each end |
+| J-08 | In slant range, close to steep incidence, an interval that starts in front of the image is scaled at its middle. Its pixels can be lit with the value 0 | Confirmed in the code | Cut first, then scale |
+| J-09 | Turned images: exactly halfway between two pixels, two images of a series can choose different states | Confirmed in the code; example not recalculated | Choose from coordinates of the series |
+| J-10 | The build order lists the exposure in the request of S4; the code has none | Confirmed | Move it to V1, where it is first used |
+| J-11 | The scene that a source returns is not compared with the required terrain | Confirmed in the code | Refuse with `DataUnavailableException` |
+| J-12 | If releasing the ray scene fails, the sink may already have completed the image, or the first failure is hidden | Confirmed in the code | Release before `CompleteAsync`, keep the first failure |
+| J-13 | A hole of a few centimetres outside its building is not refused; its walls stand alone | Confirmed in the code | Check that each hole lies inside |
+| J-14 | A car or tree on a steep slope can stand partly above the ground (0.5 m for a car on a slope of 75 %) | Confirmed in the code; example not recalculated | Reach down to the lowest ground below the object |
+| J-15 | Cancellation is not looked at while the surfaces are built | Confirmed in the code | Check in the loops |
+| J-16 | An image in memory of 50,000 x 50,000 pixels fails late and with `OverflowException` | Confirmed in the code | Check at the start, `RequestTooLargeException` |
+| J-17 | A sink that cancels in `BeginAsync` still gets rows; a failure of `AbortAsync` is swallowed silently | Confirmed in the code | Check after `BeginAsync`; the second is intended, state it |
+| J-18 | `MaxDegreeOfParallelism = int.MaxValue` overflows; one finished task per block is kept until the end | Confirmed in the code | Limit the threads to the number of blocks |
+| J-19 | The list of notices given to the sink is the one in the result, so a sink could change it | Confirmed in the code | Hand over a fixed copy |
+| J-20 | Pixels of less than a thousandth of a millimetre overflow the number of rays; coordinates of 10^38 m overflow in the triangulation | Overflow confirmed in the code | Smallest pixel size and greatest coordinate, refused by name |
+| J-21 | Two surfaces in exactly the same place: the order of the scene's list decides | Confirmed; the page makes the order the source's duty | No change to the code; a test of the source in S7 |
+| J-22 | An interval narrower than a billionth of a column goes wholly into one pixel | Confirmed in the code | No change: the error is far below the promise |
+
+**Tests:** the review names four gaps. The test for bounds that are too wide starts with bounds that are not 0, so it cannot show J-01. The mast tests cannot show J-05. Simultaneous requests are tested with one imager each, not with a shared one. Two tests depend on waiting times.
+
+## The corrections H-01 to H-10
+
+Rows of the [design review](60-radar-products-design-review.md), as the reviewers judge them:
+
+- **H-01, partly met.** Calls are limited and cancellation is checked between them. The lists keep more memory than page 50 states: 17.9 instead of 15.7 MB per thread (reviewer's figure, not checked).
+- **H-02, partly met.** The two steps towards the radar are right and tested. J-03 and J-04 concern the far side.
+- **H-03, H-07, H-09:** not part of S4. The corrected rules are right.
+- **H-04, partly met:** J-12 and J-17.
+- **H-05, partly met:** J-11.
+- **H-06, met,** apart from J-19.
+- **H-08, partly met.** The halving is right; the nearest place is not guaranteed (J-02).
+- **H-10, met** for the part in S4.
+
+## The fixed layers
+
+The reviewers found no fault in the layers themselves: no gap at a limit, also with a negative reference height and with the radar inside a layer. The overlap stays at 0.09998 m or more in the examples. **The promise of identical bits still does not hold in every case,** because of J-05 and, for turned images, J-09.
