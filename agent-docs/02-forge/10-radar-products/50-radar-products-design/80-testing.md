@@ -49,6 +49,9 @@ The scene is flat by construction, so Earth curvature plays no part. The box sta
 | SAR | Wall 0.1 m thick and 1 m high; post 0.1 m wide along the path | The wall is found on every line; the post on one line or none, the same each time |
 | SAR | Box in front of the near edge, whose shadow ends 1 m inside the area | The shadow's end is in the image |
 | SAR | Bright strip on ground 20 m below the reference height, in front of the near edge, 30 degrees from the vertical, radar 3,000 m high | Appears inside if it is less than 35 m away; the shadow margin alone (11.5 m) would lose it |
+| SAR | Margins: radar 3,000 m, near edge at 1,732 m, lowest ground 20 m below and highest top 30 m above the reference height | 63.2 m towards the radar; the larger of the two parts alone (35.1 m) would lose a shadow |
+| SAR | Margins on the curved Earth: radar 10,000 m, near edge at 100 km, top 100 m, no low ground | 1,086 m towards the radar, not 1,000 m |
+| SAR | Rays at 100 km: a top of 100 m that is hit only by rays from the margin | It appears; more rays change no pixel |
 | SAR | Very rough ground, every pair halved 6 times | The waiting lists never hold more than 3.5 batches; the same image with another batch size |
 | SAR | A sink that throws in each of its methods; cancellation before and after the first row; failure of the tracer before the first row | `AbortAsync` once if `BeginAsync` was called, otherwise no call; the first exception reaches the caller; `BeginAsync` never twice |
 | SAR | Smooth surface turned by 90 and by 180 degrees from the mirror direction | No mirror echo |

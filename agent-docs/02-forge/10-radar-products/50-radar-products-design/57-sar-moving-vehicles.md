@@ -108,7 +108,7 @@ The margins of page 50 do not cover displaced vehicles. The search area for vehi
 
 - **Beyond the far edge:** a displaced echo also appears nearer to the radar, never farther. A vehicle 10 km away at 36 m/s moves 670 m towards it. So vehicles up to *Y / √(1 − k²) − Y* behind the far edge can appear inside: 719 m for *Y* = 10 km and *V* = 100 m/s.
 - **Along the path,** to each side: *k · Y / √(1 − k²)* plus the smear *2 · v_max · T*: 3,859 m + 155 m = 4.0 km in the same case. (At the far edge itself the displacement is 3.6 km; the greater value belongs to the vehicles behind it.)
-- **Towards the radar** nothing is added beyond the shadow margin.
+- **Towards the radar** nothing is added beyond the margin of page 50.
 - **Limit for slow aircraft:** a displacement of more than half the vehicle's slant range lies far outside any real beam. Such vehicles are not drawn and are counted in the notice (start value).
 - **This gives a second bound,** and in each direction **the smaller of the two counts**. From *k* = 1 on, for example at the permitted 20 m/s, where *k* is 1.8, the root above has no value and only the second one applies. With *H* the radar's height above the ground:
   - far edge of the search: *√((4Y² + H²) / 3)* from the point below the radar;
