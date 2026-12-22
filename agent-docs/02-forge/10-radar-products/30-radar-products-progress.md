@@ -41,7 +41,7 @@ This file is the single source of status for the topic.
 - **Accepted:** the design, 2026-12-22, with conditions on [the build order page](50-radar-products-design/85-build-order.md); slice S1 (skeleton), checked and merged by the Orchestrator on 2026-12-22: seven empty modules with test projects, the build workflow, the module rule and the public API files
 - **Implemented, awaiting owner check:** none yet
 - **Blocked on an owner answer:** none yet
-- **In work:** S4 (geometry of the image), steps 4 to 9; S6 (terrain data)
+- **In work:** S4 (geometry of the image), steps 4 to 9; S6 (terrain data: written, reviewed and tested on its branch, waiting for the merge)
 - **Queued:** S4, and beside it S6, E1, W1 and M1; the rest of steps 3 to 6
 
 ## To verify
@@ -60,6 +60,8 @@ This file is the single source of status for the topic.
 ## Pending docs update
 
 - `docs/04-development`: how to build and test (`dotnet build`, `dotnet test --solution Xpleria.Xraypro.slnx`), the module rule `XRP0001` and the public API files. The settled place for the target framework is `Directory.Build.props`.
+
+- `docs/`, when S6 is merged: elevation sources (GeoTIFF and XYZ tiles, one horizontal and one vertical system per source, the cache folder) and `TerrainBuilder` (coverage, gaps, water level, margins, fallback). ETRS89 is treated as WGS 84, a limit of less than about 1 m.
 
 ## Next actions
 
