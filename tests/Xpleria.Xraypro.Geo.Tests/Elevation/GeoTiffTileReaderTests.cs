@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using BitMiracle.LibTiff.Classic;
 using Xpleria.Xraypro.Core;
 using Xpleria.Xraypro.Geo.Elevation;
@@ -6,6 +7,10 @@ namespace Xpleria.Xraypro.Geo.Tests.Elevation;
 
 public sealed class GeoTiffTileReaderTests
 {
+    // The reader registers the GeoTIFF tags with the library. A file written before that lacks them,
+    // so the outcome would depend on which test ran first.
+    static GeoTiffTileReaderTests() => RuntimeHelpers.RunClassConstructor(typeof(GeoTiffTileReader).TypeHandle);
+
     [Fact]
     public void MissingFileIsUnavailable()
     {
@@ -18,7 +23,6 @@ public sealed class GeoTiffTileReaderTests
     [InlineData(false, true)]
     public void ReadsRasterAndNoData(bool tiledFloat, bool point)
     {
-        Assert.Throws<DataUnavailableException>(() => GeoTiffTileReader.Read("missing-elevation.tif"));
         string path = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.tif");
         try
         {
