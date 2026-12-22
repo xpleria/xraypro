@@ -9,12 +9,13 @@ namespace Xpleria.Xraypro.Core;
 public sealed record TerrainOrigin(string SourceId, string DatasetVersion, string? Method);
 
 /// <summary>A terrain with its origin.</summary>
+/// <param name="Frame">The frame the grid is in; it may differ from the one the request named.</param>
 /// <param name="Terrain">Heights.</param>
 /// <param name="Origin">Where they came from.</param>
 /// <param name="Credits">Credits of the data.</param>
 /// <param name="Notices">Limits of the result.</param>
 public sealed record TerrainResult(
-    TerrainGrid Terrain, TerrainOrigin Origin, CreditSet Credits, ImmutableArray<Notice> Notices);
+    LocalFrame Frame, TerrainGrid Terrain, TerrainOrigin Origin, CreditSet Credits, ImmutableArray<Notice> Notices);
 
 /// <summary>How a scene was made.</summary>
 public sealed record SceneReport

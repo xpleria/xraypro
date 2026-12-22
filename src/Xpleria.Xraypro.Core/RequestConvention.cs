@@ -114,13 +114,14 @@ public sealed class RequestConvention
         double look = Angles.NormalizeAzimuth(Wgs84.ToDegrees(Math.Atan2(-nadir.EastMetres, -nadir.NorthMetres)));
         double orientation = Angles.NormalizeAzimuth(inputs.OrientationDegrees ?? look - 90);
         (GeoPoint centre, double width, double length, GeoQuad corners) =
-            Rectangle(inputs, target, groundHeightMetres, orientation);
+            Rectangle(inputs, target, groundHeightMetres, orientation, placedBy);
 
         CheckNearEdge(atAnchor, nadir, corners, look, placedBy);
         CheckRegion(radar, corners, placedBy);
         CheckAnchor(corners, target, placedBy);
 
         bool bySlantRange = inputs.Polygon is null && inputs.CentrePoint is null;
+        SarGeometry geometry = Path(radar, atAnchor, look, target, groundHeightMetres);
         var area = new SarArea
         {
             Corners = corners,
@@ -129,7 +130,8 @@ public sealed class RequestConvention
             OrientationDegrees = orientation,
             RequestedOrientationDegrees = Requested(inputs.OrientationDegrees),
             LookDirectionDegrees = look,
-            SlantRangeMetres = SlantRange(radar, centre, groundHeightMetres),
+            SlantRangeMetres = SlantRange(
+                Abeam(atAnchor, radar, geometry.PathDirectionDegrees, centre).Radar, centre, groundHeightMetres),
             RequestedSlantRangeMetres = inputs.SlantRangeMetres,
             DirectionDifferenceDegrees = bySlantRange || direction is null
                 ? null
@@ -138,7 +140,7 @@ public sealed class RequestConvention
             WidthMetres = width,
             Series = new SarSeries
             {
-                Geometry = Path(radar, atAnchor, look, target, groundHeightMetres),
+                Geometry = geometry,
                 Scene = new SceneSettings(),
             },
         };
@@ -193,22 +195,9 @@ public sealed class RequestConvention
         double look = Angles.NormalizeAzimuth(geometry.LooksRight ? path + 90 : path - 90);
         double orientation = Angles.NormalizeAzimuth(inputs.OrientationDegrees ?? look - 90);
         (GeoPoint centre, double width, double length, GeoQuad corners) =
-            Rectangle(inputs, target, ground, AtPlace(atAnchor, target, orientation));
+            Rectangle(inputs, target, ground, AtPlace(atAnchor, target, orientation), placedBy);
 
-        // The radar of this image stands on the straight path, abeam of the centre.
-        LocalPoint nadir = Nadir(atAnchor, radar);
-        LocalPoint middle = atAnchor.ToLocal(new GeoPosition(
-            centre.LatitudeDegrees, centre.LongitudeDegrees, 0, VerticalReference.MeanSeaLevel));
-        (double sin, double cos) = Math.SinCos(Wgs84.ToRadians(path));
-        double along = ((middle.EastMetres - nadir.EastMetres) * sin) + ((middle.NorthMetres - nadir.NorthMetres) * cos);
-        var station = new LocalPoint(
-            nadir.EastMetres + (along * sin), nadir.NorthMetres + (along * cos), nadir.UpMetres);
-        GeoPosition abeam = atAnchor.ToGeographic(station);
-        var there = radar with
-        {
-            Position = new GeoPosition(
-                abeam.LatitudeDegrees, abeam.LongitudeDegrees, radar.Position.HeightMetres, radar.Position.Reference),
-        };
+        (LocalPoint station, PlatformState there) = Abeam(atAnchor, radar, path, centre);
 
         CheckNearEdge(atAnchor, station, corners, look, placedBy);
         CheckRegion(radar, corners, placedBy);
@@ -347,7 +336,7 @@ public sealed class RequestConvention
     }
 
     private static (GeoPoint Centre, double Width, double Length, GeoQuad Corners) Rectangle(
-        SarInputs inputs, GeoPoint target, double ground, double orientation)
+        SarInputs inputs, GeoPoint target, double ground, double orientation, string placedBy)
     {
         LocalFrame frame = GeoQuad.Flat(target, ground);
         (double sin, double cos) = Math.SinCos(Wgs84.ToRadians(orientation));
@@ -355,11 +344,27 @@ public sealed class RequestConvention
         double length;
         double right = 0;
         double up = 0;
+        string widthField = placedBy;
+        string lengthField = placedBy;
         if (inputs.Polygon is null)
         {
             width = Require.Positive(
                 Require.Given(inputs.SwathWidthMetres, nameof(inputs.SwathWidthMetres)), nameof(inputs.SwathWidthMetres));
             length = Require.Positive(inputs.AlongTrackLengthMetres ?? width, nameof(inputs.AlongTrackLengthMetres));
+            widthField = nameof(inputs.SwathWidthMetres);
+            lengthField = inputs.AlongTrackLengthMetres is null ? widthField : nameof(inputs.AlongTrackLengthMetres);
+
+            // No longer side fits with every corner within 14 km of the anchor.
+            const string TooLong = "a side of at most 28 km is expected.";
+            if (width > 28_000)
+            {
+                throw new InvalidRequestException(widthField, TooLong);
+            }
+
+            if (length > 28_000)
+            {
+                throw new InvalidRequestException(lengthField, TooLong);
+            }
         }
         else
         {
@@ -385,12 +390,42 @@ public sealed class RequestConvention
             return new GeoPoint(position.LatitudeDegrees, position.LongitudeDegrees);
         }
 
-        var corners = new GeoQuad(
-            At(right - (width / 2), up + (length / 2)),
-            At(right + (width / 2), up + (length / 2)),
-            At(right + (width / 2), up - (length / 2)),
-            At(right - (width / 2), up - (length / 2)));
+        GeoQuad corners;
+        try
+        {
+            corners = new GeoQuad(
+                At(right - (width / 2), up + (length / 2)),
+                At(right + (width / 2), up + (length / 2)),
+                At(right + (width / 2), up - (length / 2)),
+                At(right - (width / 2), up - (length / 2)));
+        }
+        catch (InvalidRequestException refused)
+        {
+            // A side under a metre is the cause; otherwise the place of the area is.
+            string field = Math.Min(width, length) >= 1 ? placedBy : width <= length ? widthField : lengthField;
+            throw new InvalidRequestException(field, $"no area can be built from it: {refused.Message}");
+        }
+
         return (At(right, up), width, length, corners);
+    }
+
+    // The radar of an image stands on the straight path, abeam of the picture's centre.
+    private static (LocalPoint Station, PlatformState Radar) Abeam(
+        LocalFrame atAnchor, PlatformState radar, double path, GeoPoint centre)
+    {
+        LocalPoint nadir = Nadir(atAnchor, radar);
+        LocalPoint middle = atAnchor.ToLocal(new GeoPosition(
+            centre.LatitudeDegrees, centre.LongitudeDegrees, 0, VerticalReference.MeanSeaLevel));
+        (double sin, double cos) = Math.SinCos(Wgs84.ToRadians(path));
+        double along = ((middle.EastMetres - nadir.EastMetres) * sin) + ((middle.NorthMetres - nadir.NorthMetres) * cos);
+        var station = new LocalPoint(
+            nadir.EastMetres + (along * sin), nadir.NorthMetres + (along * cos), nadir.UpMetres);
+        GeoPosition abeam = atAnchor.ToGeographic(station);
+        return (station, radar with
+        {
+            Position = new GeoPosition(
+                abeam.LatitudeDegrees, abeam.LongitudeDegrees, radar.Position.HeightMetres, radar.Position.Reference),
+        });
     }
 
     // The point below the radar, in the anchor's frame.

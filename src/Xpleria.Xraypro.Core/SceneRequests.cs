@@ -137,7 +137,8 @@ public interface ISceneSource
 
 /// <summary>
 /// One scene built by hand, given for every request. Its coverage is not checked; a request
-/// for another terrain or elevation source is refused.
+/// for another terrain or elevation source is refused. It answers in the frame of its scene,
+/// whatever frame the request names: the caller must compare the frame of the answer.
 /// </summary>
 public sealed class FixedSceneSource : ISceneSource
 {
@@ -155,7 +156,7 @@ public sealed class FixedSceneSource : ISceneSource
     {
         Check(request, ct);
         return new ValueTask<TerrainResult>(new TerrainResult(
-            _scene.Terrain, _scene.Report.Terrain, _scene.Credits, _scene.Report.Notices));
+            _scene.Frame, _scene.Terrain, _scene.Report.Terrain, _scene.Credits, _scene.Report.Notices));
     }
 
     /// <inheritdoc/>
