@@ -209,6 +209,62 @@ public sealed class LineTracerTests
         Assert.True(tracer.Rays < Frame.Lines * (Frame.RaysPerLine + 60L), $"{tracer.Rays} rays");
     }
 
+    [Theory]
+    [InlineData(499.85, 0)]
+    [InlineData(499.95, 0)]
+    [InlineData(500, 0)]
+    [InlineData(1000.05, 0)]
+    [InlineData(500, 0.01)]
+    public async Task GroundWhereTwoLayersMeetHasNoGap(double height, double slope)
+    {
+        SceneMesh mesh = Mesh((east, _) => height + (slope * (east - 100)), Box(-390, -380, -390, -380, 1300));
+        ImageFrame frame = SceneMargins.Aim(Frame with { Rows = 10 }, height - 2, height + 3);
+        (RowSums sums, _) = await Render(mesh, frame);
+        for (int row = 0; row < sums.Rows; row++)
+        {
+            for (int column = 0; column < sums.Columns; column++)
+            {
+                // What has the pixel's distance lies nearer there than on the reference surface, and is stretched.
+                double across = 10000 - 60 + ((column + 0.5) * 0.5);
+                double range = Math.Sqrt((across * across) + (3000.0 * 3000));
+                double place = Math.Sqrt((range * range) - ((3000 - height) * (3000 - height)));
+                double cosine = (3000 - height) / range;
+                double expected = across / place * cosine * SurfaceBrightness.PerArea(SurfaceClass.UnknownGround, cosine);
+                Assert.True(sums.IsLit(row, column), $"row {row}, column {column}");
+                Assert.True(slope != 0 || sums.Value(row, column) / expected is > 0.97 and < 1.03, $"row {row}, column {column}");
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData(0, 3000)]
+    [InlineData(498.95, 3000)]
+    [InlineData(499.05, 3000)]
+    [InlineData(499.95, 3000)]
+    [InlineData(500, 3000)]
+    [InlineData(0, 700)]
+    [InlineData(0, 1000)]
+    public async Task AMastElsewhereChangesNoBit(double ground, double radar)
+    {
+        // Uneven ground, and a box for edges. The mast adds layers above, or none if the radar is lower than they are.
+        Func<double, double, double> height = (e, n) => ground + (0.04 * Math.Sin(e / 9) * Math.Cos(n / 13));
+        float above = ground == 0 ? 40 : 0.02f;
+        Solid box = Box(90, 110, -10, 10, (float)ground + above);
+        ImageFrame frame = SceneMargins.Aim(Frame with { RadarHeightMetres = radar }, ground - 1, ground + above + 1);
+        (RowSums without, _) = await Render(Mesh(height, box), frame);
+        foreach (float top in new[] { 501, 1200, 2700 })
+        {
+            (RowSums with, _) = await Render(Mesh(height, box, Box(0, 6, 380, 386, top)), frame);
+            for (int row = 0; row < with.Rows; row++)
+            {
+                for (int column = 0; column < with.Columns; column++)
+                {
+                    Assert.Equal(without.Raw(row, column), with.Raw(row, column));
+                }
+            }
+        }
+    }
+
     [Fact]
     public async Task TheBatchSizeChangesNothingAndLimitsWhatWaits()
     {

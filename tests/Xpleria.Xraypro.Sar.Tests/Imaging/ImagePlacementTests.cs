@@ -311,6 +311,33 @@ public sealed class ImagePlacementTests
     }
 
     [Theory]
+    [InlineData(RangeProjection.Ground, 0.3)]
+    [InlineData(RangeProjection.Ground, 0.7)]
+    [InlineData(RangeProjection.Slant, 0.3)]
+    public void ImagesOfASeriesHaveTheSameRaysToTheLastBit(RangeProjection projection, double spacing)
+    {
+        SarSeries series = Area(At(Target, 400), ground: 120).Series;
+        ImageFrame one = Frame(Target, 100, 130);
+        ImageFrame other = Frame(Geodesy.From(Target, 60, 77).Point, 40, 300);
+        double[] rays = [.. Enumerable.Range(0, one.RaysPerLine).Select(one.TargetAcross)];
+        double[] lines = [.. Enumerable.Range(0, one.Lines).Select(line => one.Line(line).Along)];
+        Assert.InRange(Shared(rays, Enumerable.Range(0, other.RaysPerLine).Select(other.TargetAcross)), 100, rays.Length);
+        Assert.InRange(Shared(lines, Enumerable.Range(0, other.Lines).Select(line => other.Line(line).Along)), 100, lines.Length);
+
+        ImageFrame Frame(GeoPoint centre, double lowest, double highest) => ImagePlacement.Create(
+            RequestConvention.Default.ToSarArea(At(centre, 300, 300), series).Value, spacing, projection).ToFrame(lowest, highest);
+
+        // Every value of the second list that lies between the ends of the first must be in it.
+        static int Shared(double[] first, IEnumerable<double> second)
+        {
+            var known = first.ToHashSet();
+            double[] between = [.. second.Where(value => value >= first[0] && value <= first[^1])];
+            Assert.All(between, value => Assert.Contains(value, known));
+            return between.Length;
+        }
+    }
+
+    [Theory]
     [InlineData(5)]
     [InlineData(45)]
     [InlineData(100)]

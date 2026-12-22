@@ -105,26 +105,37 @@ public sealed class SeriesImageTests
         }
     }
 
-    [Fact]
-    public async Task AMastBesideTheImageDoesNotMoveTheRays()
+    [Theory]
+    [InlineData(200, RangeProjection.Ground)]
+    [InlineData(600, RangeProjection.Ground)]
+    [InlineData(1200, RangeProjection.Ground)]
+    [InlineData(1200, RangeProjection.Slant)]
+    public async Task AMastBesideTheImageChangesNoBit(float top, RangeProjection projection)
     {
-        // The mast is in neither image, but it raises the highest place of the scene.
-        SarRequest request = Request(Series(), Target, 120, 120, null, 0.3);
+        // The mast is in neither image and casts no shadow into it, but it raises the highest place of the scene.
+        SarRequest request = Request(Series(), Target, 120, 120, null, 0.3) with { Projection = projection };
         SarImage without = await Render(null);
-        SarImage with = await Render(200);
-        Assert.True(without.Intensity.Span.SequenceEqual(with.Intensity.Span));
-        Assert.True(without.Mask.Span.SequenceEqual(with.Mask.Span));
-
-        // Above 500 m the rays start one step higher, and their rounding differs. This breaks the promise of a series
-        // and is an open design question: about one pixel in a hundred then differs by more than promised. Measured: 1554 of 160000, the worst by 12
-        // percent, and 3 between lit and shadow.
-        (int compared, int values, int states, double worst) = Compare(without, await Render(600));
+        SarImage with = await Render(top);
+        (int compared, int values, int states, double worst) = Compare(without, with);
         Assert.True(
-            values >= 1 && values <= compared / 50 && states <= compared / 10000 && worst <= 0.15,
-            $"Of {compared} pixels {values} differ in value, at most by {worst}, and {states} in state.");
+            without.Intensity.Span.SequenceEqual(with.Intensity.Span) && without.Mask.Span.SequenceEqual(with.Mask.Span),
+            $"Of {compared} pixels {values} differ in value by more than promised, at most by {worst}, and {states} in state.");
 
         Task<SarImage> Render(float? mast) =>
-            new SarImager(new SarImagerTests.Country(0, 600) { MastTopMetres = mast }).RenderAsync(request, Token);
+            new SarImager(new SarImagerTests.Country(0, 1200) { MastTopMetres = mast }).RenderAsync(request, Token);
+    }
+
+    [Fact]
+    public async Task ImagesInSlantRangeAreTheSameWhereTheyOverlap()
+    {
+        SarSeries series = Series();
+        var imager = new SarImager(new SarImagerTests.Country());
+        SarImage first = await Render(Target, 60);
+        SarImage both = await Render(Geodesy.From(Target, 90, 30).Point, 140);
+        Assert.Equal(first.Mask.Length, Same(first, both));
+
+        Task<SarImage> Render(GeoPoint centre, double width) => imager.RenderAsync(
+            Request(series, centre, width, 60, null, 0.3) with { Projection = RangeProjection.Slant }, Token);
     }
 
     [Theory]
