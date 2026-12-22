@@ -20,12 +20,13 @@ This file is the single source of status for the topic.
 - [Note 45](45-radar-products-test-references.md), published reference values for tests. The Orchestrator recalculated all fourteen from standard formulas: they agree within their printed digits, the geodesic lines within 0.02 mm, and the three Philox vectors exactly. No second published pair for EPSG:25832 was found, and none near the test place.
 - [Note 45](45-radar-products-test-references.md#local-input-data-for-s6-and-s7) records the verified DGM1 package dates and contents: six archives, 19 XYZ subtiles, 2020 source currency and 2023 updates. Three missing XYZ subtiles leave roughly 1.7% of the test box uncovered; the approved lakefront block is outside the gap. The GLO-30 tile and regional OSM extract cover the full box. The Orchestrator recalculated all eight checksums and read the three DGM1 subtiles at the test block: the block lies in a complete subtile, the uncovered strip begins about 600 m south of it, and the lake carries measured heights of about 394.65 m. **The tiles are delivered as XYZ text, not as GeoTIFF;** the design of slice S6 was changed for that.
 - Slice S2, ray tracer, merged on 2026-12-22. The Orchestrator reviewed the code and compared it with a separate search in double precision: 51,840 triangles 7.5 km from the origin, 15,000 rays, no difference on the 14,601 rays clear of edges; none of 1,000,000 rays aimed at corners and lines of the terrain passed through. Speed, measured by the lead engineer in two runs on an otherwise idle machine: 2.5 to 4.2 million rays per second on one core, 20 to 34 million on all cores of a Core i7-12700K; details on [page 50](50-radar-products-design/50-sar-pipeline.md).
+- Slice S3 (`Core`), merged on 2026-12-22 at `0551369`: 143 tests, build green on Windows and Linux. Reviewed by the lead engineer. The Orchestrator compared 20,000 random placements at `22e274c` with a separate calculation: centre at most 1.8 cm off the requested slant range up to 200 km away, sizes within 4 mm, directions and neighbours right. Polygons were not part of that comparison.
 
 ## Built but unverified
 
 - The approved design, on paper only: [50-radar-products-design/](50-radar-products-design/00-radar-products-design-index.md). The Orchestrator accepted the structure of its first part and asked for corrections, which are included. The independent review of the whole design asked for changes. They are written, and so are the ten corrections from the second check, which the Orchestrator compared with the pages; findings, rulings and answers: [60-radar-products-design-review.md](60-radar-products-design-review.md).
+- Slice S4, steps 1 to 3 (triangles, one image line, first picture), on its branch at `9fd6a67`. The Orchestrator counted the dark strip behind the box in the picture: 145 fully dark pixels of 0.5 m and two partly dark ones, which fits the calculated 73.10 m. The code is not reviewed yet.
 
-- Slice S3 (`Core`), parts A and B, on branch `slice/s3-core`: 130 tests, build and public gate green on CI at `bd89b9f`. An independent review of part B ran on its first commit; the later changes have no second review. Open from that review: a self-crossing outline passes `Scene.Create`; a rectangle around a polygon can cut it by about 1 cm; a quadrangle edge between two corners just below 85 degrees can pass the limit; a slant-range placement is about 0.1 m short at 300 km. Waits for the lead engineer's review and the merge.
 
 ## Broken
 
@@ -40,7 +41,7 @@ This file is the single source of status for the topic.
 - **Accepted:** the design, 2026-12-22, with conditions on [the build order page](50-radar-products-design/85-build-order.md); slice S1 (skeleton), checked and merged by the Orchestrator on 2026-12-22: seven empty modules with test projects, the build workflow, the module rule and the public API files
 - **Implemented, awaiting owner check:** none yet
 - **Blocked on an owner answer:** none yet
-- **In work:** S3 (`Core`) in two parts, first frames, geodesy and random numbers, then requests, areas and scene types
+- **In work:** S4 (geometry of the image), steps 4 to 9; S6 (terrain data)
 - **Queued:** S4, and beside it S6, E1, W1 and M1; the rest of steps 3 to 6
 
 ## To verify
@@ -63,5 +64,5 @@ This file is the single source of status for the topic.
 ## Next actions
 
 1. Research (step 1) is complete.
-2. Slice S1, then S2 and S3. In parallel: published reference values for the tests of S3, and local copies of the terrain and map data for S6 and S7.
+2. S1 to S3 are merged. Next: S4 and S6 side by side, then S5 and S7. E1 (weather) and W1 (aircraft) are free to start as soon as somebody is.
 3. Test block, approved 2026-12-22: the lakefront block around the town hall and the K42 media centre, near 47.651 north, 9.481 east. Report the share of tagged, level-based and otherwise estimated building heights with the first image.

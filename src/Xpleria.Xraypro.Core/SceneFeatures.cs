@@ -144,7 +144,10 @@ public sealed record Solid
     /// <summary>Identity of the map object; may be missing in a hand-built scene.</summary>
     public FeatureId? Id { get; init; }
 
-    /// <summary>Footprint, counter-clockwise, the first point not repeated at the end.</summary>
+    /// <summary>
+    /// Footprint, counter-clockwise, the first point not repeated at the end. An outline that crosses
+    /// itself is not refused here: the scene source repairs or drops it, triangulation refuses it.
+    /// </summary>
     public required ImmutableArray<PlanePoint> Outline { get; init; }
 
     /// <summary>Courtyards, clockwise.</summary>
@@ -197,7 +200,10 @@ public sealed record SurfacePatch
     /// <summary>Material.</summary>
     public required SurfaceClass Class { get; init; }
 
-    /// <summary>Outline, counter-clockwise, the first point not repeated at the end.</summary>
+    /// <summary>
+    /// Outline, counter-clockwise, the first point not repeated at the end. An outline that crosses
+    /// itself is not refused here: the scene source repairs or drops it, triangulation refuses it.
+    /// </summary>
     public required ImmutableArray<PlanePoint> Outline { get; init; }
 
     /// <summary>Parts left out, clockwise.</summary>

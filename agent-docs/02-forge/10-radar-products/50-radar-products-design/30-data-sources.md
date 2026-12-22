@@ -13,6 +13,10 @@ Approved on 2026-12-22. Licence statements here come from [note 41](../41-radar-
 ## Sources are parts the application plugs in
 
 ```csharp
+public sealed record SourceDescriptor(DataCredit Credit) {      // the credit as if the data were unchanged
+    public string Id => Credit.SourceId;
+}
+
 public interface IMapSource {
     SourceDescriptor Descriptor { get; }
     ValueTask<MapData> GetFeaturesAsync(GeoBounds bounds, MapLayers layers, CancellationToken ct);
@@ -26,6 +30,8 @@ public interface IElevationSource {
 
 - `MapData` holds typed features (buildings and building parts, roads, bridges, water, land cover, trees, car parks, wind turbines, windmills), not raw tags. Each has a stable `FeatureId`, for example `osm:way/123`. Tag reading happens in one place in `Geo`.
 - Sources can be layered by coverage: the detailed ground model where it exists, the worldwide one elsewhere. One scene takes its terrain from a single source: the first that covers the area. See "Vertical datums" for the reason. What "covers" means at a lakeshore or a state border, how gaps are filled and how water gets its level is defined in [35-height-and-terrain-rules.md](35-height-and-terrain-rules.md). An application can also name the source that must be used; the request then fails instead of falling back.
+- **Spacing:** a source may answer with whole blocks of its cells averaged, so that a wide picture need not hold every metre. Block edges lie at fixed multiples in the source's own system, never at the edge of the request; the answer is at most as coarse as asked for. A block is valid if at least half of its cells are.
+- **Horizontal system:** each elevation source states it, as WGS 84 degrees or a UTM zone. ETRS89 is treated as WGS 84; the two differ by less than about 1 m, which is a known limit.
 - The library opens no network connection unless the application configures a source that needs one, with the application's own `HttpClient`.
 
 ## Ground model or surface model
@@ -44,8 +50,8 @@ public sealed record VerticalDatum(string Name);          // "DHHN2016", "EGM200
 
 - `IElevationSource` returns an `ElevationGrid`, which knows its kind.
 - `Scene.Terrain` is a `TerrainGrid`, which is either a `GroundGrid` or a `SurfaceGrid`. A scene that contains buildings on a `SurfaceGrid` cannot be created: `Scene.Create` is the only way to make one and refuses it (see [20-shared-types.md](20-shared-types.md)).
-- From elevation data there are two ways to obtain a `GroundGrid`: `GroundGrid.From(grid)`, which throws for a surface model, and `GroundEstimator`, which derives ground from a surface model and marks the result as estimated. For scenes built by hand there is `GroundGrid.Create`; there the caller answers for the heights being ground.
-- `ElevationGrid`, `IElevationSource` and `GroundGrid.From` are written in slice S6, together with the first reader; `IMapSource` and `MapData` in slice S7.
+- From elevation data only `TerrainBuilder` in `Geo` makes the grid of a scene. It makes a `GroundGrid` from a ground model, or from a surface model through `GroundEstimator`, which marks the result as estimated; otherwise a surface model becomes a `SurfaceGrid`. For scenes built by hand there is `GroundGrid.Create`; there the caller answers for the heights being ground.
+- `ElevationGrid`, `IElevationSource` and `TerrainBuilder` are written in slice S6, together with the first reader; `GroundEstimator` in slice G1; `IMapSource` and `MapData` in slice S7.
 - Building base heights are read only from a `GroundGrid`.
 
 `SurfaceModelPolicy` says what happens where only a surface model exists. The application sets a default in `Geo`; each `SceneRequest` can override it:
@@ -137,7 +143,7 @@ The required texts differ, which is why they are data and not code:
 | DGM1 | Datenquelle: LGL, www.lgl-bw.de, dl-de/by-2-0 | Same, with the change marked |
 | GLO-30 | The publisher's notice for original data | A different notice for adapted data; passing on the elevation data also needs a liability sentence |
 
-Resampling, cutting out and estimating ground all count as changes here. The step that makes the change sets `ChangeNote`; the display text then uses the adapted wording. If one source enters a product both changed and unchanged, the changed form is kept.
+Resampling, cutting out and estimating ground all count as changes here. The step that makes the change sets `ChangeNote`; the display text then uses the adapted wording. If one source enters a product both changed and unchanged, the changed form is kept. If two credits for the same source, version and licence differ in their duties or change notes, the set keeps all duties and all notes; slice S6 adds that.
 
 A `CreditSet` is an immutable set without duplicates. Loading data creates a credit, combining data unites the sets, and every product holds the union of everything that went into it.
 

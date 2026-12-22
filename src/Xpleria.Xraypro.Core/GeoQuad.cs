@@ -1,8 +1,11 @@
 using System.Collections.Immutable;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace Xpleria.Xraypro.Core;
 
 /// <summary>A four-sided area on the ground that does not cross itself, within 85 degrees of latitude.</summary>
+[JsonConverter(typeof(GeoQuadJsonConverter))]
 public sealed class GeoQuad
 {
     private readonly LocalFrame _frame;
@@ -133,5 +136,19 @@ public sealed class GeoQuad
             ((q.East - p.East) * (r.North - p.North)) - ((q.North - p.North) * (r.East - p.East));
 
         return Side(a, b, c) * Side(a, b, d) <= 0 && Side(c, d, a) * Side(c, d, b) <= 0;
+    }
+
+    private sealed class GeoQuadJsonConverter : JsonConverter<GeoQuad>
+    {
+        public override GeoQuad Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        {
+            GeoPoint[]? corners = JsonSerializer.Deserialize<GeoPoint[]>(ref reader, options);
+            return corners is { Length: 4 }
+                ? new GeoQuad(corners[0], corners[1], corners[2], corners[3])
+                : throw new JsonException("Four corners are expected.");
+        }
+
+        public override void Write(Utf8JsonWriter writer, GeoQuad value, JsonSerializerOptions options) =>
+            JsonSerializer.Serialize(writer, value.Corners.ToArray(), options);
     }
 }

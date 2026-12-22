@@ -31,6 +31,8 @@ The requirement, correct geometry with simplified reflections, matches this clas
 The image is made as if the radar flew a straight, level path past the area, at right angles to the direction of view. The path passes through the aircraft's real position at the time of the request, at its real altitude, and the centre of the area lies exactly abeam of that point. A series of images shares the path of its first image. Each image line belongs to one radar position on the path, and its rays fan out in the vertical plane at right angles to it. A hit's image position is its line and its distance to the radar.
 
 - **The real heading is not used.** Altitude, distance and bearing of the radar fix the shadows, as the requirement asks, and they are exact. If the real course differs from the virtual path by more than 5 degrees, the product carries the notice `sar.virtual-path` with the angle. Refusing instead would reject most requests, since an aircraft is rarely abeam of the area at that moment.
+- **Level means the same height above sea level at every line.** A line that is straight in the anchor's frame would be 13 m higher after 13 km.
+- **The reported slant range counts from the point on the path abeam of the picture's centre,** in the first image as in a series. For an uneven polygon the rectangle's centre is not the anchor, so the aircraft's real position would give a different, wrong value.
 - Images with a slanted view (squint) are outside the first version.
 - Shadow, layover and foreshortening follow from distance and visibility alone. No special code for them exists.
 - Lines are independent, which gives simple parallel work and simple blocks.
@@ -154,7 +156,8 @@ These rules bind every implementation of `IRayTracer`. One set of contract tests
 
 - Coordinates are metres in the scene's `LocalFrame`: east, north, up. `Vertices`, terrain and rays use the same frame.
 - The caller supplies directions of length 1, within one part in a million. The tracer does not normalise; `Distance` is therefore in metres.
-- A hit counts if *MinimumDistance < distance < MaximumDistance*. **Both limits are exclusive**, because the triangle tests of common graphics-card interfaces are understood to work that way. That is **not verified**; [note 44](../44-radar-products-graphics-card.md) only asks for a clear rule. Slice C1 checks it for the chosen technology. The caller must not rely on a surface exactly at a limit: return rays start a small distance off their surface.
+- A hit counts if *MinimumDistance < distance < MaximumDistance*. **Both limits are exclusive**, because the triangle tests of common graphics-card interfaces are understood to work that way. That is **not verified**; [note 44](../44-radar-products-graphics-card.md) only asks for a clear rule. Slice C1 checks it for the chosen technology. The caller must not rely on a surface exactly at a limit.
+- **Reflected and return rays start 4 mm off their surface,** along its normal, on the side the ray came from. That is about twice the step of a `float` between 16 and 32 km from the origin. A larger distance moves the ray past nearby edges; a smaller one lets a surface block its own rays. In a test scene with 60 buildings, 9 of about 12,200 double reflections were lost at 4 mm and 24 counted wrongly, all close to edges (measured by the lead engineer in slice S2).
 - Triangles are hit from both sides. Terrain cells without data are not hit.
 - Values that are not finite are a fault of the caller. Checked versions of the build throw, the released one does not promise a result.
 

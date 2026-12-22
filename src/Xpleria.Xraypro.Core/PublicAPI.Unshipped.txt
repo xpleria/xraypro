@@ -1006,15 +1006,17 @@ Xpleria.Xraypro.Core.TerrainResult
 Xpleria.Xraypro.Core.TerrainResult.<Clone>$() -> Xpleria.Xraypro.Core.TerrainResult!
 Xpleria.Xraypro.Core.TerrainResult.Credits.get -> Xpleria.Xraypro.Core.CreditSet!
 Xpleria.Xraypro.Core.TerrainResult.Credits.init -> void
-Xpleria.Xraypro.Core.TerrainResult.Deconstruct(out Xpleria.Xraypro.Core.TerrainGrid! Terrain, out Xpleria.Xraypro.Core.TerrainOrigin! Origin, out Xpleria.Xraypro.Core.CreditSet! Credits, out System.Collections.Immutable.ImmutableArray<Xpleria.Xraypro.Core.Notice!> Notices) -> void
+Xpleria.Xraypro.Core.TerrainResult.Deconstruct(out Xpleria.Xraypro.Core.LocalFrame! Frame, out Xpleria.Xraypro.Core.TerrainGrid! Terrain, out Xpleria.Xraypro.Core.TerrainOrigin! Origin, out Xpleria.Xraypro.Core.CreditSet! Credits, out System.Collections.Immutable.ImmutableArray<Xpleria.Xraypro.Core.Notice!> Notices) -> void
 Xpleria.Xraypro.Core.TerrainResult.Equals(Xpleria.Xraypro.Core.TerrainResult? other) -> bool
+Xpleria.Xraypro.Core.TerrainResult.Frame.get -> Xpleria.Xraypro.Core.LocalFrame!
+Xpleria.Xraypro.Core.TerrainResult.Frame.init -> void
 Xpleria.Xraypro.Core.TerrainResult.Notices.get -> System.Collections.Immutable.ImmutableArray<Xpleria.Xraypro.Core.Notice!>
 Xpleria.Xraypro.Core.TerrainResult.Notices.init -> void
 Xpleria.Xraypro.Core.TerrainResult.Origin.get -> Xpleria.Xraypro.Core.TerrainOrigin!
 Xpleria.Xraypro.Core.TerrainResult.Origin.init -> void
 Xpleria.Xraypro.Core.TerrainResult.Terrain.get -> Xpleria.Xraypro.Core.TerrainGrid!
 Xpleria.Xraypro.Core.TerrainResult.Terrain.init -> void
-Xpleria.Xraypro.Core.TerrainResult.TerrainResult(Xpleria.Xraypro.Core.TerrainGrid! Terrain, Xpleria.Xraypro.Core.TerrainOrigin! Origin, Xpleria.Xraypro.Core.CreditSet! Credits, System.Collections.Immutable.ImmutableArray<Xpleria.Xraypro.Core.Notice!> Notices) -> void
+Xpleria.Xraypro.Core.TerrainResult.TerrainResult(Xpleria.Xraypro.Core.LocalFrame! Frame, Xpleria.Xraypro.Core.TerrainGrid! Terrain, Xpleria.Xraypro.Core.TerrainOrigin! Origin, Xpleria.Xraypro.Core.CreditSet! Credits, System.Collections.Immutable.ImmutableArray<Xpleria.Xraypro.Core.Notice!> Notices) -> void
 Xpleria.Xraypro.Core.ValueOrigin
 Xpleria.Xraypro.Core.ValueOrigin.DerivedFromLevels = 3 -> Xpleria.Xraypro.Core.ValueOrigin
 Xpleria.Xraypro.Core.ValueOrigin.Estimated = 4 -> Xpleria.Xraypro.Core.ValueOrigin
