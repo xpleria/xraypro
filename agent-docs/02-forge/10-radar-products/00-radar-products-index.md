@@ -33,4 +33,5 @@ Research and the first part of the design are under way. Full state: [30-radar-p
 | --- | --- |
 | [20-radar-products-plan.md](20-radar-products-plan.md) | Which steps lead to the first modules, and when is each one done? |
 | [30-radar-products-progress.md](30-radar-products-progress.md) | What is verified, what is broken, and what is next? |
+| [41-radar-products-data-sources.md](41-radar-products-data-sources.md) | Which data can radar products use, and what notices and height estimates are needed? |
 | [50-radar-products-design/](50-radar-products-design/00-radar-products-design-index.md) | How is the library built, module by module? (proposed) |

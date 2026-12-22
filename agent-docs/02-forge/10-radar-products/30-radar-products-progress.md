@@ -13,6 +13,7 @@ This file is the single source of status for the topic.
 ## Verified done
 
 - Documentation trees and the public repository gate are set up.
+- [Note 41](41-radar-products-data-sources.md), data sources and licences. The Orchestrator compared the licence quotes for LGL data, Copernicus GLO-30 and the main ODbL sections with the publishers' texts: they match, and both elevation sources allow commercial use. The other sources in the note were not checked a second time.
 
 ## Built but unverified
 
@@ -35,10 +36,13 @@ This file is the single source of status for the topic.
 
 ## To verify
 
-- Copernicus GLO-30 is a surface model, so part of the building heights is already in it. Placing OSM buildings on it would count them twice. A ground model (LGL DGM1) avoids this at the test place. Belongs to `41-radar-products-data-sources.md`.
+- Licence class of exported MTI plots and tracks, and of raw PPI spokes, under the ODbL.
+- What ODbL sections 4.4 and 4.6 require when a public image is made from OSM buildings with estimated heights. Section 4.6(b) accepts the method of the alterations, such as an algorithm, so a published, repeatable estimate rule may be enough.
+- Date and contents of the DGM1 tile for the test place.
 
 ## Findings that shape the design
 
+- **Copernicus GLO-30 is a surface model** that already includes buildings and trees. Placing full-height buildings on it counts part of their height twice. LGL DGM1 is bare ground and avoids this at the test place.
 - **OSM has almost no building heights at the test place.** In the box 47.645 to 47.665 north, 9.460 to 9.500 east, 4942 buildings are mapped: 2 have `height`, 769 have only `building:levels`, 4171 have neither. Source: Overpass API, data of 2026-12-22 03:47 UTC, ways and relations tagged `building`. So most heights there will be estimates. The first version accepts this and marks them.
 
 ## Pending docs update
@@ -47,6 +51,6 @@ None.
 
 ## Next actions
 
-1. Researcher: note 41, then 42, then 43.
+1. Researcher: note 42, then 43.
 2. Orchestrator: review design part A. Lead Engineer: part B as the notes arrive.
-3. Orchestrator: propose the test block to the owner. Candidate: the lakefront block around the town hall and the K42 media centre, near 47.651 north, 9.481 east. It has large and small buildings, open squares and water, and half of its buildings have a level count.
+3. Test block, approved 2026-12-22: the lakefront block around the town hall and the K42 media centre, near 47.651 north, 9.481 east. Report the share of tagged, level-based and otherwise estimated building heights with the first image.

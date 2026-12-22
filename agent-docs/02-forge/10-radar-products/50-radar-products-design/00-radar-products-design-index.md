@@ -20,7 +20,7 @@ No code exists. The C# in these pages sketches the shape of the API; names may s
 1. `Core` holds shared types and interfaces; every other module depends on `Core` and on nothing else in the library.
 2. `Geo` supplies map, terrain and buildings, `World` supplies aircraft, targets and props, and `Weather`, `Mti`, `Ppi` and `Sar` make products.
 3. Modules meet only through `Core` interfaces, so an application can replace any of them with its own.
-4. Buildings may only be placed on a ground model; a surface model must first be converted, and the conversion is recorded.
+4. Buildings may only be placed on a ground model; a surface model must first be converted, and the conversion is recorded. Heights with different vertical datums are never mixed silently.
 5. Every building height and roof carries its origin, so an estimate can never pass for a tagged value.
 6. The simulated world is a function of seed, place and time, with no ticking state. Overlapping regions therefore agree, and concurrent requests cannot disturb each other.
 7. A SAR image is ray-traced line by line along the flight path, straight into the image, without raw radar data.

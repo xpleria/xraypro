@@ -45,7 +45,8 @@ public readonly record struct GeoPosition(
 ```
 
 - The library works in heights above mean sea level. An ellipsoidal height is accepted only if an `IGeoidModel` is configured; otherwise the request is refused with an explanation.
-- Each elevation source names its exact vertical datum in its descriptor. Small differences between national and global sea-level datums are recorded, not corrected, unless the data-source note shows that they matter.
+- "Mean sea level" is not one surface: DGM1 uses DHHN2016, GLO-30 uses EGM2008. Every elevation grid and every scene carries its exact datum, and data with different datums are never combined without an explicit conversion (see [30-data-sources.md](30-data-sources.md)).
+- A radar height above mean sea level is read in the datum of the scene. `ProductInfo` names that datum.
 
 ## Request inputs: one place for the convention
 
@@ -147,11 +148,14 @@ public sealed record ProductInfo {
     public required ulong Seed { get; init; }
     public required string LibraryVersion { get; init; }
     public required PlatformState? Radar { get; init; }
+    public string? VerticalDatum { get; init; }               // of the terrain used, if any
+    public HeightShares? BuildingHeights { get; init; }       // counts by origin, see page 30
     public required CreditSet Credits { get; init; }          // see page 30
     public required IReadOnlyList<Notice> Notices { get; init; }
 }
 ```
 
+- Products contain no map identities, road names or road geometry, also not in notices. The reason is in [30-data-sources.md](30-data-sources.md), "Keeping licences apart".
 - `Credits` is required and has no default. A product made only from synthetic input says so with `CreditSet.None`.
 - A `Notice` has a stable code and a text, for example `heights.estimated` with the counts, `ground.estimated-from-surface`, `roads.unavailable` or `input.unused`. Notices report limits of a valid result; a failure is an exception (see [70-backend-use.md](70-backend-use.md)).
 - Time, seed, library version, request and the data versions in the credits are together what is needed to make the product again.

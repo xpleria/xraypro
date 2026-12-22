@@ -6,9 +6,9 @@ classification: [ATTN-PUBLIC]
 - **Keywords:** OSM, elevation, ground model, surface model, DGM1, GLO-30, building height, roof, origin, estimate, licence, attribution, credits, cache
 - **Status:** forge: active
 - **Updated:** 2026-12-22
-- **Sources:** [requirements](../../../../docs/02-requirements.md); [progress, "Findings that shape the design"](../30-radar-products-progress.md); OpenStreetMap wiki, linked in place, read 2026-12-22
+- **Sources:** [requirements](../../../../docs/02-requirements.md); [note 41](../41-radar-products-data-sources.md) for licences, datums and data properties; [progress, "Findings that shape the design"](../30-radar-products-progress.md); OpenStreetMap wiki, linked in place, read 2026-12-22
 
-Proposed. What each licence demands is decided by the data-source note. This page only makes sure the library can comply.
+Proposed, except the order of the height rule (tag, then floor count, then type and footprint), which is decided. Licence statements here come from [note 41](../41-radar-products-data-sources.md) and are a reading, not legal advice.
 
 ## Sources are parts the application plugs in
 
@@ -25,7 +25,7 @@ public interface IElevationSource {
 ```
 
 - `MapData` holds typed features (buildings and building parts, roads, bridges, water, land cover, trees, car parks, wind turbines), not raw tags. Each has a stable `FeatureId`, for example `osm:way/123`. Tag reading happens in one place in `Geo`.
-- Sources can be layered by coverage: the detailed ground model where it exists, the worldwide one elsewhere. A product that used both credits both.
+- Sources can be layered by coverage: the detailed ground model where it exists, the worldwide one elsewhere. One scene takes its terrain from a single source: the first that covers the whole area. See "Vertical datums" for the reason.
 - The library opens no network connection unless the application configures a source that needs one, with the application's own `HttpClient`.
 
 ## Ground model or surface model
@@ -37,7 +37,9 @@ public enum ElevationKind { Ground = 1, Surface = 2 }   // no default; 0 is refu
 
 public sealed record ElevationDescriptor(
     SourceDescriptor Source, ElevationKind Kind,
-    double NativeSpacingMetres, string VerticalDatum, double? StandardErrorMetres);
+    double NativeSpacingMetres, VerticalDatum Datum, double? StandardErrorMetres);
+
+public sealed record VerticalDatum(string Name);          // "DHHN2016", "EGM2008"; required
 ```
 
 - `IElevationSource` returns an `ElevationGrid`, which knows its kind.
@@ -53,7 +55,17 @@ public sealed record ElevationDescriptor(
 | `Refuse` | Fail with `DataUnavailableException` |
 | `UseWithoutObjects` | Use the surface as it is and add no buildings; a coarse picture for wide areas |
 
+**Why this default.** `Refuse` is the most honest, but leaves no SAR image outside places with a ground model. `UseWithoutObjects` counts nothing twice, but a 30 m grid shows no single building, so the shadows that make a city image are missing. `EstimateGround` keeps buildings and shadows and moves the error into the ground height, where it is marked. A fourth way, placing buildings at full height on the surface, is the error itself and is not offered.
+
 The estimator starts simple: ignore the cells touched by building footprints and woodland, and fill them from the surrounding open cells. That is weak in dense towns, where a 30 m cell seldom sees open ground. Its error is therefore tested against a synthetic town with known ground (see [80-testing.md](80-testing.md)), and the published methods are weighed in part B. It must never be described as a real ground model.
+
+### Vertical datums
+
+DGM1 heights refer to DHHN2016, GLO-30 heights to EGM2008. Joined without conversion they would leave a step at the seam that looks like terrain.
+
+- The datum belongs to the `ElevationGrid` and passes to the `Scene` and the product.
+- Combining two grids, or subtracting one from the other, throws if their datums differ.
+- An application that needs a seam configures an `IVerticalTransform` for that pair. The first version ships none, so each scene uses one source.
 
 ## Building heights and roofs
 
@@ -65,7 +77,9 @@ Every attribute carries its origin:
 public enum ValueOrigin { Tagged, Surveyed, DerivedFromLevels, Estimated }
 
 public readonly record struct Sourced<T>(
-    T Value, ValueOrigin Origin, string SourceId, double? StandardError);
+    T Value, ValueOrigin Origin, string Method, string SourceId, double? StandardError);
+
+public sealed record HeightShares(int Tagged, int Surveyed, int FromLevels, int Estimated);
 
 public sealed record BuildingShape {
     public Sourced<double>?    HeightMetres { get; init; }
@@ -86,12 +100,13 @@ public interface IBuildingShapeSource {
 | --- | --- | --- | --- |
 | 1 | OSM `height`, `min_height`, roof tags | `Tagged` | yes |
 | 2 | A further height source, such as a city model or a fine surface model minus the ground model | `Surveyed` | place in the list only |
-| 3 | OSM `building:levels` times a storey height | `DerivedFromLevels` | yes |
+| 3 | OSM `building:levels` times a floor height by building type, plus a roof allowance (OSM levels exclude the roof) | `DerivedFromLevels` | yes |
 | 4 | Estimate from building type and footprint area | `Estimated` | yes |
 
 - OSM stays the authority: a further source fills gaps but never overrides a tagged value. The list order expresses this, and it is configurable.
 - Step 4 always answers, so every building has a height. It is repeatable, because any variation is drawn from the seed and the building's `FeatureId`.
-- `SceneReport` counts the buildings by origin, and the product carries the counts as the notice `heights.estimated`. An individual building can be looked up in the `Scene`.
+- `Method` names the rule and its version, for example `levels/1`. A changed rule gets a new version, so an old image still says how its heights came about.
+- `HeightShares` counts the buildings by origin. It is part of the `SceneReport` and of the `ProductInfo`, so an application can show the shares; the notice `heights.estimated` points to it. An individual building can be looked up in the `Scene`.
 - **Where a building stands:** OSM defines a building's height from the lowest point where it meets the terrain to its top edge, roof included ([Key:height](https://wiki.openstreetmap.org/wiki/Key:height)). So the base is the lowest ground height under the footprint, the top is base plus height, and the walls reach down to the ground everywhere.
 
 ## Credits
@@ -100,6 +115,9 @@ public interface IBuildingShapeSource {
 public sealed record DataCredit {
     public required string SourceId { get; init; }          // "osm", "dgm1-bw", ...
     public required string AttributionText { get; init; }   // exactly as the publisher asks
+    public string? AdaptedAttributionText { get; init; }    // if the publisher sets another text for changed data
+    public string? ChangeNote { get; init; }                // what was changed; null means unchanged
+    public string? RedistributionNotice { get; init; }      // needed when the data themselves are passed on
     public required string LicenceName { get; init; }
     public required Uri LicenceUrl { get; init; }
     public required string DatasetVersion { get; init; }    // date or edition of the data
@@ -107,20 +125,32 @@ public sealed record DataCredit {
 }
 ```
 
+The required texts differ, which is why they are data and not code:
+
+| Source | Unchanged | Changed |
+| --- | --- | --- |
+| OSM | © OpenStreetMap contributors, with a link to the licence | Same |
+| DGM1 | Datenquelle: LGL, www.lgl-bw.de, dl-de/by-2-0 | Same, with the change marked |
+| GLO-30 | The publisher's notice for original data | A different notice for adapted data; passing on the elevation data also needs a liability sentence |
+
+Resampling, cutting out and estimating ground all count as changes here. The step that makes the change sets `ChangeNote`; the display text then uses the adapted wording. If one source enters a product both changed and unchanged, the changed form is kept.
+
 A `CreditSet` is an immutable set without duplicates. Loading data creates a credit, combining data unites the sets, and every product holds the union of everything that went into it.
 
 **How the credits stay with an image**
 
 1. `SarImage` cannot be constructed without a `CreditSet`.
 2. Every file writer in the library writes the credits into the file: PNG text fields, and the matching field of any other format. There is no switch to turn that off.
-3. `CreditSet.ToDisplayText()` gives the line that a frontend shows beside the image. Whether metadata is enough or a visible line is required is a licence question for the note. An option to draw the line into the picture's margin is included either way.
+3. `CreditSet.ToDisplayText()` gives the line that a frontend shows beside the image. OSM asks for a credit visible with the image, so the metadata in the file alone are not enough. An option draws the line into a margin below the picture.
 4. The raw pixels are accessible, so an application can drop the credits. The guide has to say what the user then owes.
 
 **Keeping licences apart.** Some licences treat an image differently from a database made out of the data. So the design avoids creating merged databases by accident:
 
 - Each source has its own cache. Data from two sources are never merged into one stored file.
 - `Sourced<T>` keeps the source of each value even after combination, so any export can be separated again.
-- MTI tracks on OSM roads, and exported scenes, carry the OSM credit like an image does. Whether they carry more duties is for the note.
+- **No map data in exported products.** Plots, tracks and spokes contain no `FeatureId`, road name or road geometry, and track numbers are not derived from map identities. `Scene` does contain them; it is an object inside the application, not a product.
+- MTI tracks on OSM roads and PPI spokes carry the OSM credit like an image does. Dense tracks or raw spokes could still reveal map geometry; their licence class is open.
+- **The height rule is published and repeatable.** ODbL section 4.6(b) accepts the method of the alterations in place of the altered database. A documented rule with a version may therefore meet the duty for public images with estimated heights. This is a reading, not settled.
 
 ## Cache
 
@@ -133,7 +163,7 @@ A `CreditSet` is an immutable set without duplicates. Loading data creates a cre
 
 ## Left for part B
 
-- The licence duties per output, the exact attribution texts, and commercial use of both elevation sources.
-- How OSM data are obtained, tag definitions in full, tile sizes and formats.
-- Storey height, the estimate by type and area, and their errors.
+- The height rule in full: floor height by building type, roof allowance, the estimate without floors, and how its error is measured.
+- Reading rules for each tag, tile handling for DGM1, GLO-30 and PBF extracts.
+- The open licence questions: exported tracks and raw spokes, and the duties for public images with estimated heights.
 - The method of `GroundEstimator`.

@@ -80,15 +80,15 @@ The rule: permissive licence, commercial use free of charge, managed code where 
 | Need | Proposed | Licence | Linux | Notes |
 | --- | --- | --- | --- | --- |
 | Triangulate building footprints with holes (`Sar`) | [LibTessDotNet](https://www.nuget.org/packages/LibTessDotNet) 1.1.15 | package MIT; tessellator code under [SGI Free Software License B 2.0](https://github.com/speps/LibTessDotNet/blob/master/LICENSE.txt) | managed | Accepts self-touching outlines, which real map data contains. Kept behind one internal class |
-| Read OSM extracts, PBF format (`Geo`) | [OsmSharp](https://www.nuget.org/packages/OsmSharp) 6.2.0 | [MIT](https://github.com/OsmSharp/core/blob/develop/LICENSE.md); depends on protobuf-net (Apache-2.0) | managed | Confirm after the data-source note settles how OSM data is obtained |
-| Read GeoTIFF elevation (`Geo`) | [BitMiracle.LibTiff.NET](https://www.nuget.org/packages/BitMiracle.LibTiff.NET) 2.4.660 | [BSD 3-clause style](https://github.com/BitMiracle/libtiff.net/blob/master/license.txt) | managed | Confirm after the note settles the elevation formats |
+| Read OSM extracts, PBF format (`Geo`) | [OsmSharp](https://www.nuget.org/packages/OsmSharp) 6.2.0 | [MIT](https://github.com/OsmSharp/core/blob/develop/LICENSE.md); depends on protobuf-net (Apache-2.0) | managed | [note 41](../41-radar-products-data-sources.md) recommends regional PBF extracts |
+| Read GeoTIFF elevation (`Geo`) | [BitMiracle.LibTiff.NET](https://www.nuget.org/packages/BitMiracle.LibTiff.NET) 2.4.660 | [BSD 3-clause style](https://github.com/BitMiracle/libtiff.net/blob/master/license.txt) | managed | DGM1 and GLO-30 are both offered as GeoTIFF ([note 41](../41-radar-products-data-sources.md)). Reading a real tile of each is still to be tried |
 | Tests | [xunit.v3](https://www.nuget.org/packages/xunit.v3) 4.0.4, [CsCheck](https://www.nuget.org/packages/CsCheck) 5.0.2 | Apache-2.0 | managed | Not shipped |
 | Benchmarks | [BenchmarkDotNet](https://www.nuget.org/packages/BenchmarkDotNet) 0.15.8 | MIT | yes | Not shipped |
 
 Written in the library instead of taken from a package:
 
 - **PNG writer:** 8 and 16-bit grey with embedded credits, on the base library's `ZLibStream`. Small, and avoids a graphics package for one format.
-- **Geodesy:** WGS84 to Earth-centred to local frames, from published formulas. If a data source needs a transverse Mercator grid, the series of [Karney 2011](https://doi.org/10.1007/s00190-011-0445-3) is the reference.
+- **Geodesy:** WGS84 to Earth-centred to local frames, from published formulas. DGM1 comes on a UTM grid (EPSG:25832), so a transverse Mercator projection is needed; the series of [Karney 2011](https://doi.org/10.1007/s00190-011-0445-3) is the reference.
 - **Random numbers:** Philox 4x32-10, checked against its published test vectors (see [40-simulation.md](40-simulation.md)).
 
 ### Packages rejected
@@ -104,5 +104,5 @@ Written in the library instead of taken from a package:
 
 ## Left for part B
 
-- Final reader packages, after the data-source note.
+- A trial of both reader packages on real files, in the first Geo slice.
 - Whether format writers (ASTERIX, STANAG 4607, GeoTIFF) exist, and as which optional packages, after the formats note.

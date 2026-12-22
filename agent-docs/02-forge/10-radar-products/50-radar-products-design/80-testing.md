@@ -50,6 +50,7 @@ The scene is flat by construction, so Earth curvature plays no part. The box sta
 | Geodesy | Radar at 100 km | 785 m below the tangent plane, within 1 m |
 | Elevation | Building placed on a surface model | Refused |
 | Elevation | Synthetic town: known ground plus boxes, given as a surface model | Estimated ground within a stated error; roofs not raised twice |
+| Elevation | Two grids with different vertical datums combined | Refused |
 | Heights | Building with a tag, a level count, neither, or an additional source | The right value and origin each time; a tag is never overridden |
 | Request inputs | Each input for each product; sector across north | As the table in [20-shared-types.md](20-shared-types.md) says |
 | PPI | Flat ground with one wall | Echo at the wall, nothing in the hidden stretch behind it |
@@ -76,6 +77,8 @@ Random models are tested with fixed seeds and enough samples, against bounds der
 
 - A test walks through all public result types and fails if one does not implement `IRadarProduct`.
 - A product made from two sources carries both credits.
+- Resampled elevation data carry the publisher's text for changed data and a change note.
+- The exported types contain no `FeatureId`, checked over all public product types.
 - A written PNG file, read back by an independent reader in the test, contains the attribution text.
 
 ## Structure
@@ -93,5 +96,5 @@ The first slice of the ray tracer replaces the assumed 1 million rays per second
 ## Left for part B
 
 - Worked examples from the geometry note as test cases.
-- Checks on the appearance of the real test block, with the approver's judgement as the last word.
+- Checks on the appearance of the real test block (the lakefront around the town hall and the K42 media centre), with the approver's judgement as the last word.
 - Tolerances between Windows and Linux, from the first measured differences.

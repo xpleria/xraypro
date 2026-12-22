@@ -56,7 +56,7 @@ public sealed record MtiScan : IRadarProduct {
 
 - The request holds a single `TargetType`, not a set, so a mixed scan cannot be expressed. The value 0 is refused.
 - **Order of work:** targets of this type in the sector, then range and region limits, visibility, speed towards the radar against the mode's minimum, a random detection decision, and measurement errors.
-- **Plot:** time, range, azimuth, speed along the line of sight, position, and errors. **Track:** a stable number, position, speed, course, and type. Plots have no link to the true target; a separate debugging option exposes it.
+- **Plot:** time, range, azimuth, speed along the line of sight, position, and errors. **Track:** a stable number, position, speed, course, and type. Plots have no link to the true target; a separate debugging option exposes it. Neither contains a map identity, road name or route (see [30-data-sources.md](30-data-sources.md)).
 - The random draws depend on seed, radar, time and target. The same request gives the same plots; the next scan gives new errors.
 - **Visibility** uses the terrain when an elevation source is configured, with the usual enlarged Earth radius for refraction. Without one, only the horizon of a smooth Earth hides targets, and a notice says so. A surface model is suitable here without conversion, because no buildings are added to it.
 
