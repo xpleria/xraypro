@@ -1,0 +1,357 @@
+using System.Collections.Concurrent;
+using System.Collections.Immutable;
+using System.Globalization;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using Xpleria.Xraypro.Core;
+
+namespace Xpleria.Xraypro.Geo.Elevation;
+
+/// <summary>
+/// Makes the terrain grid of a scene from the first source that covers the requested area. The
+/// corners lie at whole multiples of the spacing from the frame's origin, and the same corner gets
+/// the same height whatever area is requested or loaded.
+/// </summary>
+public sealed class TerrainBuilder
+{
+    private const long MaximumCorners = 64_000_000;
+
+    private readonly ImmutableArray<IElevationSource> _sources;
+    private readonly SurfaceModelPolicy _policy;
+
+    // A water level is found once per body and source; a changed outline is a new body.
+    private readonly ConcurrentDictionary<(string Source, FeatureId Water, string Shape), double?> _levels = new();
+
+    /// <summary>Creates a builder; the sources are tried in their order.</summary>
+    public TerrainBuilder(
+        IEnumerable<IElevationSource> sources, SurfaceModelPolicy defaultPolicy = SurfaceModelPolicy.EstimateGround)
+    {
+        ArgumentNullException.ThrowIfNull(sources);
+        _sources = [.. sources];
+        _policy = defaultPolicy;
+        if (_sources.Length == 0)
+        {
+            throw new InvalidRequestException(nameof(sources), "at least one source is expected.");
+        }
+
+        if (_sources.Any(source => source.Descriptor.Source.Credit.DatasetUrl is null))
+        {
+            throw new InvalidRequestException(nameof(sources), "a credit with its DatasetUrl is expected.");
+        }
+    }
+
+    /// <summary>Builds the terrain.</summary>
+    /// <exception cref="DataUnavailableException">No source covers the requested area.</exception>
+    public async ValueTask<TerrainBuildResult> BuildAsync(
+        SceneRequest request, IReadOnlyList<WaterBody> water, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(water);
+        var reasons = new List<string>();
+        foreach (IElevationSource source in _sources)
+        {
+            ElevationDescriptor descriptor = source.Descriptor;
+            string id = descriptor.Source.Id;
+            if ((request.RequiredElevationSource is { } required && required != id)
+                || (request.RequiredTerrain is { } fixedTo && (fixedTo.SourceId != id
+                    || fixedTo.DatasetVersion != descriptor.Source.Credit.DatasetVersion || fixedTo.Method is not null)))
+            {
+                continue;
+            }
+
+            SurfaceModelPolicy policy = request.SurfacePolicy ?? _policy;
+            if (descriptor.Kind == ElevationKind.Surface && policy != SurfaceModelPolicy.UseWithoutObjects)
+            {
+                reasons.Add(policy == SurfaceModelPolicy.EstimateGround
+                    ? $"{id} is a surface model and the estimator ground/1 is not available"
+                    : $"{id} is a surface model, which the policy refuses");
+                continue;
+            }
+
+            if (await TryAsync(source, request, water, ct).ConfigureAwait(false) is { } result)
+            {
+                return reasons.Count == 0 && ReferenceEquals(source, _sources[0]) ? result : Fallback(result, id);
+            }
+
+            reasons.Add($"{id} does not cover the requested area");
+        }
+
+        string wanted = request.RequiredElevationSource ?? request.RequiredTerrain?.SourceId ?? "elevation";
+        throw new DataUnavailableException(
+            wanted,
+            reasons.Count == 0
+                ? "The required elevation source or dataset version is not available."
+                : $"No elevation source can be used: {string.Join("; ", reasons)}.",
+            false);
+    }
+
+    private static TerrainBuildResult Fallback(TerrainBuildResult result, string id) => result with
+    {
+        Terrain = result.Terrain with
+        {
+            Notices = result.Terrain.Notices.Add(new Notice("terrain.fallback", $"The terrain comes from {id}.")),
+        },
+    };
+
+    // Null: the source does not cover the requested area.
+    private async ValueTask<TerrainBuildResult?> TryAsync(
+        IElevationSource source, SceneRequest request, IReadOnlyList<WaterBody> water, CancellationToken ct)
+    {
+        ElevationDescriptor descriptor = source.Descriptor;
+        double spacing = Math.Max(request.SmallestDetailMetres, descriptor.NativeSpacingMetres);
+        if (!(spacing > 0) || !double.IsFinite(spacing))
+        {
+            throw new InvalidRequestException(nameof(request.SmallestDetailMetres), "a length above 0 is expected.");
+        }
+
+        var plane = new SourcePlane(descriptor.Crs);
+        (long west, long south, int columns, int rows) = Corners(request, spacing);
+        TerrainLayout layout = new(west * spacing, south * spacing, spacing, columns, rows);
+
+        // The loaded area and a little more; the far reach is read only if something is missing.
+        GeoBounds near = Around(request.Frame, west, south, columns, rows, spacing, 2 * spacing + 10);
+        (double, double, double, double) envelope = plane.Envelope(near);
+        var shapes = new List<(WaterShape, double?)>();
+        foreach (WaterBody body in water.OrderBy(body => body.Id.Value, StringComparer.Ordinal))
+        {
+            var shape = new WaterShape(body, plane);
+            if (!Touches(shape, envelope, plane, CellFiller.MarginReachMetres))
+            {
+                continue;
+            }
+
+            double? level = null;
+            if (body.Kind == WaterKind.Standing)
+            {
+                var key = (descriptor.Source.Id, body.Id, Fingerprint(body));
+                if (!_levels.TryGetValue(key, out level))
+                {
+                    level = await WaterLevel.FindAsync(source, plane, shape, ct).ConfigureAwait(false);
+                    _levels[key] = level;
+                }
+            }
+
+            shapes.Add((shape, level));
+        }
+
+        ElevationGrid grid = await source.GetElevationAsync(near, spacing, ct).ConfigureAwait(false);
+        if (grid.Heights.Span.ContainsAnyExceptInRange(float.MinValue, float.MaxValue))
+        {
+            double reach = CellFiller.MarginReachMetres + (2 * spacing) + 10;
+            GeoBounds far = Around(request.Frame, west, south, columns, rows, spacing, reach);
+            grid = await source.GetElevationAsync(far, spacing, ct).ConfigureAwait(false);
+        }
+
+        var filler = new CellFiller(grid, plane, shapes);
+        var lattice = Lattice.Of(grid);
+        var builder = new TerrainGridBuilder(layout, descriptor.Datum);
+        long margin = 0, filled = 0, empty = 0;
+        bool gaps = false, levelled = false, river = false;
+        for (int row = 0; row < rows; row++)
+        {
+            ct.ThrowIfCancellationRequested();
+            for (int column = 0; column < columns; column++)
+            {
+                (float up, CellState worst, GeoPoint place) = Corner(
+                    request.Frame, plane, grid, lattice, filler, (west + column) * spacing, (south + row) * spacing);
+                builder.Set(column, row, up);
+                gaps |= worst == CellState.Gap;
+                levelled |= worst == CellState.WaterLevel;
+                river |= worst == CellState.River;
+                bool requested = request.RequestedArea.Contains(place);
+                if (requested && (worst == CellState.None || (worst == CellState.Margin && !OnWater(shapes, plane, place))))
+                {
+                    return null;
+                }
+
+                if (!requested)
+                {
+                    margin++;
+                    filled += worst == CellState.Margin ? 1 : 0;
+                    empty += worst == CellState.None ? 1 : 0;
+                }
+            }
+        }
+
+        return Result(request, descriptor, builder, shapes, levelled, gaps || river, margin, filled, empty);
+    }
+
+    private static TerrainBuildResult Result(
+        SceneRequest request, ElevationDescriptor descriptor, TerrainGridBuilder builder,
+        List<(WaterShape Shape, double? Level)> water, bool levelled, bool gaps, long margin, long filled, long empty)
+    {
+        var notices = ImmutableArray.CreateBuilder<Notice>();
+        if (levelled)
+        {
+            notices.Add(new Notice("water.level-estimated", "The level of standing water is estimated from its shore."));
+        }
+
+        double share = margin == 0 ? 0 : (double)filled / margin;
+        if (filled > 0 || empty > 0)
+        {
+            notices.Add(new Notice("terrain.margin-filled", string.Create(
+                CultureInfo.InvariantCulture,
+                $"{share:P1} of the margins was filled from farther away; {(double)empty / margin:P1} has no data.")));
+        }
+
+        var changes = new List<string> { "resampled to the scene's grid" };
+        if (levelled)
+        {
+            changes.Add("water set to a level");
+        }
+
+        if (gaps || filled > 0)
+        {
+            changes.Add("gaps filled");
+        }
+
+        DataCredit credit = descriptor.Source.Credit with { ChangeNote = string.Join("; ", changes) };
+        TerrainGrid terrain = descriptor.Kind == ElevationKind.Ground ? builder.ToGround() : builder.ToSurface();
+        var result = new TerrainResult(
+            request.Frame, terrain, new TerrainOrigin(descriptor.Source.Id, credit.DatasetVersion, null),
+            new CreditSet([credit]), notices.ToImmutable());
+        return new TerrainBuildResult(result, share);
+    }
+
+    // The place of a corner depends a little on its height, because verticals lean away from the
+    // frame's up axis; two corrections bring it within millimetres.
+    private static (float Up, CellState State, GeoPoint Place) Corner(
+        LocalFrame frame, SourcePlane plane, ElevationGrid grid, Lattice lattice, CellFiller filler,
+        double east, double north)
+    {
+        double guessEast = east, guessNorth = north;
+        GeoPoint place = default;
+        double up = double.NaN;
+        CellState state = CellState.None;
+        for (int turn = 0; turn < 3; turn++)
+        {
+            place = frame.ToGeographic(new LocalPoint(guessEast, guessNorth, 0)).Point;
+            (double height, state) = Sample(plane, grid, lattice, filler, place);
+            if (double.IsNaN(height))
+            {
+                return (float.NaN, CellState.None, place);
+            }
+
+            LocalPoint at = frame.ToLocal(new GeoPosition(
+                place.LatitudeDegrees, place.LongitudeDegrees, height, VerticalReference.MeanSeaLevel));
+            up = at.UpMetres;
+            guessEast += east - at.EastMetres;
+            guessNorth += north - at.NorthMetres;
+        }
+
+        return ((float)up, state, place);
+    }
+
+    // Bilinear between the four surrounding centres; a centre with weight and no data spoils the value.
+    private static (double Height, CellState State) Sample(
+        SourcePlane plane, ElevationGrid grid, Lattice lattice, CellFiller filler, GeoPoint place)
+    {
+        (double x, double y) = plane.ToSource(place);
+        if (grid.Descriptor.Crs.UtmZone == 0)
+        {
+            x += 360 * Math.Round((grid.WestX + (grid.Columns * grid.SpacingX / 2) - x) / 360);
+        }
+
+        (int c, int r, double fx, double fy) = lattice.Locate(x, y);
+        double sum = 0;
+        CellState state = CellState.Source;
+        foreach ((int dc, int dr, double weight) in (ReadOnlySpan<(int, int, double)>)
+            [(0, 0, (1 - fx) * (1 - fy)), (1, 0, fx * (1 - fy)), (0, 1, (1 - fx) * fy), (1, 1, fx * fy)])
+        {
+            // A place on a line of centres must not ask the cells beside it for data.
+            if (weight < 1e-9)
+            {
+                continue;
+            }
+
+            if ((uint)(c + dc) >= (uint)grid.Columns || (uint)(r + dr) >= (uint)grid.Rows)
+            {
+                return (double.NaN, CellState.None);
+            }
+
+            (float height, CellState cell) = filler.At(c + dc, r + dr);
+            if (cell == CellState.None)
+            {
+                return (double.NaN, CellState.None);
+            }
+
+            sum += weight * height;
+            state = cell > state ? cell : state;
+        }
+
+        return (sum, state);
+    }
+
+    private static string Fingerprint(WaterBody body)
+    {
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        foreach (ImmutableArray<GeoPoint> ring in body.Islands.Prepend(body.Outline))
+        {
+            hash.AppendData(BitConverter.GetBytes(ring.Length));
+            hash.AppendData(MemoryMarshal.AsBytes(ring.AsSpan()));
+        }
+
+        return Convert.ToHexString(hash.GetHashAndReset());
+    }
+
+    private static bool OnWater(List<(WaterShape Shape, double? Level)> water, SourcePlane plane, GeoPoint place)
+    {
+        (double x, double y) = plane.ToSource(place);
+        return water.Exists(entry => entry.Shape.Contains(x, y));
+    }
+
+    private static bool Touches(
+        WaterShape shape, (double West, double South, double East, double North) area, SourcePlane plane, double reach)
+    {
+        (double mx, double my) = plane.MetresPerUnit((area.South + area.North) / 2);
+        return shape.West - (reach / mx) <= area.East && shape.East + (reach / mx) >= area.West
+            && shape.South - (reach / my) <= area.North && shape.North + (reach / my) >= area.South;
+    }
+
+    // Whole multiples of the spacing that enclose the loaded area.
+    private static (long West, long South, int Columns, int Rows) Corners(SceneRequest request, double spacing)
+    {
+        GeoBounds area = request.LoadedArea;
+        double width = area.EastDegrees - area.WestDegrees;
+        width += width < 0 ? 360 : 0;
+        double west = double.MaxValue, south = double.MaxValue, east = double.MinValue, north = double.MinValue;
+        for (int i = 0; i <= 8; i++)
+        {
+            for (int j = 0; j <= 8; j++)
+            {
+                LocalPoint point = request.Frame.ToLocal(new GeoPosition(
+                    area.SouthDegrees + ((area.NorthDegrees - area.SouthDegrees) * j / 8),
+                    Math.IEEERemainder(area.WestDegrees + (width * i / 8), 360),
+                    0, VerticalReference.MeanSeaLevel));
+                (west, south) = (Math.Min(west, point.EastMetres), Math.Min(south, point.NorthMetres));
+                (east, north) = (Math.Max(east, point.EastMetres), Math.Max(north, point.NorthMetres));
+            }
+        }
+
+        double firstColumn = Math.Floor(west / spacing), firstRow = Math.Floor(south / spacing);
+        double columns = Math.Max(2, Math.Ceiling(east / spacing) - firstColumn + 1);
+        double rows = Math.Max(2, Math.Ceiling(north / spacing) - firstRow + 1);
+        return columns * rows <= MaximumCorners
+            ? ((long)firstColumn, (long)firstRow, (int)columns, (int)rows)
+            : throw new RequestTooLargeException("The terrain grid of the loaded area would be too large.");
+    }
+
+    private static GeoBounds Around(
+        LocalFrame frame, long west, long south, int columns, int rows, double spacing, double reach)
+    {
+        double left = (west * spacing) - reach, right = ((west + columns - 1) * spacing) + reach;
+        double bottom = (south * spacing) - reach, top = ((south + rows - 1) * spacing) + reach;
+        var points = new List<GeoPoint>(36);
+        for (int i = 0; i <= 8; i++)
+        {
+            double east = left + ((right - left) * i / 8), north = bottom + ((top - bottom) * i / 8);
+            foreach ((double e, double n) in (ReadOnlySpan<(double, double)>)
+                [(east, bottom), (east, top), (left, north), (right, north)])
+            {
+                points.Add(frame.ToGeographic(new LocalPoint(e, n, 0)).Point);
+            }
+        }
+
+        return GeoBounds.From(points);
+    }
+}
