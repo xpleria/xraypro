@@ -1,3 +1,5 @@
+using Xpleria.Xraypro.Core;
+
 namespace Xpleria.Xraypro.Geo.Elevation;
 
 // The lowest and highest cell of fixed blocks of each file, found once and kept beside the decoded tiles.
