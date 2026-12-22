@@ -153,6 +153,18 @@ Invented for a plausible picture, not taken from statistics. All are options.
 **A time limit protects the first scan.** `WorldOptions.RouteTimeout` (start value 30 s) ends a request whose routes are not ready with `DataUnavailableException`, marked as worth trying again. Finished routes stay in the cache, so the next attempt continues from there. A scan with some vehicles missing is never returned: the same request would then give different answers.
 If it is too slow, the fallback is a fixed set of routes per cell that targets share, which keeps the design and reduces variety.
 
+**Further start values of the air part** (chosen in slice W1; no source gives them, and all may change):
+
+- Corners of a loop: one in each slice of the circle around the home point, at 0.5 to 1 times the reach. One loop in 4 is long (`LongLoopShare`).
+- Mean height 2,000 to 11,000 m above mean sea level, swinging up to 500 m. Bank angle 25 degrees.
+- Cells: bands of latitude, each cut into a whole number of columns. The count of a cell is density times area, rounded up or down by a draw; at most 1,000.
+- Size: length 8 to 70 m, width 0.8 to 1.1 of it, height a quarter of it.
+- A path is laid out in a plane around its centre (distances and directions from the centre are true). On a loop of 300 km the speed over the ground differs from *v* by less than 0.05 %.
+- Waypoint loops pass inside their waypoints by an arc; a racetrack turns right. A route whose legs are too short for the arcs is refused.
+- Air targets know no terrain, because `World` has none: between 1,500 and 11,500 m, one can be inside a high mountain. Accepted as a simplification; MTI counts a target below the terrain as hidden.
+- Trajectories: radii, legs and waypoints up to 1,000 km.
+- Until W2 and W3, ground and maritime requests return nothing, with the notice `targets.unsupported`.
+
 ## Props
 
 ```csharp
@@ -166,6 +178,22 @@ public sealed class PropSource : IPropSource {           // usable without Radar
 `World` also places the things that need not be exact: trees in woodland, cars in car parks and at roadsides. Their number and position come from the world seed and the `FeatureId` of the area they stand in, so they do not move between two images. They are generated per fixed cell of 100 m on the Earth and do not depend on the time or on the requested area. So neighbouring images show the same trees and cars (see [53-sar-area-and-neighbours.md](53-sar-area-and-neighbours.md)). **A vehicle is either a target or a prop, never both.** Parked cars are props. A ground target that waits between two trips is still a target: MTI and SAR get it from `ITargetSource` with speed zero, and `IPropSource` never returns it. So that the two do not stand in the same place, targets wait on the carriageway, and parked cars stand beside it or in car parks, at least 10 m from any road node where a target can wait.
 
 Objects that OSM maps individually, such as single trees and wind turbines, are placed where the map says.
+
+`GeoSceneSource` places wind turbines and windmills itself, and `PropSource` places single trees, so nothing stands twice.
+
+**Start values** (chosen in slice W0; no source gives them, and all may change):
+
+- Woodland: 144 places in each cell (12 x 12, moved at random by up to 0.35 of the spacing), 8 in 10 taken; crown 4 to 8 m, height 12 to 28 m.
+- A single tree of the map: crown 6 m, height as tagged but at most 50 m, else 10 m.
+- Car park: stalls 2.5 m wide in rows 7 m apart along the longest side, 6 in 10 taken.
+- Roadside: residential, living and unclassified roads, not on bridges; a place every 6 m on each side, 1 in 10 taken.
+- Car: 4.5 x 1.8 x 1.5 m.
+- Clearances: a tree not within its crown radius of a building or water, 2.5 m beside a carriageway or track, 4 m of a single tree, and in no car park. A car not within 2.25 m of a building or water, nor on any way, nor within 10 m of a node of a road that vehicles use (every `highway` but footways, paths, steps, cycleways, bridleways, pedestrian areas, corridors and platforms).
+- At most 200,000 props in one request (`MaxProps`). Each prop has a fixed random rank. Beyond the limit the share of kept woodland trees is halved until the props fit; cars and single trees are thinned only if that is not enough. The notice `props.limit` states the share. Two areas with the same share agree.
+- Road widths are a copy of `SurfaceRule` in `Geo`; both change together.
+- Car parks are those open at ground level (`docs/03-architecture.md`, map tags).
+
+The extent answer is 50 m for any area, without reading the map.
 
 ## Time
 

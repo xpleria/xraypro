@@ -1,3 +1,5 @@
+using Xpleria.Xraypro.Core;
+
 namespace Xpleria.Xraypro.Geo.Elevation;
 
 /// <summary>How a cell got its height.</summary>

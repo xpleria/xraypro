@@ -6,7 +6,7 @@ classification: [ATTN-PUBLIC]
 - **Keywords:** map, OpenStreetMap, PBF, layers, features, tags, cache, notices
 - **Status:** current
 - **Updated:** 2026-12-22
-- **Sources:** `src/Xpleria.Xraypro.Geo/Map/MapData.cs` (`IMapSource`, `MapLayers`, `MapData` and feature types); `src/Xpleria.Xraypro.Geo/Map/PbfMapSource.cs` (`PbfMapSource`); `src/Xpleria.Xraypro.Geo/Map/OsmFeatures.cs` (`OsmFeatures`); `src/Xpleria.Xraypro.Geo/Map/MapTagValues.cs` (`MapTagValues`); `src/Xpleria.Xraypro.Geo/Map/PbfHeader.cs` (`PbfHeader`)
+- **Sources:** `src/Xpleria.Xraypro.Core/MapData.cs` (the contract, in `Core`: `IMapSource`, `MapLayers`, `MapData` and feature types, `WaterBody`, `WaterKind`, `SourceDescriptor`); `src/Xpleria.Xraypro.Geo/Map/PbfMapSource.cs` (`PbfMapSource`); `src/Xpleria.Xraypro.Geo/Map/OsmFeatures.cs` (`OsmFeatures`); `src/Xpleria.Xraypro.Geo/Map/MapTagValues.cs` (`MapTagValues`); `src/Xpleria.Xraypro.Geo/Map/PbfHeader.cs` (`PbfHeader`)
 
 ## Data model
 
@@ -50,7 +50,7 @@ The reader accepts area ways and relevant `type=multipolygon` relations. It join
 | `waterway=riverbank` or `water=river/canal/stream/ditch/rapids` | River water body. |
 | `natural=water`, `landuse=reservoir/basin`, `waterway=dock`, or `natural=wetland` with `wetland=tidalflat` | Standing water body, unless the river rule matched first. |
 | `man_made=bridge` | Bridge outline, with `height` and `layer`. |
-| `amenity=parking` | Parking area. |
+| `amenity=parking` | Parking area, if open at ground level: `parking` absent, `surface`, `street_side`, `lane` or `layby`; not `location=underground`, no negative `layer`. Others give no parking area. |
 | `highway` with `area=yes` | Square. |
 | `landuse=forest`, or `natural=wood` | Tree land cover. |
 | `landuse=grass/meadow/farmland/orchard/vineyard/recreation_ground`, or `natural=grassland/scrub` | Vegetation land cover. |

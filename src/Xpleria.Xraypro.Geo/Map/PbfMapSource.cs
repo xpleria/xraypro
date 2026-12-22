@@ -21,7 +21,7 @@ namespace Xpleria.Xraypro.Geo.Map;
 /// </remarks>
 public sealed partial class PbfMapSource : IMapSource
 {
-    private const int FormatVersion = 2;
+    private const int FormatVersion = 3;
     private const double TileNorth = 0.02;
     private const double TileEast = 0.03;
 
@@ -243,8 +243,15 @@ public sealed partial class PbfMapSource : IMapSource
         if (_cacheFolder is null)
         {
             var memory = new Dictionary<string, byte[]>(StringComparer.Ordinal);
-            GeoBounds? box = Sort((key, bytes) => memory[key] = bytes, ct);
-            return new Prepared(null, memory, box);
+            var summaries = new Summaries();
+            GeoBounds? box = Sort(
+                (key, bytes) =>
+                {
+                    memory[key] = bytes;
+                    summaries.Add(key, bytes, ct);
+                },
+                ct);
+            return new Prepared(null, memory, box, new(() => new SummaryIndex(summaries.Entries)));
         }
 
         DataCredit credit = Descriptor.Credit;
@@ -255,7 +262,8 @@ public sealed partial class PbfMapSource : IMapSource
         }
 
         return new Prepared(done, null,
-            JsonSerializer.Deserialize<GeoBounds?>(File.ReadAllText(Path.Combine(done, "box.json"))));
+            JsonSerializer.Deserialize<GeoBounds?>(File.ReadAllText(Path.Combine(done, "box.json"))),
+            new(() => new SummaryIndex(Summaries.FromFolder(done))));
     }
 
     // Three passes: relations say which ways are needed, ways say which nodes are.
@@ -396,28 +404,42 @@ public sealed partial class PbfMapSource : IMapSource
             nodeIds.UnionWith((ways[id].Nodes ?? []).Where(nodes.ContainsKey));
         }
 
+        // A block of the file whose objects have neither tags nor a user name is written without a table of
+        // strings and cannot be read back. So an object without tags gets a name, which the reader drops again.
+        static void Name(OsmGeo item)
+        {
+            if (item.Tags is null || item.Tags.Count == 0)
+            {
+                item.UserName = TileUser;
+            }
+        }
+
         using var bytes = new MemoryStream();
         var target = new PBFOsmStreamTarget(bytes);
         target.Initialize();
         foreach (long id in nodeIds)
         {
             (double north, double east) = nodes[id];
-            target.AddNode(new Node
+            var node = new Node
             {
                 Id = id,
                 Latitude = north,
                 Longitude = east,
                 Tags = points.TryGetValue(id, out TagsCollectionBase? tags) ? tags : null,
-            });
+            };
+            Name(node);
+            target.AddNode(node);
         }
 
         foreach (long id in wayIds)
         {
+            Name(ways[id]);
             target.AddWay(ways[id]);
         }
 
         foreach (long id in members.Relations.Order())
         {
+            Name(relations[id]);
             target.AddRelation(relations[id]);
         }
 
@@ -500,7 +522,8 @@ public sealed partial class PbfMapSource : IMapSource
             (long)Math.Floor(North / TileNorth), (long)Math.Floor(East / TileEast));
     }
 
-    private sealed record Prepared(string? Folder, Dictionary<string, byte[]>? Memory, GeoBounds? Box);
+    private sealed record Prepared(
+        string? Folder, Dictionary<string, byte[]>? Memory, GeoBounds? Box, Lazy<SummaryIndex> Summary);
 
     private sealed class Members
     {

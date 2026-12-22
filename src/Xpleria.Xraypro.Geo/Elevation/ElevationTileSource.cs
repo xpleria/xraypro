@@ -18,7 +18,7 @@ public sealed record ElevationCacheOptions(string? Folder = null, long MemoryLim
 /// read again; without one the index is in memory only. <see cref="PrepareAsync"/> lists the folder
 /// ahead of the first request.
 /// </remarks>
-public sealed class ElevationTileSource : IElevationSource, IStampedElevation
+public sealed partial class ElevationTileSource : IElevationSource, IStampedElevation
 {
     private const int FormatVersion = 1;
 
