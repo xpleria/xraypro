@@ -125,6 +125,14 @@ public sealed class SceneRequest
     public TerrainOrigin? RequiredTerrain { get; init; }
 }
 
+/// <summary>
+/// Bounds of the heights in the whole loaded area, above mean sea level. They may be too wide, never too narrow.
+/// </summary>
+/// <param name="LowestGroundMetres">No ground lies lower.</param>
+/// <param name="HighestGroundMetres">No ground lies higher.</param>
+/// <param name="HighestTopMetres">Neither ground nor any object reaches higher.</param>
+public sealed record HeightExtent(double LowestGroundMetres, double HighestGroundMetres, double HighestTopMetres);
+
 /// <summary>Gives terrain and scenes.</summary>
 public interface ISceneSource
 {
@@ -133,6 +141,12 @@ public interface ISceneSource
 
     /// <summary>The whole scene.</summary>
     ValueTask<Scene> GetSceneAsync(SceneRequest request, CancellationToken ct);
+
+    /// <summary>
+    /// Bounds for everything the other two methods would give for the same request, whichever elevation source answers.
+    /// It should be fast and not build the scene.
+    /// </summary>
+    ValueTask<HeightExtent> GetHeightExtentAsync(SceneRequest request, CancellationToken ct);
 }
 
 /// <summary>
@@ -143,12 +157,14 @@ public interface ISceneSource
 public sealed class FixedSceneSource : ISceneSource
 {
     private readonly Scene _scene;
+    private readonly Lazy<HeightExtent> _extent;
 
     /// <summary>Creates the source.</summary>
     public FixedSceneSource(Scene scene)
     {
         ArgumentNullException.ThrowIfNull(scene);
         _scene = scene;
+        _extent = new Lazy<HeightExtent>(() => SceneHeights.Of(scene));
     }
 
     /// <inheritdoc/>
@@ -164,6 +180,14 @@ public sealed class FixedSceneSource : ISceneSource
     {
         Check(request, ct);
         return new ValueTask<Scene>(_scene);
+    }
+
+    /// <inheritdoc/>
+    /// <remarks>The bounds are those of the whole scene.</remarks>
+    public ValueTask<HeightExtent> GetHeightExtentAsync(SceneRequest request, CancellationToken ct)
+    {
+        Check(request, ct);
+        return new ValueTask<HeightExtent>(_extent.Value);
     }
 
     private void Check(SceneRequest request, CancellationToken ct)

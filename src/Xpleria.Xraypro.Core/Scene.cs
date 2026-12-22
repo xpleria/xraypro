@@ -194,6 +194,7 @@ public sealed class Scene
         }
 
         Identity(bridge.Id, Field);
+        Defined(bridge.Class, Field);
         Origin(bridge.Sections, Field);
         Number(bridge.ThicknessMetres, Field);
         if (!(bridge.ThicknessMetres.Value > 0))
