@@ -58,6 +58,33 @@ J-01 to J-09 and J-11 to J-20 are corrected; J-21 and J-22 need no change to the
 
 **Tests:** the review names four gaps, all closed now. The test for bounds that are too wide starts with bounds that are not 0, so it cannot show J-01. The mast tests cannot show J-05; the tracer has its own test for it now. Simultaneous requests were tested with one imager each; now they share one. Two tests depended on waiting times; now they wait for signals.
 
+## Do the tests notice the faults?
+
+The tests for J-07 to J-20 were written together with the corrections, so nobody had seen them fail. Afterwards each correction was undone alone in a copy of the code, and all tests of `Sar` ran.
+
+- **Noticed at once:** J-08, J-11 to J-14, J-16, J-17, J-19, J-20, the threads of J-18, the buildings of J-15, the curved edge of the loaded area (new test), and both tests that no longer depend on waiting times.
+- **Not noticed, tests replaced:**
+  - J-07: the scene had room above and below, so its rays reached beyond the edge anyway. The new test uses level ground without margins.
+  - J-09: at the chosen angles no pixel lay exactly between two others. The new test turns the picture by 45 degrees against the view and counts such pixels first.
+  - J-15: only buildings were tested. Bridges, objects and patches are now as well.
+- With the new tests, undoing any of these is noticed.
+- **Without a test:** that finished tasks are let go (part of J-18). Only a little memory depends on it.
+
+## Second look
+
+A second look at the corrections was made by reviewers of the **implementer's own model family**. It does not replace the judgement of the two independent reviewers, which is still open. They read the code and calculated examples, and ran no tests. J-01 to J-09 and J-11 to J-20 hold, except J-16. The four gaps in the tests count as closed. The implementer compared the points below with the code; **none is corrected yet.**
+
+| No. | Finding | Checked | Proposal |
+| --- | --- | --- | --- |
+| J-23 | **J-16 holds only in part.** The grid of materials covers the whole loaded terrain with cells of the size of a pixel and counts them in `int`. An image of 1,000 x 1,000 m is told that pixels of 0.02158 m fit, but with a terrain 1,001 m wide the grid overflows with `OverflowException`. Small pixels with wide margins fail as well: at 1 cm from a terrain side of 463 m on, at 10 cm from 4.6 km on | Confirmed, recalculated | Store the grid in tiles, and a tile of one material as a single value. The cells keep their size, so the design stays as it is |
+| J-24 | Across the 180th meridian the width of the loaded area comes out negative. The loop then asks up to 8 times, or stops early while the area is still large. The picture stays right | Confirmed in the code | Calculate the width modulo 360 degrees |
+| J-25 | The search from a slant range reads the terrain in steps of a thousandth of the stretch, 1 m at least. Bounds that are too wide make the stretch longer and the step coarser, so a narrow valley can be missed without a notice | Confirmed in the code; example not recalculated | State on page 55 that the step grows with the stretch |
+| J-26 | A hole of a few centimetres that lies across the outline and has two corners exactly on it can be accepted. Its area is at most about 0.01 m² | Confirmed, recalculated | Check every corner and the middle of every side of a hole |
+| J-27 | The notice `sar.high-top` gives the height in the plane of the anchor, not above sea level; far from the anchor that is too low | Confirmed in the code | Leave the number out |
+| J-28 | The limit of 1,000 km for coordinates applies to outlines only, not to bridges and the sizes of objects | Confirmed in the code; effect not examined | The same limit there |
+
+`MaxPixels` and `MaxMemoryBytes` of [page 70](50-radar-products-design/70-backend-use.md) are not in the code yet, and no slice names them.
+
 ## The corrections H-01 to H-10
 
 Rows of the [design review](60-radar-products-design-review.md), as the reviewers judge them:
