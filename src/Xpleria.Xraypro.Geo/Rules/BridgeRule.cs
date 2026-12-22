@@ -1,0 +1,519 @@
+using System.Collections.Immutable;
+using Xpleria.Xraypro.Core;
+using Xpleria.Xraypro.Geo.Map;
+
+namespace Xpleria.Xraypro.Geo.Rules;
+
+// bridge/1 of the design: a taut line over the supports, built from the lowest layer up.
+internal static class BridgeRule
+{
+    private const string Method = "bridge/1";
+    private const double Thickness = 1;
+    private const double SampleStep = 1;
+
+    private readonly record struct Spot(double East, double North);
+
+    private sealed record Chain(string Id, int Layer, List<GeoPoint> Points, double Width, MapWayKind Kind, string Class);
+
+    private sealed record Deck(Spot[] Line, double[] Along, double Width, int Layer, double Clearance, (double S, double Up)[] Profile)
+    {
+        public double TopAt(double s)
+        {
+            for (int i = 1; i < Profile.Length; i++)
+            {
+                if (s <= Profile[i].S || i == Profile.Length - 1)
+                {
+                    (double s0, double u0) = Profile[i - 1];
+                    (double s1, double u1) = Profile[i];
+                    return s1 > s0 ? u0 + ((u1 - u0) * Math.Clamp((s - s0) / (s1 - s0), 0, 1)) : u1;
+                }
+            }
+
+            return Profile[0].Up;
+        }
+    }
+
+    // Where the deck passes over something: from, to and the lowest allowed height of its top.
+    private readonly record struct Support(double From, double To, double Top);
+
+    public static IReadOnlyList<BridgeDeck> Build(
+        MapData data, Func<GeoPoint, PlanePoint> toPlane, Func<PlanePoint, double?> groundUp,
+        string sourceId, NoticeCounts counts)
+    {
+        Spot Plane(GeoPoint point)
+        {
+            PlanePoint p = toPlane(point);
+            return new Spot(p.EastMetres, p.NorthMetres);
+        }
+
+        double? Ground(Spot p) => groundUp(new PlanePoint((float)p.East, (float)p.North));
+
+        List<Chain> chains = Join(data.Ways.Where(w => w.Bridge && !w.Tunnel && w.Kind != MapWayKind.Waterway));
+        var outlines = data.BridgeOutlines.OrderBy(o => o.Id.Value, StringComparer.Ordinal)
+            .Select(o => (Outline: o, Ring: o.Area.Outer.Select(Plane).ToArray())).ToArray();
+
+        // One outline is one deck: the longest chain in it carries it, the others lie on it.
+        var outlineOf = new Dictionary<Chain, int>();
+        var carried = new HashSet<Chain>();
+        for (int i = 0; i < outlines.Length; i++)
+        {
+            Chain[] inside = [.. chains.Where(c => !outlineOf.ContainsKey(c) && !carried.Contains(c)
+                    && Contains(outlines[i].Ring, Middle([.. c.Points.Select(Plane)])))
+                .OrderByDescending(c => Length([.. c.Points.Select(Plane)])).ThenBy(c => c.Id, StringComparer.Ordinal)];
+            if (inside.Length > 0)
+            {
+                outlineOf[inside[0]] = i;
+                carried.UnionWith(inside.Skip(1));
+            }
+        }
+
+        var lowerWays = data.Ways.Where(w => !w.Bridge && !w.Tunnel)
+            .OrderBy(w => w.Id.Value, StringComparer.Ordinal)
+            .Select(w => (Way: w, Line: w.Line.Select(Plane).ToArray())).ToArray();
+        var water = data.Water.OrderBy(w => w.Id.Value, StringComparer.Ordinal)
+            .Select(w => w.Islands.Prepend(w.Outline).Select(ring => ring.Select(Plane).ToArray()).ToArray()).ToArray();
+
+        var built = new List<Deck>();
+        var result = new List<BridgeDeck>();
+        int estimated = 0;
+        foreach (Chain chain in chains.OrderBy(c => c.Layer).ThenBy(c => c.Id, StringComparer.Ordinal))
+        {
+            if (carried.Contains(chain))
+            {
+                continue;
+            }
+
+            Spot[] line = Distinct([.. chain.Points.Select(Plane)]);
+            if (line.Length < 2)
+            {
+                counts.Add("bridge.degenerate", "bridges without a length were left out");
+                continue;
+            }
+
+            double[] along = Distances(line);
+            double length = along[^1];
+            if (Ground(line[0]) is not double start || Ground(line[^1]) is not double end)
+            {
+                counts.Add("bridge.no-ground", "bridges without ground at an end were left out");
+                continue;
+            }
+
+            MapBridgeOutline? outline = outlineOf.TryGetValue(chain, out int index) ? outlines[index].Outline : null;
+            var supports = new List<Support>();
+            var joined = new HashSet<GeoPoint>(chain.Points);
+            foreach ((MapWay way, Spot[] lower) in lowerWays)
+            {
+                if (way.Layer >= chain.Layer)
+                {
+                    continue;
+                }
+
+                double width = SurfaceRule.Width(way).Width;
+                double clearance = way.MaxPhysicalHeightMetres ?? Clearance(way.Kind, way.Class);
+                for (int j = 1; j < lower.Length; j++)
+                {
+                    // A way that joins the bridge does not pass under it.
+                    if (joined.Contains(way.Line[j - 1]) || joined.Contains(way.Line[j]))
+                    {
+                        continue;
+                    }
+
+                    foreach ((double s, double sine, Spot at, Spot direction) in Crossings(line, along, lower[j - 1], lower[j]))
+                    {
+                        double half = width / 2 / Math.Max(sine, 0.2);
+                        double reach = chain.Width / 2 / Math.Max(sine, 0.2);
+                        double? highest = Highest(Ground, at, direction, reach);
+                        if (highest is double h)
+                        {
+                            supports.Add(new Support(s - half, s + half, h + clearance + Thickness));
+                        }
+                    }
+                }
+            }
+
+            foreach (Spot[][] rings in water)
+            {
+                foreach ((double from, double to) in Wet(line, along, rings))
+                {
+                    double? highest = null;
+                    for (double s = from; ; s = Math.Min(to, s + SampleStep))
+                    {
+                        if (Ground(At(line, along, s)) is double h)
+                        {
+                            highest = Math.Max(highest ?? h, h);
+                        }
+
+                        if (s >= to)
+                        {
+                            break;
+                        }
+                    }
+
+                    if (highest is double level)
+                    {
+                        supports.Add(new Support(from, to, level + 3 + Thickness));
+                    }
+                }
+            }
+
+            foreach (Deck below in built.Where(d => d.Layer < chain.Layer))
+            {
+                for (int j = 1; j < below.Line.Length; j++)
+                {
+                    foreach ((double s, double sine, Spot at, _) in Crossings(line, along, below.Line[j - 1], below.Line[j]))
+                    {
+                        double half = below.Width / 2 / Math.Max(sine, 0.2);
+                        double middle = below.Along[j - 1] + Distance(below.Line[j - 1], at);
+                        double reach = chain.Width / 2 / Math.Max(sine, 0.2);
+                        double top = Math.Max(below.TopAt(middle - reach), below.TopAt(middle + reach));
+                        top = Math.Max(top, below.TopAt(middle));
+                        foreach ((double S, double Up) point in below.Profile)
+                        {
+                            top = point.S >= middle - reach && point.S <= middle + reach ? Math.Max(top, point.Up) : top;
+                        }
+
+                        supports.Add(new Support(s - half, s + half, top + below.Clearance + Thickness));
+                    }
+                }
+            }
+
+            (double S, double Up)[] profile;
+            bool mapped = outline?.HeightMetres is > 0;
+            if (mapped)
+            {
+                double lowest = Math.Min(start, end);
+                foreach (Spot corner in outlines[index].Ring)
+                {
+                    lowest = Ground(corner) is double h ? Math.Min(lowest, h) : lowest;
+                }
+
+                double top = lowest + outline!.HeightMetres!.Value;
+                double first = supports.Count == 0 ? length / 2 : Math.Clamp(supports.Min(s => s.From), 0, length);
+                double last = supports.Count == 0 ? length / 2 : Math.Clamp(supports.Max(s => s.To), 0, length);
+                if (supports.Exists(s => s.Top > top + 1e-6))
+                {
+                    counts.Add("bridge.clearance-short", "mapped decks leave less room than the clearance");
+                }
+
+                var points = new List<(double, double)> { (0, first <= 0 ? top : start), (first, top), (last, top), (length, last >= length ? top : end) };
+                profile = [.. points.Distinct()];
+            }
+            else
+            {
+                double first = start, final = end;
+                foreach (Support support in supports)
+                {
+                    first = support.From <= 0 && support.To >= 0 ? Math.Max(first, support.Top) : first;
+                    final = support.From <= length && support.To >= length ? Math.Max(final, support.Top) : final;
+                }
+
+                if (first > start + 1e-6)
+                {
+                    counts.Add("bridge.step", "bridge ends were lifted above the road that leads to them");
+                }
+
+                if (final > end + 1e-6)
+                {
+                    counts.Add("bridge.step", "bridge ends were lifted above the road that leads to them");
+                }
+
+                var points = new List<(double S, double Up)> { (0, first), (length, final) };
+                foreach (Support support in supports)
+                {
+                    double from = Math.Max(0, support.From), to = Math.Min(length, support.To);
+                    if (from <= to)
+                    {
+                        points.Add((from, support.Top));
+                        points.Add((to, support.Top));
+                    }
+                }
+
+                profile = Hull(points);
+                estimated++;
+            }
+
+            var deck = new Deck(line, along, chain.Width, chain.Layer, Clearance(chain.Kind, chain.Class), profile);
+            built.Add(deck);
+            result.Add(new BridgeDeck
+            {
+                Id = new FeatureId(chain.Id),
+                Sections = new Sourced<ImmutableArray<DeckSection>>(
+                    Sections(deck, outline is null ? null : outlines[index].Ring),
+                    mapped ? ValueOrigin.Tagged : ValueOrigin.Estimated, Method, sourceId, null),
+                ThicknessMetres = new Sourced<float>((float)Thickness, ValueOrigin.Estimated, Method, sourceId, null),
+                Class = SurfaceRule.WayClass(new MapWay { Id = new FeatureId(chain.Id), Kind = chain.Kind, Class = chain.Class, Line = [] }),
+            });
+        }
+
+        if (estimated > 0)
+        {
+            counts.Add("bridge.estimated", "bridge decks have an estimated height", estimated);
+        }
+
+        return [.. result.OrderBy(d => d.Id!.Value.Value, StringComparer.Ordinal)];
+    }
+
+    // The room above a way or a deck depends on what it carries.
+    private static double Clearance(MapWayKind kind, string type) => kind switch
+    {
+        MapWayKind.Railway or MapWayKind.Tram => 6,
+        MapWayKind.Waterway => 3,
+        _ => type is "footway" or "path" or "steps" or "cycleway" or "bridleway" or "pedestrian" ? 2.5 : 4.5,
+    };
+
+    // Ways of one layer and kind that continue each other become one line. The result does not
+    // depend on the order or the direction in which they are mapped.
+    private static List<Chain> Join(IEnumerable<MapWay> ways)
+    {
+        MapWay[] sorted = [.. ways.Where(w => w.Line.Length >= 2).OrderBy(w => w.Id.Value, StringComparer.Ordinal)];
+        var ends = new Dictionary<(GeoPoint, int, MapWayKind), List<MapWay>>();
+        foreach (MapWay way in sorted)
+        {
+            foreach (GeoPoint point in new[] { way.Line[0], way.Line[^1] })
+            {
+                if (!ends.TryGetValue((point, way.Layer, way.Kind), out List<MapWay>? list))
+                {
+                    ends[(point, way.Layer, way.Kind)] = list = [];
+                }
+
+                list.Add(way);
+            }
+        }
+
+        var used = new HashSet<MapWay>();
+        var chains = new List<Chain>();
+        foreach (MapWay seed in sorted)
+        {
+            if (!used.Add(seed))
+            {
+                continue;
+            }
+
+            var members = new List<MapWay> { seed };
+            List<GeoPoint> points = [.. seed.Line];
+            for (int side = 0; side < 2; side++)
+            {
+                while (ends[(points[^1], seed.Layer, seed.Kind)] is { Count: 2 } meeting
+                    && meeting.Find(w => !used.Contains(w)) is { } next)
+                {
+                    used.Add(next);
+                    members.Add(next);
+                    points.AddRange((next.Line[0] == points[^1] ? next.Line : [.. next.Line.Reverse()]).Skip(1));
+                }
+
+                points.Reverse();
+            }
+
+            if ((points[^1].LatitudeDegrees, points[^1].LongitudeDegrees)
+                .CompareTo((points[0].LatitudeDegrees, points[0].LongitudeDegrees)) < 0)
+            {
+                points.Reverse();
+            }
+
+            MapWay widest = members.OrderByDescending(w => SurfaceRule.Width(w).Width)
+                .ThenBy(w => w.Id.Value, StringComparer.Ordinal).First();
+            chains.Add(new Chain(
+                members.Min(w => w.Id.Value, StringComparer.Ordinal)!, seed.Layer, points,
+                SurfaceRule.Width(widest).Width, widest.Kind, widest.Class));
+        }
+
+        return chains;
+    }
+
+    private static ImmutableArray<DeckSection> Sections(Deck deck, Spot[]? outline)
+    {
+        var places = new SortedSet<double>(deck.Along);
+        places.UnionWith(deck.Profile.Select(p => p.S));
+        var sections = new List<DeckSection>();
+        double previous = double.NegativeInfinity;
+        foreach (double s in places)
+        {
+            if (s - previous < 0.01)
+            {
+                continue;
+            }
+
+            previous = s;
+            Spot at = At(deck.Line, deck.Along, s);
+            Spot before = At(deck.Line, deck.Along, s - 0.01), after = At(deck.Line, deck.Along, s + 0.01);
+            double length = Distance(before, after);
+            double nx = -(after.North - before.North) / length, ny = (after.East - before.East) / length;
+            double left = deck.Width / 2, right = deck.Width / 2;
+            if (outline is not null)
+            {
+                left = Reach(outline, at, nx, ny) ?? left;
+                right = Reach(outline, at, -nx, -ny) ?? right;
+            }
+
+            sections.Add(new DeckSection(
+                new PlanePoint((float)(at.East + (nx * left)), (float)(at.North + (ny * left))),
+                new PlanePoint((float)(at.East - (nx * right)), (float)(at.North - (ny * right))),
+                (float)deck.TopAt(s)));
+        }
+
+        return [.. sections];
+    }
+
+    // The distance to the outline from a point in a direction.
+    private static double? Reach(Spot[] ring, Spot from, double dx, double dy)
+    {
+        double? nearest = null;
+        for (int i = 0, j = ring.Length - 1; i < ring.Length; j = i++)
+        {
+            double ex = ring[i].East - ring[j].East, ey = ring[i].North - ring[j].North;
+            double cross = (dx * ey) - (dy * ex);
+            if (Math.Abs(cross) < 1e-12)
+            {
+                continue;
+            }
+
+            double wx = ring[j].East - from.East, wy = ring[j].North - from.North;
+            double t = ((wx * ey) - (wy * ex)) / cross, u = ((wx * dy) - (wy * dx)) / cross;
+            if (t > 0 && u >= 0 && u <= 1)
+            {
+                nearest = Math.Min(nearest ?? t, t);
+            }
+        }
+
+        return nearest;
+    }
+
+    // Upper convex hull, from the highest start to the highest end.
+    private static (double S, double Up)[] Hull(List<(double S, double Up)> points)
+    {
+        var hull = new List<(double S, double Up)>();
+        foreach ((double S, double Up) p in points.GroupBy(p => p.S).Select(g => (g.Key, g.Max(p => p.Up))).OrderBy(p => p.Key))
+        {
+            while (hull.Count >= 2
+                && ((hull[^1].S - hull[^2].S) * (p.Up - hull[^2].Up)) - ((hull[^1].Up - hull[^2].Up) * (p.S - hull[^2].S)) >= -1e-9)
+            {
+                hull.RemoveAt(hull.Count - 1);
+            }
+
+            hull.Add(p);
+        }
+
+        return [.. hull];
+    }
+
+    private static IEnumerable<(double S, double Sine, Spot At, Spot Direction)> Crossings(
+        Spot[] line, double[] along, Spot a, Spot b)
+    {
+        double ex = b.East - a.East, ey = b.North - a.North, other = Math.Sqrt((ex * ex) + (ey * ey));
+        for (int i = 1; i < line.Length; i++)
+        {
+            double dx = line[i].East - line[i - 1].East, dy = line[i].North - line[i - 1].North;
+            double cross = (dx * ey) - (dy * ex), own = along[i] - along[i - 1];
+            if (Math.Abs(cross) < 1e-9 || other <= 0 || own <= 0)
+            {
+                continue;
+            }
+
+            double wx = a.East - line[i - 1].East, wy = a.North - line[i - 1].North;
+            double t = ((wx * ey) - (wy * ex)) / cross, u = ((wx * dy) - (wy * dx)) / cross;
+            // Half open, so that a crossing through a vertex counts once.
+            if (t >= 0 && (t < 1 || (i == line.Length - 1 && t <= 1)) && u >= 0 && u <= 1)
+            {
+                yield return (along[i - 1] + (t * own), Math.Abs(cross) / (own * other),
+                    new Spot(a.East + (u * ex), a.North + (u * ey)), new Spot(ex / other, ey / other));
+            }
+        }
+    }
+
+    private static double? Highest(Func<Spot, double?> ground, Spot at, Spot direction, double reach)
+    {
+        double? highest = null;
+        int steps = Math.Max(1, (int)Math.Ceiling(reach / SampleStep));
+        for (int k = -steps; k <= steps; k++)
+        {
+            double d = reach * k / steps;
+            if (ground(new Spot(at.East + (direction.East * d), at.North + (direction.North * d))) is double h)
+            {
+                highest = Math.Max(highest ?? h, h);
+            }
+        }
+
+        return highest;
+    }
+
+    // The stretches of the line that lie on the water and not on an island.
+    private static IEnumerable<(double From, double To)> Wet(Spot[] line, double[] along, Spot[][] rings)
+    {
+        var cuts = new SortedSet<double> { 0, along[^1] };
+        foreach (Spot[] ring in rings)
+        {
+            for (int i = 0, j = ring.Length - 1; i < ring.Length; j = i++)
+            {
+                cuts.UnionWith(Crossings(line, along, ring[j], ring[i]).Select(c => c.S));
+            }
+        }
+
+        double previous = 0;
+        foreach (double cut in cuts.Skip(1))
+        {
+            Spot middle = At(line, along, (previous + cut) / 2);
+            if (Contains(rings[0], middle) && !rings.Skip(1).Any(island => Contains(island, middle)))
+            {
+                yield return (previous, cut);
+            }
+
+            previous = cut;
+        }
+    }
+
+    private static bool Contains(Spot[] ring, Spot p)
+    {
+        bool inside = false;
+        for (int i = 0, j = ring.Length - 1; i < ring.Length; j = i++)
+        {
+            Spot a = ring[i], b = ring[j];
+            if ((a.North > p.North) != (b.North > p.North)
+                && p.East < ((b.East - a.East) * (p.North - a.North) / (b.North - a.North)) + a.East)
+            {
+                inside = !inside;
+            }
+        }
+
+        return inside;
+    }
+
+    private static Spot[] Distinct(Spot[] line) => [.. line.Where((p, i) => i == 0 || p != line[i - 1])];
+
+    private static double Distance(Spot a, Spot b) =>
+        Math.Sqrt(((a.East - b.East) * (a.East - b.East)) + ((a.North - b.North) * (a.North - b.North)));
+
+    private static double[] Distances(Spot[] line)
+    {
+        var along = new double[line.Length];
+        for (int i = 1; i < line.Length; i++)
+        {
+            along[i] = along[i - 1] + Distance(line[i - 1], line[i]);
+        }
+
+        return along;
+    }
+
+    private static double Length(Spot[] line) => Distances(line)[^1];
+
+    private static Spot Middle(Spot[] line)
+    {
+        double[] along = Distances(line);
+        return At(line, along, along[^1] / 2);
+    }
+
+    // Beyond an end the line goes on straight.
+    private static Spot At(Spot[] line, double[] along, double s)
+    {
+        int i = 1;
+        while (i < line.Length - 1 && along[i] < s)
+        {
+            i++;
+        }
+
+        double own = along[i] - along[i - 1];
+        double t = own > 0 ? (s - along[i - 1]) / own : 0;
+        return new Spot(
+            line[i - 1].East + (t * (line[i].East - line[i - 1].East)),
+            line[i - 1].North + (t * (line[i].North - line[i - 1].North)));
+    }
+}

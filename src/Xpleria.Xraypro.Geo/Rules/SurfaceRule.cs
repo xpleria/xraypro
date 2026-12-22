@@ -36,6 +36,10 @@ internal static class SurfaceRule
                     continue;
                 }
 
+                // Each piece reaches half a width past an inner point, so that bends stay closed.
+                float ex = (float)(dx * width / (2 * length)), ey = (float)(dy * width / (2 * length));
+                a = i > 1 ? new PlanePoint(a.EastMetres - ex, a.NorthMetres - ey) : a;
+                b = i < way.Line.Length - 1 ? new PlanePoint(b.EastMetres + ex, b.NorthMetres + ey) : b;
                 float x = (float)(-dy * width / (2 * length));
                 float y = (float)(dx * width / (2 * length));
                 ImmutableArray<PlanePoint> ring = [new(a.EastMetres + x, a.NorthMetres + y),
