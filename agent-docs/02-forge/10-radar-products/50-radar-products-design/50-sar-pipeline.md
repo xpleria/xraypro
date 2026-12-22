@@ -259,7 +259,23 @@ Planning figures: 4 first rays per pixel, on flat ground 2.5 rays in total per f
 - Preparing the scene takes 0.04 s for 1 x 1 km and about 1 s for 5 x 5 km.
 - Speed on Linux was not measured. The design had assumed 1 million rays per second and core.
 
-**Whole images, measured on 2026-12-22** (same machine, artificial town, delivered to a sink, without the first image of a process; no reflections yet, which slice S5 adds; without loading real terrain):
+**Whole images at full speed, measured on 2026-12-22** on the merged slice S4 (same machine, power throttling switched off, 19 threads unless stated, 0.5 m pixels, artificial town with 2 to 3 ground patches per building; no reflections yet; without loading real terrain). Where there are several images, the first of the process is left out:
+
+| Area | Time | Images | Rays | Peak memory of the process |
+| --- | --- | --- | --- | --- |
+| 1 x 1 km | 0.98 to 1.25 s | 11 | 21.4 million | 309 to 386 MB |
+| 1 x 1 km, 8 threads | 1.35 to 1.64 s | 3 | 21.4 million | 210 MB |
+| 1 x 1 km, 1 thread | 9.3 s | 1 | 21.4 million | 120 MB |
+| 2.5 x 2.5 km | 6.2 to 6.3 s | 2 | 118 million | 470 MB |
+| 5 x 5 km | 23.6 s; first image 24.9 and 25.1 s | 1 and 2 | 453 million | 1,249 to 1,290 MB |
+| 5 x 5 km, picture turned by 30° | 27.5 s, a first image | 1 | 462 million | 1,676 MB |
+
+- **Grid of ground materials:** 4.3 MB and 0.03 to 0.09 s to build for 1 x 1 km, 88 MB and 0.9 to 1.1 s for 5 x 5 km. One value per cell would take 5.0 and 104 MB, so with this many small patches the grid saves only about 15 %. Building it allocates 930 MB in passing for 5 x 5 km. One question takes 15 to 18 ns. With patches, a 1 x 1 km image takes 0.10 s longer on average (1.14 instead of 1.04 s), and 0.01 s of that is tracing.
+- **A turned picture** of 1 x 1 km takes 17 % longer at 30° and 19 % at 45°, with 9 % more rays.
+- **A mast outside the image** costs time but changes no pixel: 1.7 s with 600 m and 3.2 s with 1,200 m, instead of 1.0 s. Before the ray layers it was 1.3 and 1.8 s, and the mast changed the picture.
+- **The corrections after the first review,** among them the wider test against boxes, cost about 4 % of the tracing time (0.89 instead of 0.86 s; single images spread by 6 to 10 %).
+
+**Whole images before that, mostly slowed down by Windows, measured on 2026-12-22** (same machine, artificial town, delivered to a sink, without the first image of a process; no reflections yet, which slice S5 adds; without loading real terrain):
 
 | Area | Pixel | Cores | Time | Rays per pixel | Peak memory of the process |
 | --- | --- | --- | --- | --- | --- |
