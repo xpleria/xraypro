@@ -404,28 +404,42 @@ public sealed partial class PbfMapSource : IMapSource
             nodeIds.UnionWith((ways[id].Nodes ?? []).Where(nodes.ContainsKey));
         }
 
+        // A block of the file whose objects have neither tags nor a user name is written without a table of
+        // strings and cannot be read back. So an object without tags gets a name, which the reader drops again.
+        static void Name(OsmGeo item)
+        {
+            if (item.Tags is null || item.Tags.Count == 0)
+            {
+                item.UserName = TileUser;
+            }
+        }
+
         using var bytes = new MemoryStream();
         var target = new PBFOsmStreamTarget(bytes);
         target.Initialize();
         foreach (long id in nodeIds)
         {
             (double north, double east) = nodes[id];
-            target.AddNode(new Node
+            var node = new Node
             {
                 Id = id,
                 Latitude = north,
                 Longitude = east,
                 Tags = points.TryGetValue(id, out TagsCollectionBase? tags) ? tags : null,
-            });
+            };
+            Name(node);
+            target.AddNode(node);
         }
 
         foreach (long id in wayIds)
         {
+            Name(ways[id]);
             target.AddWay(ways[id]);
         }
 
         foreach (long id in members.Relations.Order())
         {
+            Name(relations[id]);
             target.AddRelation(relations[id]);
         }
 

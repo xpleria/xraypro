@@ -57,6 +57,9 @@ public sealed class RealMapMeasurements
             await map.PrepareAsync(ct);
             Say(F($"tiles were already sorted: {before}; PrepareAsync: {clock.Elapsed.TotalSeconds:F1} s, {Peak()}"));
             clock.Restart();
+            int tileCount = await map.ReadEveryTileAsync(ct);
+            Say(F($"every tile read once: {tileCount} tiles in {clock.Elapsed.TotalSeconds:F1} s"));
+            clock.Restart();
             await map.GetFeaturesAsync(Place, MapLayers.All, ct);
             Say(F($"first request: {clock.Elapsed.TotalSeconds:F1} s, {Peak()}"));
 

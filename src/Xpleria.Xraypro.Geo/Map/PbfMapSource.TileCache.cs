@@ -1,6 +1,7 @@
 using System.Runtime.ExceptionServices;
 using OsmSharp;
 using OsmSharp.Streams;
+using Xpleria.Xraypro.Core;
 
 namespace Xpleria.Xraypro.Geo.Map;
 
@@ -61,20 +62,54 @@ public sealed partial class PbfMapSource
             bytes = File.Exists(path) ? File.ReadAllBytes(path) : null;
         }
 
-        var objects = new List<OsmGeo>();
-        if (bytes is not null)
-        {
-            using var source = new PBFOsmStreamSource(new MemoryStream(bytes));
-            while (source.MoveNext())
-            {
-                objects.Add(source.Current());
-            }
-        }
-
-        OsmGeo[] tile = [.. objects];
+        OsmGeo[] tile = bytes is null ? [] : ReadTile(prepared.Folder, key, bytes);
         _tiles.Add(key, tile, Estimate(key, tile));
         TileParsed?.Invoke();
         return tile;
+    }
+
+    private const string TileUser = "-";
+
+    // The objects of one stored tile, as they were before writing.
+    private OsmGeo[] ReadTile(string? folder, string key, byte[] bytes)
+    {
+        try
+        {
+            using var source = new PBFOsmStreamSource(new MemoryStream(bytes));
+            var objects = new List<OsmGeo>();
+            while (source.MoveNext())
+            {
+                OsmGeo item = source.Current();
+                item.UserName = null;
+                objects.Add(item);
+            }
+
+            return objects.Count > 0 ? [.. objects] : throw new InvalidDataException("It holds no object.");
+        }
+        catch (Exception error) when (error is not OperationCanceledException and not OutOfMemoryException)
+        {
+            string advice = folder is null ? "" : $"; delete the folder {folder} and ask again";
+            throw new DataUnavailableException(Descriptor.Id, $"the map tile {key}.pbf cannot be read{advice}.", false, error);
+        }
+    }
+
+    // Reads every stored tile, past the cache, and returns how many there are. For measurements and tests.
+    internal async Task<int> ReadEveryTileAsync(CancellationToken ct)
+    {
+        Prepared prepared = await PreparedAsync(ct).ConfigureAwait(false);
+        int read = 0;
+        foreach (string key in prepared.Folder is null
+            ? prepared.Memory!.Keys.Order(StringComparer.Ordinal)
+            : Directory.EnumerateFiles(prepared.Folder, "*.pbf").Select(p => Path.GetFileNameWithoutExtension(p)!)
+                .Order(StringComparer.Ordinal))
+        {
+            ct.ThrowIfCancellationRequested();
+            ReadTile(prepared.Folder, key,
+                prepared.Folder is null ? prepared.Memory![key] : File.ReadAllBytes(Path.Combine(prepared.Folder, key + ".pbf")));
+            read++;
+        }
+
+        return read;
     }
 
     // What the objects of a tile take in memory, from the sizes of their fields on a 64 bit runtime.
