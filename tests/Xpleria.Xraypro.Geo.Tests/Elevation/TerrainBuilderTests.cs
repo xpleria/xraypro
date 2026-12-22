@@ -400,7 +400,7 @@ public sealed class TerrainBuilderTests : IDisposable
     public async Task TheSeaLiesAtZeroBesideALakeAndTheLakeKeepsItsOwnLevel()
     {
         // Land 3 m, the source says 30 m below zero on the sea, the lake's own values are noise.
-        ElevationTileSource source = Source("a", (x, y) => x >= 250 ? -30 : x is >= 150 and y is >= 100 and < 300 ? 90 : 3);
+        ElevationTileSource source = Source("a", (x, y) => x >= 250 ? -30 : x >= 150 && y is >= 100 and < 300 ? 90 : 3);
         LocalFrame frame = Frame(200, 200, 0);
         TerrainBuildResult result = await Build(
             source, Request(frame, 50, 50, 350, 350),
