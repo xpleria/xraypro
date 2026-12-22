@@ -97,6 +97,58 @@ public sealed class PbfMapSourceTests : IDisposable
     }
 
     [Fact]
+    public async Task ACancelledRequestDoesNotRestartTheSortForTheOthers()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        var source = new PbfMapSource(Extract(), Source(), Path.Combine(_folder, "cache"));
+        using var started = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        int sorts = 0;
+        source.SortStarts = _ =>
+        {
+            Interlocked.Increment(ref sorts);
+            started.Set();
+            release.Wait(TimeSpan.FromSeconds(30), CancellationToken.None);
+        };
+        using var cancelled = new CancellationTokenSource();
+
+        Task first = source.PrepareAsync(cancelled.Token);
+        Assert.True(started.Wait(TimeSpan.FromSeconds(30), ct));
+        Task second = source.PrepareAsync(ct);
+        await cancelled.CancelAsync();
+        release.Set();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first);
+        await second;
+        Assert.Equal(1, sorts);
+    }
+
+    [Fact]
+    public async Task TheSortStopsWhenNobodyWaitsForIt()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        string cache = Path.Combine(_folder, "cache");
+        var source = new PbfMapSource(Extract(), Source(), cache);
+        using var started = new ManualResetEventSlim();
+        source.SortStarts = stop =>
+        {
+            started.Set();
+            stop.WaitHandle.WaitOne(TimeSpan.FromSeconds(30));
+        };
+        using var cancelled = new CancellationTokenSource();
+
+        Task only = source.PrepareAsync(cancelled.Token);
+        Assert.True(started.Wait(TimeSpan.FromSeconds(30), ct));
+        await cancelled.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => only);
+        Assert.Empty(Directory.GetDirectories(cache));
+        source.SortStarts = null;
+        await source.PrepareAsync(ct);
+        Assert.Single(Directory.GetDirectories(cache));
+    }
+
+    [Fact]
     public async Task ACancelledPreparationLeavesNothingAndCanBeRepeated()
     {
         string extract = Extract(), cache = Path.Combine(_folder, "cache");
