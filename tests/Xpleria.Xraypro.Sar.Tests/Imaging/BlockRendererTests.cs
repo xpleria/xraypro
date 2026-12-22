@@ -105,6 +105,87 @@ public sealed class BlockRendererTests
         }
     }
 
+    [Theory]
+    [InlineData(1, 64, 0)]
+    [InlineData(4, 64, 10)]
+    [InlineData(4, 5, 5)]
+    [InlineData(3, 1, 1)]
+    public async Task AContributionToADistantRowArrivesOnce(int threads, int blockRows, int reach)
+    {
+        // Every row gets 1 from its own block and 1/4 from the row 500 before it, in the same pixel. Several threads
+        // add them, and some fall outside the image.
+        const int Rows = 1003;
+        const int Away = 500;
+        bool collected = false;
+        var renderer = new BlockRenderer(
+            () => new Scripted((sums, first, rows, _) =>
+            {
+                Assert.True(Volatile.Read(ref collected));
+                for (int row = first; row < first + rows; row++)
+                {
+                    sums.Add(row, 0, 1, 1);
+                }
+
+                return Task.CompletedTask;
+            }),
+            threads, blockRows, reach,
+            async (distant, ct) =>
+            {
+                await Parallel.ForAsync(0, Rows, ct, async (row, _) =>
+                {
+                    await Task.Yield();
+                    distant.Add(row + Away, 0, 1, 0.25);
+                    distant.Add(row - Rows, 0, 1, 0.25);
+                });
+                Volatile.Write(ref collected, true);
+                return 7;
+            });
+        int next = 0;
+        long rays = await renderer.RenderAsync(
+            Rows, 2,
+            (sums, first, rows, _) =>
+            {
+                Assert.Equal(next, first);
+                for (; next < first + rows; next++)
+                {
+                    Assert.Equal(next < Away ? 1 : 1.25, sums.Value(next, 0));
+                    Assert.False(sums.IsLit(next, 1));
+                }
+
+                return default;
+            },
+            Token);
+        Assert.Equal(Rows, next);
+        Assert.Equal(Rows + 7, rays);
+    }
+
+    [Fact]
+    public async Task AFailureInTheDistantPartStartsNoBlock()
+    {
+        int calls = 0;
+        var renderer = new BlockRenderer(
+            () => new Scripted((_, _, _, _) =>
+            {
+                Interlocked.Increment(ref calls);
+                return Task.CompletedTask;
+            }),
+            4, 1, 0,
+            async (_, _) =>
+            {
+                await Task.Yield();
+                throw new RayTracerException("broken");
+            });
+        await Assert.ThrowsAsync<RayTracerException>(() => renderer.RenderAsync(
+            100, 1,
+            (_, _, _, _) =>
+            {
+                calls++;
+                return default;
+            },
+            Token));
+        Assert.Equal(0, calls);
+    }
+
     [Fact]
     public async Task ASlowReceiverHoldsTheWorkBack()
     {

@@ -85,6 +85,56 @@ public sealed class SinkDeliveryTests
         }
     }
 
+    /// <summary>Keeps the first pixel of every row, and whether the distant part had ended when the row came.</summary>
+    private sealed class FirstColumn(Func<bool> collected) : ISarImageSink
+    {
+        public List<(float Value, bool Collected)> Values { get; } = [];
+
+        public ValueTask BeginAsync(SarImageHeader header, CancellationToken ct) => default;
+
+        public ValueTask WriteRowsAsync(
+            int firstRow, ReadOnlyMemory<float> intensity, ReadOnlyMemory<byte> mask, CancellationToken ct)
+        {
+            Assert.Equal(Values.Count, firstRow);
+            int columns = 1000;
+            for (int start = 0; start < intensity.Length; start += columns)
+            {
+                Values.Add((intensity.Span[start], collected()));
+            }
+
+            return default;
+        }
+
+        public ValueTask CompleteAsync(ProductInfo info, CancellationToken ct) => default;
+
+        public ValueTask AbortAsync(Exception reason) => default;
+    }
+
+    [Fact]
+    public async Task AContributionFor500RowsFartherOnReachesTheSinkOnce()
+    {
+        // Traced at row 200 with a weight of 1/4, for row 700.
+        (_, SarImageHeader header) = Place(Area(new SarInputs { CentrePoint = Target, SwathWidthMetres = 1000 }), 1);
+        Assert.Equal((1000, 1000), (header.Rows, header.Columns));
+        bool collected = false;
+        var renderer = new BlockRenderer(
+            () => new Work(_ => { }), 3,
+            distant: async (distant, _) =>
+            {
+                await Task.Yield();
+                distant.Add(200 + 500, 0, 1, 0.25);
+                Volatile.Write(ref collected, true);
+                return 1;
+            });
+        var sink = new FirstColumn(() => Volatile.Read(ref collected));
+        await new SinkDelivery(sink, header).RunAsync(
+            (deliver, stop) => renderer.RenderAsync(header.Rows, header.Columns, deliver, stop), () => Info, Token);
+        Assert.Equal(1000, sink.Values.Count);
+        Assert.All(sink.Values, row => Assert.True(row.Collected));
+        Assert.Equal((0.25f, true), sink.Values[700]);
+        Assert.Equal(0.25f, sink.Values.Sum(row => row.Value));
+    }
+
     // 12 rows in blocks of 4, traced by three threads.
     private static Task<ProductInfo> Run(ISarImageSink sink, Action<int> trace, CancellationToken ct)
     {

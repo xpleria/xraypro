@@ -1,0 +1,60 @@
+namespace Xpleria.Xraypro.Sar.Imaging;
+
+/// <summary>
+/// Contributions that may land in any row of the image, however far from where they were traced. All of them are
+/// collected before the first block, so no row is handed over without them. Several threads may add.
+/// </summary>
+internal sealed class DistantContributions
+{
+    private readonly int _rows;
+    private readonly Dictionary<int, List<(double From, double To, double Energy)>> _byRow = [];
+    private readonly Lock _lock = new();
+
+    /// <param name="rows">Rows of the image.</param>
+    public DistantContributions(int rows) => _rows = rows;
+
+    /// <summary>
+    /// Keeps energy for a row, spread evenly between two column coordinates like <see cref="RowSums.Add"/>. What lies
+    /// outside the image is left out.
+    /// </summary>
+    public void Add(int row, double from, double to, double energy)
+    {
+        if (row < 0 || row >= _rows)
+        {
+            return;
+        }
+
+        lock (_lock)
+        {
+            if (!_byRow.TryGetValue(row, out List<(double From, double To, double Energy)>? kept))
+            {
+                _byRow.Add(row, kept = []);
+            }
+
+            kept.Add((from, to, energy));
+        }
+    }
+
+    /// <summary>Moves what is kept for some rows into the sums. A second call finds nothing.</summary>
+    public void MoveTo(RowSums sums, int firstRow, int rows)
+    {
+        lock (_lock)
+        {
+            if (_byRow.Count == 0)
+            {
+                return;
+            }
+
+            for (int row = firstRow; row < firstRow + rows; row++)
+            {
+                if (_byRow.Remove(row, out List<(double From, double To, double Energy)>? kept))
+                {
+                    foreach ((double from, double to, double energy) in kept)
+                    {
+                        sums.Add(row, from, to, energy);
+                    }
+                }
+            }
+        }
+    }
+}
