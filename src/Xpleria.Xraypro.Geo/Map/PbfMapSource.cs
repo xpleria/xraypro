@@ -36,10 +36,14 @@ public sealed partial class PbfMapSource : IMapSource
     private readonly string _file;
     private readonly string? _cacheFolder;
     private readonly Lock _gate = new();
+    private readonly TileCache _tiles = new() { Limit = 256L * 1024 * 1024 };
     private Preparation? _preparation;
 
     // For tests: called when a sort starts, with the token that stops it.
     internal Action<CancellationToken>? SortStarts { get; set; }
+
+    // For a measuring run: where the time of a request goes.
+    internal Action<string>? Trace { get; set; }
 
     // For tests: answer requests for water from the tiles that hold everything.
     internal bool FullTilesOnly { get; set; }
@@ -65,6 +69,21 @@ public sealed partial class PbfMapSource : IMapSource
     /// <inheritdoc/>
     public SourceDescriptor Descriptor { get; }
 
+    // For a measuring run: told every tag that could not be read, possibly more than once.
+    internal Action<string, string, string>? Rejected { get; set; }
+
+    /// <summary>How many bytes of parsed tiles are kept in memory for later requests; 0 keeps none.</summary>
+    /// <remarks>
+    /// The least recently used tiles are dropped first. The bytes are estimated from the sizes of the
+    /// objects. The default is 256 MB.
+    /// </remarks>
+    public long TileCacheBytes
+    {
+        get => _tiles.Limit;
+        init => _tiles.Limit = value >= 0
+            ? value : throw new InvalidRequestException(nameof(TileCacheBytes), "0 or more is expected.");
+    }
+
     /// <summary>Sorts the extract into tiles, if that has not been done.</summary>
     public Task PrepareAsync(CancellationToken ct) => PreparedAsync(ct);
 
@@ -85,18 +104,17 @@ public sealed partial class PbfMapSource : IMapSource
         var objects = new Objects();
         while (true)
         {
-            foreach (string key in keys)
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            foreach (OsmGeo[] tile in Fetch(prepared, [.. keys.Where(objects.Read.Add)], ct))
             {
-                ct.ThrowIfCancellationRequested();
-                if (objects.Read.Add(key))
-                {
-                    Load(prepared, key, objects);
-                }
+                objects.Add(tile);
             }
 
-            var counts = new NoticeCounts();
+            double loaded = clock.Elapsed.TotalSeconds;
+            var counts = new NoticeCounts { Rejected = Rejected };
             MapData all = OsmFeatures.Read(
                 objects.Nodes, objects.Ways, [.. objects.Relations.Values], prepared.Box, counts);
+            double read = clock.Elapsed.TotalSeconds;
             MapBuilding[] buildings = [.. all.Buildings.Where(b => Touches(bounds, b.Area.Outer))];
 
             // A part may lie in a tile that the request does not touch, inside an outline that it does.
@@ -111,7 +129,10 @@ public sealed partial class PbfMapSource : IMapSource
                 continue;
             }
 
-            return Selected(all, buildings, bounds, layers, counts);
+            MapData selected = Selected(all, buildings, bounds, layers, counts);
+            Trace?.Invoke(string.Create(CultureInfo.InvariantCulture,
+                $"map tiles {keys.Count}: parsed in {loaded:F2} s, objects built in {read - loaded:F2} s, selected in {clock.Elapsed.TotalSeconds - read:F2} s, {HeldBytes >> 20} MB of parsed tiles held"));
+            return selected;
         }
     }
 
@@ -195,6 +216,22 @@ public sealed partial class PbfMapSource : IMapSource
         public int Waiting { get; set; }
     }
 
+    // Where the tiles of this extract are kept, whether it has been sorted or not; null without a cache folder.
+    internal string? TileFolder() => TileFolder(new FileInfo(_file));
+
+    private string? TileFolder(FileInfo info)
+    {
+        if (_cacheFolder is null)
+        {
+            return null;
+        }
+
+        DataCredit credit = Descriptor.Credit;
+        string identity = string.Create(CultureInfo.InvariantCulture,
+            $"{credit.SourceId}|{credit.DatasetVersion}|{info.FullName}|{info.Length}|{info.LastWriteTimeUtc.Ticks}|{FormatVersion}");
+        return Path.Combine(_cacheFolder, "map-" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(identity)))[..24]);
+    }
+
     private Prepared Prepare(CancellationToken ct)
     {
         var info = new FileInfo(_file);
@@ -211,10 +248,7 @@ public sealed partial class PbfMapSource : IMapSource
         }
 
         DataCredit credit = Descriptor.Credit;
-        string identity = string.Create(CultureInfo.InvariantCulture,
-            $"{credit.SourceId}|{credit.DatasetVersion}|{info.FullName}|{info.Length}|{info.LastWriteTimeUtc.Ticks}|{FormatVersion}");
-        string name = "map-" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(identity)))[..24];
-        string done = Path.Combine(_cacheFolder, name);
+        string done = TileFolder(info)!;
         if (!Directory.Exists(done))
         {
             SortToFolder(done, credit, ct);
@@ -229,12 +263,12 @@ public sealed partial class PbfMapSource : IMapSource
     {
         SortStarts?.Invoke(ct);
         GeoBounds? header;
-        using (FileStream first = File.OpenRead(_file))
+        using (ExtractStream first = ExtractStream.Open(_file, Descriptor.Id))
         {
             header = PbfHeader.ReadBounds(first);
         }
 
-        using FileStream stream = File.OpenRead(_file);
+        using ExtractStream stream = ExtractStream.Open(_file, Descriptor.Id);
         using var source = new PBFOsmStreamSource(stream);
         var relations = new Dictionary<long, Relation>();
         var ways = new Dictionary<long, Way>();
@@ -392,42 +426,6 @@ public sealed partial class PbfMapSource : IMapSource
         return bytes.ToArray();
     }
 
-    private static void Load(Prepared prepared, string key, Objects into)
-    {
-        byte[]? bytes = null;
-        if (prepared.Folder is null)
-        {
-            prepared.Memory!.TryGetValue(key, out bytes);
-        }
-        else
-        {
-            string path = Path.Combine(prepared.Folder, key + ".pbf");
-            bytes = File.Exists(path) ? File.ReadAllBytes(path) : null;
-        }
-
-        if (bytes is null)
-        {
-            return;
-        }
-
-        using var source = new PBFOsmStreamSource(new MemoryStream(bytes));
-        while (source.MoveNext())
-        {
-            switch (source.Current())
-            {
-                case Node node when node.Id is long id:
-                    into.Nodes[id] = node;
-                    break;
-                case Way way when way.Id is long id:
-                    into.Ways[id] = way;
-                    break;
-                case Relation relation when relation.Id is long id:
-                    into.Relations[id] = relation;
-                    break;
-            }
-        }
-    }
-
     // More than the conversion needs is kept; the meaning of the tags is read in one place only.
     private static bool Relevant(TagsCollectionBase? tags) => tags is not null
         && (tags.ContainsKey("building") || tags.ContainsKey("building:part") || tags.ContainsKey("highway")
@@ -522,5 +520,24 @@ public sealed partial class PbfMapSource : IMapSource
         public Dictionary<long, Way> Ways { get; } = [];
 
         public Dictionary<long, Relation> Relations { get; } = [];
+
+        public void Add(OsmGeo[] tile)
+        {
+            foreach (OsmGeo item in tile)
+            {
+                switch (item)
+                {
+                    case Node node when node.Id is long id:
+                        Nodes[id] = node;
+                        break;
+                    case Way way when way.Id is long id:
+                        Ways[id] = way;
+                        break;
+                    case Relation relation when relation.Id is long id:
+                        Relations[id] = relation;
+                        break;
+                }
+            }
+        }
     }
 }

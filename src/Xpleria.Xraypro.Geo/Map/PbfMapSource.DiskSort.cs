@@ -144,14 +144,14 @@ public sealed partial class PbfMapSource
     {
         SortStarts?.Invoke(ct);
         GeoBounds? header;
-        using (FileStream first = File.OpenRead(_file))
+        using (ExtractStream first = ExtractStream.Open(_file, Descriptor.Id))
         {
             header = PbfHeader.ReadBounds(first);
         }
 
         string temporary = Path.Combine(work, "sort");
         Directory.CreateDirectory(temporary);
-        using FileStream stream = File.OpenRead(_file);
+        using ExtractStream stream = ExtractStream.Open(_file, Descriptor.Id);
         using var source = new PBFOsmStreamSource(stream);
         var relations = new Dictionary<long, Relation>();
         var memberBoxes = new Dictionary<long, Box?>();
@@ -173,7 +173,7 @@ public sealed partial class PbfMapSource
         string tagFile = Path.Combine(temporary, "tags");
         string tagIndex = Path.Combine(temporary, "tag-index");
         source.Reset();
-        SortNodes(source, spool, nodeFile, tagFile, tagIndex, ct);
+        SortNodes(source, spool, nodeFile, tagFile, tagIndex, Descriptor.Id, ct);
 
         string memberFile = Path.Combine(temporary, "members");
         var memberWays = new HashSet<long>();
@@ -231,7 +231,8 @@ public sealed partial class PbfMapSource
 
     // Writes every node in the order of its id, and the tagged points into their tiles.
     private static void SortNodes(
-        PBFOsmStreamSource source, Spool spool, string nodeFile, string tagFile, string tagIndex, CancellationToken ct)
+        PBFOsmStreamSource source, Spool spool, string nodeFile, string tagFile, string tagIndex, string sourceId,
+        CancellationToken ct)
     {
         using var nodes = new BinaryWriter(File.Create(nodeFile));
         using var tags = new BinaryWriter(File.Create(tagFile), Encoding.UTF8);
@@ -249,7 +250,7 @@ public sealed partial class PbfMapSource
             if (id <= last)
             {
                 throw new DataUnavailableException(
-                    "map",
+                    sourceId,
                     FormattableString.Invariant(
                         $"the nodes of the extract are not sorted by id (node {id} follows {last}); sort the file with `osmium sort`."),
                     false);
