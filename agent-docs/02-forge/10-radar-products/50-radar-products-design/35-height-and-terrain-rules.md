@@ -180,6 +180,8 @@ The requested area is `SceneRequest.RequestedArea`: the sector, or the image rec
 5. **Missing land in the margins** takes the height of the nearest valid cell of the source within 1 km (start value); of two equally near ones, the one with the lower row, then column. Cells beyond that stay without data: rays pass through and hit nothing, so terrain there throws no shadow. Both are reported, with the notice `terrain.margin-filled` and the share of filled cells among all cells of the margins.
 6. **Otherwise** the next source in the list is tried for the whole scene, with the notice `terrain.fallback`. A surface model that the policy does not allow, or whose ground cannot be estimated, is passed over in the same way. If none is left, the request fails with `DataUnavailableException`.
 
+A tile source is asked for its files first: a cell of the requested area that is not water and has no file in it or within reach of the gap rule rejects the source before water levels and heights are read. This looks at places on a fixed grid of 64 x 64 and only rejects what the rule above rejects. A source is never passed over because a request is too large: a fine source that covers a wide area is still refused with `RequestTooLargeException`, since the choice of source must not depend on the size of the request.
+
 An application that must not fall back names the source with `RequiredElevationSource`; the request then fails instead. The test block does that with DGM1.
 
 **The caller of `TerrainBuilder` passes all water bodies** that reach the loaded area or 1 km around it, and every body beside those, each with its whole outline. If it cut the list or an outline to the loaded area, a lake's level could change with the area.

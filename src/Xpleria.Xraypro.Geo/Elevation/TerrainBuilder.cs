@@ -189,6 +189,14 @@ public sealed class TerrainBuilder
         var shapes = new List<(WaterShape, double?)>();
         WaterShape[] all = [.. water.OrderBy(body => body.Id.Value, StringComparer.Ordinal)
             .Select(body => new WaterShape(body, plane))];
+
+        // Before the levels, which cost many requests, and the grid, which may be refused for its size.
+        if (source is IElevationCoverageSource knows
+            && await LacksDataAsync(knows, request, plane, all, near, spacing, ct).ConfigureAwait(false))
+        {
+            return null;
+        }
+
         foreach (WaterShape shape in all)
         {
             WaterBody body = shape.Body;
@@ -286,6 +294,66 @@ public sealed class TerrainBuilder
         }
 
         return Result(request, descriptor, builder, shapes, levelled, gaps || river, margin, filled, empty);
+    }
+
+    // True only where Covers would fail as well: a cell of the requested area that is not water, with no file
+    // in it or within the reach of the gap rule, has no height of its own and none that fills a gap.
+    private static async ValueTask<bool> LacksDataAsync(
+        IElevationCoverageSource source, SceneRequest request, SourcePlane plane, WaterShape[] water,
+        GeoBounds near, double spacing, CancellationToken ct)
+    {
+        const int Places = 64;
+        ElevationCoverage cells = await source.CoverageAsync(near, spacing, ct).ConfigureAwait(false);
+        GeoBounds area = request.LoadedArea;
+        double width = area.EastDegrees - area.WestDegrees;
+        width += width < 0 ? 360 : 0;
+        for (int j = 0; j < Places; j++)
+        {
+            ct.ThrowIfCancellationRequested();
+            double latitude = area.SouthDegrees + ((area.NorthDegrees - area.SouthDegrees) * (j + 0.5) / Places);
+            for (int i = 0; i < Places; i++)
+            {
+                double longitude = Math.IEEERemainder(area.WestDegrees + (width * (i + 0.5) / Places), 360);
+                (double x, double y) = plane.ToSource(new GeoPoint(latitude, longitude));
+
+                // The centre of the cell of the answer in which the place lies: that is what Covers judges.
+                x = cells.CentreX + (Math.Round((x - cells.CentreX) / cells.CellX) * cells.CellX);
+                y = cells.CentreY + (Math.Round((y - cells.CentreY) / cells.CellY) * cells.CellY);
+                if (!request.RequestedArea.Contains(plane.ToGeographic(x, y)))
+                {
+                    continue;
+                }
+
+                // The cell itself and the gap rule's cells on every side, and one more.
+                (double metresX, double metresY) = plane.MetresPerUnit(y);
+                double reachX = (Reach(cells.CellX * metresX) + 1) * cells.CellX;
+                double reachY = (Reach(cells.CellY * metresY) + 1) * cells.CellY;
+
+                // Water with a level ends a gap too.
+                if (!cells.HasFile(x - reachX, y - reachY, x + reachX, y + reachY)
+                    && !Array.Exists(water, shape => Near(shape, plane, x, y, reachX, reachY)))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+
+        static int Reach(double cellMetres) => Math.Max(1, (int)Math.Floor((CellFiller.GapMetres / cellMetres) + 1e-9));
+
+        // Flowing water only as far as it covers the place itself; standing water by its box.
+        static bool Near(WaterShape shape, SourcePlane plane, double x, double y, double reachX, double reachY)
+        {
+            if (shape.Body.Kind != WaterKind.Standing)
+            {
+                return shape.Contains(x, y);
+            }
+
+            double at = plane.Near(x, (shape.West + shape.East) / 2);
+            return at >= shape.West - reachX && at <= shape.East + reachX
+                && y >= shape.South - reachY && y <= shape.North + reachY;
+        }
     }
 
     private sealed class Tally
