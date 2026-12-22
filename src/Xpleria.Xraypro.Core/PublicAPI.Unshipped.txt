@@ -1101,3 +1101,19 @@ Xpleria.Xraypro.Core.XrayproException.XrayproException(string! message, System.E
 ~override Xpleria.Xraypro.Core.Sourced<T>.ToString() -> string
 ~override Xpleria.Xraypro.Core.Velocity.Equals(object obj) -> bool
 ~override Xpleria.Xraypro.Core.Velocity.ToString() -> string
+Xpleria.Xraypro.Core.IPropExtentSource
+Xpleria.Xraypro.Core.IPropExtentSource.GetExtentAsync(Xpleria.Xraypro.Core.GeoBounds area, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<Xpleria.Xraypro.Core.PropExtent!>
+Xpleria.Xraypro.Core.PropExtent
+Xpleria.Xraypro.Core.PropExtent.PropExtent(double GreatestHeightMetres, double? GreatestTopMetres) -> void
+Xpleria.Xraypro.Core.PropExtent.GreatestHeightMetres.get -> double
+Xpleria.Xraypro.Core.PropExtent.GreatestHeightMetres.init -> void
+Xpleria.Xraypro.Core.PropExtent.GreatestTopMetres.get -> double?
+Xpleria.Xraypro.Core.PropExtent.GreatestTopMetres.init -> void
+Xpleria.Xraypro.Core.PropExtent.Deconstruct(out double GreatestHeightMetres, out double? GreatestTopMetres) -> void
+Xpleria.Xraypro.Core.PropExtent.Equals(Xpleria.Xraypro.Core.PropExtent? other) -> bool
+override Xpleria.Xraypro.Core.PropExtent.Equals(object? obj) -> bool
+override Xpleria.Xraypro.Core.PropExtent.GetHashCode() -> int
+override Xpleria.Xraypro.Core.PropExtent.ToString() -> string!
+static Xpleria.Xraypro.Core.PropExtent.operator ==(Xpleria.Xraypro.Core.PropExtent? left, Xpleria.Xraypro.Core.PropExtent? right) -> bool
+static Xpleria.Xraypro.Core.PropExtent.operator !=(Xpleria.Xraypro.Core.PropExtent? left, Xpleria.Xraypro.Core.PropExtent? right) -> bool
+virtual Xpleria.Xraypro.Core.PropExtent.<Clone>$() -> Xpleria.Xraypro.Core.PropExtent!

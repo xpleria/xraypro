@@ -1,0 +1,361 @@
+using System.Collections.Immutable;
+using System.Text;
+using OsmSharp.Streams;
+using Xpleria.Xraypro.Core;
+using Xpleria.Xraypro.Geo.Rules;
+using Xpleria.Xraypro.Geo.Scenes;
+
+namespace Xpleria.Xraypro.Geo.Map;
+
+// What bounds on the heights of an area need from the map, found once by the sort, so that no object has
+// to be read for them (page 30, "Height bounds before loading").
+public sealed partial class PbfMapSource : ISummarisedMapSource
+{
+    private const string SummaryFile = "summary.bin";
+
+    // The blocks of ground that a shore or a deck touches: about 1 km each way at 48 degrees.
+    private const double BlockNorth = 0.009;
+    private const double BlockEast = 0.0135;
+    private const double PieceMetres = 200;
+
+    // How far from a shore the level of its water looks, and how far beside a deck the ground counts, each
+    // with half a piece of a line.
+    private const double ShoreMetres = 200 + (PieceMetres / 2);
+    private const double DeckMetres = 60 + (PieceMetres / 2);
+
+    private enum EntryKind : byte
+    {
+        Objects,
+        Water,
+        Deck,
+        Outline,
+        Clearance,
+    }
+
+    // Height is above ground for objects, the greatest physical height for a deck, the mapped height for an outline, the
+    // physical height of a way that a deck may cross for a clearance.
+    private sealed record Entry(EntryKind Kind, Box Box, double Height, int Layer, long[] Blocks);
+
+    async ValueTask<AreaSummary> ISummarisedMapSource.GetSummaryAsync(GeoBounds area, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        Prepared prepared = await PreparedAsync(ct).ConfigureAwait(false);
+        return await Task.Run(() => prepared.Summary.Value.Of(area, ct), ct).ConfigureAwait(false);
+    }
+
+    // Collects the entries of the tiles that hold everything. An object in several tiles is taken once.
+    private sealed class Summaries
+    {
+        private readonly HashSet<(EntryKind, string, Box)> _seen = [];
+
+        public List<Entry> Entries { get; } = [];
+
+        public void Add(string key, byte[] tile, CancellationToken ct)
+        {
+            if (key.StartsWith(WaterTiles, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            ct.ThrowIfCancellationRequested();
+            var objects = new Objects();
+            using (var source = new PBFOsmStreamSource(new MemoryStream(tile)))
+            {
+                objects.Add([.. source]);
+            }
+
+            MapData data = OsmFeatures.Read(
+                objects.Nodes, objects.Ways, [.. objects.Relations.Values], null, new NoticeCounts());
+
+            // Buildings and wind power of a small tile are one entry; the large part keeps one for each.
+            var standing = new List<(Box Box, double Height)>();
+            var ignored = new NoticeCounts();
+            foreach (MapBuilding building in data.Buildings.SelectMany(b => b.Parts.IsEmpty ? [b] : b.Parts.AsEnumerable()))
+            {
+                ImmutableArray<GeoPoint> ring = building.Area.Outer;
+                if (ring.Length < 3 || HeightRule.Underground(building))
+                {
+                    continue;
+                }
+
+                double east = 111_320 * Math.Cos(ring[0].LatitudeDegrees * Math.PI / 180);
+                ImmutableArray<PlanePoint> outline =
+                [
+                    .. ring.Select(p => new PlanePoint(
+                        (float)((p.LongitudeDegrees - ring[0].LongitudeDegrees) * east),
+                        (float)((p.LatitudeDegrees - ring[0].LatitudeDegrees) * 111_320))),
+                ];
+                HeightResult height = HeightRule.Apply(building, building.Type, outline, 0, "extent", ignored);
+                standing.Add((Box.Of(ring), height.TopUpMetres.Value));
+            }
+
+            foreach (MapPoint point in data.Points)
+            {
+                double height = GeoSceneSource.WindSize(point).Height;
+                if (height > 0)
+                {
+                    standing.Add((Box.Of([point.Position]), height));
+                }
+            }
+
+            if (key == Large)
+            {
+                Entries.AddRange(standing.Select(s => new Entry(EntryKind.Objects, s.Box, s.Height, 0, [])));
+            }
+            else if (standing.Count > 0)
+            {
+                var all = new Box(
+                    standing.Min(s => s.Box.South), standing.Min(s => s.Box.West),
+                    standing.Max(s => s.Box.North), standing.Max(s => s.Box.East));
+                Entries.Add(new Entry(EntryKind.Objects, all, standing.Max(s => s.Height), 0, []));
+            }
+
+            foreach (WaterBody body in data.Water)
+            {
+                Box box = Box.Of(body.Outline);
+                if (_seen.Add((EntryKind.Water, body.Id.Value, box)))
+                {
+                    long[] blocks = Blocks([body.Outline, .. body.Holes], ShoreMetres);
+                    Entries.Add(new Entry(EntryKind.Water, box, 0, 0, blocks));
+                }
+            }
+
+            // What a deck has to clear; less than 6 m changes nothing.
+            foreach (MapWay way in data.Ways.Where(w => w.MaxPhysicalHeightMetres > 6))
+            {
+                Box box = Box.Of(way.Line);
+                if (_seen.Add((EntryKind.Clearance, way.Id.Value, box)))
+                {
+                    Entries.Add(new Entry(EntryKind.Clearance, box, way.MaxPhysicalHeightMetres!.Value, 0, []));
+                }
+            }
+
+            foreach (MapWay way in data.Ways.Where(w => w.Bridge && !w.Tunnel))
+            {
+                Box box = Box.Of(way.Line);
+                if (_seen.Add((EntryKind.Deck, way.Id.Value, box)))
+                {
+                    Entries.Add(new Entry(
+                        EntryKind.Deck, box, way.MaxPhysicalHeightMetres ?? 0, way.Layer, Blocks([way.Line], DeckMetres)));
+                }
+            }
+
+            foreach (MapBridgeOutline outline in data.BridgeOutlines)
+            {
+                Box box = Box.Of(outline.Area.Outer);
+                if (_seen.Add((EntryKind.Outline, outline.Id.Value, box)))
+                {
+                    Entries.Add(new Entry(
+                        EntryKind.Outline, box, outline.HeightMetres ?? 0, 0, Blocks([outline.Area.Outer], DeckMetres)));
+                }
+            }
+        }
+
+        private static long[] Blocks(ImmutableArray<ImmutableArray<GeoPoint>> lines, double margin)
+        {
+            var blocks = new SortedSet<long>();
+            void Around(double latitude, double longitude)
+            {
+                double north = margin / 111_000;
+                double east = north / Math.Max(Math.Cos(latitude * Math.PI / 180), 0.05);
+                for (long y = (long)Math.Floor((latitude - north) / BlockNorth);
+                    y <= (long)Math.Floor((latitude + north) / BlockNorth); y++)
+                {
+                    for (long x = (long)Math.Floor((longitude - east) / BlockEast);
+                        x <= (long)Math.Floor((longitude + east) / BlockEast); x++)
+                    {
+                        blocks.Add((y << 32) | (uint)(int)x);
+                    }
+                }
+            }
+
+            foreach (ImmutableArray<GeoPoint> line in lines)
+            {
+                for (int i = 0; i < line.Length; i++)
+                {
+                    GeoPoint a = line[i], b = line[Math.Min(i + 1, line.Length - 1)];
+                    double dy = b.LatitudeDegrees - a.LatitudeDegrees, dx = b.LongitudeDegrees - a.LongitudeDegrees;
+                    double length = 111_000 * Math.Sqrt((dy * dy) + Math.Pow(dx * Math.Cos(a.LatitudeDegrees * Math.PI / 180), 2));
+
+                    // A segment across the 180 degree meridian counts by its ends only.
+                    int pieces = Math.Abs(dx) > 180 ? 1 : Math.Max(1, (int)Math.Ceiling(length / PieceMetres));
+                    for (int piece = 0; piece < pieces; piece++)
+                    {
+                        double share = (double)piece / pieces;
+                        Around(a.LatitudeDegrees + (dy * share), a.LongitudeDegrees + (Math.Abs(dx) > 180 ? 0 : dx * share));
+                    }
+
+                    Around(b.LatitudeDegrees, b.LongitudeDegrees);
+                }
+            }
+
+            return [.. blocks];
+        }
+
+        public byte[] ToBytes()
+        {
+            using var bytes = new MemoryStream();
+            using var into = new BinaryWriter(bytes, Encoding.UTF8);
+            into.Write(Entries.Count);
+            foreach (Entry entry in Entries)
+            {
+                into.Write((byte)entry.Kind);
+                into.Write(entry.Box.South);
+                into.Write(entry.Box.West);
+                into.Write(entry.Box.North);
+                into.Write(entry.Box.East);
+                into.Write(entry.Height);
+                into.Write(entry.Layer);
+                into.Write(entry.Blocks.Length);
+                foreach (long block in entry.Blocks)
+                {
+                    into.Write(block);
+                }
+            }
+
+            into.Flush();
+            return bytes.ToArray();
+        }
+
+        public static List<Entry> FromBytes(byte[] bytes)
+        {
+            using var from = new BinaryReader(new MemoryStream(bytes), Encoding.UTF8);
+            var entries = new List<Entry>(from.ReadInt32());
+            while (from.BaseStream.Position < from.BaseStream.Length)
+            {
+                var kind = (EntryKind)from.ReadByte();
+                var box = new Box(from.ReadDouble(), from.ReadDouble(), from.ReadDouble(), from.ReadDouble());
+                double height = from.ReadDouble();
+                int layer = from.ReadInt32();
+                var blocks = new long[from.ReadInt32()];
+                for (int i = 0; i < blocks.Length; i++)
+                {
+                    blocks[i] = from.ReadInt64();
+                }
+
+                entries.Add(new Entry(kind, box, height, layer, blocks));
+            }
+
+            return entries;
+        }
+    }
+
+    private sealed class SummaryIndex
+    {
+        private readonly List<Entry> _objects = [];
+        private readonly List<Entry> _water = [];
+        private readonly List<Entry> _clearances = [];
+
+        // Decks and outlines, under every tile that their box reaches; the very wide ones apart.
+        private readonly Dictionary<string, List<Entry>> _decks = new(StringComparer.Ordinal);
+        private readonly List<Entry> _wide = [];
+
+        public SummaryIndex(List<Entry> entries)
+        {
+            foreach (Entry entry in entries)
+            {
+                if (entry.Kind == EntryKind.Objects)
+                {
+                    _objects.Add(entry);
+                }
+                else if (entry.Kind == EntryKind.Water)
+                {
+                    _water.Add(entry);
+                }
+                else if (entry.Kind == EntryKind.Clearance)
+                {
+                    _clearances.Add(entry);
+                }
+                else if (TileCount(entry.Box) > LargeTiles)
+                {
+                    _wide.Add(entry);
+                }
+                else
+                {
+                    foreach (string key in Keys(entry.Box))
+                    {
+                        if (!_decks.TryGetValue(key, out List<Entry>? list))
+                        {
+                            _decks[key] = list = [];
+                        }
+
+                        list.Add(entry);
+                    }
+                }
+            }
+        }
+
+        private static long TileCount(Box box)
+        {
+            (long south, long west, long north, long east) = box.Tiles();
+            return (north - south + 1) * (east - west + 1);
+        }
+
+        private static bool Meet(Box a, Box b) =>
+            a.South <= b.North && a.North >= b.South && a.West <= b.East && a.East >= b.West;
+
+        public AreaSummary Of(GeoBounds area, CancellationToken ct)
+        {
+            Box[] boxes = Boxes(area);
+            bool Reaches(Box box) => boxes.Any(b => Meet(b, box));
+
+            // A deck at the area, then every deck at one already taken, and so on: more than the rule needs.
+            var taken = new HashSet<Entry>(ReferenceEqualityComparer.Instance);
+            var open = new Queue<Entry>();
+            void Take(Box box)
+            {
+                IEnumerable<Entry> near = TileCount(box) > _decks.Count
+                    ? _decks.Values.SelectMany(list => list)
+                    : Keys(box).SelectMany(key => _decks.GetValueOrDefault(key) ?? []);
+                foreach (Entry entry in near.Concat(_wide))
+                {
+                    if (Meet(entry.Box, box) && taken.Add(entry))
+                    {
+                        open.Enqueue(entry);
+                    }
+                }
+            }
+
+            foreach (Box box in boxes)
+            {
+                Take(box);
+            }
+
+            var reached = new List<Box>();
+            while (open.TryDequeue(out Entry? entry))
+            {
+                ct.ThrowIfCancellationRequested();
+                reached.Add(entry.Box);
+                Take(entry.Box);
+            }
+
+            var blocks = new HashSet<long>(taken.SelectMany(e => e.Blocks));
+            foreach (Entry body in _water)
+            {
+                if (Reaches(body.Box) || reached.Any(box => Meet(box, body.Box)))
+                {
+                    blocks.UnionWith(body.Blocks);
+                }
+            }
+
+            Entry[] decks = [.. taken.Where(e => e.Kind == EntryKind.Deck)];
+            return new AreaSummary(
+                _objects.Where(o => Reaches(o.Box)).Select(o => o.Height).DefaultIfEmpty(0).Max(),
+                decks.Select(d => d.Layer).Distinct().Count(),
+                decks.Select(d => d.Height)
+                    .Concat(_clearances.Where(c => Reaches(c.Box) || reached.Any(box => Meet(box, c.Box))).Select(c => c.Height))
+                    .DefaultIfEmpty(0).Max(),
+                taken.Where(e => e.Kind == EntryKind.Outline).Select(e => e.Height).DefaultIfEmpty(0).Max(),
+                [.. blocks.Order().Select(Bounds)]);
+        }
+
+        private static GeoBounds Bounds(long block)
+        {
+            long y = block >> 32;
+            long x = (int)block;
+            return new GeoBounds(
+                Math.Max(-90, y * BlockNorth), Math.Max(-180, x * BlockEast),
+                Math.Min(90, (y + 1) * BlockNorth), Math.Min(180, (x + 1) * BlockEast));
+        }
+    }
+}

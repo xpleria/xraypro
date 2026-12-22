@@ -175,6 +175,14 @@ A `CreditSet` is an immutable set without duplicates. Loading data creates a cre
 
  The bounds include the 1 km from which missing ground is filled, and the whole shore of every water body that touches this area. If several sources could answer the request, the bounds cover all of them.
 
+Decided for the offline sources:
+
+- **Ground of shores and decks.** The level of a water body and the height of a deck depend on ground outside the asked area. It counts block by block (about 1 km), not as one box, since the box of a large lake holds mountains far from its shore. For each body the sort keeps the blocks within 300 m of its shore and holes; for each deck and bridge outline those within 160 m of its line. Decks whose boxes meet one already taken are taken too, again and again.
+- **Summaries.** One for the small objects of each tile, one for each large object, filtered by its box: box, greatest height above ground, blocks. No object is read for an answer. Where a rule can lift something higher than its own height (a deck over what it crosses, a roof), the summary holds the upper bound of the rule.
+- **Ground files.** The lowest and highest cell of each 1 km block of a file, stored in the cache folder under the path, size and time of the file.
+- **Props.** A source may implement `IPropExtentSource`: greatest height above ground, and greatest top above sea level of a prop that states its own base. Any other source is asked for all props of the area.
+- **Other map sources** are read as before.
+
 ## Cache
 
 - An application-supplied folder; nothing is written elsewhere. Without a folder the cache is in memory only.

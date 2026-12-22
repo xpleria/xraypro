@@ -117,6 +117,7 @@ public sealed class RealMapMeasurements
                 Say(F($"  {key.Key}: {key.Count()}; {values}"));
             }
 
+            await Bounds(map, sources, scene, block, Say, ct);
             await Water(
                 () => new PbfMapSource(Path.Combine(data!, Extract), Credit("osm"), Path.GetDirectoryName(sorted)),
                 timedMap.LargestWater!.Value, Say, ct);
@@ -209,6 +210,58 @@ public sealed class RealMapMeasurements
             double[] size = [.. list.Select(Math.Abs).Order()];
             say(F($"step 3 against levels, {group}: {list.Count} buildings, mean {list.Average():F2} m, mean absolute {size.Average():F2} m, 90th percentile {size[(int)(0.9 * (size.Length - 1))]:F2} m"));
         }
+    }
+
+    // Bounds over 100 x 100 km, first and from what is stored, and over the test block beside its loaded scene.
+    private static async Task Bounds(
+        PbfMapSource map, IElevationSource[] sources, Scene scene, SceneRequest block, Action<string> say, CancellationToken ct)
+    {
+        HeightExtent small = await new GeoSceneSource(map, sources).GetHeightExtentAsync(block, ct);
+        double lowest = double.PositiveInfinity, highest = double.NegativeInfinity;
+        TerrainLayout layout = scene.Terrain.Layout;
+        double Level(double east, double north, double up) =>
+            scene.Frame.ToGeographic(new LocalPoint(east, north, up)).HeightMetres;
+        for (int row = 0; row < layout.Rows; row++)
+        {
+            for (int column = 0; column < layout.Columns; column++)
+            {
+                float up = scene.Terrain.Heights.Span[(row * layout.Columns) + column];
+                if (float.IsFinite(up))
+                {
+                    double height = Level(
+                        layout.WestMetres + (column * layout.SpacingMetres), layout.SouthMetres + (row * layout.SpacingMetres), up);
+                    lowest = Math.Min(lowest, height);
+                    highest = Math.Max(highest, height);
+                }
+            }
+        }
+
+        double top = scene.Solids
+            .SelectMany(s => s.Outline.Select(p => Level(p.EastMetres, p.NorthMetres, s.TopUpMetres.Value)))
+            .Concat(scene.Bridges.SelectMany(b => b.Sections.Value)
+                .Select(c => Level(c.Left.EastMetres, c.Left.NorthMetres, c.UpMetres)))
+            .Append(highest).Max();
+        say(F($"bounds of the test block: ground {small.LowestGroundMetres:F1} to {small.HighestGroundMetres:F1} m, top {small.HighestTopMetres:F1} m; of its loaded scene {lowest:F1} to {highest:F1} m, top {top:F1} m"));
+
+        var bounds = new GeoBounds(47.6 - 0.45, 9.48 - 0.666, 47.6 + 0.45, 9.48 + 0.666);
+        SceneRequest wide = Request(bounds, 1);
+        foreach (string time in new[] { "first", "stored" })
+        {
+            var clock = Stopwatch.StartNew();
+            var scenes = new GeoSceneSource(map, sources) { Trace = say };
+            HeightExtent all = await scenes.GetHeightExtentAsync(wide, ct);
+            say(F($"bounds of 100 x 100 km, {time} time: {clock.Elapsed.TotalSeconds:F2} s; ground {all.LowestGroundMetres:F1} to {all.HighestGroundMetres:F1} m, top {all.HighestTopMetres:F1} m"));
+        }
+
+        // How much of the area the terrain files cover: the share of places that have a height.
+        ElevationGrid grid = await sources[0].GetElevationAsync(bounds, 250, ct);
+        int with = 0;
+        foreach (float height in grid.Heights.Span)
+        {
+            with += float.IsFinite(height) ? 1 : 0;
+        }
+
+        say(F($"  terrain files cover {100.0 * with / grid.Heights.Length:F1} % of that area"));
     }
 
     // The largest water request of the run, from the water tiles and from the tiles that hold everything,
@@ -353,13 +406,16 @@ public sealed class RealMapMeasurements
         return Side(a, b, c) * Side(a, b, d) < 0 && Side(c, d, a) * Side(c, d, b) < 0;
     }
 
-    private sealed class TimedMap(IMapSource inner) : IMapSource
+    private sealed class TimedMap(PbfMapSource inner) : ISummarisedMapSource
     {
         public Action<string>? Say { get; set; }
 
         public GeoBounds? LargestWater { get; private set; }
 
         public SourceDescriptor Descriptor => inner.Descriptor;
+
+        public ValueTask<AreaSummary> GetSummaryAsync(GeoBounds area, CancellationToken ct) =>
+            ((ISummarisedMapSource)inner).GetSummaryAsync(area, ct);
 
         public async ValueTask<MapData> GetFeaturesAsync(GeoBounds bounds, MapLayers layers, CancellationToken ct)
         {
