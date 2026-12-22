@@ -95,3 +95,22 @@ requests, and the map data are described in `docs/03-architecture.md`.
 
 Real-data figures: the measuring run `RealMapMeasurements` (only with `XRAYPRO_DATA` and `XRAYPRO_MEASURE`, run it
 alone) is ready and has not run.
+
+## S7b handoff (2026-12-22, not started)
+
+Branch `slice/s7b-height-bounds` starts at `slice/s7-sort`, because both change the map tiles. Goal: page 30, "Height bounds before loading"; check: page 85, row S7b.
+
+State of the code:
+
+- `IElevationExtentSource` exists and `GeoSceneSource.GetHeightExtentAsync` uses it, but no source implements it. `ElevationTileSource` needs stored extremes per 1 km block of each file.
+- `GetHeightExtentAsync` reads all water (`WaterAsync`) and all map objects (`ObjectsAsync`), and finds objects' heights in `HighestObject`. Page 30 wants no objects read.
+- `PbfMapSource` stores nothing per tile besides the objects. A tile summary needs a new format version.
+
+Points found while reading, to settle first:
+
+- A water level comes from the whole shore of its body, and a deck stands on ground outside the area. So the ground extremes must cover the box of those objects, not only the asked area.
+- One box for the whole large-object tile would cover the region of every large river and lake. Keep one summary per large object and filter by its box.
+- The design says props state one greatest height; the code asks for all props of the area.
+
+Order: elevation block extremes first (independent of the map), then map summaries and an internal interface between `PbfMapSource` and the scene source.
+
