@@ -167,16 +167,21 @@ public sealed class TerrainBuilder
         // Rows are independent of each other; the counts are sums and do not depend on their order.
         var parallel = new ParallelOptions { CancellationToken = ct, MaxDegreeOfParallelism = Threads };
         var total = new Tally();
+        var nodes = new NodeGrid(request.Frame, plane);
         bool covered = Parallel.For(0, rows, parallel, () => new Tally(), (row, loop, tally) =>
         {
+            NodeGrid.Block? last = null;
             for (int column = 0; column < columns && !loop.IsStopped; column++)
             {
-                (float up, CellState worst, GeoPoint place) = Corner(
-                    request.Frame, plane, grid, lattice, filler, (west + column) * spacing, (south + row) * spacing);
+                double east = (west + column) * spacing, north = (south + row) * spacing;
+                (float up, CellState worst, double top) = Corner(nodes, grid, lattice, filler, east, north, ref last);
                 builder.Set(column, row, up);
                 tally.Gaps |= worst == CellState.Gap;
                 tally.Levelled |= worst == CellState.WaterLevel;
                 tally.River |= worst == CellState.River;
+
+                // Where the corner lies is converted exactly: the areas have sharp edges.
+                GeoPoint place = request.Frame.ToGeographic(new LocalPoint(east, north, top)).Point;
                 bool requested = request.RequestedArea.Contains(place);
                 if (requested && (worst == CellState.None || (worst == CellState.Margin && !OnWater(shapes, plane, place))))
                 {
@@ -313,39 +318,34 @@ public sealed class TerrainBuilder
     }
 
     // The place of a corner depends a little on its height, because verticals lean away from the
-    // frame's up axis; two corrections bring it within millimetres.
-    private static (float Up, CellState State, GeoPoint Place) Corner(
-        LocalFrame frame, SourcePlane plane, ElevationGrid grid, Lattice lattice, CellFiller filler,
-        double east, double north)
+    // frame's up axis: the up is looked for whose height the source has at that place. Three rounds
+    // bring it far within a millimetre. Top is the last up tried, or where the data ended.
+    private static (float Up, CellState State, double Top) Corner(
+        NodeGrid nodes, ElevationGrid grid, Lattice lattice, CellFiller filler,
+        double east, double north, ref NodeGrid.Block? last)
     {
-        double guessEast = east, guessNorth = north;
-        GeoPoint place = default;
-        double up = double.NaN;
+        NodeGrid.Column column = nodes.Above(east, north, ref last);
+        double up = 0;
         CellState state = CellState.None;
         for (int turn = 0; turn < 3; turn++)
         {
-            place = frame.ToGeographic(new LocalPoint(guessEast, guessNorth, 0)).Point;
-            (double height, state) = Sample(plane, grid, lattice, filler, place);
+            (double x, double y, double level) = column.At(up);
+            (double height, state) = Sample(grid, lattice, filler, x, y);
             if (double.IsNaN(height))
             {
-                return (float.NaN, CellState.None, place);
+                return (float.NaN, CellState.None, up);
             }
 
-            LocalPoint at = frame.ToLocal(new GeoPosition(
-                place.LatitudeDegrees, place.LongitudeDegrees, height, VerticalReference.MeanSeaLevel));
-            up = at.UpMetres;
-            guessEast += east - at.EastMetres;
-            guessNorth += north - at.NorthMetres;
+            up += height - level;
         }
 
-        return ((float)up, state, place);
+        return ((float)up, state, up);
     }
 
     // Bilinear between the four surrounding centres; a centre with weight and no data spoils the value.
     private static (double Height, CellState State) Sample(
-        SourcePlane plane, ElevationGrid grid, Lattice lattice, CellFiller filler, GeoPoint place)
+        ElevationGrid grid, Lattice lattice, CellFiller filler, double x, double y)
     {
-        (double x, double y) = plane.ToSource(place);
         (int c, int r, double fx, double fy) = lattice.Locate(x, y);
         double sum = 0;
         CellState state = CellState.Source;

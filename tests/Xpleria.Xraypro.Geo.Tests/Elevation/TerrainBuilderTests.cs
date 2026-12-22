@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Globalization;
 using System.Text;
 using Xpleria.Xraypro.Core;
@@ -419,6 +420,30 @@ public sealed class TerrainBuilderTests : IDisposable
             source, request, Water("lake", WaterKind.Standing, 218, 10, 390, 390));
 
         Assert.Equal(400, Above(frame, result, 210, 210), 0.01);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(7)]
+    public async Task TheSameBitsForAnyNumberOfThreads(double detail)
+    {
+        ElevationTileSource source = Source(
+            "a", (x, y) => x is > 150 and < 153 || y is > 300 and < 303 ? null : x < 200 ? 400 + (y % 17) : 390);
+        LocalFrame frame = Frame(200, 200, 400);
+        SceneRequest request = Request(frame, 100, 100, 300, 300, detail: detail);
+        WaterBody lake = Water("lake", WaterKind.Standing, 210, 100, 280, 280);
+
+        byte[] one = await Bits(1);
+        byte[] many = await Bits(16);
+
+        Assert.Equal(one, many);
+
+        async Task<byte[]> Bits(int threads)
+        {
+            var builder = new TerrainBuilder([source]) { Threads = threads };
+            TerrainBuildResult result = await builder.BuildAsync(request, [lake], CancellationToken.None);
+            return MemoryMarshal.AsBytes(result.Terrain.Terrain.Heights.Span).ToArray();
+        }
     }
 
     private static ElevationDescriptor Descriptor(string id, ElevationKind kind, VerticalDatum? datum) => new(
