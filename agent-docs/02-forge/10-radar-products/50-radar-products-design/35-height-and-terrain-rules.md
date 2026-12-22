@@ -175,13 +175,20 @@ An application that must not fall back names the source with `RequiredElevationS
 
 **The caller of `TerrainBuilder` passes all water bodies** that reach the loaded area or 1 km around it, and every body beside those, each with its whole outline. If it cut the list or an outline to the loaded area, a lake's level could change with the area.
 
-A water body may be cut off at the edge of a map extract. Its outline is then closed along the extract's edge. Whether the extract for the test place contains the lake completely is checked in the first map slice.
+A water body may be cut off at the edge of a map extract. If both open ends lie at the edge of the box that the extract states, its outline is closed along that edge. If an end lies inside the box, the body is left out with a notice that names it; a shore is never guessed. The extract for the test place contains Lake Constance completely (checked on 2026-12-22: no way of its outline is missing, and every ring closes).
+
+**Water bodies that overlap:** the map may hold a lake and a part of it as two bodies, as with Lake Constance and its part "Obersee". A body that lies wholly inside another one of standing water takes the level of the outer one, so that there is no step in the water.
+
+**The sea** is mapped as coastlines, not as areas. Until slice C1 of [85-build-order.md](85-build-order.md) there is no sea; a scene with a coastline in it says so with a notice.
+
+**Heights under buildings and at the ends of bridges** may be needed outside the loaded area. They come from the same source, spacing and corner heights as the terrain of the scene, so that walls and ground fit together, and they do not depend on the loaded area. A footprint without any ground is left out and counted in a notice.
 
 ### From the source's grid to the scene's grid
 
 - **Spacing:** the larger of `SmallestDetailMetres` and the source's native spacing. Corners lie at whole multiples of it from the frame's origin.
 - **Height of a corner:** its place is converted to the source's system and the height interpolated between the four surrounding cell centres. If one that carries weight has no data, the corner has none. Then the height is converted to up in the frame.
 - **The same corner always gets the same bits,** whatever area is requested or loaded. So the builder reads as far beyond the loaded area as the steps above reach.
+- **Conversion through fixed nodes:** converting every corner exactly costs far more than reading its height. So the exact conversion may be done only at nodes and interpolated between them. The nodes lie at whole multiples of a fixed distance from the frame's origin (start values: 64 m on the ground, 1,000 m in height), never at the edge of an area, so that the rule above holds. A corner may differ from the exact calculation by at most 0.5 mm in height where the ground is no steeper than 45 degrees. Where nodes do not keep to that, for example close to a pole, the exact calculation is used.
 
 ## Ground from a surface model: `ground/1`
 
