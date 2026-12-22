@@ -316,7 +316,9 @@ public sealed class RealMapMeasurements
         var radar = new PlatformState(
             new GeoPosition(below.LatitudeDegrees, below.LongitudeDegrees, 3_000, VerticalReference.MeanSeaLevel),
             new Velocity(0, 0, 0), 0, new DateTimeOffset(2026, 6, 1, 12, 0, 0, TimeSpan.Zero));
-        var mti = new MtiRadar(new FixedTargets(targets), terrain: new GeoSceneSource(map, sources));
+        var scenes = new GeoSceneSource(map, sources) { Trace = say };
+        var mti = new MtiRadar(new FixedTargets(targets), terrain: scenes) { Trace = say };
+        TimedElevation[] elevation = [.. sources.OfType<TimedElevation>()];
         var request = new MtiRequest
         {
             Type = TargetType.Air,
@@ -325,9 +327,25 @@ public sealed class RealMapMeasurements
         };
         foreach (string time in new[] { "first", "second" })
         {
+            foreach (TimedElevation source in elevation)
+            {
+                source.Total = new ElevationTotal();
+            }
+
+            long allocated = GC.GetTotalAllocatedBytes();
+            int collections = GC.CollectionCount(2);
+            TimeSpan processor = Process.GetCurrentProcess().TotalProcessorTime;
             var clock = Stopwatch.StartNew();
             MtiScan scan = await mti.ScanAsync(request, ct);
-            say(F($"MTI, 120 degrees to 50 km, {time} scan: {clock.Elapsed.TotalSeconds:F2} s; {scan.Tracks.Count} of {targets.Length} targets seen"));
+            double seconds = clock.Elapsed.TotalSeconds;
+            say(F($"MTI, 120 degrees to 50 km, {time} scan: {seconds:F2} s; {scan.Tracks.Count} of {targets.Length} targets seen"));
+            say(F($"  processor time {(Process.GetCurrentProcess().TotalProcessorTime - processor).TotalSeconds:F1} s, allocated {(GC.GetTotalAllocatedBytes() - allocated) >> 20} MB, full collections {GC.CollectionCount(2) - collections}"));
+            foreach (TimedElevation source in elevation)
+            {
+                ElevationTotal total = source.Total!;
+                say(F($"  elevation from {source.Descriptor.Source.Id}: {total.Requests} requests ({total.Small} under 100 cells), {total.Cells} cells, {total.Seconds:F2} s summed"));
+                source.Total = null;
+            }
         }
     }
 
@@ -507,6 +525,25 @@ public sealed class RealMapMeasurements
         }
     }
 
+    private sealed class ElevationTotal
+    {
+        public int Requests;
+        public int Small;
+        public long Cells;
+        public double Seconds;
+
+        public void Add(int cells, double seconds)
+        {
+            lock (this)
+            {
+                Requests++;
+                Small += cells < 100 ? 1 : 0;
+                Cells += cells;
+                Seconds += seconds;
+            }
+        }
+    }
+
     private sealed class TimedElevation(IElevationSource inner, Action<string> say) : IElevationExtentSource, IElevationCoverageSource, IStampedElevation
     {
         public ValueTask<ElevationCoverage> CoverageAsync(GeoBounds bounds, double spacingMetres, CancellationToken ct) =>
@@ -519,6 +556,9 @@ public sealed class RealMapMeasurements
 
         public ElevationDescriptor Descriptor => inner.Descriptor;
 
+        // While set, requests are added up instead of written one by one.
+        public ElevationTotal? Total { get; set; }
+
         public async ValueTask<ElevationGrid> GetElevationAsync(GeoBounds bounds, double spacingMetres, CancellationToken ct)
         {
             var clock = Stopwatch.StartNew();
@@ -526,7 +566,15 @@ public sealed class RealMapMeasurements
             try
             {
                 ElevationGrid grid = await inner.GetElevationAsync(bounds, spacingMetres, ct);
-                say(F($"{asked}: {grid.Heights.Length} cells, {clock.Elapsed.TotalSeconds:F2} s"));
+                if (Total is { } total)
+                {
+                    total.Add(grid.Heights.Length, clock.Elapsed.TotalSeconds);
+                }
+                else
+                {
+                    say(F($"{asked}: {grid.Heights.Length} cells, {clock.Elapsed.TotalSeconds:F2} s"));
+                }
+
                 return grid;
             }
             catch (DataUnavailableException)

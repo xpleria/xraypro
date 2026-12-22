@@ -194,9 +194,11 @@ public sealed class TerrainBuilder
         if (source is IElevationCoverageSource knows
             && await LacksDataAsync(knows, request, plane, all, near, spacing, ct).ConfigureAwait(false))
         {
+            laps.Done("coverage check, source left out");
             return null;
         }
 
+        laps.Done("coverage check");
         foreach (WaterShape shape in all)
         {
             WaterBody body = shape.Body;
@@ -215,6 +217,8 @@ public sealed class TerrainBuilder
         }
 
         laps.Done("water levels");
+        Trace?.Invoke(FormattableString.Invariant(
+            $"  water in the terrain: {shapes.Count} parts, {shapes.Count(s => s.Item2 is not null)} with a level"));
         ElevationGrid grid = await source.GetElevationAsync(near, spacing, ct).ConfigureAwait(false);
         if (grid.Heights.Span.ContainsAnyExceptInRange(float.MinValue, float.MaxValue))
         {
@@ -236,6 +240,8 @@ public sealed class TerrainBuilder
         {
             return null;
         }
+
+        laps.Done("filling");
 
         // Rows are independent of each other; the counts are sums and do not depend on their order.
         var parallel = new ParallelOptions { CancellationToken = ct, MaxDegreeOfParallelism = Threads };
@@ -293,7 +299,10 @@ public sealed class TerrainBuilder
             return null;
         }
 
-        return Result(request, descriptor, builder, shapes, levelled, gaps || river, margin, filled, empty);
+        laps.Done("grid");
+        TerrainBuildResult result = Result(request, descriptor, builder, shapes, levelled, gaps || river, margin, filled, empty);
+        laps.Done("result");
+        return result;
     }
 
     // True only where Covers would fail as well: a cell of the requested area that is not water, with no file
