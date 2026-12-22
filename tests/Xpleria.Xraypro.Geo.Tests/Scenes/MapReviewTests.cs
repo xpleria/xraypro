@@ -215,7 +215,8 @@ public sealed class MapReviewTests
             Class = waterway,
             Line = [At(10, 5), At(10, 15)],
         };
-        var map = new Map(Road(1, 1, At(5, 10), At(15, 10)), line);
+        // Long enough to rise 4 m at the 10 percent of a road deck.
+        var map = new Map(Road(1, 1, At(3, 10), At(17, 10)), line);
 
         Scene scene = await SceneOf(map, (x, y) => 500, Request());
 
