@@ -182,6 +182,7 @@ A water body may be cut off at the edge of a map extract. Its outline is then cl
 - **Spacing:** the larger of `SmallestDetailMetres` and the source's native spacing. Corners lie at whole multiples of it from the frame's origin.
 - **Height of a corner:** its place is converted to the source's system and the height interpolated between the four surrounding cell centres. If one that carries weight has no data, the corner has none. Then the height is converted to up in the frame.
 - **The same corner always gets the same bits,** whatever area is requested or loaded. So the builder reads as far beyond the loaded area as the steps above reach.
+- **Conversion through fixed nodes:** converting every corner exactly costs far more than reading its height. So the exact conversion may be done only at nodes and interpolated between them. The nodes lie at whole multiples of a fixed distance from the frame's origin (start values: 64 m on the ground, 1,000 m in height), never at the edge of an area, so that the rule above holds. A corner may differ from the exact calculation by at most 0.5 mm in height where the ground is no steeper than 45 degrees. Where nodes do not keep to that, for example close to a pole, the exact calculation is used.
 
 ## Ground from a surface model: `ground/1`
 
