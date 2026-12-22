@@ -1,0 +1,241 @@
+using System.Globalization;
+using System.Text.Json;
+using Xpleria.Xraypro.Core;
+
+namespace Xpleria.Xraypro.Mti.Tests;
+
+public sealed class MtiRadarTests
+{
+    private static readonly DateTimeOffset Noon = new(2026, 6, 1, 12, 0, 0, TimeSpan.Zero);
+
+    private static readonly GeoPoint Below = new(48, 9);
+
+    private static PlatformState Radar(double height = 5_000, double eastSpeed = 0, double? region = null) =>
+        new(Position(Below, height), new Velocity(eastSpeed, 0, 0), 90, Noon) { RegionRadiusMetres = region };
+
+    private static GeoPosition Position(GeoPoint point, double height) =>
+        new(point.LatitudeDegrees, point.LongitudeDegrees, height, VerticalReference.MeanSeaLevel);
+
+    // A target at a ground distance and direction from the point below the radar, moving on a course.
+    private static Target Target(
+        ulong id, double azimuth, double distance, double speed, double course, double height = 0,
+        TargetType type = TargetType.Ground)
+    {
+        GeoPoint point = Geodesy.From(Below, azimuth, distance).Point;
+        (double sin, double cos) = Math.SinCos(course * Math.PI / 180);
+        return new Target(id, type, new TargetSize(5, 2, 2),
+        [
+            new TargetState(Position(point, height), new Velocity(speed * sin, speed * cos, 0), default, course),
+        ]);
+    }
+
+    private static Scan Scan(double maximum = 100_000, double centre = 0, double opening = 360, double beam = 2) =>
+        Core.Scan.Create(new Sector(centre, opening, 0, 180, 0, maximum), beam);
+
+    private static MtiRequest Request(
+        TargetType type = TargetType.Ground, PlatformState? radar = null, Scan? scan = null, ulong seed = 0) =>
+        new() { Type = type, Radar = radar ?? Radar(), Scan = scan ?? Scan(), MeasurementSeed = seed };
+
+    private static MtiOptions Certain() => new()
+    {
+        Ground = new MtiProfile(1, 10, 0.1, 2),
+        ExposeTargetIds = true,
+    };
+
+    private static async Task<MtiScan> Run(MtiRequest request, MtiOptions? options, params Target[] targets) =>
+        await new MtiRadar(new Source(targets), options: options)
+            .ScanAsync(request, TestContext.Current.CancellationToken);
+
+    private sealed class Source(Target[] targets) : ITargetSource
+    {
+        public IReadOnlyList<SeedUse> Seeds => [];
+
+        public ValueTask<SourceResult<Target>> GetTargetsAsync(TargetQuery query, CancellationToken ct) =>
+            ValueTask.FromResult(new SourceResult<Target>(
+                [.. targets.Where(t => query.Area.Contains(t.States[0].Position.Point))], new CreditSet([]), []));
+    }
+
+    [Theory]
+    [InlineData(TargetType.Air)]
+    [InlineData(TargetType.Ground)]
+    [InlineData(TargetType.Maritime)]
+    public async Task AScanReturnsItsOwnKindOfTargetOnly(TargetType type)
+    {
+        Target[] all =
+        [
+            Target(1, 0, 20_000, 100, 180, 3_000, TargetType.Air),
+            Target(2, 0, 21_000, 100, 180, 0, TargetType.Ground),
+            Target(3, 0, 22_000, 100, 180, 0, TargetType.Maritime),
+        ];
+
+        MtiScan scan = await Run(Request(type), null, all);
+
+        Assert.Equal((ulong)type, Assert.Single(scan.Tracks).Number);
+        Assert.Equal(type, scan.Tracks[0].Type);
+        Assert.Equal(TrackOrigin.Simulation, scan.Tracks[0].Origin);
+        Assert.Equal(type, scan.Type);
+    }
+
+    [Fact]
+    public async Task ATargetCrossingTheLineOfSightHasATrackAndNoPlot()
+    {
+        MtiScan scan = await Run(Request(), Certain(), Target(1, 0, 20_000, 30, 90));
+
+        Assert.Empty(scan.Plots);
+        Track track = Assert.Single(scan.Tracks);
+        Assert.Equal(30, track.GroundSpeedMetresPerSecond, 1e-9);
+        Assert.Equal(90, track.CourseDegrees, 1e-9);
+    }
+
+    [Theory]
+    [InlineData(180, 0)]
+    [InlineData(0, 0)]
+    [InlineData(180, 100)]
+    [InlineData(0, 100)]
+    public async Task ApproachingAndRecedingCountAlikeWhetherTheRadarFliesOrNot(double course, double radarSpeed)
+    {
+        MtiScan scan = await Run(
+            Request(radar: Radar(eastSpeed: radarSpeed)), Certain(), Target(1, 0, 20_000, 5, course));
+
+        // 20 km away and 5 km below, plus the Earth's curvature of 31 m. The target is level where it is, so
+        // seen from the radar its velocity also dips by the angle 20 km / 6,371 km.
+        double expected = 5 * (20_000 + (5_031 * 20_000.0 / 6_371_000))
+            / Math.Sqrt((20_000.0 * 20_000) + (5_031.0 * 5_031));
+        Assert.Equal(course == 180 ? expected : -expected,
+            Assert.Single(scan.Plots).LineOfSightSpeedMetresPerSecond, 0.002);
+    }
+
+    [Fact]
+    public async Task APlotIsTheTargetWithTheErrorsOfItsProfile()
+    {
+        Target[] targets = [.. Enumerable.Range(0, 2_000).Select(i => Target((ulong)i + 1, i * 0.18, 30_000, 30, i * 0.18))];
+
+        MtiScan scan = await Run(Request(), Certain() with { Ground = new MtiProfile(0.9, 10, 0.1, 2) }, targets);
+
+        // 2,000 draws with p = 0.9: 1,800 with a standard deviation of 13.
+        Assert.InRange(scan.Plots.Count, 1_740, 1_860);
+        Assert.Equal(2_000, scan.Tracks.Count);
+        double slant = Math.Sqrt((30_000.0 * 30_000) + (5_070.0 * 5_070));
+        double[] range = [.. scan.Plots.Select(p => p.SlantRangeMetres - slant)];
+        double[] azimuth =
+        [
+            .. scan.Plots.Select(p => Math.IEEERemainder(p.AzimuthDegrees - ((p.TargetId!.Value - 1) * 0.18), 360)),
+        ];
+        Assert.Equal(0, range.Average(), 1.0);
+        Assert.Equal(10, Math.Sqrt(range.Average(e => e * e)), 0.7);
+        Assert.Equal(0.2, Math.Sqrt(azimuth.Average(e => e * e)), 0.015);
+        Plot plot = scan.Plots[0];
+        Assert.Equal(plot.SlantRangeMetres, Math.Sqrt(
+            Math.Pow(Geodesy.Between(Below, plot.Position.Point).DistanceMetres, 2) + (5_070.0 * 5_070)), 30.0);
+        Assert.Equal(0.2, plot.AzimuthErrorDegrees, 1e-12);
+    }
+
+    [Fact]
+    public async Task TheSameRequestGivesTheSamePlotsAndAnotherMomentNewErrors()
+    {
+        Target[] targets = [.. Enumerable.Range(1, 50).Select(i => Target((ulong)i, i, 20_000, 30, i))];
+
+        MtiScan first = await Run(Request(), null, targets);
+        MtiScan again = await Run(Request(), null, [.. targets.Reverse()]);
+        MtiScan later = await Run(Request() with { Time = Noon.AddSeconds(1) }, null, targets);
+        MtiScan seeded = await Run(Request(seed: 1), null, targets);
+
+        Assert.Equal(first.Plots, again.Plots);
+        Assert.NotEqual(first.Plots, later.Plots);
+        Assert.NotEqual(first.Plots, seeded.Plots);
+        Assert.All(first.Plots, p => Assert.Null(p.TargetId));
+        Assert.Contains(first.Info.Seeds, s => s.Purpose == "mti");
+        Assert.Equal("mti/1", Assert.Single(first.Info.Profiles));
+    }
+
+    [Fact]
+    public async Task OnlyWhatIsInTheSectorIsSeen()
+    {
+        Target[] targets =
+        [
+            Target(1, 350, 20_000, 30, 0), Target(2, 15, 20_000, 30, 0), Target(3, 25, 20_000, 30, 0),
+            Target(4, 0, 60_000, 30, 0),
+        ];
+
+        MtiScan scan = await Run(Request(scan: Scan(maximum: 50_000, opening: 40)), Certain(), targets);
+
+        Assert.Equal([1UL, 2UL], scan.Tracks.Select(t => t.Number));
+    }
+
+    [Fact]
+    public async Task TheRegionIsMeasuredOnTheGroundAndCutsTheRange()
+    {
+        MtiScan scan = await Run(
+            Request(radar: Radar(region: 10_000)), Certain(),
+            Target(1, 0, 9_900, 30, 0), Target(2, 0, 10_100, 30, 0));
+
+        Assert.Equal(1UL, Assert.Single(scan.Tracks).Number);
+        Assert.Contains(scan.Info.Notices, n => n.Code == "range.clipped-to-region");
+    }
+
+    [Fact]
+    public async Task ASmoothEarthHidesWhatIsBeyondBothHorizons()
+    {
+        // At 100 m and 4/3 of the Earth's radius the horizon is 41.2 km away.
+        MtiScan scan = await Run(
+            Request(radar: Radar(height: 100)), Certain(),
+            Target(1, 0, 40_000, 30, 0), Target(2, 0, 43_000, 30, 0), Target(3, 0, 43_000, 30, 0, height: 100));
+
+        Assert.Equal([1UL, 3UL], scan.Tracks.Select(t => t.Number));
+        Assert.Contains(scan.Info.Notices, n => n.Code == "mti.no-terrain");
+    }
+
+    [Fact]
+    public async Task FalseAlarmsLieInTheSectorAndHaveNoTrack()
+    {
+        MtiScan scan = await Run(
+            Request(scan: Scan(maximum: 50_000, centre: 90, opening: 30)),
+            new MtiOptions { FalseAlarmsPerScan = 200 });
+
+        Assert.Equal(200, scan.Plots.Count);
+        Assert.Empty(scan.Tracks);
+        Assert.All(scan.Plots, p =>
+        {
+            Assert.InRange(p.SlantRangeMetres, 0, 50_000);
+            Assert.InRange(p.AzimuthDegrees, 75, 105);
+            Assert.True(Math.Abs(p.LineOfSightSpeedMetresPerSecond) >= 2);
+        });
+    }
+
+    [Fact]
+    public async Task ARequestNamesItsRadarOnceAndAnAircraftNeedsItsSource()
+    {
+        var radar = new MtiRadar(new Source([]), new Platforms());
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        MtiRequest named = Request() with { Radar = null, PlatformId = "a", Time = Noon.AddHours(1) };
+
+        Assert.Equal(Noon.AddHours(1), (await radar.ScanAsync(named, ct)).Info.Time);
+        await Assert.ThrowsAsync<InvalidRequestException>(
+            async () => await radar.ScanAsync(Request() with { PlatformId = "a" }, ct));
+        await Assert.ThrowsAsync<InvalidRequestException>(
+            async () => await radar.ScanAsync(Request() with { Radar = null }, ct));
+        await Assert.ThrowsAsync<InvalidRequestException>(
+            async () => await radar.ScanAsync(Request() with { Type = default }, ct));
+        await Assert.ThrowsAsync<InvalidRequestException>(
+            async () => await new MtiRadar(new Source([])).ScanAsync(named, ct));
+        await Assert.ThrowsAsync<RequestTooLargeException>(
+            async () => await radar.ScanAsync(Request(scan: Scan(maximum: 2_000_000)), ct));
+        Assert.Throws<ArgumentException>(
+            () => new MtiRadar(new Source([]), options: new MtiOptions { Air = new MtiProfile(2, 0, 0, 0) }));
+    }
+
+    [Fact]
+    public async Task NumbersOfTargetsAreTextInJson()
+    {
+        MtiScan scan = await Run(Request(), Certain(), Target(ulong.MaxValue, 0, 20_000, 30, 0));
+
+        string largest = string.Create(CultureInfo.InvariantCulture, $"\"{ulong.MaxValue}\"");
+        Assert.Contains(largest, JsonSerializer.Serialize(scan.Tracks), StringComparison.Ordinal);
+        Assert.Contains(largest, JsonSerializer.Serialize(scan.Plots), StringComparison.Ordinal);
+    }
+
+    private sealed class Platforms : IPlatformSource
+    {
+        public PlatformState GetState(string platformId, DateTimeOffset time) => Radar() with { Time = time };
+    }
+}

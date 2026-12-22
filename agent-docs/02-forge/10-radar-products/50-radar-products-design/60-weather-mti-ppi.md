@@ -100,6 +100,15 @@ The beam width supplied by the caller thus sets how well a target is located acr
 
 **Visibility** uses the terrain when an elevation source is configured, with the usual enlarged Earth radius (4/3) for refraction. Without one, only the horizon of a smooth Earth hides targets, and a notice says so. A surface model is suitable here without conversion, because no buildings are added to it.
 
+**Further start values and readings** (chosen in slice M1; all may change):
+
+- Sector limits are tested against the true position: slant range, azimuth and elevation angle from the radar; the region by ground distance.
+- A range beyond the region is cut at its edge, with the notice `range.clipped-to-region`. The farthest range is 1,000 km (`MaximumRangeMetres`).
+- A request that names an aircraft and gives no time means now (`MtiOptions.Clock`).
+- False alarms: `FalseAlarmsPerScan` is the mean number. They lie evenly in range and azimuth, at sea level (air: 2 to 11 km), approaching and receding in turn, at 1 to 10 times the smallest speed. They have no track.
+- Profiles other than `mti/1` need another `ProfileName`.
+- The azimuth of a plot has no error in elevation: the elevation angle is the true one.
+
 **The place for a tracker:**
 
 ```csharp

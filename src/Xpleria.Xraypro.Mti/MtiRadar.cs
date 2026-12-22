@@ -1,0 +1,300 @@
+using System.Collections.Immutable;
+using System.Reflection;
+using Xpleria.Xraypro.Core;
+
+namespace Xpleria.Xraypro.Mti;
+
+/// <summary>A moving target indication radar: plots and tracks of one kind of target in a sector.</summary>
+public sealed class MtiRadar
+{
+    private const string Purpose = "mti";
+
+    // Radius of a sphere for the Earth, and the usual enlargement of it for refraction.
+    private const double EarthRadius = 6_371_000;
+    private const double Refraction = 4.0 / 3;
+
+    private static readonly string Version = typeof(MtiRadar).Assembly
+        .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "unknown";
+
+    private readonly ITargetSource _targets;
+    private readonly IPlatformSource? _platforms;
+    private readonly MtiOptions _options;
+
+    /// <summary>Creates the radar.</summary>
+    /// <param name="targets">What there is to detect.</param>
+    /// <param name="platforms">Where the radar aircraft are, for requests that name one.</param>
+    /// <param name="options">Profiles and limits.</param>
+    /// <exception cref="ArgumentException">An option is not in its range.</exception>
+    public MtiRadar(
+        ITargetSource targets, IPlatformSource? platforms = null, MtiOptions? options = null)
+    {
+        ArgumentNullException.ThrowIfNull(targets);
+        _targets = targets;
+        _platforms = platforms;
+        _options = options ?? new MtiOptions();
+        Check(_options);
+    }
+
+    /// <summary>One scan. The same request gives the same result.</summary>
+    /// <exception cref="InvalidRequestException">The request is incomplete or contradicts itself.</exception>
+    /// <exception cref="RequestTooLargeException">The range is farther than the options allow.</exception>
+    public async ValueTask<MtiScan> ScanAsync(MtiRequest request, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ct.ThrowIfCancellationRequested();
+        MtiProfile profile = request.Type switch
+        {
+            TargetType.Air => _options.Air,
+            TargetType.Ground => _options.Ground,
+            TargetType.Maritime => _options.Maritime,
+            _ => throw new InvalidRequestException(nameof(request.Type), "air, ground or maritime is expected."),
+        };
+        Scan scan = request.Scan ?? throw new InvalidRequestException(nameof(request.Scan), "a scan is expected.");
+        (PlatformState radar, DateTimeOffset time) = Radar(request);
+        var frame = new LocalFrame(radar.Position);
+        Sector sector = scan.Sector;
+        var notices = new List<Notice>();
+
+        double farthest = sector.MaximumRangeMetres;
+        if (radar.RegionRadiusMetres is double region)
+        {
+            if (!(region > 0 && double.IsFinite(region)))
+            {
+                throw new InvalidRequestException(nameof(request.Radar), "a region radius above 0 is expected.");
+            }
+
+            double height = radar.Position.HeightMetres;
+            double edge = Math.Sqrt((region * region) + (height * height));
+            if (farthest > edge)
+            {
+                farthest = edge;
+                notices.Add(new Notice("range.clipped-to-region", "the range is cut at the edge of the aircraft's region"));
+            }
+        }
+
+        if (farthest > _options.MaximumRangeMetres)
+        {
+            throw new RequestTooLargeException(FormattableString.Invariant(
+                $"a range of up to {_options.MaximumRangeMetres / 1000} km is expected."));
+        }
+
+        SourceResult<Target> found = await _targets.GetTargetsAsync(
+            new TargetQuery(Around(radar.Position.Point, farthest), request.Type, [time], radar), ct)
+            .ConfigureAwait(false);
+        notices.AddRange(found.Notices);
+        notices.Add(new Notice(
+            "mti.no-terrain", "no terrain is known; only the horizon of a smooth Earth hides targets"));
+
+        PhiloxKey key = RandomKeys.ForMeasurement(request.MeasurementSeed, Purpose, radar.Position, time);
+        var plots = ImmutableArray.CreateBuilder<Plot>();
+        var seen = ImmutableArray.CreateBuilder<Target>();
+        foreach (Target target in found.Items.Where(t => t.Type == request.Type).OrderBy(t => t.Id))
+        {
+            ct.ThrowIfCancellationRequested();
+            TargetState state = target.States[0];
+            LocalPoint at = frame.ToLocal(state.Position);
+            PolarPoint polar = PolarPoint.Between(default, at);
+            if (polar.RangeMetres < sector.MinimumRangeMetres || polar.RangeMetres > farthest
+                || Math.Abs(Math.IEEERemainder(polar.AzimuthDegrees - sector.CentreAzimuthDegrees, 360))
+                    > (sector.AzimuthOpeningDegrees / 2) + 1e-9
+                || Math.Abs(polar.ElevationDegrees - sector.CentreElevationDegrees) > sector.ElevationOpeningDegrees / 2
+                || !radar.IsInRegion(state.Position.Point)
+                || !AboveHorizon(radar.Position, state.Position))
+            {
+                continue;
+            }
+
+            seen.Add(target);
+
+            // The target's own velocity, turned into the radar's level frame; the line of sight points away.
+            LocalVector speed = frame.ToLocalDirection(state.Position.Point, state.Velocity.Vector);
+            double approaching = polar.RangeMetres > 0
+                ? -((speed.East * at.EastMetres) + (speed.North * at.NorthMetres) + (speed.Up * at.UpMetres))
+                    / polar.RangeMetres
+                : 0;
+            var draws = new Draws(key, target.Id, 0);
+            if (Math.Abs(approaching) < profile.MinimumSpeedMetresPerSecond
+                || draws.Uniform(0) >= profile.DetectionProbability)
+            {
+                continue;
+            }
+
+            double azimuthError = profile.AzimuthErrorInBeams * scan.BeamWidthDegrees;
+            (double first, double second) = draws.Normal();
+            plots.Add(Measured(
+                frame, time, Math.Max(0, polar.RangeMetres + (first * profile.RangeErrorMetres)),
+                polar.AzimuthDegrees + (second * azimuthError), polar.ElevationDegrees, approaching,
+                profile.RangeErrorMetres, azimuthError) with
+            {
+                TargetId = _options.ExposeTargetIds ? target.Id : null,
+            });
+        }
+
+        FalseAlarms(plots, key, frame, radar, time, scan, farthest, profile);
+
+        IReadOnlyList<Track> tracks = await _options.TrackSource.GetTracksAsync(
+            new TrackContext(plots.ToImmutable(), scan, radar, time, seen.ToImmutable()), ct).ConfigureAwait(false);
+
+        return new MtiScan
+        {
+            Type = request.Type,
+            Plots = plots.ToImmutable(),
+            Tracks = tracks,
+            Info = new ProductInfo
+            {
+                Time = time,
+                Seeds = [.. _targets.Seeds, new SeedUse(Purpose, request.MeasurementSeed)],
+                LibraryVersion = Version,
+                Radar = radar,
+                Credits = found.Credits,
+                Profiles = [_options.ProfileName],
+                Notices = [.. notices.Distinct()],
+            },
+        };
+    }
+
+    private (PlatformState Radar, DateTimeOffset Time) Radar(MtiRequest request)
+    {
+        if ((request.PlatformId is null) == (request.Radar is null))
+        {
+            throw new InvalidRequestException(
+                nameof(request.PlatformId), "either the aircraft's identity or the radar's state is expected.");
+        }
+
+        if (request.Radar is PlatformState given)
+        {
+            DateTimeOffset at = request.Time ?? given.Time;
+            return (given with { Time = at }, at);
+        }
+
+        if (_platforms is null)
+        {
+            throw new InvalidRequestException(
+                nameof(request.PlatformId), "a platform source is needed to find an aircraft by identity.");
+        }
+
+        DateTimeOffset time = request.Time ?? _options.Clock.GetUtcNow();
+        return (_platforms.GetState(request.PlatformId!, time), time);
+    }
+
+    // Bounds around every point within a ground distance of the centre, with 1 % to spare.
+    private static GeoBounds Around(GeoPoint centre, double metres)
+    {
+        double angle = metres * 1.01 / EarthRadius;
+        double reach = angle * 180 / Math.PI;
+        double south = centre.LatitudeDegrees - reach, north = centre.LatitudeDegrees + reach;
+        if (south <= -90 || north >= 90)
+        {
+            return new GeoBounds(Math.Max(-90, south), -180, Math.Min(90, north), 180);
+        }
+
+        double sideways = Math.Asin(Math.Sin(angle) / Math.Cos(centre.LatitudeDegrees * Math.PI / 180))
+            * 180 / Math.PI;
+        static double Turned(double longitude) => longitude - (360 * Math.Floor((longitude + 180) / 360));
+        return new GeoBounds(
+            south, Turned(centre.LongitudeDegrees - sideways), north, Turned(centre.LongitudeDegrees + sideways));
+    }
+
+    // Two points see each other over a smooth Earth if they are not farther apart than their two horizons.
+    private static bool AboveHorizon(GeoPosition radar, GeoPosition target)
+    {
+        static double Horizon(double height) => Math.Sqrt(2 * Refraction * EarthRadius * Math.Max(0, height));
+        return Geodesy.Between(radar.Point, target.Point).DistanceMetres
+            <= Horizon(radar.HeightMetres) + Horizon(target.HeightMetres);
+    }
+
+    private static Plot Measured(
+        LocalFrame frame, DateTimeOffset time, double range, double azimuth, double elevation, double speed,
+        double rangeError, double azimuthError)
+    {
+        azimuth -= 360 * Math.Floor(azimuth / 360);
+        (double sin, double cos) = Math.SinCos(azimuth * Math.PI / 180);
+        (double up, double flat) = Math.SinCos(elevation * Math.PI / 180);
+        return new Plot
+        {
+            Time = time,
+            SlantRangeMetres = range,
+            AzimuthDegrees = azimuth,
+            ElevationDegrees = elevation,
+            LineOfSightSpeedMetresPerSecond = speed,
+            Position = frame.ToGeographic(new LocalPoint(range * flat * sin, range * flat * cos, range * up)),
+            RangeErrorMetres = rangeError,
+            AzimuthErrorDegrees = azimuthError,
+        };
+    }
+
+    // False plots, spread evenly over range and azimuth, as if on the ground (air: at 2 to 11 km height).
+    private void FalseAlarms(
+        ImmutableArray<Plot>.Builder plots, PhiloxKey key, LocalFrame frame, PlatformState radar,
+        DateTimeOffset time, Scan scan, double farthest, MtiProfile profile)
+    {
+        Sector sector = scan.Sector;
+        if (_options.FalseAlarmsPerScan <= 0 || farthest <= sector.MinimumRangeMetres)
+        {
+            return;
+        }
+
+        int count = (int)Math.Floor(_options.FalseAlarmsPerScan + new Draws(key, 0, 1).Uniform(0));
+        for (int i = 0; i < count; i++)
+        {
+            var draws = new Draws(key, (ulong)i, 2);
+            double range = sector.MinimumRangeMetres + (draws.Uniform(0) * (farthest - sector.MinimumRangeMetres));
+            double azimuth = sector.CentreAzimuthDegrees + ((draws.Uniform(1) - 0.5) * sector.AzimuthOpeningDegrees);
+            double height = profile == _options.Air ? 2_000 + (9_000 * draws.Uniform(2)) : 0;
+            double elevation = Math.Asin(
+                Math.Clamp((height - radar.Position.HeightMetres) / Math.Max(range, 1), -1, 1)) * 180 / Math.PI;
+            double speed = profile.MinimumSpeedMetresPerSecond * (1 + (9 * draws.Uniform(3)));
+            plots.Add(Measured(
+                frame, time, range, azimuth, elevation, (i & 1) == 0 ? speed : -speed,
+                profile.RangeErrorMetres, profile.AzimuthErrorInBeams * scan.BeamWidthDegrees));
+        }
+    }
+
+    private static void Check(MtiOptions options)
+    {
+        foreach (MtiProfile profile in new[] { options.Air, options.Ground, options.Maritime })
+        {
+            if (profile is null || !(profile.DetectionProbability is >= 0 and <= 1)
+                || !(profile.RangeErrorMetres >= 0 && double.IsFinite(profile.RangeErrorMetres))
+                || !(profile.AzimuthErrorInBeams >= 0 && double.IsFinite(profile.AzimuthErrorInBeams))
+                || !(profile.MinimumSpeedMetresPerSecond >= 0 && double.IsFinite(profile.MinimumSpeedMetresPerSecond)))
+            {
+                throw new ArgumentException(
+                    "A probability from 0 to 1 and errors and speeds of 0 or more are expected.", nameof(options));
+            }
+        }
+
+        if (!(options.FalseAlarmsPerScan is >= 0 and <= 10_000) || !(options.MaximumRangeMetres > 0))
+        {
+            throw new ArgumentException(
+                "0 to 10,000 false alarms and a greatest range above 0 are expected.", nameof(options));
+        }
+
+        ArgumentException.ThrowIfNullOrEmpty(options.ProfileName);
+        ArgumentNullException.ThrowIfNull(options.TrackSource);
+    }
+
+    // The random numbers of one target, or of one false alarm: they depend on the key and it alone.
+    private readonly struct Draws(PhiloxKey key, ulong id, uint use)
+    {
+        private readonly PhiloxBlock _first = Philox.Generate(key, new PhiloxBlock((uint)id, (uint)(id >> 32), use, 0));
+        private readonly PhiloxBlock _second = Philox.Generate(key, new PhiloxBlock((uint)id, (uint)(id >> 32), use, 1));
+
+        // A number from 0 up to but not including 1.
+        public double Uniform(int index) => (index switch
+        {
+            0 => _first.Word0,
+            1 => _first.Word1,
+            2 => _first.Word2,
+            _ => _first.Word3,
+        }) / 4_294_967_296.0;
+
+        // Two independent normal numbers (Box and Muller).
+        public (double First, double Second) Normal()
+        {
+            double radius = Math.Sqrt(-2 * Math.Log((_second.Word0 + 1.0) / 4_294_967_296.0));
+            (double sin, double cos) = Math.SinCos(2 * Math.PI * _second.Word1 / 4_294_967_296.0);
+            return (radius * cos, radius * sin);
+        }
+    }
+}
