@@ -71,6 +71,15 @@ internal sealed record ImageFrame
     public int RaysPerLine => (int)Math.Ceiling(
         (WidthMetres + NearMarginMetres + FarMarginMetres) / LineSpacingMetres) + 1;
 
+    /// <summary>
+    /// First ray of every line and the one after its last, if the picture needs only a part of each line; null means
+    /// all rays. A line may have none.
+    /// </summary>
+    public (int First, int End)[]? Sections { get; init; }
+
+    /// <summary>First ray of a line and the one after its last.</summary>
+    public (int First, int End) RaysOf(int line) => Sections is null ? (0, RaysPerLine) : Sections[line];
+
     /// <summary>Across of the place on the reference surface that a first ray points to.</summary>
     public double TargetAcross(int ray) => StartAcrossMetres - NearMarginMetres + (ray * LineSpacingMetres);
 

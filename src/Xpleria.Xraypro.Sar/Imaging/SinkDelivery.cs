@@ -30,12 +30,35 @@ internal sealed class SinkDelivery
     /// <param name="render">Makes the image with the given receiver of rows. When it ends, nothing may run any more.</param>
     /// <param name="info">Called after the last row.</param>
     /// <param name="ct">Cancels the image.</param>
-    public async Task<ProductInfo> RunAsync(
-        Func<BlockRenderer.Deliver, CancellationToken, Task> render, Func<ProductInfo> info, CancellationToken ct)
+    public Task<ProductInfo> RunAsync(
+        Func<BlockRenderer.Deliver, CancellationToken, Task> render, Func<ProductInfo> info, CancellationToken ct) =>
+        CompleteAsync(stop => render(WriteAsync, stop), info, ct);
+
+    /// <summary>Hands over an image that is made as a whole first, and completes it or breaks it off.</summary>
+    /// <param name="make">Makes the image. When it ends, nothing may run any more.</param>
+    /// <param name="info">Called after the last row.</param>
+    /// <param name="ct">Cancels the image.</param>
+    public Task<ProductInfo> RunWholeAsync(
+        Func<CancellationToken, Task<TurnedImage>> make, Func<ProductInfo> info, CancellationToken ct) =>
+        CompleteAsync(
+            async stop =>
+            {
+                TurnedImage image = await make(stop).ConfigureAwait(false);
+                for (int row = 0; row < image.Rows; row += BlockRenderer.UsualRows)
+                {
+                    stop.ThrowIfCancellationRequested();
+                    int rows = Math.Min(BlockRenderer.UsualRows, image.Rows - row);
+                    await WriteAsync(image, row, rows, stop).ConfigureAwait(false);
+                }
+            },
+            info, ct);
+
+    private async Task<ProductInfo> CompleteAsync(
+        Func<CancellationToken, Task> write, Func<ProductInfo> info, CancellationToken ct)
     {
         try
         {
-            await render(WriteAsync, ct).ConfigureAwait(false);
+            await write(ct).ConfigureAwait(false);
             ProductInfo result = info();
             ct.ThrowIfCancellationRequested();
             await _sink.CompleteAsync(result, ct).ConfigureAwait(false);
@@ -56,7 +79,7 @@ internal sealed class SinkDelivery
         }
     }
 
-    private async ValueTask WriteAsync(RowSums sums, int firstRow, int rows, CancellationToken ct)
+    private async ValueTask WriteAsync(IPixelRows sums, int firstRow, int rows, CancellationToken ct)
     {
         if (!HasBegun)
         {

@@ -22,6 +22,9 @@ internal sealed class ImagePlacement
 
     private const int MostPixelsOfASide = 1_000_000;
 
+    // Pixels around a turned picture. The four neighbours of a pixel's centre end at most 1.62 pixels outside it.
+    private const int TurnedBorder = 2;
+
     private readonly ImageFrame _view;
     private readonly double _left;
     private readonly double _right;
@@ -143,6 +146,9 @@ internal sealed class ImagePlacement
     public bool IsTurned =>
         Math.Abs(Math.IEEERemainder(Grid.OrientationDegrees - _view.LookDirectionDegrees + 90, 360)) > 1e-9;
 
+    /// <summary>How far beyond the picture the radar's grid is needed.</summary>
+    public double BorderMetres => IsTurned ? TurnedBorder * Grid.PixelSpacingMetres : 0;
+
     /// <summary>What must be loaded so that everything that affects the picture is there.</summary>
     /// <param name="lowest">Lowest ground in and around the area, above mean sea level.</param>
     /// <param name="highest">Highest top in and around it.</param>
@@ -176,15 +182,17 @@ internal sealed class ImagePlacement
         return GeoBounds.From(points);
     }
 
-    /// <summary>The image in the radar's own grid, with rays for the lowest and the highest place of a scene.</summary>
+    /// <summary>
+    /// The image in the radar's own grid, with rays for the lowest and the highest place of a scene. For a turned
+    /// picture it is the part of the radar's grid around it, and each line has only the rays that the picture needs.
+    /// </summary>
     /// <param name="lowest">Lowest height in the scene's frame.</param>
     /// <param name="highest">Greatest height in the scene's frame.</param>
-    /// <exception cref="InvalidOperationException">The picture is turned.</exception>
     public ImageFrame ToFrame(double lowest, double highest)
     {
         if (IsTurned)
         {
-            throw new InvalidOperationException("The picture is turned; its rays need a grid of their own.");
+            return Around(lowest, highest);
         }
 
         ImageFrame frame = _view with
@@ -230,6 +238,56 @@ internal sealed class ImagePlacement
 
         // The first pixel whose centre is not before a column coordinate.
         static int First(double column, int count) => (int)Math.Clamp(Math.Ceiling(column - 0.5), 0, count);
+    }
+
+    // The part of the radar's grid around a turned picture. Its pixels too are whole multiples from the anchor.
+    private ImageFrame Around(double lowest, double highest)
+    {
+        double spacing = Grid.PixelSpacingMetres;
+        (double near, double far, double from, double to) = Seen(BorderMetres);
+        (double firstRow, double firstColumn) = (Math.Floor(from / spacing), Math.Floor(near / spacing));
+        ImageFrame frame = SceneMargins.Aim(
+            _view with
+            {
+                StartAcrossMetres = firstColumn * spacing,
+                StartAlongMetres = firstRow * spacing,
+                Columns = (int)(Math.Ceiling(far / spacing) - firstColumn),
+                Rows = (int)(Math.Ceiling(to / spacing) - firstRow),
+            },
+            lowest, highest);
+        var sections = new (int First, int End)[frame.Lines];
+        for (int line = 0; line < sections.Length; line++)
+        {
+            sections[line] = Covered(frame.Line(line).Along) is (double start, double end)
+                ? SceneMargins.Section(frame, line, start, end, lowest, highest)
+                : (0, 0);
+        }
+
+        return frame with { Sections = sections };
+    }
+
+    // The part of a line that a turned picture covers with its border, null if it covers none.
+    private (double Near, double Far)? Covered(double along)
+    {
+        double border = BorderMetres;
+        (double sine, double cosine) = Math.SinCos((_view.LookDirectionDegrees - Grid.OrientationDegrees) * Math.PI / 180);
+        (double near, double far) = (double.NegativeInfinity, double.PositiveInfinity);
+        Cut(sine, along * cosine, _left - border, _right + border);
+        Cut(-cosine, along * sine, _top - border, _bottom + border);
+        return near < far ? (near, far) : null;
+
+        // Keeps what lies between two parallel edges: low <= across * slope + offset <= high.
+        void Cut(double slope, double offset, double low, double high)
+        {
+            if (slope == 0)
+            {
+                far = offset >= low && offset <= high ? far : double.NegativeInfinity;
+                return;
+            }
+
+            (double a, double b) = ((low - offset) / slope, (high - offset) / slope);
+            (near, far) = (Math.Max(near, Math.Min(a, b)), Math.Min(far, Math.Max(a, b)));
+        }
     }
 
     // The extent of a series' path and surface, without an image yet.

@@ -88,8 +88,7 @@ internal sealed class LineTracer : IBlockTracer
         }
 
         int line = 0;
-        int ray = 0;
-        int perLine = _frame.RaysPerLine;
+        int ray = -1;
         Sample previous = default;
         while (true)
         {
@@ -103,15 +102,22 @@ internal sealed class LineTracer : IBlockTracer
             int count = 0;
             if (level < 0)
             {
-                for (; count < _rays.Length && line < planes.Length; count++)
+                while (count < _rays.Length && line < planes.Length)
                 {
-                    Aim(count, line, planes[line], planes[line].AngleTo(_frame.TargetAcross(ray)));
-                    _starts[count] = ray == 0;
-                    if (++ray == perLine)
+                    // -1 means that the line has not begun.
+                    (int first, int end) = _frame.RaysOf(firstLine + line);
+                    ray = ray < 0 ? first : ray;
+                    if (ray >= end)
                     {
-                        ray = 0;
+                        ray = -1;
                         line++;
+                        continue;
                     }
+
+                    Aim(count, line, planes[line], planes[line].AngleTo(_frame.TargetAcross(ray)));
+                    _starts[count] = ray == first;
+                    count++;
+                    ray++;
                 }
 
                 if (count == 0)

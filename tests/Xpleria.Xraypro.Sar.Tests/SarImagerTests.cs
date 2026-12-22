@@ -33,7 +33,7 @@ public sealed class SarImagerTests
     /// A hilly country with towers, of which every request gets only the part it asks for. Its bounds are made wider by
     /// the given heights.
     /// </summary>
-    private sealed class Country(double tooLow = 0, double tooHigh = 0) : ISceneSource
+    internal sealed class Country(double tooLow = 0, double tooHigh = 0) : ISceneSource
     {
         private const double Spacing = 2;
 

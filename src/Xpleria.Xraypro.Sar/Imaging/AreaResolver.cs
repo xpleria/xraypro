@@ -51,7 +51,10 @@ internal sealed class AreaResolver(ISceneSource source)
     {
         Resolved<SarArea> placed = RequestConvention.Default.ToSarArea(inputs, series);
         TerrainResult terrain = await CoverAsync(placed.Value, series.Scene.Terrain, ct).ConfigureAwait(false);
-        ImmutableArray<Notice> notices = [.. placed.Notices, .. terrain.Notices];
+        var seen = new Notice("sar.series", string.Create(
+            System.Globalization.CultureInfo.InvariantCulture,
+            $"The image is made with the radar where it was at {series.Geometry.Radar.Time.UtcDateTime:yyyy-MM-dd HH:mm:ss} UTC, like the others of its series."));
+        ImmutableArray<Notice> notices = [.. placed.Notices, .. terrain.Notices, seen];
         return series.Scene.Terrain is null
             ? With(placed.Value, terrain, notices)
             : new Resolved<SarArea>(placed.Value, notices, terrain.Credits);

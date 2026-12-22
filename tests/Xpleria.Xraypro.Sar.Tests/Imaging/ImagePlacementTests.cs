@@ -308,8 +308,41 @@ public sealed class ImagePlacementTests
             }
         }
 
-        SarArea turned = RequestConvention.Default.ToSarArea(At(Target, 300, orientation: 5), series).Value;
-        Assert.Throws<InvalidOperationException>(
-            () => ImagePlacement.Create(turned, 0.5, RangeProjection.Ground).ToFrame(100, 160));
+    }
+
+    [Theory]
+    [InlineData(5)]
+    [InlineData(45)]
+    [InlineData(100)]
+    [InlineData(270)]
+    public void ATurnedPictureTracesOnlyWhatItCovers(double orientation)
+    {
+        SarSeries series = Area(At(Target, 400), ground: 120).Series;
+        SarArea area = RequestConvention.Default.ToSarArea(
+            At(Geodesy.From(Target, 10, 9000).Point, 300, 150, orientation), series).Value;
+        ImagePlacement placement = ImagePlacement.Create(area, 0.5, RangeProjection.Ground);
+
+        // 9 km from the anchor the reference surface, 120 m high, lies 6.4 m lower in the frame.
+        ImageFrame frame = placement.ToFrame(113, 114);
+        double pixels = frame.Lines * 0.25 * frame.RaysPerLine * 0.25;
+        double traced = frame.Sections!.Sum(part => (part.End - part.First) * 0.25) * 0.25;
+
+        // The picture is 300 x 150 m. The border and the lower ground in front of each line add little.
+        Assert.InRange(traced, 45000, 45000 * 1.25);
+        Assert.True(orientation is not 45 || traced < 0.65 * pixels);
+        Assert.Equal(0, frame.StartAcrossMetres % 0.5);
+        Assert.Equal(0, frame.StartAlongMetres % 0.5);
+
+        // Around each corner of the picture, the lines are traced two pixels further.
+        double look = (placement.Grid.LookDirectionDegrees - placement.Grid.OrientationDegrees) * Math.PI / 180;
+        foreach (PixelPosition corner in new PixelPosition[] { new(0, 0), new(0, 600), new(300, 600), new(300, 0), new(150, 300) })
+        {
+            (double right, double down) = placement.Grid.ToPlane(corner);
+            double across = (right * Math.Sin(look)) - (down * Math.Cos(look));
+            double along = (right * Math.Cos(look)) + (down * Math.Sin(look));
+            int line = (int)((along - frame.StartAlongMetres) / 0.25);
+            (int first, int end) = frame.RaysOf(line);
+            Assert.InRange(across, frame.TargetAcross(first) + 0.9, frame.TargetAcross(end - 1) - 0.9);
+        }
     }
 }

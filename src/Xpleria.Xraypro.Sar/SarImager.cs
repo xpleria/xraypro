@@ -125,12 +125,7 @@ public sealed class SarImager
         ArgumentNullException.ThrowIfNull(sink);
         SarArea area = request.Area ?? throw new InvalidRequestException(nameof(request.Area), "a value is expected.");
         ImagePlacement placement = ImagePlacement.Create(area, request.PixelSpacingMetres, request.Projection);
-        if (placement.IsTurned)
-        {
-            throw new InvalidRequestException(nameof(SarInputs.OrientationDegrees), "a turned picture cannot be made yet.");
-        }
-
-        Scene scene = await SceneLoader.LoadAsync(_scenes, placement, area, 0, 0, ct).ConfigureAwait(false);
+        Scene scene = await SceneLoader.LoadAsync(_scenes, placement, area, 0, placement.BorderMetres, ct).ConfigureAwait(false);
 
         // The rest is calculation, so it leaves the caller's thread.
         return await Task.Run(() => TraceAsync(request, placement, scene, sink, ct), ct).ConfigureAwait(false);
@@ -174,8 +169,27 @@ public sealed class SarImager
             ? (row, mask) => placement.MarkOutside(polygon, row, mask.Span, (byte)SarPixelState.Outside)
             : null;
         var renderer = new BlockRenderer(() => new LineTracer(mesh, prepared, frame, Batch), _threads);
-        return await new SinkDelivery(sink, header, outside).RunAsync(
-            (deliver, stop) => renderer.RenderAsync(frame.Rows, frame.Columns, deliver, stop), () => info, ct).ConfigureAwait(false);
+        var delivery = new SinkDelivery(sink, header, outside);
+        return placement.IsTurned
+            ? await delivery.RunWholeAsync(TurnAsync, () => info, ct).ConfigureAwait(false)
+            : await delivery.RunAsync(
+                (deliver, stop) => renderer.RenderAsync(frame.Rows, frame.Columns, deliver, stop), () => info, ct).ConfigureAwait(false);
+
+        // A finished row of a turned picture needs nearly all lines, so the picture is made as a whole.
+        async Task<TurnedImage> TurnAsync(CancellationToken stop)
+        {
+            var image = new TurnedImage(placement.Grid, frame);
+            await renderer.RenderAsync(
+                frame.Rows, frame.Columns,
+                (sums, first, rows, _) =>
+                {
+                    image.Take(sums, first, rows);
+                    return default;
+                },
+                stop).ConfigureAwait(false);
+            image.Complete();
+            return image;
+        }
     }
 
     // The image is made from a path at right angles to the view, whatever the real course is.

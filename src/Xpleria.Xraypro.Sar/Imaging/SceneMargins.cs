@@ -39,11 +39,8 @@ internal static class SceneMargins
         double last = far;
         foreach (LinePlane plane in new[] { frame.Line(0), frame.Line(frame.Lines - 1) })
         {
-            // A ray that meets a place below or above the surface points to one before or behind it.
-            double farthest = Math.Min(
-                plane.HorizonAcross(0.99), plane.RadarAcross + (FarthestRay * (frame.RadarHeightMetres - frame.ReferenceHeightMetres)));
-            first = Math.Min(first, plane.AimAt(plane.RangeTo(near), lowest) ?? near);
-            last = Math.Max(last, Math.Min(plane.AimAt(plane.RangeTo(far), highest) ?? farthest, farthest));
+            (double before, double behind) = Targets(frame, plane, near, far, lowest, highest);
+            (first, last) = (Math.Min(first, before), Math.Max(last, behind));
         }
 
         return frame with
@@ -53,5 +50,35 @@ internal static class SceneMargins
         };
 
         double Whole(double margin) => Math.Ceiling(margin / frame.LineSpacingMetres) * frame.LineSpacingMetres;
+    }
+
+    /// <summary>The rays of a line that reach every place that appears in a part of it.</summary>
+    /// <param name="aimed">An image with its margins.</param>
+    /// <param name="line">The line.</param>
+    /// <param name="near">Across where the part starts, inside the image.</param>
+    /// <param name="far">Across where it ends.</param>
+    /// <param name="lowest">Lowest height in the scene's frame.</param>
+    /// <param name="highest">Greatest height in the scene's frame.</param>
+    public static (int First, int End) Section(
+        ImageFrame aimed, int line, double near, double far, double lowest, double highest)
+    {
+        (double first, double last) = Targets(aimed, aimed.Line(line), near, far, lowest, highest);
+        double start = aimed.TargetAcross(0);
+        int rays = aimed.RaysPerLine;
+        int from = (int)Math.Clamp(Math.Floor((first - start) / aimed.LineSpacingMetres), 0, rays - 1);
+        int end = (int)Math.Clamp(Math.Ceiling((last - start) / aimed.LineSpacingMetres) + 1, from + 1, rays);
+        return (from, end);
+    }
+
+    // Where the first and the last ray must point. A ray that meets a place below or above the reference surface points
+    // to one before or behind it.
+    private static (double First, double Last) Targets(
+        ImageFrame frame, in LinePlane plane, double near, double far, double lowest, double highest)
+    {
+        double farthest = Math.Min(
+            plane.HorizonAcross(0.99), plane.RadarAcross + (FarthestRay * (frame.RadarHeightMetres - frame.ReferenceHeightMetres)));
+        double first = Math.Min(near, plane.AimAt(plane.RangeTo(near), lowest) ?? near);
+        double last = Math.Max(far, Math.Min(plane.AimAt(plane.RangeTo(far), highest) ?? farthest, farthest));
+        return (first, last);
     }
 }

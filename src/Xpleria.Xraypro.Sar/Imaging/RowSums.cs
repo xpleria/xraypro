@@ -1,10 +1,20 @@
 namespace Xpleria.Xraypro.Sar.Imaging;
 
+/// <summary>Finished rows of an image.</summary>
+internal interface IPixelRows
+{
+    /// <summary>Pixels per row.</summary>
+    int Columns { get; }
+
+    /// <summary>Copies a row out as values and as <see cref="SarPixelState"/>, lit or shadow.</summary>
+    void Read(int row, Span<float> values, Span<byte> states);
+}
+
 /// <summary>
 /// The energy of some image rows as integers, so that the sums do not depend on the order of the contributions.
 /// Only one thread may write to it.
 /// </summary>
-internal sealed class RowSums
+internal sealed class RowSums : IPixelRows
 {
     /// <summary>What a pixel value of 1 is stored as.</summary>
     public const double Scale = 4294967296.0;
@@ -63,7 +73,7 @@ internal sealed class RowSums
     /// <summary>Whether a lit interval touches the pixel. Without one it is shadow.</summary>
     public bool IsLit(int row, int column) => _lit[Index(row, column)];
 
-    /// <summary>Copies a row out as values and as <see cref="SarPixelState"/>, lit or shadow.</summary>
+    /// <inheritdoc/>
     public void Read(int row, Span<float> values, Span<byte> states)
     {
         ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual((uint)(row - FirstRow), (uint)Rows, nameof(row));

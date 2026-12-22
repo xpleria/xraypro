@@ -162,8 +162,10 @@ public sealed class ResolveAreaTests
 
         // To the west it fits.
         GeoPoint west = Geodesy.From(Middle, 270, 100).Point;
-        SarArea next = (await imager.ResolveAsync(At(west, 60), narrow.Value.Series, Token)).Value;
-        Assert.Same(narrow.Value.Series, next.Series);
+        Resolved<SarArea> next = await imager.ResolveAsync(At(west, 60), narrow.Value.Series, Token);
+        Assert.Same(narrow.Value.Series, next.Value.Series);
+        Assert.Equal("sar.series", Assert.Single(next.Notices).Code);
+        Assert.DoesNotContain(narrow.Notices, notice => notice.Code == "sar.series");
     }
 
     [Fact]
