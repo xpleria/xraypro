@@ -60,10 +60,10 @@ internal static class SeaBuilder
         Cell?[] work = [.. cells.Select(c => Cell.Of(c, extract))];
         foreach (ImmutableArray<GeoPoint> line in chains())
         {
-            bool broken = line[0] != line[^1] && (Within(line[0], extract) || Within(line[^1], extract));
+            var chain = Chain.Of(line, extract);
             foreach (Cell? cell in work)
             {
-                cell?.Add(line, broken);
+                cell?.Add(chain);
             }
         }
 
@@ -121,6 +121,62 @@ internal static class SeaBuilder
         return chains;
     }
 
+    private readonly record struct Extent(double West, double South, double East, double North)
+    {
+        public bool Meets(Rectangle r) => West <= r.East && East >= r.West && South <= r.North && North >= r.South;
+    }
+
+    // A chain in longitudes that run on across 180, with the extent of each run of its points, so that a cell
+    // looks only at the runs that can matter to it, and with the ends where the extract has lost the rest.
+    private sealed record Chain(Point[] Points, Extent[] Runs, Extent All, Point[] Loose)
+    {
+        public const int Run = 64;
+
+        public static Chain Of(ImmutableArray<GeoPoint> line, GeoBounds? extract)
+        {
+            var points = new Point[line.Length];
+            double before = line[0].LongitudeDegrees;
+            for (int i = 0; i < points.Length; i++)
+            {
+                double x = line[i].LongitudeDegrees;
+                before = x - (360 * Math.Round((x - before) / 360));
+                points[i] = new Point(before, line[i].LatitudeDegrees);
+            }
+
+            Point[] loose = line[0] == line[^1] ? []
+                : [.. new[] { (line[0], points[0]), (line[^1], points[^1]) }
+                    .Where(end => Within(end.Item1, extract)).Select(end => end.Item2)];
+            return With(points, loose);
+        }
+
+        public Chain Shifted(double degrees) => degrees == 0 ? this : With(
+            [.. Points.Select(p => new Point(p.X + degrees, p.Y))],
+            [.. Loose.Select(p => new Point(p.X + degrees, p.Y))]);
+
+        private static Chain With(Point[] points, Point[] loose)
+        {
+            var runs = new Extent[(points.Length + Run - 2) / Run];
+            for (int run = 0; run < runs.Length; run++)
+            {
+                Point first = points[run * Run];
+                double west = first.X, south = first.Y, east = first.X, north = first.Y;
+                for (int i = (run * Run) + 1; i <= Math.Min(points.Length - 1, (run + 1) * Run); i++)
+                {
+                    west = Math.Min(west, points[i].X);
+                    south = Math.Min(south, points[i].Y);
+                    east = Math.Max(east, points[i].X);
+                    north = Math.Max(north, points[i].Y);
+                }
+
+                runs[run] = new Extent(west, south, east, north);
+            }
+
+            var all = new Extent(
+                runs.Min(r => r.West), runs.Min(r => r.South), runs.Max(r => r.East), runs.Max(r => r.North));
+            return new Chain(points, runs, all, loose);
+        }
+    }
+
     // What one rectangle has gathered from the chains.
     private sealed class Cell
     {
@@ -154,35 +210,33 @@ internal static class SeaBuilder
             return south < north && west < east ? new Cell(new Rectangle(west, south, east, north)) : null;
         }
 
-        public void Add(ImmutableArray<GeoPoint> line, bool broken)
+        public void Add(Chain given)
         {
             _any = true;
-            double middle = (_rectangle.West + _rectangle.East) / 2, before = middle;
-            var chain = new List<Point>(line.Length);
-            foreach (GeoPoint point in line)
-            {
-                before = point.LongitudeDegrees - (360 * Math.Round((point.LongitudeDegrees - before) / 360));
-                chain.Add(new Point(before, point.LatitudeDegrees));
-            }
-
+            double middle = (_rectangle.West + _rectangle.East) / 2;
+            Chain chain = given.Shifted(360 * Math.Round((middle - ((given.All.West + given.All.East) / 2)) / 360));
             Look(chain);
-            if (chain[0] == chain[^1] && chain.All(_rectangle.Holds))
+
+            // Only the cell that holds a loose end cannot be settled; elsewhere the line goes from edge to edge.
+            _broken += chain.Loose.Count(_rectangle.Holds);
+            if (!chain.All.Meets(_rectangle))
             {
-                _rings.Add(chain[..^1]);
                 return;
             }
 
-            List<List<Point>> pieces = Clip(chain, _rectangle);
-            if (broken && pieces.Count > 0)
+            Point[] points = chain.Points;
+            if (points[0] == points[^1] && _rectangle.Holds(new Point(chain.All.West, chain.All.South))
+                && _rectangle.Holds(new Point(chain.All.East, chain.All.North)))
             {
-                _broken++;
+                _rings.Add([.. points[..^1]]);
+                return;
             }
 
-            _crossing.AddRange(pieces);
+            _crossing.AddRange(Clip(chain, _rectangle));
         }
 
         // A line has the land on its left: going north it has the land to its west.
-        private void Look(List<Point> chain)
+        private void Look(Chain chain)
         {
             double x0 = (_rectangle.West + _rectangle.East) / 2, y0 = (_rectangle.South + _rectangle.North) / 2;
             for (int turn = 0; turn < 4; turn++)
@@ -196,21 +250,39 @@ internal static class SeaBuilder
                     _ => new(y0 - q.Y, q.X - x0),
                 };
 
-                Point a = Turned(chain[0]);
-                for (int i = 1; i < chain.Count; i++)
+                for (int run = 0; run < chain.Runs.Length; run++)
                 {
-                    Point b = Turned(chain[i]);
-                    if ((a.Y > 0) != (b.Y > 0))
+                    Extent e = chain.Runs[run];
+                    bool across = turn is 0 or 2 ? e.South <= y0 && e.North >= y0 : e.West <= x0 && e.East >= x0;
+                    (double near, double far) = turn switch
                     {
-                        double x = a.X - (a.Y / (b.Y - a.Y) * (b.X - a.X));
-                        if (x > 0 && x < _nearest[turn])
-                        {
-                            _nearest[turn] = x;
-                            _atSea[turn] = b.Y < a.Y;
-                        }
+                        0 => (e.West - x0, e.East - x0),
+                        1 => (e.South - y0, e.North - y0),
+                        2 => (x0 - e.East, x0 - e.West),
+                        _ => (y0 - e.North, y0 - e.South),
+                    };
+                    if (!across || far <= 0 || near >= _nearest[turn])
+                    {
+                        continue;
                     }
 
-                    a = b;
+                    int last = Math.Min(chain.Points.Length - 1, (run + 1) * Chain.Run);
+                    Point a = Turned(chain.Points[run * Chain.Run]);
+                    for (int i = (run * Chain.Run) + 1; i <= last; i++)
+                    {
+                        Point b = Turned(chain.Points[i]);
+                        if ((a.Y > 0) != (b.Y > 0))
+                        {
+                            double x = a.X - (a.Y / (b.Y - a.Y) * (b.X - a.X));
+                            if (x > 0 && x < _nearest[turn])
+                            {
+                                _nearest[turn] = x;
+                                _atSea[turn] = b.Y < a.Y;
+                            }
+                        }
+
+                        a = b;
+                    }
                 }
             }
         }
@@ -233,13 +305,15 @@ internal static class SeaBuilder
             if (_crossing.Count == 0)
             {
                 double largest = _rings.Count == 0 ? 0 : Area(_rings.MaxBy(ring => Math.Abs(Area(ring)))!);
-                int toward = Array.FindIndex(_nearest, double.IsFinite);
-                if (largest > 0 || (largest == 0 && toward >= 0 && _atSea[toward]))
+                // Every direction that meets a coast has a say: through a gap in one of them a ray can pass.
+                bool[] said = [.. Enumerable.Range(0, 4).Where(i => double.IsFinite(_nearest[i])).Select(i => _atSea[i])];
+                bool agreed = said.Distinct().Count() == 1;
+                if (largest > 0 || (largest == 0 && agreed && said[0]))
                 {
                     outlines.Add(
                         [new(r.West, r.North), new(r.East, r.North), new(r.East, r.South), new(r.West, r.South)]);
                 }
-                else if (largest == 0 && toward < 0 && _any)
+                else if (largest == 0 && !agreed && _any)
                 {
                     undecided = 1;
                 }
@@ -309,12 +383,20 @@ internal static class SeaBuilder
                 : p.LongitudeDegrees > box.WestDegrees + AtTheEdge || p.LongitudeDegrees < box.EastDegrees - AtTheEdge));
 
     // The pieces of a chain inside the rectangle; each starts and ends on its edge.
-    private static List<List<Point>> Clip(List<Point> chain, Rectangle r)
+    private static List<List<Point>> Clip(Chain whole, Rectangle r)
     {
+        Point[] chain = whole.Points;
         var pieces = new List<List<Point>>();
         List<Point>? piece = null;
-        for (int i = 1; i < chain.Count; i++)
+        for (int i = 1; i < chain.Length; i++)
         {
+            // A run of points away from the rectangle has nothing in it.
+            if ((i - 1) % Chain.Run == 0 && !whole.Runs[(i - 1) / Chain.Run].Meets(r))
+            {
+                i += Chain.Run - 1;
+                continue;
+            }
+
             Point a = chain[i - 1], b = chain[i];
             double from = 0, to = 1, dx = b.X - a.X, dy = b.Y - a.Y;
             bool Keep(double step, double room)
@@ -345,6 +427,7 @@ internal static class SeaBuilder
             // Rounding must not put a point outside.
             Point At(double share) => new(
                 Math.Clamp(a.X + (share * dx), r.West, r.East), Math.Clamp(a.Y + (share * dy), r.South, r.North));
+
             Point enter = from == 0 ? a : At(from);
             Point leave = to == 1 ? b : At(to);
             if (piece is null || piece[^1] != enter)

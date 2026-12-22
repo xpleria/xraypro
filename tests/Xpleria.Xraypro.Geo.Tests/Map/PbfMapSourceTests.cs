@@ -24,6 +24,20 @@ public sealed class PbfMapSourceTests : IDisposable
         Duties = LicenceDuties.Attribution,
     });
 
+    [Theory]
+    [InlineData(89.9, 10, 90, 10.1)]
+    [InlineData(10, 179.9, 10.1, 180)]
+    [InlineData(-90, -180, -89.9, -179.9)]
+    public async Task BoundsThatEndAtTheEdgeOfTheWorldAreAnswered(double south, double west, double north, double east)
+    {
+        var source = new PbfMapSource(Extract(), Source(), null);
+
+        MapData data = await source.GetFeaturesAsync(
+            new GeoBounds(south, west, north, east), MapLayers.Water, TestContext.Current.CancellationToken);
+
+        Assert.Empty(data.Water);
+    }
+
     private string Extract()
     {
         string path = Path.Combine(_folder, "extract.osm.pbf");

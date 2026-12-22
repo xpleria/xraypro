@@ -140,6 +140,58 @@ public sealed class SeaBuilderTests
     }
 
     [Fact]
+    public void ALongCoastWithBothEndsLostLeavesOnlyThoseCellsOpen()
+    {
+        // A coast going east, sea to the south, whose ends the extract has lost in the first and the last of five cells.
+        ImmutableArray<GeoPoint> coast = Line((0.1, 0.5), (1.5, 0.5), (2.5, 0.6), (3.5, 0.4), (4.9, 0.5));
+        GeoBounds[] cells = [.. Enumerable.Range(0, 5).Select(i => new GeoBounds(0, i, 1, i + 1))];
+
+        SeaBuilder.Sea[] seas = SeaBuilder.Build(() => [coast], cells, new GeoBounds(-1, -1, 2, 6));
+
+        foreach (int i in new[] { 0, 4 })
+        {
+            Assert.Empty(seas[i].Parts);
+            Assert.Equal(1, seas[i].Undecided);
+        }
+
+        for (int i = 1; i < 4; i++)
+        {
+            Assert.True(Water(seas[i], i + 0.5, 0.1));
+            Assert.False(Water(seas[i], i + 0.5, 0.9));
+            Assert.Equal(0, seas[i].Undecided);
+        }
+    }
+
+    [Fact]
+    public void ACellWhoseDirectionsDisagreeIsLandAndCounted()
+    {
+        // Going north the sea lies to the east: the line to the west has the middle at sea, the one to the east on land.
+        SeaBuilder.Sea torn = Sea(Line((-0.1, -0.5), (-0.1, 1.5)), Line((1.1, -0.5), (1.1, 1.5)));
+        Assert.Empty(torn.Parts);
+        Assert.Equal(1, torn.Undecided);
+
+        // Both directions agree.
+        SeaBuilder.Sea sea = Sea(Line((-0.1, -0.5), (-0.1, 1.5)), Line((1.1, 1.5), (1.1, -0.5)));
+        Assert.True(Water(sea, 0.5, 0.5));
+        Assert.Equal(0, sea.Undecided);
+    }
+
+    [Fact]
+    public void ALineManyTimesLongerThanACellIsFollowedInEveryPart()
+    {
+        // 1001 points, so that the runs the cells skip by are used.
+        ImmutableArray<GeoPoint> coast = Line([.. Enumerable.Range(0, 1001).Select(i => (i * 0.01, 0.5))]);
+        GeoBounds[] cells = [new(0, 3, 1, 4), new(0, 9, 1, 10), new(2, 5, 3, 6)];
+
+        SeaBuilder.Sea[] seas = SeaBuilder.Build(() => [coast], cells, null);
+
+        Assert.True(Water(seas[0], 3.5, 0.25));
+        Assert.False(Water(seas[0], 3.5, 0.75));
+        Assert.True(Water(seas[1], 9.5, 0.25));
+        Assert.Empty(seas[2].Parts);
+    }
+
+    [Fact]
     public void ACoastAcrossTheLongitude180StaysInOnePiece()
     {
         var cell = new GeoBounds(0, 179, 1, 180);
@@ -147,9 +199,9 @@ public sealed class SeaBuilderTests
         SeaBuilder.Sea sea = SeaBuilder.Build(
             [Line((179.5, -0.5), (179.5, 0.5), (-179.5, 0.5), (-179.5, 1.5))], cell, null);
 
-        Assert.Equal(1, sea.Undecided);
-        sea = SeaBuilder.Build([Line((179.5, -0.5), (179.5, 1.5))], cell, new GeoBounds(-0.4, 178, 1.4, -178));
-        Assert.True(Water(sea, 179.75, 0.5));
-        Assert.False(Water(sea, 179.25, 0.5));
+        Assert.Equal(0, sea.Undecided);
+        Assert.True(Water(sea, 179.75, 0.25));
+        Assert.False(Water(sea, 179.25, 0.25));
+        Assert.False(Water(sea, 179.75, 0.75));
     }
 }

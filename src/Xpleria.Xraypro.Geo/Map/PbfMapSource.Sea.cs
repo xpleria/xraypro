@@ -94,8 +94,11 @@ public sealed partial class PbfMapSource
         var keys = new SortedSet<(int Row, int Column)>();
         foreach (Box box in Boxes(bounds))
         {
-            int south = (int)Math.Floor(box.South / SeaCell), north = (int)Math.Floor(box.North / SeaCell);
-            int west = (int)Math.Floor(box.West / SeaCell), east = (int)Math.Floor(box.East / SeaCell);
+            // Bounds that end at 90 or 180 degrees have no cell beyond.
+            static int Index(double degrees, double end) =>
+                (int)Math.Clamp(Math.Floor(degrees / SeaCell), -end / SeaCell, (end / SeaCell) - 1);
+            int south = Index(box.South, 90), north = Index(box.North, 90);
+            int west = Index(box.West, 180), east = Index(box.East, 180);
             if ((north - south + 1L) * (east - west + 1L) > SeaCellsAtMost)
             {
                 throw new RequestTooLargeException("The requested map area is too large.");
@@ -162,6 +165,5 @@ public sealed partial class PbfMapSource
     }
 
     private static GeoBounds CellBounds((int Row, int Column) key) => new(
-        Math.Max(-90, key.Row * SeaCell), key.Column * SeaCell,
-        Math.Min(90, (key.Row + 1) * SeaCell), (key.Column + 1) * SeaCell);
+        key.Row * SeaCell, key.Column * SeaCell, (key.Row + 1) * SeaCell, (key.Column + 1) * SeaCell);
 }
