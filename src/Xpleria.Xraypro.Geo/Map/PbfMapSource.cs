@@ -32,6 +32,9 @@ public sealed class PbfMapSource : IMapSource
     private readonly SemaphoreSlim _gate = new(1, 1);
     private Prepared? _prepared;
 
+    // For tests: called when a sort starts, with the token that stops it.
+    internal Action<CancellationToken>? SortStarts { get; set; }
+
     /// <summary>Reads <paramref name="file"/>.</summary>
     /// <param name="file">A PBF extract.</param>
     /// <param name="descriptor">The source and its credit, with the address of the data set.</param>
@@ -195,6 +198,7 @@ public sealed class PbfMapSource : IMapSource
     // Three passes: relations say which ways are needed, ways say which nodes are.
     private GeoBounds? Sort(Action<string, byte[]> write, CancellationToken ct)
     {
+        SortStarts?.Invoke(ct);
         GeoBounds? header;
         using (FileStream first = File.OpenRead(_file))
         {
