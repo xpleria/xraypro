@@ -51,6 +51,8 @@ This file is the single source of status for the topic.
 
 ## Notes for S5
 
+- **Order of work, proposed:** the two limits first, because the list of distant contributions needs `MaxMemoryBytes`; then the profile with double reflections, resolution, speckle, display, PNG.
+- **`MaxPixels` and `MaxMemoryBytes` belong to this slice.** `ClassGrid.SizeBytes` gives the memory of the materials; the tracer's scene and tree do not state theirs yet.
 - **`DistantContributions` has no limit yet.** It keeps every contribution until its line is delivered, but [page 50](50-radar-products-design/50-sar-pipeline.md) promises a fixed greatest size for everything that waits. When double reflections use it, either add contributions to the same pixels together, or count the memory towards `MaxMemoryBytes` and refuse beyond it.
 - **A turned picture is held twice when it is returned in memory:** once while it is made and once in the result. `Estimate` has to count both.
 - The resolution filter widens the border around a turned picture, which is 2 pixels now (`ImagePlacement.BorderMetres`).
