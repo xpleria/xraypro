@@ -465,9 +465,16 @@ public sealed class TerrainBuilderTests : IDisposable
 
         var map = new PbfMapSource(
             extract,
-            new SourceDescriptor(new DataCredit(
-                "test-map", "1", "Test map", "a test", "no licence", new Uri("https://example.org/licence"),
-                null, null, "none")),
+            new SourceDescriptor(new DataCredit
+            {
+                SourceId = "test-map",
+                AttributionText = "Test data",
+                LicenceName = "test",
+                LicenceUrl = new Uri("https://example.org/licence"),
+                DatasetUrl = new Uri("https://example.org/data"),
+                DatasetVersion = "1",
+                Duties = LicenceDuties.Attribution,
+            }),
             cached ? Path.Combine(_folder, "map-cache") : null);
         MapData little = await map.GetFeaturesAsync(GeoBounds.From(Ring(50, 50, 250, 350)), MapLayers.Water, ct);
         MapData much = await map.GetFeaturesAsync(GeoBounds.From(Ring(50, 50, 29_000, 25_000)), MapLayers.Water, ct);
