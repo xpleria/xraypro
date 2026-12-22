@@ -157,6 +157,82 @@ public sealed class RealMapMeasurements
         }
     }
 
+    // Ground targets of a whole region. The map covers only part of it, so the share with roads is reported.
+    [Fact]
+    public async Task MeasureGroundTargets()
+    {
+        string? data = Environment.GetEnvironmentVariable("XRAYPRO_DATA");
+        string? report = Environment.GetEnvironmentVariable("XRAYPRO_MEASURE");
+        Assert.SkipUnless(!string.IsNullOrEmpty(report) && data is not null, "Measuring was not asked for.");
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        void Say(string line) => File.AppendAllText(report!, line + Environment.NewLine);
+
+        string folder = Directory.CreateTempSubdirectory().FullName;
+        try
+        {
+            string? kept = Environment.GetEnvironmentVariable("XRAYPRO_TILES");
+            var map = new PbfMapSource(
+                Path.Combine(data!, Extract), Credit("osm"),
+                string.IsNullOrEmpty(kept) ? Path.Combine(folder, "map") : kept);
+            await map.PrepareAsync(ct);
+
+            const double Radius = 100_000;
+            var centre = new GeoPoint(48.4, 9.2);
+            var area = new GeoBounds(
+                Geodesy.From(centre, 180, Radius).Point.LatitudeDegrees, Geodesy.From(centre, 270, Radius).Point.LongitudeDegrees,
+                Geodesy.From(centre, 0, Radius).Point.LatitudeDegrees, Geodesy.From(centre, 90, Radius).Point.LongitudeDegrees);
+            var world = new World.RadarWorld(new World.WorldOptions { Seed = 1, RouteTimeout = TimeSpan.FromHours(2) }, map);
+            var noon = new DateTimeOffset(2026, 6, 1, 12, 0, 0, TimeSpan.Zero);
+
+            async Task<SourceResult<Target>> Ask(string what, DateTimeOffset time)
+            {
+                var clock = Stopwatch.StartNew();
+                SourceResult<Target> found = await world.GetTargetsAsync(
+                    new TargetQuery(area, TargetType.Ground, [time], null), ct);
+                using Process process = Process.GetCurrentProcess();
+                Say(F($"ground targets, 100 km radius, {what}: {clock.Elapsed.TotalSeconds:F2} s, {found.Items.Length} targets in the box, peak working set {process.PeakWorkingSet64 >> 20} MB"));
+                return found;
+            }
+
+            SourceResult<Target> first = await Ask("first", noon);
+            await Ask("repeated", noon);
+            await Ask("10 minutes later", noon.AddMinutes(10));
+
+            // Squares of 10 km inside the circle that hold a vehicle stand for the share with roads.
+            var squares = new HashSet<(int, int)>();
+            for (int east = -10; east < 10; east++)
+            {
+                for (int north = -10; north < 10; north++)
+                {
+                    if (Math.Pow(east + 0.5, 2) + Math.Pow(north + 0.5, 2) <= 100)
+                    {
+                        squares.Add((east, north));
+                    }
+                }
+            }
+
+            var filled = new HashSet<(int, int)>();
+            foreach (Target target in first.Items)
+            {
+                GroundPath path = Geodesy.Between(centre, target.States[0].Position.Point);
+                double azimuth = double.DegreesToRadians(path.StartAzimuthDegrees);
+                var square = (
+                    (int)Math.Floor(path.DistanceMetres * Math.Sin(azimuth) / 10_000),
+                    (int)Math.Floor(path.DistanceMetres * Math.Cos(azimuth) / 10_000));
+                if (squares.Contains(square))
+                {
+                    filled.Add(square);
+                }
+            }
+
+            Say(F($"share of the region with roads: {filled.Count} of {squares.Count} squares of 10 km hold a vehicle"));
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
     // 3b. The error of step 3: hide the level count and compare the estimate with the height from levels.
     private static void StepThree(MapData place, Action<string> say)
     {

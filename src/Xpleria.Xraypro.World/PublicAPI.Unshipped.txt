@@ -73,3 +73,17 @@ static Xpleria.Xraypro.World.RadarPlatform.operator !=(Xpleria.Xraypro.World.Rad
 static Xpleria.Xraypro.World.RadarPlatform.operator ==(Xpleria.Xraypro.World.RadarPlatform? left, Xpleria.Xraypro.World.RadarPlatform? right) -> bool
 static Xpleria.Xraypro.World.WorldOptions.operator !=(Xpleria.Xraypro.World.WorldOptions? left, Xpleria.Xraypro.World.WorldOptions? right) -> bool
 static Xpleria.Xraypro.World.WorldOptions.operator ==(Xpleria.Xraypro.World.WorldOptions? left, Xpleria.Xraypro.World.WorldOptions? right) -> bool
+Xpleria.Xraypro.World.WorldOptions.GroundCellMetres.get -> double
+Xpleria.Xraypro.World.WorldOptions.GroundCellMetres.init -> void
+Xpleria.Xraypro.World.WorldOptions.GroundTargetsPerSquareKilometre.get -> double
+Xpleria.Xraypro.World.WorldOptions.GroundTargetsPerSquareKilometre.init -> void
+Xpleria.Xraypro.World.WorldOptions.TruckShare.get -> double
+Xpleria.Xraypro.World.WorldOptions.TruckShare.init -> void
+Xpleria.Xraypro.World.WorldOptions.GroundReachMetres.get -> double
+Xpleria.Xraypro.World.WorldOptions.GroundReachMetres.init -> void
+Xpleria.Xraypro.World.WorldOptions.GroundPeriod.get -> System.TimeSpan
+Xpleria.Xraypro.World.WorldOptions.GroundPeriod.init -> void
+Xpleria.Xraypro.World.WorldOptions.RouteTimeout.get -> System.TimeSpan
+Xpleria.Xraypro.World.WorldOptions.RouteTimeout.init -> void
+Xpleria.Xraypro.World.WorldOptions.MaxCachedRoadNodes.get -> int
+Xpleria.Xraypro.World.WorldOptions.MaxCachedRoadNodes.init -> void

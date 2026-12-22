@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using Xpleria.Xraypro.Core;
 using Xpleria.Xraypro.World.Air;
+using Xpleria.Xraypro.World.Ground;
 using Xpleria.Xraypro.World.Props;
 
 namespace Xpleria.Xraypro.World;
@@ -13,6 +14,7 @@ public sealed class RadarWorld : IPlatformSource, ITargetSource, IPropExtentSour
 {
     private readonly AirCells _air;
     private readonly PropSource? _props;
+    private readonly GroundTargets? _ground;
     private readonly ulong _seed;
     private readonly Lock _changes = new();
     private volatile ImmutableDictionary<string, RadarPlatform> _platforms =
@@ -29,9 +31,11 @@ public sealed class RadarWorld : IPlatformSource, ITargetSource, IPropExtentSour
         _seed = options.Seed;
         _air = new AirCells(options);
         _props = map is null ? null : new PropSource(options.Seed, map);
+        _ground = map is null ? null : new GroundTargets(options, map);
     }
 
-    IReadOnlyList<SeedUse> ITargetSource.Seeds => [AirCells.Seed(_seed)];
+    IReadOnlyList<SeedUse> ITargetSource.Seeds =>
+        _ground is null ? [AirCells.Seed(_seed)] : [AirCells.Seed(_seed), GroundTargets.Seed(_seed)];
 
     IReadOnlyList<SeedUse> IPropSource.Seeds => _props?.Seeds ?? [];
 
@@ -100,11 +104,19 @@ public sealed class RadarWorld : IPlatformSource, ITargetSource, IPropExtentSour
             throw new InvalidRequestException(nameof(query.Times), "at least one time is expected.");
         }
 
-        if (query.Type != TargetType.Air)
+        if (query.Type == TargetType.Maritime)
         {
             return ValueTask.FromResult(new SourceResult<Target>(
                 [], new CreditSet([]),
-                [new Notice("targets.unsupported", "this version simulates air targets only")]));
+                [new Notice("targets.unsupported", "this version simulates air and ground targets only")]));
+        }
+
+        if (query.Type == TargetType.Ground)
+        {
+            return _ground?.InAsync(query.Area, [.. query.Times], ct)
+                ?? ValueTask.FromResult(new SourceResult<Target>(
+                    [], new CreditSet([]),
+                    [new Notice("roads.unavailable", "there are no ground targets without a map")]));
         }
 
         return ValueTask.FromResult(new SourceResult<Target>(

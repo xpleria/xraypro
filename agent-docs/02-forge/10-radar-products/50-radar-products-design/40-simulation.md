@@ -170,7 +170,16 @@ If it is too slow, the fallback is a fixed set of routes per cell that targets s
 - Waypoint loops pass inside their waypoints by an arc; a racetrack turns right. A route whose legs are too short for the arcs is refused.
 - Air targets know no terrain, because `World` has none: between 1,500 and 11,500 m, one can be inside a high mountain. Accepted as a simplification; MTI counts a target below the terrain as hidden.
 - Trajectories: radii, legs and waypoints up to 1,000 km.
-- Until W2 and W3, ground and maritime requests return nothing, with the notice `targets.unsupported`.
+- Until W3, maritime requests return nothing, with the notice `targets.unsupported`.
+
+**Further start values of the ground part** (chosen in slice W2; no source gives them, and all may change):
+
+- Roads and speeds in m/s: motorway 36, trunk 28, primary 22, secondary 19, tertiary 17, motorway_link 16, trunk_link 14, unclassified 13, primary_link, secondary_link, residential and road 11, tertiary_link 9, service 6, track 5, living_street 3. Other ways are not driven. Access restrictions are not in the map data and are not respected.
+- Vehicles: cars of 4.5 x 1.8 x 1.5 m; 15 in 100 are trucks of 16.5 x 2.55 x 4 m (`TruckShare`). A cell without a road node inside it has none.
+- **One-way roads and dead ends:** a vehicle never turns round against the traffic. A point is a destination only if it can be reached and left again the legal way, so one-way roads cut at the edge of the reach are never driven into. A vehicle whose home point has no such other point stands there for good.
+- Routes of equal time, and the order of roads and nodes, are decided by the positions of the nodes. Lengths are taken in a plane per cell and travel times in whole milliseconds.
+- A vehicle that is in a tunnel at any of the times of a request is left out of it.
+- At most 200,000 routes are cached; beyond that the cache starts again. The networks used last are kept up to `MaxCachedRoadNodes` nodes.
 
 ## Props
 
