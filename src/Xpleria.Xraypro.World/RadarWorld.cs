@@ -15,6 +15,9 @@ public sealed class RadarWorld : IPlatformSource, ITargetSource, IPropExtentSour
     private readonly AirCells _air;
     private readonly PropSource? _props;
     private readonly GroundTargets? _ground;
+
+    // For a measuring run.
+    internal (long Cells, long Nodes) RoadsLoaded => _ground?.Loaded ?? default;
     private readonly ulong _seed;
     private readonly Lock _changes = new();
     private volatile ImmutableDictionary<string, RadarPlatform> _platforms =

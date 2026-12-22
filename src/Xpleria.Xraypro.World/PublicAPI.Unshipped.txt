@@ -85,5 +85,5 @@ Xpleria.Xraypro.World.WorldOptions.GroundPeriod.get -> System.TimeSpan
 Xpleria.Xraypro.World.WorldOptions.GroundPeriod.init -> void
 Xpleria.Xraypro.World.WorldOptions.RouteTimeout.get -> System.TimeSpan
 Xpleria.Xraypro.World.WorldOptions.RouteTimeout.init -> void
-Xpleria.Xraypro.World.WorldOptions.MaxCachedRoadNodes.get -> int
-Xpleria.Xraypro.World.WorldOptions.MaxCachedRoadNodes.init -> void
+Xpleria.Xraypro.World.WorldOptions.MaxCachedRoadBytes.get -> long
+Xpleria.Xraypro.World.WorldOptions.MaxCachedRoadBytes.init -> void

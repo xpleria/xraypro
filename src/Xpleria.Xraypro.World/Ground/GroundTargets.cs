@@ -12,15 +12,23 @@ internal sealed class GroundTargets
     private const double ReachedShare = 0.4;
     private const double RampSeconds = 20;
     private const double MetresPerDegree = 111_320;
-    private const int MaxCachedRoutes = 200_000;
+
+    // Fixed numbers, not the number of processors: with them and the cache's limit the memory has a bound.
+    private const int CellsAtOnce = 4;
+    internal const int MapRequestsAtOnce = 2;
 
     private readonly WorldOptions _options;
     private readonly IMapSource _map;
     private readonly PhiloxKey _key;
     private readonly HomeCells _cells;
+    // The vehicles of every cell asked for so far, never emptied: a few hundred bytes for each cell.
     private readonly ConcurrentDictionary<(int Band, int Column), HomeCell> _homes = new();
-    private readonly ConcurrentDictionary<(int Band, int Column, int Vehicle, long Trip), Journey> _journeys = new();
-    private readonly NetworkCache _networks;
+
+    // Networks, allowed points and routes, under one limit.
+    private readonly RoadCache _cache;
+    private readonly SemaphoreSlim _loading = new(MapRequestsAtOnce);
+    private long _cellsLoaded;
+    private long _nodesLoaded;
 
     public GroundTargets(WorldOptions options, IMapSource map)
     {
@@ -28,10 +36,13 @@ internal sealed class GroundTargets
         _map = map;
         _key = RandomKeys.ForPurpose(options.Seed, Purpose);
         _cells = new HomeCells(options.GroundCellMetres);
-        _networks = new NetworkCache(options.MaxCachedRoadNodes);
+        _cache = new RoadCache(options.MaxCachedRoadBytes);
     }
 
     public static SeedUse Seed(ulong seed) => new(Purpose, seed);
+
+    // For a measuring run: road networks built and their nodes, repeated builds included.
+    internal (long Cells, long Nodes) Loaded => (Interlocked.Read(ref _cellsLoaded), Interlocked.Read(ref _nodesLoaded));
 
     public async ValueTask<SourceResult<Target>> InAsync(GeoBounds area, DateTimeOffset[] times, CancellationToken ct)
     {
@@ -43,7 +54,7 @@ internal sealed class GroundTargets
         {
             await Parallel.ForEachAsync(
                 Enumerable.Range(0, cells.Length),
-                new ParallelOptions { CancellationToken = limit.Token },
+                new ParallelOptions { CancellationToken = limit.Token, MaxDegreeOfParallelism = CellsAtOnce },
                 async (i, stop) => found[i] = await CellAsync(cells[i], area, times, stop).ConfigureAwait(false))
                 .ConfigureAwait(false);
         }
@@ -96,16 +107,13 @@ internal sealed class GroundTargets
                 ct.ThrowIfCancellationRequested();
                 long since = times[t].UtcTicks - vehicle.OffsetTicks, period = _options.GroundPeriod.Ticks;
                 long trip = (since / period) - (since % period < 0 ? 1 : 0);
-                if (!_journeys.TryGetValue((cell.Band, cell.Column, i, trip), out Journey? journey))
+                var key = new CacheKey(cell.Band, cell.Column, i, trip);
+                if (_cache.Get(key) is not Journey journey)
                 {
-                    network ??= _networks.Get(cell) ?? (await LoadAsync(cell, ct).ConfigureAwait(false)).Network;
+                    network ??= _cache.Get(CacheKey.Network(cell)) as RoadNetwork
+                        ?? (await LoadAsync(cell, ct).ConfigureAwait(false)).Network;
                     journey = Plan(network, cell, vehicle, trip, ct);
-                    if (_journeys.Count >= MaxCachedRoutes)
-                    {
-                        _journeys.Clear();
-                    }
-
-                    _journeys[(cell.Band, cell.Column, i, trip)] = journey;
+                    _cache.Add(key, journey, journey.Bytes);
                 }
 
                 (states[t], bool tunnel) = journey.At((since - (trip * period)) / (double)TimeSpan.TicksPerSecond);
@@ -135,10 +143,20 @@ internal sealed class GroundTargets
             south, RoadPoint.Turned(centre.LongitudeDegrees - east),
             top, RoadPoint.Turned(centre.LongitudeDegrees + east));
 
-        MapData data = await _map.GetFeaturesAsync(bounds, MapLayers.Roads, ct).ConfigureAwait(false);
-        RoadNetwork network = RoadNetwork.Build(RoadPlane.At(centre), data.Ways, reach, ct);
-        _networks.Add(cell, network);
-        return (network, new CreditSet([_map.Descriptor.Credit, .. data.Credits]), data.Notices);
+        await _loading.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            MapData data = await _map.GetFeaturesAsync(bounds, MapLayers.Roads, ct).ConfigureAwait(false);
+            RoadNetwork network = RoadNetwork.Build(RoadPlane.At(centre), data.Ways, reach, ct);
+            _cache.Add(CacheKey.Network(cell), network, network.Bytes);
+            Interlocked.Increment(ref _cellsLoaded);
+            Interlocked.Add(ref _nodesLoaded, network.Nodes.Length);
+            return (network, new CreditSet([_map.Descriptor.Credit, .. data.Credits]), data.Notices);
+        }
+        finally
+        {
+            _loading.Release();
+        }
     }
 
     private GeoPoint Centre((int Band, int Column) cell)
@@ -202,7 +220,13 @@ internal sealed class GroundTargets
         }
 
         long limit = (long)(_options.GroundPeriod.TotalMilliseconds * ReachedShare);
-        int[] allowed = _networks.Allowed(cell, network, home, limit, ct);
+        var key = new CacheKey(cell.Band, cell.Column, -2 - home, 0);
+        if (_cache.Get(key) is not int[] allowed)
+        {
+            allowed = network.Allowed(home, limit, ct);
+            _cache.Add(key, allowed, 100 + (4L * allowed.Length));
+        }
+
         int Point(long number) => allowed[Pick(
             Philox.Generate(vehicle.Key, new PhiloxBlock((uint)number, (uint)(number >> 32), 1, 0)).Word0,
             allowed.Length)];
@@ -237,6 +261,8 @@ internal sealed class GroundTargets
         {
             (_points, _times, _offsets, _tunnels, _standing) = (points, times, offsets, tunnels, standing);
         }
+
+        public long Bytes => 200 + (33L * _points.Length);
 
         public static Journey Along(RoadNetwork network, int[] nodes, RoadEdge[] edges)
         {
@@ -311,65 +337,5 @@ internal sealed class GroundTargets
             new Velocity(velocity.East, velocity.North, 0),
             new Acceleration(acceleration.East, acceleration.North, 0),
             heading);
-    }
-
-    // The networks used last, up to a number of nodes in all, each with the allowed points of its home points.
-    private sealed class NetworkCache(int maximumNodes)
-    {
-        private sealed record Entry((int, int) Cell, RoadNetwork Network)
-        {
-            public ConcurrentDictionary<int, int[]> Allowed { get; } = new();
-        }
-
-        private readonly Lock _lock = new();
-        private readonly LinkedList<Entry> _order = new();
-        private readonly Dictionary<(int, int), LinkedListNode<Entry>> _entries = [];
-        private long _nodes;
-
-        public RoadNetwork? Get((int, int) cell) => Find(cell)?.Network;
-
-        public void Add((int, int) cell, RoadNetwork network)
-        {
-            lock (_lock)
-            {
-                if (_entries.ContainsKey(cell))
-                {
-                    return;
-                }
-
-                _entries[cell] = _order.AddFirst(new Entry(cell, network));
-                _nodes += network.Nodes.Length;
-                while (_nodes > maximumNodes && _order.Count > 1)
-                {
-                    Entry last = _order.Last!.Value;
-                    _order.RemoveLast();
-                    _entries.Remove(last.Cell);
-                    _nodes -= last.Network.Nodes.Length;
-                }
-            }
-        }
-
-        public int[] Allowed((int, int) cell, RoadNetwork network, int home, long limit, CancellationToken ct)
-        {
-            Entry? entry = Find(cell);
-            return entry is not null && entry.Network == network
-                ? entry.Allowed.GetOrAdd(home, _ => network.Allowed(home, limit, ct))
-                : network.Allowed(home, limit, ct);
-        }
-
-        private Entry? Find((int, int) cell)
-        {
-            lock (_lock)
-            {
-                if (!_entries.TryGetValue(cell, out LinkedListNode<Entry>? node))
-                {
-                    return null;
-                }
-
-                _order.Remove(node);
-                _order.AddFirst(node);
-                return node.Value;
-            }
-        }
     }
 }

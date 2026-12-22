@@ -146,7 +146,7 @@ public sealed class GroundTargetsTests
             expected.Add(Text((await Ask(world, area, time)).Items));
         }
 
-        RadarWorld other = World(map, new WorldOptions { Seed = 3, MaxCachedRoadNodes = 0 });
+        RadarWorld other = World(map, new WorldOptions { Seed = 3, MaxCachedRoadBytes = 0 });
         for (int i = questions.Length - 1; i >= 0; i--)
         {
             Assert.Equal(expected[i], Text((await Ask(other, questions[i].Area, questions[i].Time)).Items));

@@ -82,6 +82,9 @@ internal sealed class RoadNetwork
 
     public RoadPlane Plane { get; }
 
+    // Estimated from the arrays: per node its point, its flag and two table starts, per stretch two entries.
+    public long Bytes => 200 + (17L * Nodes.Length) + (24L * _edges.Length);
+
     // In the order of their identities.
     public RoadPoint[] Nodes { get; }
 

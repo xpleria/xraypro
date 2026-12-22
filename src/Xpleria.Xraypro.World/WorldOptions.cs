@@ -66,8 +66,11 @@ public sealed record WorldOptions
     /// </summary>
     public TimeSpan RouteTimeout { get; init; } = TimeSpan.FromSeconds(30);
 
-    /// <summary>Road nodes kept in memory over all cells.</summary>
-    public int MaxCachedRoadNodes { get; init; } = 5_000_000;
+    /// <summary>
+    /// Estimated bytes of road networks, allowed points and routes kept for later requests. The vehicles of the
+    /// cells asked for are kept besides, a few hundred bytes for each cell.
+    /// </summary>
+    public long MaxCachedRoadBytes { get; init; } = 256L << 20;
 
     internal void Check()
     {
@@ -105,6 +108,6 @@ public sealed record WorldOptions
             nameof(GroundPeriod), "a period from 100 s to a day");
         Require(RouteTimeout > TimeSpan.Zero && RouteTimeout <= TimeSpan.FromDays(1),
             nameof(RouteTimeout), "a time above 0 and at most a day");
-        Require(MaxCachedRoadNodes >= 0, nameof(MaxCachedRoadNodes), "0 or more");
+        Require(MaxCachedRoadBytes >= 0, nameof(MaxCachedRoadBytes), "0 or more");
     }
 }

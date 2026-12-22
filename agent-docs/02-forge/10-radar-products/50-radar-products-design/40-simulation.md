@@ -179,7 +179,7 @@ If it is too slow, the fallback is a fixed set of routes per cell that targets s
 - **One-way roads and dead ends:** a vehicle never turns round against the traffic. A point is a destination only if it can be reached and left again the legal way, so one-way roads cut at the edge of the reach are never driven into. A vehicle whose home point has no such other point stands there for good.
 - Routes of equal time, and the order of roads and nodes, are decided by the positions of the nodes. Lengths are taken in a plane per cell and travel times in whole milliseconds.
 - A vehicle that is in a tunnel at any of the times of a request is left out of it.
-- At most 200,000 routes are cached; beyond that the cache starts again. The networks used last are kept up to `MaxCachedRoadNodes` nodes.
+- **Memory bound.** Road networks, allowed points and routes share one cache of at most `MaxCachedRoadBytes` estimated bytes (start value 256 MB); the least recently used goes first. A request works on 4 cells at once and a world asks the map for 2 areas at once, whatever the number of processors. So the ground targets hold at most: the cache, 4 networks in use, 2 map requests with their network builds, and the map source's own tile cache. Besides, the vehicles of every cell asked for stay (a few hundred bytes a cell), and the result of the request. What one map request holds is set by the map source and is not yet measured.
 
 ## Props
 
