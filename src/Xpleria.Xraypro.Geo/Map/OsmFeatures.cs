@@ -172,7 +172,7 @@ internal static class OsmFeatures
                 Roof = roof, RoofIsApproximated = approximated, RoofHeightMetres = Height(item, "roof:height", true),
                 RoofAngleDegrees = Number(item, "roof:angle", 0, 80, false),
                 RoofDirectionDegrees = Number(item, "roof:direction", 0, 360, true),
-                RoofLevels = Levels(item, "roof:levels", true),
+                RoofLevels = Number(item, "roof:levels", 0, 200, true),
             };
         }
 

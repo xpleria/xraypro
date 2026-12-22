@@ -241,7 +241,7 @@ public sealed class MapReviewTests
         Assert.Equal(15, result.TopUpMetres.Value);
     }
 
-    private static HeightResult Roofed(double? height, int? levels)
+    private static HeightResult Roofed(double? height, double? levels)
     {
         var building = new MapBuilding
         {
@@ -277,6 +277,23 @@ public sealed class MapReviewTests
         // Half of 10 m at 35 degrees.
         Assert.Equal(RoofShape.Gabled, result.Roof.Value);
         Assert.Equal(3.501, result.RoofHeightMetres.Value, 0.001);
+    }
+
+    [Theory]
+    [InlineData("0.25", 0.25)]
+    [InlineData("0.5", 0.5)]
+    [InlineData("1.5", 1.5)]
+    public void PartsOfARoofLevelAreRead(string text, double expected)
+    {
+        var counts = new NoticeCounts();
+
+        MapData data = Read(Tags("building", "house", "roof:levels", text), counts);
+
+        Assert.Equal(expected, Assert.Single(data.Buildings).RoofLevels);
+        Assert.Equal(0, counts.Count("map.tag.invalid"));
+
+        // 3 m for a whole level.
+        Assert.Equal(expected * 3, Roofed(null, expected).RoofHeightMetres.Value, 0.001);
     }
 
     private static TagsCollection Tags(params string[] values)

@@ -77,3 +77,5 @@ Coordinates must be finite and within latitude −90 to 90 and longitude −180 
 - `map.water.open.<feature-id>`: a water outline cannot be closed; the notice text includes its name when present.
 
 Notices are collected while converting loaded objects, before layer and bounds selection, so they are not limited to returned features. Unsupported tags and feature types are not returned; missing tags alone do not produce invalid-tag notices. (`OsmFeatures.cs`: `Invalid`, `Broken`, `MissingWater`, `Read`; `MapTagValues.cs`: `Height`, `Levels`; `PbfMapSource.cs`: `Features`, `Selected`.)
+
+**Stored water levels.** `GeoSceneSource` takes an optional cache folder. The level of each standing water body found from an `ElevationTileSource` is written to `water-levels/` there, one small file, under a key of the source, its dataset version and every elevation file with size and time, and the outlines of the body and of the water beside it. A changed or added elevation file gives a new key. Other elevation sources cannot say what their heights depend on, so their levels are kept in memory only. Old files are never removed; the folder may be deleted at any time.
