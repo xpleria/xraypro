@@ -198,6 +198,22 @@ public sealed partial class PbfMapSource : IMapSource
         public int Waiting { get; set; }
     }
 
+    // Where the tiles of this extract are kept, whether it has been sorted or not; null without a cache folder.
+    internal string? TileFolder() => TileFolder(new FileInfo(_file));
+
+    private string? TileFolder(FileInfo info)
+    {
+        if (_cacheFolder is null)
+        {
+            return null;
+        }
+
+        DataCredit credit = Descriptor.Credit;
+        string identity = string.Create(CultureInfo.InvariantCulture,
+            $"{credit.SourceId}|{credit.DatasetVersion}|{info.FullName}|{info.Length}|{info.LastWriteTimeUtc.Ticks}|{FormatVersion}");
+        return Path.Combine(_cacheFolder, "map-" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(identity)))[..24]);
+    }
+
     private Prepared Prepare(CancellationToken ct)
     {
         var info = new FileInfo(_file);
@@ -214,10 +230,7 @@ public sealed partial class PbfMapSource : IMapSource
         }
 
         DataCredit credit = Descriptor.Credit;
-        string identity = string.Create(CultureInfo.InvariantCulture,
-            $"{credit.SourceId}|{credit.DatasetVersion}|{info.FullName}|{info.Length}|{info.LastWriteTimeUtc.Ticks}|{FormatVersion}");
-        string name = "map-" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(identity)))[..24];
-        string done = Path.Combine(_cacheFolder, name);
+        string done = TileFolder(info)!;
         if (!Directory.Exists(done))
         {
             SortToFolder(done, credit, ct);
@@ -232,12 +245,12 @@ public sealed partial class PbfMapSource : IMapSource
     {
         SortStarts?.Invoke(ct);
         GeoBounds? header;
-        using (FileStream first = File.OpenRead(_file))
+        using (ExtractStream first = ExtractStream.Open(_file, Descriptor.Id))
         {
             header = PbfHeader.ReadBounds(first);
         }
 
-        using FileStream stream = File.OpenRead(_file);
+        using ExtractStream stream = ExtractStream.Open(_file, Descriptor.Id);
         using var source = new PBFOsmStreamSource(stream);
         var relations = new Dictionary<long, Relation>();
         var ways = new Dictionary<long, Way>();

@@ -268,7 +268,25 @@ public sealed class PbfMapSourceTests : IDisposable
             () => source.PrepareAsync(ct));
 
         Assert.Contains("osmium sort", error.Message, StringComparison.Ordinal);
+        Assert.Equal("test-map", error.SourceId);
         Assert.Empty(Directory.GetFileSystemEntries(cache));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AnExtractThatCannotBeReadIsNotBlamedOnTheCacheFolder(bool cached)
+    {
+        string file = Extract();
+        var source = new PbfMapSource(file, Source(), cached ? Path.Combine(_folder, "cache") : null);
+        using var held = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.None);
+
+        DataUnavailableException error = await Assert.ThrowsAsync<DataUnavailableException>(
+            () => source.PrepareAsync(TestContext.Current.CancellationToken));
+
+        Assert.Contains("extract could not be read", error.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("cache folder", error.Message, StringComparison.Ordinal);
+        Assert.Equal("test-map", error.SourceId);
     }
 
     [Fact]

@@ -2,8 +2,6 @@ using System.Collections.Immutable;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO.Compression;
-using OsmSharp;
-using OsmSharp.Streams;
 using Xpleria.Xraypro.Core;
 using Xpleria.Xraypro.Geo.Elevation;
 using Xpleria.Xraypro.Geo.Map;
@@ -47,19 +45,24 @@ public sealed class RealMapMeasurements
             var map = new PbfMapSource(
                 Path.Combine(data!, Extract), Credit("osm"),
                 string.IsNullOrEmpty(kept) ? Path.Combine(folder, "map") : kept);
-            bool sorted = !string.IsNullOrEmpty(kept) && Directory.Exists(kept)
-                && Directory.EnumerateDirectories(kept, "map-*").Any();
-            var clock = Stopwatch.StartNew();
-            await map.GetFeaturesAsync(Place, MapLayers.All, ct);
-            using (Process process = Process.GetCurrentProcess())
+            string sorted = map.TileFolder()!;
+            bool before = Directory.Exists(sorted);
+            string Peak()
             {
-                Say(F($"tiles were already sorted: {sorted}; first request with any sort: {clock.Elapsed.TotalSeconds:F1} s, peak working set of the test process {process.PeakWorkingSet64 >> 20} MB"));
+                using Process process = Process.GetCurrentProcess();
+                return F($"peak working set of the test process so far {process.PeakWorkingSet64 >> 20} MB");
             }
 
-            string sorted = Directory.GetDirectories(Path.Combine(folder, "map")).Single();
+            var clock = Stopwatch.StartNew();
+            await map.PrepareAsync(ct);
+            Say(F($"tiles were already sorted: {before}; PrepareAsync: {clock.Elapsed.TotalSeconds:F1} s, {Peak()}"));
+            clock.Restart();
+            await map.GetFeaturesAsync(Place, MapLayers.All, ct);
+            Say(F($"first request: {clock.Elapsed.TotalSeconds:F1} s, {Peak()}"));
+
             FileInfo[] tiles = [.. new DirectoryInfo(sorted).EnumerateFiles("*.pbf")];
-            long largeBytes = tiles.FirstOrDefault(tile => tile.Name == "large.pbf")?.Length ?? 0;
-            Say(F($"sorted tiles: {tiles.Length} files, {tiles.Sum(tile => tile.Length)} bytes total, large tile {largeBytes} bytes, large water tile {tiles.FirstOrDefault(tile => tile.Name == "w-large.pbf")?.Length ?? 0} bytes"));
+            long Bytes(string name) => tiles.FirstOrDefault(tile => tile.Name == name)?.Length ?? 0;
+            Say(F($"sorted tiles: {tiles.Length} files, {tiles.Sum(tile => tile.Length)} bytes total, large tile {Bytes("large.pbf")} bytes, large water tile {Bytes("w-large.pbf")} bytes"));
 
             clock.Restart();
             MapData place = await map.GetFeaturesAsync(Place, MapLayers.All, ct);
@@ -68,8 +71,6 @@ public sealed class RealMapMeasurements
             await map.GetFeaturesAsync(new GeoBounds(47.70, 9.55, 47.72, 9.59), MapLayers.All, ct);
             Say(F($"request elsewhere: {clock.Elapsed.TotalSeconds:F2} s"));
 
-            Lake(place, Say);
-            Obersee(Path.Combine(data!, Extract), place, Say);
             StepThree(place, Say);
 
             (IElevationSource ground, IElevationSource surface) = Elevation(data!, folder);
@@ -116,6 +117,8 @@ public sealed class RealMapMeasurements
                 Say(F($"  {key.Key}: {key.Count()}; {values}"));
             }
 
+            await Water(map, timedMap.LargestWater!.Value, Say, ct);
+
             // 5. The bridges of the whole test place, with every support.
             Say("bridge heights are metres above the frame's tangent plane, its origin at 400 m");
             scenes.Trace = Say;
@@ -144,50 +147,6 @@ public sealed class RealMapMeasurements
         finally
         {
             Directory.Delete(folder, recursive: true);
-        }
-    }
-
-    // 2. Whether "Obersee" lies wholly inside Lake Constance, by the rule the terrain uses.
-    private static void Lake(MapData place, Action<string> say)
-    {
-        var plane = new SourcePlane(ElevationCrs.Utm(32, north: true));
-        WaterShape[] Parts(string id) =>
-            [.. place.Water.Where(w => w.Id.Value == id).Select(w => new WaterShape(w, plane))];
-        WaterShape[] lake = Parts("osm:relation/1156846"), part = Parts("osm:relation/3168629");
-        say(F($"Lake Constance: {lake.Length} part(s), Obersee: {part.Length} part(s), wholly inside: {part.Length > 0 && part.All(p => lake.Any(l => l.Holds(p)))}"));
-    }
-
-    // 4. The tags of "Obersee" as they are in the extract, and what the reading rule asks for.
-    private static void Obersee(string extract, MapData place, Action<string> say)
-    {
-        using FileStream stream = File.OpenRead(extract);
-        using var source = new PBFOsmStreamSource(stream);
-        while (source.MoveNext(true, true, false))
-        {
-            if (source.Current() is not Relation relation)
-            {
-                continue;
-            }
-
-            RelationMember[] members = relation.Members ?? [];
-            if (relation.Id == 3168629)
-            {
-                say("Obersee, tags: " + string.Join("; ", relation.Tags?.Select(t => $"{t.Key}={t.Value}") ?? []));
-                say("Obersee, members: " + string.Join(", ", members.GroupBy(x => $"{x.Type} '{x.Role}'")
-                    .Select(g => F($"{g.Count()} x {g.Key}"))));
-                say("Obersee is read only if type=multipolygon and it is tagged as water or another area");
-            }
-
-            if (members.Any(x => x.Type == OsmGeoType.Relation && x.Id == 3168629))
-            {
-                say(F($"Obersee is a member of relation {relation.Id}"));
-            }
-        }
-
-        foreach (Notice notice in place.Notices.Where(n => n.Code.StartsWith("map.water", StringComparison.Ordinal)
-            || n.Code.StartsWith("map.geometry", StringComparison.Ordinal)))
-        {
-            say(F($"  notice of the test place {notice.Code}: {notice.Text}"));
         }
     }
 
@@ -248,6 +207,26 @@ public sealed class RealMapMeasurements
             double[] size = [.. list.Select(Math.Abs).Order()];
             say(F($"step 3 against levels, {group}: {list.Count} buildings, mean {list.Average():F2} m, mean absolute {size.Average():F2} m, 90th percentile {size[(int)(0.9 * (size.Length - 1))]:F2} m"));
         }
+    }
+
+    // The largest water request of the run, from the water tiles and from the tiles that hold everything.
+    private static async Task Water(PbfMapSource map, GeoBounds bounds, Action<string> say, CancellationToken ct)
+    {
+        var answers = new List<string>();
+        foreach (bool full in new[] { false, true })
+        {
+            map.FullTilesOnly = full;
+            var clock = Stopwatch.StartNew();
+            MapData data = await map.GetFeaturesAsync(bounds, MapLayers.Water, ct);
+            say(F($"water request {Size(bounds)} from {(full ? "full" : "water")} tiles: {clock.Elapsed.TotalSeconds:F2} s, {data.Water.Length} water body parts, {data.Ways.Length} lines"));
+            answers.Add(System.Text.Json.JsonSerializer.Serialize(new
+            {
+                data.Water, data.Ways, data.Coastlines, data.Buildings, data.Areas, data.Points, data.BridgeOutlines,
+            }));
+        }
+
+        map.FullTilesOnly = false;
+        say(F($"water answers identical apart from the notices: {answers[0] == answers[1]}"));
     }
 
     // Decks that rise more than 10 percent at an end, and what their centre line passes over.
@@ -365,10 +344,18 @@ public sealed class RealMapMeasurements
     {
         public Action<string>? Say { get; set; }
 
+        public GeoBounds? LargestWater { get; private set; }
+
         public SourceDescriptor Descriptor => inner.Descriptor;
 
         public async ValueTask<MapData> GetFeaturesAsync(GeoBounds bounds, MapLayers layers, CancellationToken ct)
         {
+            static double Area(GeoBounds b) => (b.EastDegrees - b.WestDegrees) * (b.NorthDegrees - b.SouthDegrees);
+            if (layers == MapLayers.Water && (LargestWater is not { } held || Area(bounds) > Area(held)))
+            {
+                LargestWater = bounds;
+            }
+
             var clock = Stopwatch.StartNew();
             MapData data = await inner.GetFeaturesAsync(bounds, layers, ct);
             Say?.Invoke(F($"    map request {layers}, {Size(bounds)}: {clock.Elapsed.TotalSeconds:F2} s"));
