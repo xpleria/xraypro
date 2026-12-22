@@ -29,7 +29,7 @@ Decided on 2026-12-22, before approval of the design as a whole.
 
 ## Proposed choices
 
-These become decided when the design is approved.
+These become decided when the design is approved, except P-41.
 
 | No. | Choice | Main alternative rejected, and why | Page |
 | --- | --- | --- | --- |
@@ -73,6 +73,7 @@ These become decided when the design is approved.
 | P-38 | `Scene`, `Scan` and `SarArea` are classes with checked creation | Public records: `with` and shared lists get round the check | [20](20-shared-types.md) |
 | P-39 | The cost limit counts rays while the image is made | Refusing by the greatest possible cost: refuses nearly every request | [50](50-sar-pipeline.md) |
 | P-40 | If a graphics card fails, the whole image starts again on the processor; a stream with rows already out is broken off | Continuing on the processor: two versions in one image | [50](50-sar-pipeline.md) |
+| P-41 | Technology for the graphics card: Vulkan through Silk.NET, second choice ILGPU. **To be decided at step 6**, not with this design; nothing in `0.1.0` depends on it | ComputeSharp: Windows only. OptiX: one maker only, with licence terms of its own. OpenCL and WebGPU: no hardware ray tracing that works everywhere | [note 44](../44-radar-products-graphics-card.md) |
 
 ## Questions for the approver
 

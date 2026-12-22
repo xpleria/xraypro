@@ -140,14 +140,14 @@ These rules bind every implementation of `IRayTracer`. One set of contract tests
 **What a hit refers to**
 
 - `PrimitiveId` counts within **one** scene. 0 to *n* − 1 are the triangles in the order given. After them come the terrain cells row by row, two triangles each: *n + 2 · (row · columns + column)*, plus 0 or 1.
-- The tracer knows no objects and no materials. The caller keeps a table from triangle to object and surface class, and reads the class of a terrain hit from the class grid.
+- The tracer knows no objects and no materials. The caller keeps a table from triangle to object, flat face and surface class. Coverage compares faces through this table, never through numbers of the hardware. The class of a terrain hit comes from the class grid.
 - A number means nothing outside its scene. What is stable across the static scene and the vehicle scenes is the **object** in the caller's table: the `FeatureId` of a building, the `Id` of a target. The vehicle scenes of all time steps list the same vehicles in the same order, so there the numbers agree too.
 
 **Rays**
 
 - Coordinates are metres in the scene's `LocalFrame`: east, north, up. `Vertices`, terrain and rays use the same frame.
 - The caller supplies directions of length 1, within one part in a million. The tracer does not normalise; `Distance` is therefore in metres.
-- A hit counts if *MinimumDistance < distance < MaximumDistance*. **Both limits are exclusive**, because the triangle tests of common graphics-card interfaces are understood to work that way; note 44 is to confirm it. The caller must not rely on a surface exactly at a limit: return rays start a small distance off their surface.
+- A hit counts if *MinimumDistance < distance < MaximumDistance*. **Both limits are exclusive**, because the triangle tests of common graphics-card interfaces are understood to work that way. That is **not verified**; [note 44](../44-radar-products-graphics-card.md) only asks for a clear rule. Slice C1 checks it for the chosen technology. The caller must not rely on a surface exactly at a limit: return rays start a small distance off their surface.
 - Triangles are hit from both sides. Terrain cells without data are not hit.
 - Values that are not finite are a fault of the caller. Checked versions of the build throw, the released one does not promise a result.
 
@@ -162,6 +162,8 @@ These rules bind every implementation of `IRayTracer`. One set of contract tests
 **Memory, cancellation, concurrency**
 
 - From the call until the returned task has completed, `rays` and `hits` belong to the tracer. The caller neither reads, writes nor returns them to a pool, **also after asking for cancellation**.
+- **Once a call has completed, failed or been cancelled, the tracer never touches that memory again.**
+- `PreferredBatchSize` is advice. Any batch size is valid: a tracer with a hard limit of its own splits the batch inside.
 - A cancelled call completes only when no thread and no card can touch the memory any more. It then throws `OperationCanceledException`, and the contents of `hits` are undefined. The same holds for a failed call.
 - Several `TraceAsync` calls may run on one scene at the same time, with separate `hits`. An implementation may work them off one after another.
 - `DisposeAsync` refuses new calls with `ObjectDisposedException`, waits for running ones and then frees the scene. It does not cancel them. A second call does nothing.
@@ -170,7 +172,7 @@ These rules bind every implementation of `IRayTracer`. One set of contract tests
 **Failure and fall back**
 
 - A tracer that cannot start or continue throws `RayTracerException`. A program fault is not wrapped in it.
-- **Before the image:** without a suitable card, or if preparing fails, the processor version is used, with the notice `sar.tracer-fallback`.
+- **Before the image:** without a suitable card (one that is only emulated in software does not count), or if preparing fails, the processor version is used, with the notice `sar.tracer-fallback`.
 - **During the image, nothing delivered yet:** the whole image starts again on the processor, with the same notice. That covers every image returned as a whole, and a streamed one before its first row.
 - **During a streamed image, rows already out:** the image ends with `AbortAsync` and the exception. Continuing on the processor would mix two versions in one image, and rows already sent cannot be taken back. The application can request it again, naming the processor version.
 - `SarOptions.FallBackToProcessor` (default: yes) turns the fall back off.

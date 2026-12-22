@@ -16,6 +16,7 @@ This file is the single source of status for the topic.
 - [Note 41](41-radar-products-data-sources.md), data sources and licences. The Orchestrator compared the licence quotes for LGL data, Copernicus GLO-30 and the main ODbL sections with the publishers' texts: they match, and both elevation sources allow commercial use. The other sources in the note were not checked a second time.
 - [Note 42](42-radar-products-sar-geometry.md), SAR image geometry. The Orchestrator recalculated its worked examples and they agree, except the wall-ground reflection, which was checked by reasoning only. The published backscatter figures were not checked a second time; the note itself marks them as scene observations, not material constants.
 - [Note 43](43-radar-products-radar-formats.md), radar data and exchange formats. The Orchestrator compared the main encoding values and the reuse notice with the five EUROCONTROL documents: they match. The NOAA document, the performance figures and the other sources were not checked a second time.
+- [Note 44](44-radar-products-graphics-card.md), graphics-card technologies. The Orchestrator checked the versions, dates and target frameworks of the four main packages, the licences of Silk.NET, ILGPU and the Vulkan loader, and the OptiX notification duty with the publishers: they match. Nothing was run on a graphics card, and the other sources were not checked a second time. The choice of technology is proposed, not decided.
 
 ## Built but unverified
 

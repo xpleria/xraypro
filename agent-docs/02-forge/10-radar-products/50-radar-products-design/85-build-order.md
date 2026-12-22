@@ -70,10 +70,10 @@ It follows `0.1.0`, although S8 and W2 would be enough to start: it changes fini
 
 | Slice | Contents | Main files | Needs | Done when |
 | --- | --- | --- | --- | --- |
-| C1 Tracer on the card | `IRayTracer` with the technology that the research recommends, terrain as a compute step, in its own package | `src/*.Sar.Gpu` | V2 | The same contract tests as the processor version; time for rays, staging, waiting and scene upload measured separately |
+| C1 Tracer on the card | `IRayTracer` with the technology chosen at the start of this step (proposal P-41 on [page 90](90-choices-and-risks.md)), terrain as a compute step, in its own package | `src/*.Sar.Gpu` | V2 | The same contract tests as the processor version; time for rays, staging, waiting and scene upload measured separately |
 | C2 Whole images | Choice of the tracer, fall back, moving vehicles on the card | `src/*.Sar.Gpu`, `Sar/Imaging/` | C1 | See milestone M7; the three failure tests |
 
-The interface is checked against the available technologies before S2 is merged, so that it need not change here.
+The interface has been checked on paper against six technologies ([note 44](../44-radar-products-graphics-card.md)) and needs no change. Nothing has been run on a card yet.
 
 ## Milestones
 

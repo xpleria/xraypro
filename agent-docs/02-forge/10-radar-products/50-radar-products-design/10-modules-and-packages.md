@@ -100,7 +100,7 @@ Written in the library instead of taken from a package:
 | FluentAssertions 8 | [Free for non-commercial use only](https://github.com/fluentassertions/fluentassertions/blob/main/LICENSE) |
 | MaxRev.Gdal.Core | MIT wrapper, but brings the large native GDAL library per platform. Reconsider only if many raster formats are needed |
 | Embree bindings | Apache-2.0 and fast, but native. The requirement is rendering directly in C#. It can still be added by anyone behind the ray-tracing interface |
-| ComputeSharp | MIT, but builds on DirectX 12, so Windows only. Relevant for the later graphics-card version, not now |
+| ComputeSharp | MIT, but builds on DirectX 12, so Windows only. For the later graphics-card version, [note 44](../44-radar-products-graphics-card.md) compares it with others |
 
 ## Format writers
 
