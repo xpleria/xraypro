@@ -55,6 +55,17 @@ public sealed class MtiRadarTests
                 [.. targets.Where(t => query.Area.Contains(t.States[0].Position.Point))], new CreditSet([]), []));
     }
 
+    [Fact]
+    public async Task AnAircraftHighAboveTheRadarNearTheRegionsEdgeIsNotLost()
+    {
+        // 99.9 km on the ground and 10.5 km higher: 100.45 km of slant range, beyond the edge's 100.005 km.
+        MtiScan scan = await Run(
+            Request(TargetType.Air, Radar(1_000, region: 100_000), Scan(maximum: 200_000)), Certain() with { Air = new MtiProfile(1, 10, 0.1, 2) },
+            Target(1, 0, 99_900, 200, 180, 11_500, TargetType.Air));
+
+        Assert.Single(scan.Plots);
+    }
+
     [Theory]
     [InlineData(TargetType.Air)]
     [InlineData(TargetType.Ground)]
