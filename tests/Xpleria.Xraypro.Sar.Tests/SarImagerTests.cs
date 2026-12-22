@@ -44,6 +44,9 @@ public sealed class SarImagerTests
         /// <summary>Gives this much more on every side than it is asked for.</summary>
         public double MoreMetres { get; init; }
 
+        /// <summary>Top of a mast 3 km to the north, too far away to appear in an image; null means no mast.</summary>
+        public float? MastTopMetres { get; init; }
+
         public Func<int, HeightExtent, HeightExtent> Change { get; init; } = (_, extent) => extent;
 
         private static double Ground(double east, double north) =>
@@ -89,6 +92,11 @@ public sealed class SarImagerTests
                 {
                     parts.Solids.Add(LineTracerTests.Box(x, x + 6, y, y + 6, 20 + (Math.Abs(i) % 5 * 10)) with { BaseUpMetres = -45 });
                 }
+            }
+
+            if (MastTopMetres is float top)
+            {
+                parts.Solids.Add(LineTracerTests.Box(0, 6, 3000, 3006, top));
             }
 
             return new ValueTask<Scene>(Scene.Create(parts));

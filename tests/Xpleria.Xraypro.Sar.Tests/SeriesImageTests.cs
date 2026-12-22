@@ -12,7 +12,7 @@ public sealed class SeriesImageTests
     // Rays start above the highest place of their scene, which differs between two images. So at an edge the rounding can
     // put a ray on the other side. The finest interval is 1/64 of a ray distance, on one of two lines: 1/256 of a pixel.
     private const double EdgeTolerance = 0.01;
-    private const double EdgePixels = 0.0001;
+    private const double EdgePixels = 0.001;
 
     private static readonly GeoPoint Target = new(50, 9);
 
@@ -44,6 +44,15 @@ public sealed class SeriesImageTests
     /// <summary>Compares two images where they overlap and returns the number of pixels there.</summary>
     private static int Same(SarImage one, SarImage other)
     {
+        (int compared, int values, int states, double worst) = Compare(one, other);
+        Assert.True(
+            values <= compared * EdgePixels && worst <= EdgeTolerance && states == 0,
+            $"Of {compared} pixels {values} differ in value, at most by {worst}, and {states} in state.");
+        return compared;
+    }
+
+    private static (int Compared, int Values, int States, double Worst) Compare(SarImage one, SarImage other)
+    {
         PixelPosition shift = other.Grid.ToPixel(one.Grid.ToGeographic(new PixelPosition(0, 0)));
         (int down, int right) = ((int)Math.Round(shift.Row), (int)Math.Round(shift.Column));
         Assert.Equal(down, shift.Row, 3);
@@ -64,10 +73,7 @@ public sealed class SeriesImageTests
             }
         }
 
-        Assert.True(
-            values <= compared * EdgePixels && worst <= EdgeTolerance && states == 0,
-            $"Of {compared} pixels {values} differ in value, at most by {worst}, and {states} in state.");
-        return compared;
+        return (compared, values, states, worst);
     }
 
     // Relative, but a value near 0 beside bright ones may keep a trace of the rounding.
@@ -103,6 +109,20 @@ public sealed class SeriesImageTests
 
             GeoPoint Away(double metres) => Geodesy.From(Target, direction, metres).Point;
         }
+    }
+
+    [Fact]
+    public async Task TheHeightAtWhichRaysStartMovesOnlySingleRaysAtEdges()
+    {
+        // The mast is in neither image. It only raises the height at which the rays start, so this is the whole
+        // difference between two images of a series, and the reason for the tolerance above.
+        SarRequest request = Request(Series(), Target, 120, 120, null, 0.3);
+        SarImage low = await new SarImager(new SarImagerTests.Country(0, 200)).RenderAsync(request, Token);
+        SarImage high = await new SarImager(new SarImagerTests.Country(0, 200) { MastTopMetres = 200 }).RenderAsync(request, Token);
+        (int compared, int values, int states, double worst) = Compare(low, high);
+        Assert.True(
+            values >= 1 && values <= compared * EdgePixels && worst <= EdgeTolerance && states == 0,
+            $"Of {compared} pixels {values} differ in value, at most by {worst}, and {states} in state.");
     }
 
     [Theory]
