@@ -2,7 +2,8 @@ namespace Xpleria.Xraypro.Core;
 
 /// <summary>
 /// Heights at the cell corners of a regular grid in a local frame, row 0 in the south, west to east in a row.
-/// A height of NaN means no data. A grid cannot be changed.
+/// A height counts from the flat plane of the frame (its up axis), not from sea level: far from the origin level
+/// ground lies below the plane. A height of NaN means no data. A grid cannot be changed.
 /// </summary>
 public abstract class TerrainGrid
 {
