@@ -446,6 +446,21 @@ public sealed class TerrainBuilderTests : IDisposable
         }
     }
 
+    // The conversion is good to 0.5 mm: a corner on the last centre with data may come out beside it.
+    [Fact]
+    public void ACentreThePlaceMayNotReachNeitherSpoilsNorMarks()
+    {
+        var descriptor = Descriptor("a", ElevationKind.Ground, null) with { Crs = ElevationCrs.Utm(32, true) };
+        var grid = ElevationGrid.Take(descriptor, 500000, 5300000, 1, 1, 2, 2, [400, float.NaN, 402, float.NaN]);
+        var filler = new CellFiller(grid, new SourcePlane(descriptor.Crs), []);
+        var lattice = Lattice.Of(grid);
+
+        (double height, CellState state) = TerrainBuilder.Sample(grid, lattice, filler, 500000.0003, 5300000.5, 0.5e-3);
+
+        Assert.Equal(401, height, 0.01);
+        Assert.Equal(CellState.Source, state);
+    }
+
     private static ElevationDescriptor Descriptor(string id, ElevationKind kind, VerticalDatum? datum) => new(
         new SourceDescriptor(new DataCredit
         {

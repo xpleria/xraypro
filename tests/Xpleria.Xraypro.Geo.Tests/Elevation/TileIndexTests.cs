@@ -66,6 +66,41 @@ public sealed class TileIndexTests : IDisposable
         Assert.Contains("\"Lowest\":400,\"Highest\":403", index, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task SourcesOfOneFolderDoNotLoseEachOthersHeights()
+    {
+        Write("a.xyz", 0);
+        Write("b.xyz", 2);
+        await Source().PrepareAsync(CancellationToken.None);
+        var first = new TileIndex(Path.Combine(_root, "index.json"));
+        var second = new TileIndex(Path.Combine(_root, "index.json"));
+        var listed = new TileEntry("a", 1, 1, 0, 0, 1, 1, 2, 2, null, null);
+        first.Set(listed);
+        second.Set(listed);
+
+        first.Set(listed.With([400, 403]));
+        first.Save();
+        second.Save();
+
+        Assert.Equal(403, new TileIndex(Path.Combine(_root, "index.json")).Find("a", 1, 1)!.Highest);
+    }
+
+    [Fact]
+    public async Task FilesOfOneNameInTwoFoldersAreNotTakenForEachOther()
+    {
+        string other = Directory.CreateDirectory(Path.Combine(_root, "other")).FullName;
+        string first = Write("a.xyz", 0);
+        string second = Path.Combine(other, "a.xyz");
+        File.WriteAllText(second, File.ReadAllText(first).Replace(" 40", " 50", StringComparison.Ordinal));
+        File.SetLastWriteTimeUtc(second, File.GetLastWriteTimeUtc(first));
+        var bounds = new GeoBounds(47.84, 9.0, 47.85, 9.01);
+
+        await Source().GetElevationAsync(bounds, 1, CancellationToken.None);
+        await Source(folder: other).GetElevationAsync(bounds, 1, CancellationToken.None);
+
+        Assert.Equal(2, Directory.GetFiles(Cache, "*.tile", SearchOption.AllDirectories).Length);
+    }
+
     // Two by two samples of 1 m in UTM 32 with the heights 400 to 403.
     private string Write(string name, int west)
     {
@@ -83,8 +118,8 @@ public sealed class TileIndexTests : IDisposable
         File.SetLastWriteTimeUtc(path, keepTime ? written : written.AddSeconds(5));
     }
 
-    private ElevationTileSource Source(int threads = -1) => new(
-        Tiles,
+    private ElevationTileSource Source(int threads = -1, string? folder = null) => new(
+        folder ?? Tiles,
         new ElevationDescriptor(
             new SourceDescriptor(new DataCredit
             {

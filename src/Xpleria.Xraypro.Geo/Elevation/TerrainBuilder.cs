@@ -158,6 +158,10 @@ public sealed class TerrainBuilder
 
         var filler = new CellFiller(grid, plane, shapes);
         var lattice = Lattice.Of(grid);
+
+        // The error of the conversion, 0.5 mm, as a share of the smaller side of a cell.
+        (double metresX, double metresY) = plane.MetresPerUnit(grid.SouthY);
+        double slack = 0.5e-3 / Math.Min(grid.SpacingX * metresX, grid.SpacingY * metresY);
         var builder = new TerrainGridBuilder(layout, descriptor.Datum);
         if (!Covers(request, plane, grid, lattice, filler, shapes, ct))
         {
@@ -174,7 +178,7 @@ public sealed class TerrainBuilder
             for (int column = 0; column < columns && !loop.IsStopped; column++)
             {
                 double east = (west + column) * spacing, north = (south + row) * spacing;
-                (float up, CellState worst, double top) = Corner(nodes, grid, lattice, filler, east, north, ref last);
+                (float up, CellState worst, double top) = Corner(nodes, grid, lattice, filler, slack, east, north, ref last);
                 builder.Set(column, row, up);
                 tally.Gaps |= worst == CellState.Gap;
                 tally.Levelled |= worst == CellState.WaterLevel;
@@ -321,7 +325,7 @@ public sealed class TerrainBuilder
     // frame's up axis: the up is looked for whose height the source has at that place. Three rounds
     // bring it far within a millimetre. Top is the last up tried, or where the data ended.
     private static (float Up, CellState State, double Top) Corner(
-        NodeGrid nodes, ElevationGrid grid, Lattice lattice, CellFiller filler,
+        NodeGrid nodes, ElevationGrid grid, Lattice lattice, CellFiller filler, double near,
         double east, double north, ref NodeGrid.Block? last)
     {
         NodeGrid.Column column = nodes.Above(east, north, ref last);
@@ -330,7 +334,7 @@ public sealed class TerrainBuilder
         for (int turn = 0; turn < 3; turn++)
         {
             (double x, double y, double level) = column.At(up);
-            (double height, state) = Sample(grid, lattice, filler, x, y);
+            (double height, state) = Sample(grid, lattice, filler, x, y, near);
             if (double.IsNaN(height))
             {
                 return (float.NaN, CellState.None, up);
@@ -343,11 +347,13 @@ public sealed class TerrainBuilder
     }
 
     // Bilinear between the four surrounding centres; a centre with weight and no data spoils the value.
-    private static (double Height, CellState State) Sample(
-        ElevationGrid grid, Lattice lattice, CellFiller filler, double x, double y)
+    // A centre that weighs no more than near is one the place may not reach at all: it neither spoils
+    // the value nor marks it.
+    internal static (double Height, CellState State) Sample(
+        ElevationGrid grid, Lattice lattice, CellFiller filler, double x, double y, double near)
     {
         (int c, int r, double fx, double fy) = lattice.Locate(x, y);
-        double sum = 0;
+        double sum = 0, used = 0;
         CellState state = CellState.Source;
         foreach ((int dc, int dr, double weight) in (ReadOnlySpan<(int, int, double)>)
             [(0, 0, (1 - fx) * (1 - fy)), (1, 0, fx * (1 - fy)), (0, 1, (1 - fx) * fy), (1, 1, fx * fy)])
@@ -358,22 +364,26 @@ public sealed class TerrainBuilder
                 continue;
             }
 
-            if ((uint)(c + dc) >= (uint)grid.Columns || (uint)(r + dr) >= (uint)grid.Rows)
-            {
-                return (double.NaN, CellState.None);
-            }
-
-            (float height, CellState cell) = filler.At(c + dc, r + dr);
+            (float height, CellState cell) = (uint)(c + dc) < (uint)grid.Columns && (uint)(r + dr) < (uint)grid.Rows
+                ? filler.At(c + dc, r + dr)
+                : (float.NaN, CellState.None);
             if (cell == CellState.None)
             {
-                return (double.NaN, CellState.None);
+                if (weight > near)
+                {
+                    return (double.NaN, CellState.None);
+                }
+
+                continue;
             }
 
             sum += weight * height;
-            state = cell > state ? cell : state;
+            used += weight;
+            state = cell > state && weight > near ? cell : state;
         }
 
-        return (sum, state);
+        // Only a centre that was left out changes the sum of the weights.
+        return used > 1 - (2 * near) ? (used < 1 - 1e-6 ? sum / used : sum, state) : (double.NaN, CellState.None);
     }
 
     private static string Fingerprint(WaterBody body)

@@ -260,7 +260,14 @@ public sealed class ElevationTileSource : IElevationSource
                 parallel,
                 async (file, token) =>
                 {
-                    _known.Set(await EntryAsync(file, token).ConfigureAwait(false));
+                    TileEntry read = await EntryAsync(file, token).ConfigureAwait(false);
+                    var now = new FileInfo(file.FullName);
+                    if (!now.Exists || now.Length != read.Length || now.LastWriteTimeUtc.Ticks != read.Ticks)
+                    {
+                        return;
+                    }
+
+                    _known.Set(read);
                     if (saved.Elapsed.TotalSeconds > 5)
                     {
                         saved.Restart();
@@ -312,24 +319,35 @@ public sealed class ElevationTileSource : IElevationSource
         return TileEntry.Of(file.Name, file.Length, ticks, await RasterAsync(tile, ct).ConfigureAwait(false));
     }
 
-    // Tiles sorted by their west edge need only be compared with those that start before they end.
+    // In the cells of the first tile's lattice, into which the samples are put. Sorted by their west
+    // edge, tiles need only be compared with those that start before they end.
     private bool AnyOverlap(Tile[] tiles)
     {
-        IEnumerable<Tile> all = tiles;
+        if (tiles.Length == 0)
+        {
+            return false;
+        }
+
+        double sx = tiles[0].SpacingX, sy = tiles[0].SpacingY;
+        double phaseX = tiles[0].West - (Math.Floor(tiles[0].West / sx) * sx);
+        double phaseY = tiles[0].South - (Math.Floor(tiles[0].South / sy) * sy);
+        var cells = tiles.Select(t => (
+            West: (long)Math.Round((t.West - phaseX) / sx), South: (long)Math.Round((t.South - phaseY) / sy),
+            t.Columns, t.Rows)).ToList();
         if (Descriptor.Crs.UtmZone == 0)
         {
             // Also across the 180 degree meridian.
-            all = tiles.Concat(tiles.Select(t => t with { West = t.West + 360 }));
+            long turn = (long)Math.Round(360 / sx);
+            cells.AddRange(cells.ConvertAll(c => (c.West + turn, c.South, c.Columns, c.Rows)));
         }
 
-        Tile[] sorted = [.. all.OrderBy(t => t.West)];
-        for (int i = 0; i < sorted.Length; i++)
+        cells.Sort((a, b) => a.West.CompareTo(b.West));
+        for (int i = 0; i < cells.Count; i++)
         {
-            Tile a = sorted[i];
-            double end = a.West + ((a.Columns - 0.5) * a.SpacingX);
-            for (int j = i + 1; j < sorted.Length && sorted[j].West < end; j++)
+            var a = cells[i];
+            for (int j = i + 1; j < cells.Count && cells[j].West < a.West + a.Columns; j++)
             {
-                if (Overlaps(a, sorted[j]))
+                if (cells[j].South < a.South + a.Rows && a.South < cells[j].South + cells[j].Rows)
                 {
                     return true;
                 }
@@ -354,14 +372,6 @@ public sealed class ElevationTileSource : IElevationSource
             Descriptor.NativeSpacingMetres.ToString("R", System.Globalization.CultureInfo.InvariantCulture));
         byte[] hash = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(key));
         return Path.Combine(_cache.Folder, $"elevation-{FormatVersion}", Convert.ToHexString(hash) + ".index.json");
-    }
-
-    private static bool Overlaps(Tile a, Tile b)
-    {
-        static bool Spans(double a, int countA, double b, int countB, double spacing) =>
-            b < a + ((countA - 0.5) * spacing) && a < b + ((countB - 0.5) * spacing);
-        return Spans(a.West, a.Columns, b.West, b.Columns, a.SpacingX)
-            && Spans(a.South, a.Rows, b.South, b.Rows, a.SpacingY);
     }
 
     private static string Extension(string path) => Path.GetExtension(path).ToLowerInvariant();
@@ -500,7 +510,7 @@ public sealed class ElevationTileSource : IElevationSource
 
         var file = new FileInfo(path);
         string key = string.Join(
-            '|', Descriptor.Source.Id, Descriptor.Source.Credit.DatasetVersion, file.Name,
+            '|', Descriptor.Source.Id, Descriptor.Source.Credit.DatasetVersion, file.FullName,
             file.Length.ToString(System.Globalization.CultureInfo.InvariantCulture),
             file.LastWriteTimeUtc.Ticks.ToString(System.Globalization.CultureInfo.InvariantCulture),
             Descriptor.Crs.UtmZone.ToString(System.Globalization.CultureInfo.InvariantCulture),

@@ -48,6 +48,15 @@ internal sealed class TileIndex(string? path)
         lock (_file)
         {
             _changed = false;
+            foreach (TileEntry other in Saved().Where(other => other.Decoded))
+            {
+                if (_entries.TryGetValue(other.Name, out TileEntry? own) && !own.Decoded
+                    && own.Length == other.Length && own.Ticks == other.Ticks)
+                {
+                    _entries.TryUpdate(other.Name, other, own);
+                }
+            }
+
             try
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(path)!);
@@ -75,22 +84,27 @@ internal sealed class TileIndex(string? path)
             }
 
             _read = true;
-            if (path is null || !File.Exists(path))
+            foreach (TileEntry entry in Saved())
             {
-                return;
+                _entries[entry.Name] = entry;
             }
+        }
+    }
 
-            try
-            {
-                foreach (TileEntry entry in JsonSerializer.Deserialize<TileEntry[]>(File.ReadAllText(path)) ?? [])
-                {
-                    _entries[entry.Name] = entry;
-                }
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
-            {
-                _entries.Clear();
-            }
+    private TileEntry[] Saved()
+    {
+        if (path is null || !File.Exists(path))
+        {
+            return [];
+        }
+
+        try
+        {
+            return JsonSerializer.Deserialize<TileEntry[]>(File.ReadAllText(path)) ?? [];
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            return [];
         }
     }
 }

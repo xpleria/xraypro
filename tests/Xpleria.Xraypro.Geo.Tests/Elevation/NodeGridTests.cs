@@ -34,14 +34,16 @@ public sealed class NodeGridTests
                 north = (Math.Floor(north / NodeGrid.GroundMetres) + 0.5) * NodeGrid.GroundMetres;
             }
 
-            double up = i % 2 == 0 ? (random.Next(-1, 4) + 0.5) * NodeGrid.LevelMetres : (random.NextDouble() * 5000) - 500;
+            double up = i % 2 == 0 ? (random.Next(-1, 9) + 0.5) * NodeGrid.LevelMetres : (random.NextDouble() * 9500) - 500;
 
             (double x, double y, double height) = nodes.Above(east, north, ref last).At(up);
             (double exactX, double exactY, double exactHeight) = nodes.Exact(east, north, up);
 
             (double mx, double my) = plane.MetresPerUnit(exactY);
             double sideways = double.Hypot((x - plane.Near(exactX, x)) * mx, (y - exactY) * my);
-            Assert.InRange(Math.Abs(height - exactHeight) + sideways, 0, 0.5e-3);
+            Assert.True(
+                Math.Abs(height - exactHeight) + sideways <= 0.5e-3,
+                $"east {east} north {north} up {up}: height {height - exactHeight}, sideways {sideways}");
         }
     }
 }
