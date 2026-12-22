@@ -41,7 +41,9 @@ public sealed partial class PbfMapSource : ISummarisedMapSource
     {
         ct.ThrowIfCancellationRequested();
         Prepared prepared = await PreparedAsync(ct).ConfigureAwait(false);
-        return await Task.Run(() => prepared.Summary.Value.Of(area, ct), ct).ConfigureAwait(false);
+        return await Task.Run(
+            () => prepared.Summary.Value.Of(area, ct) with { Sea = Sea(prepared, area, new NoticeCounts(), ct).Count > 0 },
+            ct).ConfigureAwait(false);
     }
 
     // Collects the entries of the tiles that hold everything. An object in several tiles is taken once.

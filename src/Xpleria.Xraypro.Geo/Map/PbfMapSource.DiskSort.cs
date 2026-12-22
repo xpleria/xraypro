@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Collections.Immutable;
 using System.Text;
 using System.Text.Json;
 using OsmSharp;
@@ -177,6 +178,7 @@ public sealed partial class PbfMapSource
 
         string memberFile = Path.Combine(temporary, "members");
         var memberWays = new HashSet<long>();
+        var coasts = new List<ImmutableArray<GeoPoint>>();
         using (var nodes = new Records(nodeFile, BlockRecords, CacheBytes))
         using (var index = new Records(tagIndex, BlockRecords, BlockRecords * 16L * 16))
         using (var tags = new BinaryReader(File.OpenRead(tagFile), Encoding.UTF8))
@@ -198,6 +200,12 @@ public sealed partial class PbfMapSource
                     continue;
                 }
 
+                if (IsCoast(way.Tags))
+                {
+                    AddCoast(coasts, way.Nodes ?? [], node => nodes.TryFind(node, out long at)
+                        ? new GeoPoint(Degrees((int)at), Degrees((int)(at >> 32))) : null);
+                }
+
                 (byte[] chunk, Box? box) = Chunk(way, id, nodes, index, tags);
                 if (relevant && box is Box own)
                 {
@@ -217,6 +225,7 @@ public sealed partial class PbfMapSource
             }
         }
 
+        File.WriteAllBytes(Path.Combine(work, CoastFile), CoastBytes(coasts));
         PlaceRelations(relations, memberBoxes, spool, memberFile, ct);
         spool.Flush();
         var summaries = new Summaries();

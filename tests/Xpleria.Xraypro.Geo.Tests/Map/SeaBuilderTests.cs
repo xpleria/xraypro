@@ -55,7 +55,7 @@ public sealed class SeaBuilderTests
         Assert.True(Water(sea, 0.8, 0.5));
         Assert.True(Water(sea, 0.3, 0.9));
         Assert.True(Water(sea, 0.3, 0.1));
-        Assert.Equal(0, sea.Broken);
+        Assert.Equal(0, sea.Undecided);
     }
 
     [Fact]
@@ -112,12 +112,31 @@ public sealed class SeaBuilderTests
     }
 
     [Fact]
-    public void ACoastThatEndsInsideTheExtractIsLeftOutAndCounted()
+    public void WhereACoastEndsInsideTheExtractTheCellIsLandAndCounted()
     {
         SeaBuilder.Sea sea = Sea(Line((0.5, -0.5), (0.5, 0.5)));
 
         Assert.Empty(sea.Parts);
-        Assert.Equal(1, sea.Broken);
+        Assert.Equal(1, sea.Undecided);
+
+        // A cell that the line does not reach is still decided by it.
+        SeaBuilder.Sea east = SeaBuilder.Build([Line((-0.1, -0.5), (-0.1, 0.5))], Cell, Extract);
+        Assert.True(Water(east, 0.5, 0.1));
+        Assert.Equal(0, east.Undecided);
+    }
+
+    [Fact]
+    public void TwoCellsShareThePointsOfTheirEdge()
+    {
+        ImmutableArray<GeoPoint> coast = Line((-0.1, -0.5), (-0.1, 1.5));
+        SeaBuilder.Sea[] cells = SeaBuilder.Build(
+            () => [coast], [new GeoBounds(0, 0, 0.25, 0.25), new GeoBounds(0, 0.25, 0.25, 0.5)], Extract);
+
+        static double[] Edge(SeaBuilder.Sea sea) =>
+            [.. Assert.Single(sea.Parts).Outline.Where(p => p.LongitudeDegrees == 0.25).Select(p => p.LatitudeDegrees).Order()];
+
+        Assert.Equal(Edge(cells[0]), Edge(cells[1]));
+        Assert.Equal(51, Edge(cells[0]).Length);
     }
 
     [Fact]
@@ -128,7 +147,7 @@ public sealed class SeaBuilderTests
         SeaBuilder.Sea sea = SeaBuilder.Build(
             [Line((179.5, -0.5), (179.5, 0.5), (-179.5, 0.5), (-179.5, 1.5))], cell, null);
 
-        Assert.Equal(1, sea.Broken);
+        Assert.Equal(1, sea.Undecided);
         sea = SeaBuilder.Build([Line((179.5, -0.5), (179.5, 1.5))], cell, new GeoBounds(-0.4, 178, 1.4, -178));
         Assert.True(Water(sea, 179.75, 0.5));
         Assert.False(Water(sea, 179.25, 0.5));

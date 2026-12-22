@@ -21,7 +21,7 @@ namespace Xpleria.Xraypro.Geo.Map;
 /// </remarks>
 public sealed partial class PbfMapSource : IMapSource
 {
-    private const int FormatVersion = 3;
+    private const int FormatVersion = 4;
     private const double TileNorth = 0.02;
     private const double TileEast = 0.03;
 
@@ -129,7 +129,8 @@ public sealed partial class PbfMapSource : IMapSource
                 continue;
             }
 
-            MapData selected = Selected(all, buildings, bounds, layers, counts);
+            List<WaterBody> sea = (layers & MapLayers.Water) != 0 ? Sea(prepared, bounds, counts, ct) : [];
+            MapData selected = Selected(all, buildings, sea, bounds, layers, counts);
             Trace?.Invoke(string.Create(CultureInfo.InvariantCulture,
                 $"map tiles {keys.Count}: parsed in {loaded:F2} s, objects built in {read - loaded:F2} s, selected in {clock.Elapsed.TotalSeconds - read:F2} s, {HeldBytes >> 20} MB of parsed tiles held"));
             return selected;
@@ -137,7 +138,7 @@ public sealed partial class PbfMapSource : IMapSource
     }
 
     private MapData Selected(
-        MapData all, MapBuilding[] buildings, GeoBounds bounds, MapLayers layers, NoticeCounts counts)
+        MapData all, MapBuilding[] buildings, List<WaterBody> sea, GeoBounds bounds, MapLayers layers, NoticeCounts counts)
     {
         bool Has(MapLayers layer) => (layers & layer) != 0;
         return new MapData
@@ -153,7 +154,7 @@ public sealed partial class PbfMapSource : IMapSource
                     MapAreaKind.Square => MapLayers.Roads,
                     _ => MapLayers.LandCover,
                 }) && Touches(bounds, a.Area.Outer))],
-            Water = Has(MapLayers.Water) ? [.. all.Water.Where(w => Touches(bounds, w.Outline))] : [],
+            Water = Has(MapLayers.Water) ? [.. all.Water.Concat(sea).Where(w => Touches(bounds, w.Outline))] : [],
             Points = [.. all.Points.Where(p => Has(p.Kind == MapPointKind.Tree ? MapLayers.Trees : MapLayers.WindPower)
                 && bounds.Contains(p.Position))],
             Coastlines = Has(MapLayers.Water) ? [.. all.Coastlines.Where(c => Touches(bounds, c))] : [],
@@ -250,6 +251,7 @@ public sealed partial class PbfMapSource : IMapSource
                     memory[key] = bytes;
                     summaries.Add(key, bytes, ct);
                 },
+                coasts => memory[CoastFile] = coasts,
                 ct);
             return new Prepared(null, memory, box, new(() => new SummaryIndex(summaries.Entries)));
         }
@@ -267,7 +269,7 @@ public sealed partial class PbfMapSource : IMapSource
     }
 
     // Three passes: relations say which ways are needed, ways say which nodes are.
-    private GeoBounds? Sort(Action<string, byte[]> write, CancellationToken ct)
+    private GeoBounds? Sort(Action<string, byte[]> write, Action<byte[]> writeCoasts, CancellationToken ct)
     {
         SortStarts?.Invoke(ct);
         GeoBounds? header;
@@ -354,6 +356,17 @@ public sealed partial class PbfMapSource : IMapSource
             return box;
         }
 
+        var coasts = new List<ImmutableArray<GeoPoint>>();
+        foreach ((long id, Way way) in ways.OrderBy(w => w.Key))
+        {
+            if (IsCoast(way.Tags))
+            {
+                AddCoast(coasts, way.Nodes ?? [], node => nodes.TryGetValue(node, out (double North, double East) at)
+                    ? new GeoPoint(at.North, at.East) : null);
+            }
+        }
+
+        writeCoasts(CoastBytes(coasts));
         foreach ((long id, Way way) in ways)
         {
             if (Relevant(way.Tags) && Extent(way.Nodes ?? []) is Box box)
@@ -523,7 +536,10 @@ public sealed partial class PbfMapSource : IMapSource
     }
 
     private sealed record Prepared(
-        string? Folder, Dictionary<string, byte[]>? Memory, GeoBounds? Box, Lazy<SummaryIndex> Summary);
+        string? Folder, Dictionary<string, byte[]>? Memory, GeoBounds? Box, Lazy<SummaryIndex> Summary)
+    {
+        public SeaCache Sea { get; } = new();
+    }
 
     private sealed class Members
     {

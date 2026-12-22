@@ -177,7 +177,8 @@ public sealed class GeoSceneSource : ISceneSource
         var notices = new List<Notice>(built.Terrain.Notices);
         notices.AddRange(map.Notices);
         notices.AddRange(water.Notices);
-        if (map.Coastlines.Length > 0 || water.Coastlines.Length > 0)
+        if ((map.Coastlines.Length > 0 || water.Coastlines.Length > 0)
+            && !water.Water.Any(w => w.Kind == WaterKind.Sea) && !map.Water.Any(w => w.Kind == WaterKind.Sea))
         {
             counts.Add("water.sea-missing", "coastlines of the sea are not drawn as water yet");
         }
@@ -310,6 +311,12 @@ public sealed class GeoSceneSource : ISceneSource
             throw new DataUnavailableException("elevation", "no source has a height in the area.", false);
         }
 
+        if (summary?.Sea == true)
+        {
+            lowest = Math.Min(lowest, 0);
+            highest = Math.Max(highest, 0);
+        }
+
         double top = highest + (summary is null
             ? HighestObject(map!, request.Frame)
             : Math.Max(summary.ObjectHeightMetres, DeckRise(
@@ -386,7 +393,8 @@ public sealed class GeoSceneSource : ISceneSource
             new(near.SouthDegrees, near.WestDegrees),
             new(near.NorthDegrees, near.EastDegrees),
         };
-        corners.AddRange(first.Water.SelectMany(body => body.Outline));
+        // The sea comes in fixed pieces; it has no whole shape to be asked for.
+        corners.AddRange(first.Water.Where(body => body.Kind != WaterKind.Sea).SelectMany(body => body.Outline));
         return await _map
             .GetFeaturesAsync(Grow(GeoBounds.From(corners), WaterReachMetres), MapLayers.Water, ct).ConfigureAwait(false);
     }
