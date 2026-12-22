@@ -302,7 +302,7 @@ public sealed class MtiRadarTests
     {
         // As a grid of a narrow sector towards north: nothing behind the radar.
         var terrain = new Terrain((east, north) => north < -1_000 ? double.NaN : Slope(east, north));
-        Target behind = Target(2, 0, -40_000, 30, 180) with { StandsOnGround = true };
+        Target behind = Target(2, 180, 40_000, 30, 180) with { StandsOnGround = true };
         var radar = new MtiRadar(new Source([Vehicle(), behind]), terrain: terrain, options: Exact());
 
         MtiScan scan = await radar.ScanAsync(
