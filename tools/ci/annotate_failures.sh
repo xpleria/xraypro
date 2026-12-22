@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# Shows the failed tests of a log as an annotation of the GitHub run, readable without a login.
+# Usage: annotate_failures.sh <log of dotnet test>
+set -u
+log="${1:?log file}"
+[ -f "$log" ] || exit 0
+clean=$(sed -e 's/\x1b\[[0-9;]*m//g' -e 's/\r$//' "$log")
+found=$(grep -A 14 -E '^ *failed [A-Za-z_]+\.' <<<"$clean" | grep -vE '^ *at (Xunit|System)\.')
+[ -n "$found" ] || found=$(tail -n 30 <<<"$clean")
+found=${found:0:3500}
+found=${found//'%'/%25}
+found=${found//$'\n'/%0A}
+echo "::error title=Failed tests::$found"
