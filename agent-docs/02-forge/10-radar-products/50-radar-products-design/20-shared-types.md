@@ -258,6 +258,7 @@ public sealed record BridgeDeck {
     public FeatureId? Id { get; init; }
     public required Sourced<ImmutableArray<DeckSection>> Sections { get; init; }   // at least 2, along the course
     public required Sourced<float> ThicknessMetres { get; init; }
+    public required SurfaceClass Class { get; init; }                        // of the top; sides and underside are concrete
 }
 
 public sealed record SurfacePatch {
@@ -302,7 +303,7 @@ public sealed record Prop {
 
 The policy for surface models is explained in [30-data-sources.md](30-data-sources.md). A source may merge objects below `SmallestDetailMetres` into a built-up `SurfacePatch` with a mean height; without this, a PPI picture with a radius of 50 km would have to load every building in 7,850 square kilometres.
 
-`SurfaceClass` names the material (asphalt, concrete, roof, metal, vegetation, soil, water and so on). It holds no radar values. Those belong to `Sar` and `Ppi`, in replaceable tables.
+`SurfaceClass` names the material (asphalt, concrete, roof, metal, vegetation, tree, soil, water and so on). `Vegetation` is grass and other low growth, also the ground of a wood whose trees stand in the scene as props. `Tree` is for the trees themselves, and for a wood whose trees are not in the scene one by one. It holds no radar values. Those belong to `Sar` and `Ppi`, in replaceable tables.
 
 ## Targets
 

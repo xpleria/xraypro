@@ -26,6 +26,13 @@ The requirement, correct geometry with simplified reflections, matches this clas
 6. **Finish rows:** transfer to the turned grid if an orientation is given; noise floor, resolution and speckle, display scale.
 7. **Deliver** rows to a sink, or collect them in a `SarImage`.
 
+### Shapes and materials
+
+- **Material cells** are as large as an image pixel and lie at whole multiples of that size from the frame's origin. So two images of a series give the same place the same material.
+- **Standing objects** reach a little into the ground, so that no gap opens below them on a slope.
+- **Cars are plain boxes,** parked and moving ones alike: a standing vehicle must give the same pixels either way ([80-testing.md](80-testing.md)).
+- **Trees, wind turbines and windmills** have the exact place, direction and size. The proportions within are invented.
+
 ### Line by line along a virtual path
 
 The image is made as if the radar flew a straight, level path past the area, at right angles to the direction of view. The path passes through the aircraft's real position at the time of the request, at its real altitude, and the centre of the area lies exactly abeam of that point. A series of images shares the path of its first image. Each image line belongs to one radar position on the path, and its rays fan out in the vertical plane at right angles to it. A hit's image position is its line and its distance to the radar.

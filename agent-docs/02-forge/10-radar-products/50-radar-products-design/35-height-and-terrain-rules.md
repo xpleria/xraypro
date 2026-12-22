@@ -67,6 +67,7 @@ If a building has `building:part` areas, the parts are drawn and the outline is 
 | Not tagged, all others | Flat | 0 |
 
 - **Direction:** `roof:direction` is the azimuth towards which a skillion roof falls, or one of the two slopes of a gabled or hipped roof. Without it the slopes run across the shorter side of the smallest enclosing rectangle, and a skillion roof falls towards the side whose azimuth is at least 90 and below 270 degrees (start value).
+- **Outlines that are not rectangles:** the slopes rise from the sides of the smallest enclosing rectangle. If the highest point inside the outline then stays below the top, as with a pyramidal roof on an L-shaped house, all heights above the eaves are stretched by one factor until it reaches the top. The top of a building is what its shadow is measured by.
 - From an angle: half the shorter side of the smallest enclosing rectangle times the tangent. A tagged angle must lie above 0 and below 80 degrees.
 - **Tagged values win,** also over "flat roof" in the table of step 3: a garage with `roof:shape=gabled` gets a gabled roof. A tagged roof height or angle is limited only by the building: with a tagged `height`, the roof can take at most all of it above the underside.
 - **Assumed roofs are cautious:** between 1 and 6 m, and within a tagged `height` at most half of it.
@@ -139,7 +140,7 @@ Roads, water and land cover do not change the shape of the terrain, except for w
 | Railway, per track | 4 m |
 | Tram, per track | 3 m |
 
-- **Order where areas overlap**, the later one wins: land cover, water, squares and car parks, railways, roads. Bridges are not part of this; they are bodies of their own in `Scene.Bridges`.
+- **Order where areas overlap**, the later one wins: land cover, water, squares and car parks, railways, roads. Bridges are not part of this; they are bodies of their own in `Scene.Bridges`. The top of a deck has the class that its way would have on the ground.
 - **Unmapped ground** has the class `UnknownGround`, not a guess.
 - `Surfaces` in the scene is a list of areas in this order. `Sar` turns it into a grid of class numbers, one byte per cell; the class of a hit on the terrain is read from there. `Ppi` does the same with its own cell size.
 
