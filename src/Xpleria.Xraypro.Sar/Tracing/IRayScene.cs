@@ -1,0 +1,25 @@
+namespace Xpleria.Xraypro.Sar.Tracing;
+
+/// <summary>
+/// A geometry that is ready for rays. Several calls of <see cref="TraceAsync"/> may run at the same time.
+/// Disposing refuses new calls, waits for running ones and then frees the scene.
+/// </summary>
+public interface IRayScene : IAsyncDisposable
+{
+    /// <summary>The batch size that suits the tracer. Any other size is valid too.</summary>
+    int PreferredBatchSize { get; }
+
+    /// <summary>
+    /// Traces a batch: <c>hits[i]</c> belongs to <c>rays[i]</c>. Until the returned task has completed, also after a
+    /// cancellation, both memories belong to the tracer; afterwards it never touches them again.
+    /// </summary>
+    /// <param name="rays">The rays.</param>
+    /// <param name="hits">Receives the hits; at least as long as <paramref name="rays"/>. The rest is not touched.</param>
+    /// <param name="query">What to look for.</param>
+    /// <param name="ct">Cancels the call; the contents of <paramref name="hits"/> are then undefined.</param>
+    /// <exception cref="ArgumentException"><paramref name="hits"/> is shorter than <paramref name="rays"/>.</exception>
+    /// <exception cref="ObjectDisposedException">The scene has been disposed.</exception>
+    /// <exception cref="OperationCanceledException">The call was cancelled.</exception>
+    /// <exception cref="RayTracerException">The tracer failed; the contents of <paramref name="hits"/> are undefined.</exception>
+    ValueTask TraceAsync(ReadOnlyMemory<Ray> rays, Memory<RayHit> hits, RayQuery query, CancellationToken ct);
+}
