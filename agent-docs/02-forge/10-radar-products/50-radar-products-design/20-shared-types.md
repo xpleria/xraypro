@@ -221,8 +221,19 @@ public sealed class SceneFootprint {                                // exact out
 public interface ISceneSource {
     ValueTask<TerrainResult> GetTerrainAsync(SceneRequest request, CancellationToken ct);
     ValueTask<Scene> GetSceneAsync(SceneRequest request, CancellationToken ct);
+    ValueTask<HeightExtent> GetHeightExtentAsync(SceneRequest request, CancellationToken ct);
 }
+
+// Metres above mean sea level, for the whole LoadedArea
+public sealed record HeightExtent(double LowestGroundMetres, double HighestGroundMetres, double HighestTopMetres);
 ```
+
+**Heights before loading.** `GetHeightExtentAsync` gives bounds for everything that the other two methods would return for the same request, whichever elevation source they would use. The bounds may be too wide, never too narrow. So a source can answer from the extremes of its tiles and the greatest height of any object, without building the scene.
+
+- **Filled places count too:** ground filled from up to 1 km away, and water levels read from a shore outside the area.
+- **The highest top** is never below the highest ground. It includes buildings, bridges and props.
+- **Highest ground and highest top are separate** because the slant-range search looks for ground only. A mast would widen its search, possibly to places without data.
+- `FixedSceneSource` calculates the bounds from its whole scene.
 
 **Requested and loaded area are two things.** Whether a source covers the scene is decided on `RequestedArea` alone; gaps in the rest are filled or left open (see [35-height-and-terrain-rules.md](35-height-and-terrain-rules.md)). For a SAR image the requested area is its rectangle **plus the border that finished pixels need**: the reach of the resolution filter, and 2 pixels more if the image is turned. Margins for shadows, layover, reflections and vehicles belong to the loaded area only.
 
