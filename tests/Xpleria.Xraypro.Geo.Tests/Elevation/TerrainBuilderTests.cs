@@ -406,6 +406,21 @@ public sealed class TerrainBuilderTests : IDisposable
         IElevationSource source, SceneRequest request, params WaterBody[] water) =>
         new TerrainBuilder([source]).BuildAsync(request, water, TestContext.Current.CancellationToken).AsTask();
 
+    // Blocks of 30 m start 10 m east of the tile's corner: the one from 190 m has data in a third
+    // of its cells only, and lies between the last land block and the lake.
+    [Fact]
+    public async Task OneCellOfACoarseAnswerIsAGapOnAShore()
+    {
+        ElevationTileSource source = Source("a", (x, y) => x < 200 ? 400 : null);
+        LocalFrame frame = Frame(200, 200, 400);
+        SceneRequest request = Request(frame, 100, 100, 300, 300) with { SmallestDetailMetres = 30 };
+
+        TerrainBuildResult result = await Build(
+            source, request, Water("lake", WaterKind.Standing, 218, 10, 390, 390));
+
+        Assert.Equal(400, Above(frame, result, 210, 210), 0.01);
+    }
+
     private static ElevationDescriptor Descriptor(string id, ElevationKind kind, VerticalDatum? datum) => new(
         new SourceDescriptor(new DataCredit
         {

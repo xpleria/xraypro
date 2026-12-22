@@ -107,10 +107,10 @@ internal sealed class CellFiller
             : across.Value;
     }
 
-    // The run of missing cells through this cell in one direction, at most 5 m long, between two heights.
+    // The run of missing cells through this cell in one direction, at most 5 m or one cell long, between two heights.
     private (int Cells, double Length, float Value) Run(int column, int row, int dx, int dy, double cell)
     {
-        int limit = (int)Math.Floor((GapMetres / cell) + 1e-9);
+        int limit = Math.Max(1, (int)Math.Floor((GapMetres / cell) + 1e-9));
         (int before, float first) = End(column, row, -dx, -dy, limit);
         (int after, float last) = End(column, row, dx, dy, limit);
         int missing = before + after - 1;
