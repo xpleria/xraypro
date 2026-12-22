@@ -19,8 +19,38 @@ internal sealed class RoofForm
     /// <summary>Number of slopes.</summary>
     public int Count => _slopes.Length;
 
-    /// <summary>The slopes of a building's roof, or null if it is flat.</summary>
-    public static RoofForm? Of(Solid solid)
+    /// <summary>The slopes of a building's roof, or null if it is flat. Its highest point is the building's top.</summary>
+    /// <param name="solid">The building.</param>
+    /// <param name="plan">Its outline divided into triangles.</param>
+    public static RoofForm? Of(Solid solid, IReadOnlyList<PlanePoint> plan)
+    {
+        RoofForm? form = OverRectangle(solid);
+        if (form is null)
+        {
+            return null;
+        }
+
+        // The middle of the rectangle may lie outside the outline, and with it the roof's highest point.
+        PlanPoint[] corners = [.. plan.Select(point => Relative(point, solid.Outline[0]))];
+        double highest = double.NegativeInfinity;
+        for (int slope = 0; slope < form.Count; slope++)
+        {
+            for (int i = 0; i < corners.Length; i += 3)
+            {
+                foreach (PlanPoint point in form.Cut(corners.AsSpan(i, 3), slope))
+                {
+                    highest = Math.Max(highest, form.Height(point));
+                }
+            }
+        }
+
+        double eaves = solid.TopUpMetres.Value - (double)solid.RoofHeightMetres.Value;
+        double factor = solid.RoofHeightMetres.Value / (highest - eaves);
+        return new RoofForm([.. form._slopes.Select(slope => new Slope(
+            slope.East * factor, slope.North * factor, eaves + ((slope.Up - eaves) * factor)))]);
+    }
+
+    private static RoofForm? OverRectangle(Solid solid)
     {
         double rise = solid.RoofHeightMetres.Value;
         RoofShape shape = solid.Roof.Value;

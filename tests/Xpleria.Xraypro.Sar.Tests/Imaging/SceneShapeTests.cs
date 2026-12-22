@@ -89,6 +89,22 @@ public sealed class SceneShapeTests
     }
 
     [Fact]
+    public async Task ARoofOnAnAngledHouseReachesTheStatedTop()
+    {
+        // The middle of the enclosing square, (10, 10), lies outside the house. Its highest point is (10, 6), at 0.6 of
+        // the rise, so every height above the eaves at 6 m is divided by 0.6.
+        PlanePoint[] angled = [new(0, 0), new(20, 0), new(20, 6), new(6, 6), new(6, 20), new(0, 20)];
+        SceneMesh mesh = Mesh(parts => parts.Solids.Add(House(RoofShape.Pyramidal, null, angled)));
+        Assert.Equal(10, mesh.HighestMetres, 3);
+        float[] found = await Heights(mesh, (10, 5.99f), (5, 3), (15, 3), (3, 15), (10, 1.5f));
+        double[] expected = [9.993, 8, 8, 8, 7];
+        for (int i = 0; i < expected.Length; i++)
+        {
+            Assert.Equal(expected[i], found[i], 2);
+        }
+    }
+
+    [Fact]
     public async Task NoRoofLeavesAGapOnAnyOutline()
     {
         var random = new Random(3);
@@ -104,7 +120,8 @@ public sealed class SceneShapeTests
                 [.. Enumerable.Range(0, count).Select(i => On(2 * Math.PI * i / count, radius[i]))],
                 [.. Enumerable.Range(0, 4).Select(i => On(-Math.PI * i / 2, 1))]);
             SceneMesh mesh = Mesh(parts => parts.Solids.Add(solid));
-            RoofForm roof = RoofForm.Of(solid)!;
+            RoofForm roof = RoofForm.Of(
+                solid, Triangulation.Divide(solid.Outline, [.. solid.Holes.Select(hole => (IReadOnlyList<PlanePoint>)hole)], "", ""))!;
             PlanePoint origin = solid.Outline[0];
 
             // Straight down onto the roof, and from all sides to a point inside the walls.
@@ -133,6 +150,7 @@ public sealed class SceneShapeTests
             }
 
             Assert.All(mesh.Geometry.Vertices.ToArray(), vertex => Assert.InRange(vertex.Z, -1.001f, 10.001f));
+            Assert.Equal(10, mesh.HighestMetres, 3);
         }
     }
 
@@ -298,6 +316,33 @@ public sealed class SceneShapeTests
             SurfaceClass found = forward.ClassOf(0, east, north);
             Assert.NotEqual(SurfaceClass.UnknownGround, found);
             Assert.Equal(found, backward.ClassOf(0, east, north));
+        }
+    }
+
+    [Theory]
+    [InlineData(0.5)]
+    [InlineData(0.7)]
+    [InlineData(3)]
+    public void TheMaterialOfAPlaceDoesNotDependOnTheExtentOfTheScene(double spacing)
+    {
+        // The same two patches in two scenes whose terrain starts and ends elsewhere, as in neighbouring images.
+        SceneMesh Around(double west, double south, int columns, int rows) => Mesh(
+            parts =>
+            {
+                parts.Terrain = GroundGrid.Create(
+                    new TerrainLayout(west, south, 10, columns, rows), new float[columns * rows], new VerticalDatum("test"));
+                parts.Surfaces.Add(Patch(SurfaceClass.Vegetation, [new(-41.3f, -38.2f), new(37.7f, -22.9f), new(12.1f, 44.6f)]));
+                parts.Surfaces.Add(Patch(SurfaceClass.Asphalt, [new(-50, -3), new(50, 8), new(50, 12), new(-50, 1)]));
+            },
+            spacing);
+        SceneMesh one = Around(-100, -100, 21, 21);
+        SceneMesh other = Around(-60, -70, 14, 15);
+        var random = new Random(5);
+        for (int i = 0; i < 50000; i++)
+        {
+            double east = -55 + (110 * random.NextDouble());
+            double north = -55 + (110 * random.NextDouble());
+            Assert.Equal(one.ClassOf(0, east, north), other.ClassOf(0, east, north));
         }
     }
 

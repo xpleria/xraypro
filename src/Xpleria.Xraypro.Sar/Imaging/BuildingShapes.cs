@@ -17,7 +17,7 @@ internal static class BuildingShapes
         float bottom = solid.UndersideUpMetres?.Value ?? solid.BaseUpMetres;
         PlanePoint[] plan = Triangulation.Divide(
             solid.Outline, [.. solid.Holes.Select(hole => (IReadOnlyList<PlanePoint>)hole)], nameof(Scene.Solids), name);
-        RoofForm? roof = RoofForm.Of(solid);
+        RoofForm? roof = RoofForm.Of(solid, plan);
         PlanePoint origin = solid.Outline[0];
 
         if (roof is null)
