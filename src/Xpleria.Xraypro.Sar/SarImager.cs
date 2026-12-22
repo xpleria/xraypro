@@ -262,7 +262,9 @@ public sealed class SarImager
         SarArea area = request.Area;
         SarGeometry geometry = area.Series.Geometry;
         SceneMesh mesh = SceneMesh.Create(scene, request.PixelSpacingMetres, ct);
-        limits.Check(mesh.SizeBytes);
+
+        // For another tracer this is only an estimate; its real size is checked as well.
+        limits.Check(mesh.SizeBytes, ProcessorRayScene.GreatestBytes(mesh.Geometry));
         ImageFrame frame = picture.ToFrame(mesh.LowestMetres, mesh.HighestMetres, _reflection);
 
         var notices = new List<Notice>(scene.Report.Notices);

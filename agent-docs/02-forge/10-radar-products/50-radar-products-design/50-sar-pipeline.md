@@ -333,7 +333,7 @@ Sloping ground adds rays by halving. The factor below is the mean over slopes wi
 - Memory has no such spread. Blocks, batches and waiting lists have a fixed greatest size, and scene and tree are measured before tracing starts, so `MaxMemoryBytes` is checked against real sizes. What is counted:
   - Everything that is kept while the rays are traced. What building the mesh and the tree needs for a moment is not part of it; slice L1 compares the count with the real use.
   - **Too many cores are no reason to refuse.** Every block in progress takes about 18 MB for its rays, so fewer blocks run at once if the memory is short. The image stays the same.
-  - A refusal names a pixel size that keeps to both limits, as far as the scene is known then.
+  - A refusal names a pixel size that keeps to both limits, as far as the scene is known then. **With a tight limit there can be two refusals, not more.** The first comes before anything is loaded. How many buildings and how much terrain there are is known only from the scene, and no safe upper bound exists without it. The second counts the loaded scene and the greatest possible size of the tree, so the size it names passes. With another tracer than the built-in one, that tree size is an estimate.
   - Contributions that land far away are kept in a list. It may use what the rest leaves; beyond that the image is refused.
 
 ### Memory

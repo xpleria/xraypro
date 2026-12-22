@@ -320,7 +320,7 @@ public sealed class SarImagerTests
         Assert.Contains($"MaxMemoryBytes allows {Most};", refusal.Message, StringComparison.Ordinal);
         Assert.Empty(country.Asked);
 
-        // Once the scene is known, it may need a coarser pixel, and once more when the tree is known. Then it fits.
+        // Once the scene is known, it may need a coarser pixel. That one leaves room for the tree, so it fits.
         double fitting = refusal.FittingPixelSpacingMetres!.Value;
         SarImage? image = null;
         for (int refusals = 0; image is null; refusals++)
@@ -329,7 +329,7 @@ public sealed class SarImagerTests
             {
                 image = await imager.RenderAsync(request with { PixelSpacingMetres = fitting }, Token);
             }
-            catch (RequestTooLargeException again) when (refusals < 2)
+            catch (RequestTooLargeException again) when (refusals < 1)
             {
                 Assert.NotEmpty(country.Asked);
                 Assert.InRange(again.FittingPixelSpacingMetres!.Value, fitting, 0.5);

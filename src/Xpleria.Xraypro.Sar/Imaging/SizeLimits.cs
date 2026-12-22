@@ -60,13 +60,16 @@ internal sealed class SizeLimits
 
     /// <summary>Refuses an image above a limit. One block at a time is enough to be accepted.</summary>
     /// <param name="scene">Memory of the scene, 0 as long as it is not loaded.</param>
+    /// <param name="later">
+    /// What will be added at most. It is no reason to refuse, but the pixel size that a refusal names leaves room for it.
+    /// </param>
     /// <exception cref="RequestTooLargeException">The image is too large.</exception>
-    public void Check(long scene)
+    public void Check(long scene, long later = 0)
     {
         long pixels = _rows * _columns;
         if (pixels > MostPixels)
         {
-            throw Refused(scene, MostPixels < _mostPixels
+            throw Refused(scene, later, MostPixels < _mostPixels
                 ? string.Create(CultureInfo.InvariantCulture, $"{pixels} pixels; an image in memory can have {MostPixels}")
                 : string.Create(CultureInfo.InvariantCulture, $"{pixels} pixels; MaxPixels allows {MostPixels}"));
         }
@@ -74,7 +77,7 @@ internal sealed class SizeLimits
         long bytes = Bytes(_rows, _columns, _spacing, scene);
         if (bytes > _mostBytes)
         {
-            throw Refused(scene, string.Create(
+            throw Refused(scene, later, string.Create(
                 CultureInfo.InvariantCulture, $"{bytes} bytes of memory; MaxMemoryBytes allows {_mostBytes}"));
         }
     }
@@ -127,6 +130,13 @@ internal sealed class SizeLimits
 
     // Names a pixel size that keeps to both limits, so that nobody is refused again with it. A coarser image never
     // needs a larger scene.
+    private RequestTooLargeException Refused(long scene, long later, string reason)
+    {
+        // The greatest size may be more than is needed, so it alone does not rule out every pixel size.
+        RequestTooLargeException refusal = Refused(scene + later, reason);
+        return refusal.FittingPixelSpacingMetres is null && later > 0 ? Refused(scene, reason) : refusal;
+    }
+
     private RequestTooLargeException Refused(long scene, string reason)
     {
         double high = _spacing;
