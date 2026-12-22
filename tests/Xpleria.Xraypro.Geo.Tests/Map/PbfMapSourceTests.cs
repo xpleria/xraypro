@@ -96,6 +96,219 @@ public sealed class PbfMapSourceTests : IDisposable
         Assert.True(File.Exists(Path.Combine(made, "credit.json")));
     }
 
+    // A lake of two member ways across several tiles, a river over more than 16 tiles, and a tagged
+    // node that is a corner of the lake.
+    private string WideExtract(params long[] order)
+    {
+        string path = Path.Combine(_folder, "wide.osm.pbf");
+        using FileStream stream = File.Create(path);
+        var target = new PBFOsmStreamTarget(stream);
+        target.Initialize();
+        var places = new Dictionary<long, (double North, double East)>
+        {
+            [1] = (48.00, 9.00), [2] = (48.00, 9.10), [3] = (48.05, 9.10), [4] = (48.05, 9.00),
+            [5] = (48.10, 9.00), [6] = (48.10, 9.60),
+        };
+        foreach (long id in order.Length > 0 ? order : [1, 2, 3, 4, 5, 6])
+        {
+            target.AddNode(new Node
+            {
+                Id = id,
+                Latitude = places[id].North,
+                Longitude = places[id].East,
+                Tags = id == 3 ? new TagsCollection(new Tag("natural", "tree")) : null,
+            });
+        }
+
+        target.AddWay(new Way { Id = 1, Nodes = [1, 2, 3] });
+        target.AddWay(new Way { Id = 2, Nodes = [3, 4, 1] });
+        target.AddWay(new Way { Id = 3, Nodes = [5, 6], Tags = new TagsCollection(new Tag("waterway", "river")) });
+        target.AddRelation(new Relation
+        {
+            Id = 1,
+            Members =
+            [
+                new RelationMember { Type = OsmGeoType.Way, Id = 1, Role = "outer" },
+                new RelationMember { Type = OsmGeoType.Way, Id = 2, Role = "outer" },
+            ],
+            Tags = new TagsCollection(new Tag("type", "multipolygon"), new Tag("natural", "water")),
+        });
+        target.Flush();
+        target.Close();
+        return path;
+    }
+
+    private static Dictionary<string, string> Tiles(string cache) => Directory
+        .GetFiles(Assert.Single(Directory.GetDirectories(cache)), "*.pbf")
+        .ToDictionary(path => Path.GetFileName(path), path => Convert.ToHexString(File.ReadAllBytes(path)));
+
+    [Fact]
+    public async Task TinyBlocksAndBatchesGiveTheSameTiles()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        string file = WideExtract();
+        string plain = Path.Combine(_folder, "plain"), tiny = Path.Combine(_folder, "tiny");
+        var source = new PbfMapSource(file, Source(), plain);
+        await source.PrepareAsync(ct);
+        await new PbfMapSource(file, Source(), tiny) { BlockRecords = 2, CacheBytes = 32, BatchBytes = 1 }
+            .PrepareAsync(ct);
+
+        Dictionary<string, string> tiles = Tiles(plain);
+        Assert.Contains("large.pbf", tiles.Keys);
+        Assert.True(tiles.Count > 4);
+        Assert.Equal(tiles.OrderBy(t => t.Key), Tiles(tiny).OrderBy(t => t.Key));
+
+        // What the geometry says, from disk and from memory.
+        var around = new GeoBounds(48.04, 9.09, 48.06, 9.11);
+        foreach (PbfMapSource each in new[] { source, new PbfMapSource(file, Source()) })
+        {
+            MapData data = await each.GetFeaturesAsync(around, MapLayers.All, ct);
+            WaterBody lake = Assert.Single(data.Water);
+            Assert.Equal(48.00, lake.Outline.Min(p => p.LatitudeDegrees), 1e-6);
+            Assert.Equal(9.10, lake.Outline.Max(p => p.LongitudeDegrees), 1e-6);
+            MapPoint tree = Assert.Single(data.Points);
+            Assert.Equal(48.05, tree.Position.LatitudeDegrees, 1e-6);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task WaterIsAnsweredTheSameFromItsOwnTiles(bool cached)
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        string file = WaterExtract();
+        string? cache = cached ? Path.Combine(_folder, "cache") : null;
+        var own = new PbfMapSource(file, Source(), cache);
+        var full = new PbfMapSource(file, Source(), cache) { FullTilesOnly = true };
+
+        foreach (GeoBounds bounds in new[]
+        {
+            new GeoBounds(48.001, 9.001, 48.009, 9.009),
+            new GeoBounds(48.04, 9.09, 48.06, 9.11),
+            new GeoBounds(47.9, 8.9, 48.5, 10.0),
+        })
+        {
+            MapData a = await own.GetFeaturesAsync(bounds, MapLayers.Water, ct);
+            MapData b = await full.GetFeaturesAsync(bounds, MapLayers.Water, ct);
+
+            Assert.NotEmpty(a.Water);
+            Assert.Equal(Text(b), Text(a));
+        }
+
+        // The pond, the lake with its island from two ways, the river line.
+        MapData all = await own.GetFeaturesAsync(new GeoBounds(47.9, 8.9, 48.5, 10.0), MapLayers.Water, ct);
+        Assert.Equal(2, all.Water.Length);
+        Assert.Single(all.Ways);
+        if (cache is not null)
+        {
+            Dictionary<string, string> tiles = Tiles(cache);
+            Assert.Contains("w-large.pbf", tiles.Keys);
+            Assert.True(tiles["w-large.pbf"].Length < tiles["large.pbf"].Length);
+        }
+
+        static string Text(MapData data) => System.Text.Json.JsonSerializer.Serialize(
+            new { data.Water, data.Ways, data.Coastlines, data.Buildings, data.Notices });
+    }
+
+    // A lake over more than 16 tiles, outer from two ways and with an island; a long road over as many; a
+    // pond, a river line and a house.
+    private string WaterExtract()
+    {
+        string path = Path.Combine(_folder, "water.osm.pbf");
+        using FileStream stream = File.Create(path);
+        var target = new PBFOsmStreamTarget(stream);
+        target.Initialize();
+        (double North, double East)[] places =
+        [
+            (48.00, 9.10), (48.00, 9.60), (48.20, 9.60), (48.20, 9.10),
+            (48.08, 9.30), (48.08, 9.32), (48.10, 9.32), (48.10, 9.30),
+            (48.002, 9.002), (48.002, 9.004), (48.004, 9.004),
+            (48.005, 9.005), (48.006, 9.008), (48.30, 9.90),
+            (48.007, 9.001), (48.007, 9.002), (48.008, 9.002),
+        ];
+        for (int i = 0; i < places.Length; i++)
+        {
+            target.AddNode(new Node { Id = i + 1, Latitude = places[i].North, Longitude = places[i].East });
+        }
+
+        void Way(long id, long[] nodes, params Tag[] tags) =>
+            target.AddWay(new Way { Id = id, Nodes = nodes, Tags = new TagsCollection(tags) });
+        Way(1, [1, 2, 3]);
+        Way(2, [3, 4, 1]);
+        Way(3, [5, 6, 7, 8, 5]);
+        Way(4, [9, 10, 11, 9], new Tag("natural", "water"));
+        Way(5, [12, 13], new Tag("waterway", "river"));
+        Way(6, [12, 14], new Tag("highway", "primary"));
+        Way(7, [15, 16, 17, 15], new Tag("building", "house"));
+        target.AddRelation(new Relation
+        {
+            Id = 1,
+            Members =
+            [
+                new RelationMember { Type = OsmGeoType.Way, Id = 1, Role = "outer" },
+                new RelationMember { Type = OsmGeoType.Way, Id = 2, Role = "outer" },
+                new RelationMember { Type = OsmGeoType.Way, Id = 3, Role = "inner" },
+            ],
+            Tags = new TagsCollection(new Tag("type", "multipolygon"), new Tag("natural", "water")),
+        });
+        target.Flush();
+        target.Close();
+        return path;
+    }
+
+    [Fact]
+    public async Task UnsortedNodesAreRefusedAndNothingIsLeft()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        string cache = Path.Combine(_folder, "cache");
+        var source = new PbfMapSource(WideExtract(2, 1, 3, 4, 5, 6), Source(), cache);
+
+        DataUnavailableException error = await Assert.ThrowsAsync<DataUnavailableException>(
+            () => source.PrepareAsync(ct));
+
+        Assert.Contains("osmium sort", error.Message, StringComparison.Ordinal);
+        Assert.Empty(Directory.GetFileSystemEntries(cache));
+    }
+
+    [Fact]
+    public async Task ASortRemovesWhatADeadOneLeftAndKeepsARunningOne()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        string cache = Path.Combine(_folder, "cache");
+        string dead = Path.Combine(cache, "map-old.tmp-dead"), live = Path.Combine(cache, "map-old.tmp-live");
+        Directory.CreateDirectory(dead);
+        Directory.CreateDirectory(live);
+        File.WriteAllText(Path.Combine(dead, "nodes"), "x");
+        File.WriteAllText(dead + ".lock", string.Empty);
+        // A sort that died before it made its folder.
+        string lone = Path.Combine(cache, "map-old.tmp-lone.lock");
+        File.WriteAllText(lone, string.Empty);
+        using var running = new FileStream(live + ".lock", FileMode.CreateNew, FileAccess.Write, FileShare.None);
+
+        await new PbfMapSource(Extract(), Source(), cache).PrepareAsync(ct);
+
+        Assert.False(Directory.Exists(dead));
+        Assert.False(File.Exists(dead + ".lock"));
+        Assert.False(File.Exists(lone));
+        Assert.True(Directory.Exists(live));
+        Assert.Equal(2, Directory.GetDirectories(cache).Length);
+        Assert.Single(Directory.GetFiles(cache));
+    }
+
+    [Fact]
+    public async Task ACacheFolderThatCannotBeWrittenIsAClearError()
+    {
+        string file = Path.Combine(_folder, "not-a-folder");
+        File.WriteAllText(file, "x");
+        var source = new PbfMapSource(Extract(), Source(), file);
+
+        DataUnavailableException error = await Assert.ThrowsAsync<DataUnavailableException>(
+            () => source.PrepareAsync(TestContext.Current.CancellationToken));
+
+        Assert.Contains("free space", error.Message, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task ACancelledRequestDoesNotRestartTheSortForTheOthers()
     {
@@ -142,7 +355,7 @@ public sealed class PbfMapSourceTests : IDisposable
         await cancelled.CancelAsync();
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => only);
-        Assert.Empty(Directory.GetDirectories(cache));
+        Assert.Empty(Directory.GetFileSystemEntries(cache));
         source.SortStarts = null;
         await source.PrepareAsync(ct);
         Assert.Single(Directory.GetDirectories(cache));

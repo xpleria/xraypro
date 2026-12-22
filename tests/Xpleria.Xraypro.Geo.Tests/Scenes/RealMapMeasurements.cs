@@ -56,6 +56,11 @@ public sealed class RealMapMeasurements
                 Say(F($"tiles were already sorted: {sorted}; first request with any sort: {clock.Elapsed.TotalSeconds:F1} s, peak working set of the test process {process.PeakWorkingSet64 >> 20} MB"));
             }
 
+            string sorted = Directory.GetDirectories(Path.Combine(folder, "map")).Single();
+            FileInfo[] tiles = [.. new DirectoryInfo(sorted).EnumerateFiles("*.pbf")];
+            long largeBytes = tiles.FirstOrDefault(tile => tile.Name == "large.pbf")?.Length ?? 0;
+            Say(F($"sorted tiles: {tiles.Length} files, {tiles.Sum(tile => tile.Length)} bytes total, large tile {largeBytes} bytes, large water tile {tiles.FirstOrDefault(tile => tile.Name == "w-large.pbf")?.Length ?? 0} bytes"));
+
             clock.Restart();
             MapData place = await map.GetFeaturesAsync(Place, MapLayers.All, ct);
             Say(F($"same request again: {clock.Elapsed.TotalSeconds:F2} s"));

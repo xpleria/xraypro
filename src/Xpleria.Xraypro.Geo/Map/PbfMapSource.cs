@@ -15,17 +15,23 @@ namespace Xpleria.Xraypro.Geo.Map;
 /// <summary>Map features from a regional OpenStreetMap extract in PBF format.</summary>
 /// <remarks>
 /// The first use reads the file once completely and sorts what is needed into tiles; later requests
-/// read tiles only. Without a cache folder the tiles are held in memory.
+/// read tiles only. With a cache folder the sort works on disk, so its memory does not grow with the nodes
+/// and ways of the extract, and the nodes of the extract must be sorted by id. Without a cache folder
+/// everything is held in memory, which suits small extracts only.
 /// </remarks>
-public sealed class PbfMapSource : IMapSource
+public sealed partial class PbfMapSource : IMapSource
 {
-    private const int FormatVersion = 1;
+    private const int FormatVersion = 2;
     private const double TileNorth = 0.02;
     private const double TileEast = 0.03;
 
     // An object over more tiles than this is kept once, in a part that every request reads.
     private const long LargeTiles = 16;
     private const string Large = "large";
+
+    // Water objects are kept a second time in tiles of their own, so that a request for water only, which
+    // may cover a whole lake, does not parse the buildings and roads of its box.
+    private const string WaterTiles = "w-";
 
     private readonly string _file;
     private readonly string? _cacheFolder;
@@ -34,6 +40,9 @@ public sealed class PbfMapSource : IMapSource
 
     // For tests: called when a sort starts, with the token that stops it.
     internal Action<CancellationToken>? SortStarts { get; set; }
+
+    // For tests: answer requests for water from the tiles that hold everything.
+    internal bool FullTilesOnly { get; set; }
 
     /// <summary>Reads <paramref name="file"/>.</summary>
     /// <param name="file">A PBF extract.</param>
@@ -72,8 +81,10 @@ public sealed class PbfMapSource : IMapSource
 
     private MapData Features(Prepared prepared, GeoBounds bounds, MapLayers layers, CancellationToken ct)
     {
-        var keys = new SortedSet<string>(StringComparer.Ordinal) { Large };
-        AddKeys(keys, Boxes(bounds));
+        bool water = layers == MapLayers.Water && !FullTilesOnly;
+        string set = water ? WaterTiles : string.Empty;
+        var keys = new SortedSet<string>(StringComparer.Ordinal) { set + Large };
+        AddKeys(keys, Boxes(bounds), set);
         var objects = new Objects();
         while (true)
         {
@@ -93,9 +104,9 @@ public sealed class PbfMapSource : IMapSource
 
             // A part may lie in a tile that the request does not touch, inside an outline that it does.
             int before = keys.Count;
-            foreach (MapBuilding building in buildings)
+            foreach (MapBuilding building in water ? [] : buildings)
             {
-                AddKeys(keys, [Box.Of(building.Area.Outer)]);
+                AddKeys(keys, [Box.Of(building.Area.Outer)], set);
             }
 
             if (keys.Count != before)
@@ -209,31 +220,7 @@ public sealed class PbfMapSource : IMapSource
         string done = Path.Combine(_cacheFolder, name);
         if (!Directory.Exists(done))
         {
-            // Written beside and moved at the end, so that a half sorted folder is never taken.
-            string work = done + ".tmp-" + Guid.NewGuid().ToString("N");
-            Directory.CreateDirectory(work);
-            try
-            {
-                GeoBounds? box = Sort((key, bytes) => File.WriteAllBytes(Path.Combine(work, key + ".pbf"), bytes), ct);
-                File.WriteAllText(Path.Combine(work, "box.json"), JsonSerializer.Serialize(box));
-                File.WriteAllText(Path.Combine(work, "credit.json"), JsonSerializer.Serialize(credit));
-                ct.ThrowIfCancellationRequested();
-                try
-                {
-                    Directory.Move(work, done);
-                }
-                catch (IOException) when (Directory.Exists(done))
-                {
-                    // Another process was faster; its tiles are the same.
-                }
-            }
-            finally
-            {
-                if (Directory.Exists(work))
-                {
-                    Directory.Delete(work, true);
-                }
-            }
+            SortToFolder(done, credit, ct);
         }
 
         return new Prepared(done, null,
@@ -301,11 +288,9 @@ public sealed class PbfMapSource : IMapSource
         }
 
         var tiles = new Dictionary<string, Members>(StringComparer.Ordinal);
-        void Assign(Box box, Action<Members> add)
+        void Assign(Box box, bool water, Action<Members> add)
         {
-            (long south, long west, long north, long east) = box.Tiles();
-            bool large = (north - south + 1) * (east - west + 1) > LargeTiles;
-            foreach (string key in large ? [Large] : Keys(box))
+            foreach (string key in TileKeys(box, water))
             {
                 if (!tiles.TryGetValue(key, out Members? members))
                 {
@@ -334,7 +319,7 @@ public sealed class PbfMapSource : IMapSource
         {
             if (Relevant(way.Tags) && Extent(way.Nodes ?? []) is Box box)
             {
-                Assign(box, m => m.Ways.Add(id));
+                Assign(box, IsWater(way.Tags), m => m.Ways.Add(id));
             }
         }
 
@@ -344,14 +329,14 @@ public sealed class PbfMapSource : IMapSource
                 .SelectMany(m => ways[m.Id].Nodes ?? []);
             if (Extent(its) is Box box)
             {
-                Assign(box, m => m.Relations.Add(id));
+                Assign(box, IsWater(relation.Tags), m => m.Relations.Add(id));
             }
         }
 
         foreach (long id in points.Keys)
         {
             (double north, double east) = nodes[id];
-            Assign(Box.Add(null, north, east), m => m.Points.Add(id));
+            Assign(Box.Add(null, north, east), false, m => m.Points.Add(id));
         }
 
         foreach ((string key, Members members) in tiles)
@@ -453,7 +438,13 @@ public sealed class PbfMapSource : IMapSource
             || tags.ContainsKey("natural") || tags.ContainsKey("landuse") || tags.ContainsKey("man_made")
             || tags.ContainsKey("amenity") || tags.ContainsKey("power"));
 
-    private static void AddKeys(SortedSet<string> keys, IEnumerable<Box> boxes)
+    // Whether a water request may return something of an object with these tags.
+    private static bool IsWater(TagsCollectionBase? tags) => tags is not null
+        && (tags.ContainsKey("waterway") || tags.ContainsKey("water")
+            || (tags.TryGetValue("natural", out string? natural) && natural is "water" or "coastline" or "wetland")
+            || (tags.TryGetValue("landuse", out string? use) && use is "reservoir" or "basin"));
+
+    private static void AddKeys(SortedSet<string> keys, IEnumerable<Box> boxes, string set)
     {
         foreach (Box box in boxes)
         {
@@ -463,7 +454,7 @@ public sealed class PbfMapSource : IMapSource
                 throw new RequestTooLargeException("The requested map area is too large.");
             }
 
-            keys.UnionWith(Keys(box));
+            keys.UnionWith(Keys(box).Select(key => set + key));
         }
     }
 
