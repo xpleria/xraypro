@@ -26,7 +26,6 @@ internal sealed class LineTracer
     private readonly Vector3 _along;
     private readonly double _ceiling;
     private readonly double _floor;
-    private readonly double _pixelArea;
     private readonly int _mostHalvings;
 
     private readonly Ray[] _rays;
@@ -54,7 +53,6 @@ internal sealed class LineTracer
         _along = new Vector3((float)cosine, (float)-sine, 0);
         _ceiling = mesh.HighestMetres + 1;
         _floor = mesh.LowestMetres - 1;
-        _pixelArea = frame.SpacingMetres * frame.SpacingMetres;
         _rays = new Ray[batch];
         _hits = new RayHit[batch];
         _angles = new double[batch];
@@ -198,7 +196,7 @@ internal sealed class LineTracer
         double range = Math.Sqrt((up * up) + (across * across));
         double cosine = Math.Abs(Vector3.Dot(_mesh.NormalOf(hit.PrimitiveId), ray.Direction));
         double echo = SurfaceBrightness.PerArea(_mesh.ClassOf(hit.PrimitiveId, east, north), cosine);
-        return new Sample(_angles[slot], range, _frame.Column(plane.AcrossAt(range)), hit.PrimitiveId, (float)echo);
+        return new Sample(_angles[slot], range, _frame.Column(plane, range), hit.PrimitiveId, (float)echo);
     }
 
     private void Decide(RowSums sums, in LinePlane plane, in Pair pair, int halvings)
@@ -211,8 +209,9 @@ internal sealed class LineTracer
 
         if (a.Primitive != RayHit.None && b.Primitive != RayHit.None && OnOneSurface(plane, a, b))
         {
-            double area = _frame.LineSpacingMetres * (a.Range + b.Range) / 2 * Math.Abs(b.Angle - a.Angle);
-            double energy = (a.Echo + b.Echo) / 2 * area / _pixelArea;
+            double range = (a.Range + b.Range) / 2;
+            double area = _frame.LineSpacingMetres * range * Math.Abs(b.Angle - a.Angle);
+            double energy = (a.Echo + b.Echo) / 2 * area / _frame.PixelArea(plane, range);
             sums.Add(sums.FirstRow + (pair.Line / ImageFrame.Density), a.Column, b.Column, energy);
         }
         else if (halvings < _mostHalvings)

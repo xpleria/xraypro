@@ -1,11 +1,37 @@
 #nullable enable
 const Xpleria.Xraypro.Sar.Tracing.RayHit.None = 4294967295 -> uint
+override Xpleria.Xraypro.Sar.PixelPosition.GetHashCode() -> int
 override Xpleria.Xraypro.Sar.Tracing.Ray.GetHashCode() -> int
 override Xpleria.Xraypro.Sar.Tracing.RayHit.GetHashCode() -> int
+static Xpleria.Xraypro.Sar.PixelPosition.operator !=(Xpleria.Xraypro.Sar.PixelPosition left, Xpleria.Xraypro.Sar.PixelPosition right) -> bool
+static Xpleria.Xraypro.Sar.PixelPosition.operator ==(Xpleria.Xraypro.Sar.PixelPosition left, Xpleria.Xraypro.Sar.PixelPosition right) -> bool
 static Xpleria.Xraypro.Sar.Tracing.Ray.operator !=(Xpleria.Xraypro.Sar.Tracing.Ray left, Xpleria.Xraypro.Sar.Tracing.Ray right) -> bool
 static Xpleria.Xraypro.Sar.Tracing.Ray.operator ==(Xpleria.Xraypro.Sar.Tracing.Ray left, Xpleria.Xraypro.Sar.Tracing.Ray right) -> bool
 static Xpleria.Xraypro.Sar.Tracing.RayHit.operator !=(Xpleria.Xraypro.Sar.Tracing.RayHit left, Xpleria.Xraypro.Sar.Tracing.RayHit right) -> bool
 static Xpleria.Xraypro.Sar.Tracing.RayHit.operator ==(Xpleria.Xraypro.Sar.Tracing.RayHit left, Xpleria.Xraypro.Sar.Tracing.RayHit right) -> bool
+Xpleria.Xraypro.Sar.ImageGrid
+Xpleria.Xraypro.Sar.ImageGrid.Columns.get -> int
+Xpleria.Xraypro.Sar.ImageGrid.Corners.get -> Xpleria.Xraypro.Core.GeoQuad!
+Xpleria.Xraypro.Sar.ImageGrid.LookDirectionDegrees.get -> double
+Xpleria.Xraypro.Sar.ImageGrid.OrientationDegrees.get -> double
+Xpleria.Xraypro.Sar.ImageGrid.PixelSpacingMetres.get -> double
+Xpleria.Xraypro.Sar.ImageGrid.Projection.get -> Xpleria.Xraypro.Sar.RangeProjection
+Xpleria.Xraypro.Sar.ImageGrid.ReferenceHeightMetres.get -> double
+Xpleria.Xraypro.Sar.ImageGrid.Rows.get -> int
+Xpleria.Xraypro.Sar.ImageGrid.ToGeographic(Xpleria.Xraypro.Sar.PixelPosition position) -> Xpleria.Xraypro.Core.GeoPoint
+Xpleria.Xraypro.Sar.ImageGrid.ToPixel(Xpleria.Xraypro.Core.GeoPoint point) -> Xpleria.Xraypro.Sar.PixelPosition
+Xpleria.Xraypro.Sar.PixelPosition
+Xpleria.Xraypro.Sar.PixelPosition.Column.get -> double
+Xpleria.Xraypro.Sar.PixelPosition.Column.init -> void
+Xpleria.Xraypro.Sar.PixelPosition.Deconstruct(out double Row, out double Column) -> void
+Xpleria.Xraypro.Sar.PixelPosition.Equals(Xpleria.Xraypro.Sar.PixelPosition other) -> bool
+Xpleria.Xraypro.Sar.PixelPosition.PixelPosition() -> void
+Xpleria.Xraypro.Sar.PixelPosition.PixelPosition(double Row, double Column) -> void
+Xpleria.Xraypro.Sar.PixelPosition.Row.get -> double
+Xpleria.Xraypro.Sar.PixelPosition.Row.init -> void
+Xpleria.Xraypro.Sar.RangeProjection
+Xpleria.Xraypro.Sar.RangeProjection.Ground = 1 -> Xpleria.Xraypro.Sar.RangeProjection
+Xpleria.Xraypro.Sar.RangeProjection.Slant = 2 -> Xpleria.Xraypro.Sar.RangeProjection
 Xpleria.Xraypro.Sar.Tracing.HeightField
 Xpleria.Xraypro.Sar.Tracing.HeightField.Columns.get -> int
 Xpleria.Xraypro.Sar.Tracing.HeightField.HeightField(System.Numerics.Vector2 origin, float spacing, int rows, int columns, System.ReadOnlyMemory<float> heights) -> void
@@ -60,6 +86,8 @@ Xpleria.Xraypro.Sar.Tracing.RayQuery.AnyHit = 1 -> Xpleria.Xraypro.Sar.Tracing.R
 Xpleria.Xraypro.Sar.Tracing.RayQuery.Nearest = 0 -> Xpleria.Xraypro.Sar.Tracing.RayQuery
 Xpleria.Xraypro.Sar.Tracing.RayTracerException
 Xpleria.Xraypro.Sar.Tracing.RayTracerException.RayTracerException(string! message, System.Exception? innerException = null) -> void
+~override Xpleria.Xraypro.Sar.PixelPosition.Equals(object obj) -> bool
+~override Xpleria.Xraypro.Sar.PixelPosition.ToString() -> string
 ~override Xpleria.Xraypro.Sar.Tracing.Ray.Equals(object obj) -> bool
 ~override Xpleria.Xraypro.Sar.Tracing.Ray.ToString() -> string
 ~override Xpleria.Xraypro.Sar.Tracing.RayHit.Equals(object obj) -> bool

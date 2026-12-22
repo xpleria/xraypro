@@ -10,6 +10,8 @@ internal sealed record ImageFrame
     /// <summary>First lines per row and first rays per pixel on level ground.</summary>
     public const int Density = 2;
 
+    private readonly double? _width;
+
     /// <summary>Direction of view from north, clockwise.</summary>
     public required double LookDirectionDegrees { get; init; }
 
@@ -37,8 +39,18 @@ internal sealed record ImageFrame
     /// <summary>Pixels along the path.</summary>
     public required int Rows { get; init; }
 
-    /// <summary>Side of a pixel on the ground.</summary>
+    /// <summary>Side of a pixel: on the ground, in slant range its length along the beam.</summary>
     public required double SpacingMetres { get; init; }
+
+    /// <summary>Slant range of the near edge if the columns count distance from the radar, else null.</summary>
+    public double? StartRangeMetres { get; init; }
+
+    /// <summary>Extent of the image across on the reference surface.</summary>
+    public double WidthMetres
+    {
+        get => _width ?? Columns * SpacingMetres;
+        init => _width = value;
+    }
 
     /// <summary>How far in front of the image rays are aimed at the reference surface, to find lower ground.</summary>
     public double NearMarginMetres { get; init; }
@@ -57,20 +69,29 @@ internal sealed record ImageFrame
 
     /// <summary>First rays of a line.</summary>
     public int RaysPerLine => (int)Math.Ceiling(
-        ((Columns * SpacingMetres) + NearMarginMetres + FarMarginMetres) / LineSpacingMetres) + 1;
+        (WidthMetres + NearMarginMetres + FarMarginMetres) / LineSpacingMetres) + 1;
 
     /// <summary>Across of the place on the reference surface that a first ray points to.</summary>
     public double TargetAcross(int ray) => StartAcrossMetres - NearMarginMetres + (ray * LineSpacingMetres);
 
-    /// <summary>Column coordinate of a place; pixel j reaches from j to j + 1.</summary>
+    /// <summary>Column coordinate of a place in a ground-range image; pixel j reaches from j to j + 1.</summary>
     public double Column(double across) => (across - StartAcrossMetres) / SpacingMetres;
 
+    /// <summary>Column coordinate of what lies at a distance from the radar.</summary>
+    public double Column(in LinePlane plane, double range) => StartRangeMetres is double start
+        ? (range - start) / SpacingMetres
+        : Column(plane.AcrossAt(range));
+
+    /// <summary>Area of a pixel on the reference surface.</summary>
+    public double PixelArea(in LinePlane plane, double range) =>
+        SpacingMetres * SpacingMetres * (StartRangeMetres is null ? 1 : plane.GroundPerRange(range));
+
     /// <summary>The plane of a line.</summary>
-    public LinePlane Line(int line)
-    {
-        double along = StartAlongMetres + ((line + 0.5) * LineSpacingMetres);
-        return new LinePlane(along, RadarAcrossMetres, RadarHeightMetres, ReferenceHeightMetres, EarthRadiusMetres);
-    }
+    public LinePlane Line(int line) => Plane(StartAlongMetres + ((line + 0.5) * LineSpacingMetres));
+
+    /// <summary>The plane at a place along the path.</summary>
+    public LinePlane Plane(double along) =>
+        new(along, RadarAcrossMetres, RadarHeightMetres, ReferenceHeightMetres, EarthRadiusMetres);
 }
 
 /// <summary>The vertical plane of one image line, with the radar in it and the reference surface as a circle.</summary>
@@ -130,6 +151,25 @@ internal readonly struct LinePlane
 
         double sine = Math.Sqrt(Math.Max(0, (Square(range) - Square(_toCentre - _surface)) / (4 * _toCentre * _surface)));
         return _surface * Math.Sin(_radarTurn + (2 * Math.Asin(Math.Min(1, sine))));
+    }
+
+    /// <summary>Distance from the radar to a place on the reference surface.</summary>
+    public double RangeTo(double across) =>
+        Math.Sqrt(Square(across - RadarAcross) + Square(RadarUp - SurfaceUp(across)));
+
+    /// <summary>Angle at the radar between the beam to a place on the reference surface and the vertical.</summary>
+    public double FromVerticalDegrees(double across) => (AngleTo(across) + _radarTurn) * 180 / Math.PI;
+
+    /// <summary>Metres on the reference surface for each metre of slant range.</summary>
+    public double GroundPerRange(double range)
+    {
+        if (double.IsInfinity(_earth))
+        {
+            return range / (AcrossAt(range) - RadarAcross);
+        }
+
+        double turn = Math.Asin(AcrossAt(range) / _surface) - _radarTurn;
+        return range / (_toCentre * Math.Sin(turn));
     }
 
     private static double Square(double value) => value * value;
