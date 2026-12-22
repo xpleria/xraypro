@@ -107,6 +107,10 @@ public sealed class ElevationGrid
 }
 
 /// <summary>A source of heights.</summary>
+/// <remarks>
+/// A source that does not also implement <see cref="IElevationExtentSource"/> is loaded in full to find the
+/// height bounds of a scene, and large areas are then refused. A wrapper of a source should pass that interface on.
+/// </remarks>
 public interface IElevationSource
 {
     /// <summary>What the source holds.</summary>
