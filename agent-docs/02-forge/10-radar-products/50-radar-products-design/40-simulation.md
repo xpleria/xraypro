@@ -150,6 +150,13 @@ Invented for a plausible picture, not taken from statistics. All are options.
 
 **Cost, the weakest point of this design.** Finding a road route for every ground vehicle in a region of 100 km radius (31,400 square kilometres) is expensive the first time, and the road data itself is large. Limits: only cells near the requested sector are evaluated, trips are short, density has a cap per cell, and routes are computed in parallel and cached. The first slice with ground targets measures this before other work depends on it.
 
+**Ground targets: height, bridges and tunnels** (decided 2026-12-22, slice W2). `World` has no terrain and the map gives no heights, so a ground target says that it stands on the ground (`Target.StandsOnGround`, height 0), and whoever has terrain puts it there. A height from a second terrain would never fit the one the radar compares with. Limits:
+
+- On a bridge the vehicle stands on the ground or water below: a few metres too low.
+- On a surface model it stands on the surface, so in a town it may stand at roof height.
+- The climb rate is 0.
+- A vehicle in a tunnel is not returned. Tunnel roads stay in the network, so that routes are not cut or sent over a pass; no trip ends inside one.
+
 **A time limit protects the first scan.** `WorldOptions.RouteTimeout` (start value 30 s) ends a request whose routes are not ready with `DataUnavailableException`, marked as worth trying again. Finished routes stay in the cache, so the next attempt continues from there. A scan with some vehicles missing is never returned: the same request would then give different answers.
 If it is too slow, the fallback is a fixed set of routes per cell that targets share, which keeps the design and reduces variety.
 
