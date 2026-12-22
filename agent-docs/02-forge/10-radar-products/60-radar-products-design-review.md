@@ -127,6 +127,10 @@ Two independent reviewers checked the corrections at commit `429ca3a`, and the O
 | N-15 | The refusals on page 50 could still apply to ignored inputs | Page 53 states the order: choose the way, then check only its values |
 | N-16 | The largest sum on page 55 is an example, not a bound | It leaves a factor of 100. A test for overflow is in S4 |
 
+### Comparison with the pages
+
+The Orchestrator compared H-01 to H-10 and J-01 to J-07 with the pages at commit `b10075d`. All are corrected. The limit of 3.5 batches, the memory per block and the shortest periods were worked through again and agree. The two reviewers have not seen these last corrections. **The design is ready for approval.**
+
 ## For the approver
 
 **The graphics-card version (S15, A22): decided.** It belongs to "finished" but not to version `0.1.0`. The order is `0.1.0`, moving vehicles in SAR, graphics-card version. Page 85 has slices C1 and C2, milestone M7 and separate criteria for both.
