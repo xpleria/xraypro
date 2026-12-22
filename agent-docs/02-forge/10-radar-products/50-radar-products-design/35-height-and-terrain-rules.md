@@ -101,22 +101,23 @@ If a type group is off by more than 1 m on average, its table value changes and 
 Position and course come from the map. Heights are hardly ever mapped, and a ground model usually leaves the bridge out, so the deck must be built.
 
 - **Course:** the mapped line of the road or railway with `bridge=*`, widened to the way's width, or the outline of `man_made=bridge` where mapped. An outline without a way marked as a bridge is left out and counted in a notice, because its course and its ends are not known. Ways that continue each other on a bridge form one deck.
-- **Ends:** ground height where the bridge begins and ends.
+- **Ends:** ground height where the bridge begins and ends. A mapped end often lies on the slope of the embankment: if the ground within 10 m outward along a continuing way of the same kind is more than 0.3 m above it, the deck is lengthened to the highest of that ground and ends at that height.
 - **Mapped values first.** `height` on the outline of `man_made=bridge` is the top of the deck at the crossings, or in the middle if nothing is crossed, counted as for a building; origin `Tagged`. `maxheight:physical` on the way below replaces the assumed clearance of that crossing. The legal `maxheight` is not used, because it is lower than the real clearance by an unknown amount. If a mapped deck leaves less room than the clearance, the map wins and a notice counts it. **The line of a mapped deck:** level at the mapped height from the first crossing to the last, or at the middle point if nothing is crossed, and straight from there to the ground height at both ends.
 - **Deck height, otherwise:** like a **taut line over supports**. Each end is a support at ground height. Each crossing is a support over the full width of what it crosses, at the lowest height that leaves the clearance. The deck is the lowest line over all supports that nowhere sags (their upper convex hull). So every clearance is met, any number of crossings works, and the highest point is at a crossing, never between two of them.
-- **Crossing at an end:** if the crossed way reaches under the end itself, the end is lifted as far as needed. The step to the road is counted in the notice `bridge.step`.
-- **Clearance (start values):** 4.5 m above a road, 6 m above a railway, 3 m above water, 2.5 m above a path. Rivers and canals count also where only their line is mapped. Lines of streams and ditches need none, otherwise a road would get a hump at every brook. `layer` decides what is above what; it is an order, not a height. Without the tag a bridge has layer 1 and everything else 0. Decks are built from the lowest layer up, and on a further level the clearance counts from the deck below. What counts is always the **highest point** of the lower way or deck within the crossing. Ways on the same layer and ways in tunnels need none.
+- **Greatest slope (start values):** 3 percent for railways and trams, 10 for roads, 20 for paths. The clearance is only assumed, the ground at the ends is measured: a support is lowered until the deck keeps this slope from both ends, but never below the straight line between them. Mapped heights, `maxheight:physical` and lower decks are never lowered. A notice counts the decks with less than the assumed clearance.
+- **Crossing at an end:** if a crossed way with `maxheight:physical` or a lower deck reaches under the end itself, the end is lifted as far as needed. The step to the road is counted in the notice `bridge.step`.
+- **Clearance (start values):** 4.5 m above a road, 6 m above a railway, 3 m above water, 2.5 m above a path. Rivers and canals count also where only their line is mapped. Lines of streams and ditches need none, otherwise a road would get a hump at every brook. `layer` decides what is above what; it is an order, not a height. Without the tag a bridge has layer 1 and everything else 0. Decks are built from the lowest layer up, and on a further level the clearance counts from the deck below. What counts is the highest ground on the **centre line** of the lower way below the deck; for water its level, or the lowest ground there if it has none; for a lower deck its **highest point**. Ways on the same layer and ways in tunnels need none.
 - **What a deck depends on** is loaded whole, also outside the area: the ways that continue it, the outline it lies in with all bridges there, and every lower bridge it crosses, with what that one depends on.
-- **Thickness (start value):** 1 m. No piers, arches or cables.
+- **Thickness (start value):** 1 m. Where the underside would reach what lies below, the deck is as thin as the room, down to 0.3 m. No piers, arches or cables.
 - Calculated deck heights carry the origin `Estimated` and the method `bridge/1`. A notice gives the number of decks with estimated height.
 
-Examples, used as tests. A bridge 60 m long between ends at 400.0 m; the road below is 10 m wide and lies at 399.0 m. The underside needs 403.5 m, so the deck's top needs 404.5 m.
+Examples, used as tests. A bridge 60 m long between ends at 400.0 m; the road below is 10 m wide and lies at 399.0 m. The full clearance needs a top of 404.5 m. With `maxheight:physical=4.5` on the road below it is kept; with the assumed clearance the 10 percent of a road deck limit it.
 
-| Crossing | Top of the deck |
-| --- | --- |
-| In the middle, 25 to 35 m | 404.5 m from 25 to 35 m, falling in straight lines to both ends |
-| At a quarter, 10 to 20 m | 404.5 m from 10 to 20 m; 403.38 m in the middle of the bridge; 400.0 m at the end |
-| Two: 10 to 20 m needing 404.5 m, 35 to 45 m needing 406.5 m | 404.5 m at 10 m, rising straight to 406.5 m at 35 m, level to 45 m |
+| Crossing | Clearance mapped | Clearance assumed, road deck |
+| --- | --- | --- |
+| In the middle, 25 to 35 m | 404.5 m from 25 to 35 m, falling in straight lines to both ends | straight from both ends to 403.0 m in the middle |
+| At a quarter, 10 to 20 m | 404.5 m from 10 to 20 m; 403.38 m in the middle of the bridge; 400.0 m at the end | 401.0 m at 10 m, 402.0 m at 20 m, 401.5 m in the middle |
+| Two: 10 to 20 m needing 404.5 m, 35 to 45 m needing 406.5 m | 404.5 m at 10 m, rising straight to 406.5 m at 35 m, level to 45 m | 401.0 m at 10 m, 402.0 m at 20 m, 402.5 m at 35 m, 401.5 m at 45 m |
 
 One parabola between the ends was the first proposal and is dropped. It always peaks in the middle: to leave the clearance at a quarter of the bridge, it would rise to 406.0 m there. The straight pieces have visible kinks, which a real bridge would round off.
 

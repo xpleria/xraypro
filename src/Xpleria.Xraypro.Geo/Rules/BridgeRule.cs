@@ -10,6 +10,9 @@ internal static class BridgeRule
     private const string Method = "bridge/1";
     private const double Thickness = 1;
     private const double SampleStep = 1;
+    private const double ThinnestDeck = 0.3;
+    private const double EndReach = 10;
+    private const double EndStep = 0.3;
 
     private readonly record struct Spot(double East, double North);
 
@@ -33,8 +36,9 @@ internal static class BridgeRule
         }
     }
 
-    // Where the deck passes over something: from, to and the lowest allowed height of its top.
-    private readonly record struct Support(double From, double To, double Top);
+    // Where the deck passes over something: from, to, the lowest allowed height of its top and the
+    // height of what lies below. A fixed support is never lowered: its height is mapped or is a deck.
+    private readonly record struct Support(double From, double To, double Top, double Surface, bool Fixed);
 
     public static IReadOnlyList<BridgeDeck> Build(
         MapData data, Func<GeoPoint, PlanePoint> toPlane, Func<PlanePoint, double?> groundUp,
@@ -100,22 +104,29 @@ internal static class BridgeRule
                 continue;
             }
 
-            double[] along = Distances(line);
-            double length = along[^1];
             if (Ground(line[0]) is not double start || Ground(line[^1]) is not double end)
             {
                 counts.Add("bridge.no-ground", "bridges without ground at an end were left out");
                 continue;
             }
 
+            var joined = new HashSet<GeoPoint>(chain.Points);
+            (Spot[] before, start) = Lengthening(data.Ways, chain.Points[0], chain.Kind, start, Plane, Ground, joined);
+            (Spot[] after, end) = Lengthening(data.Ways, chain.Points[^1], chain.Kind, end, Plane, Ground, joined);
+            line = Distinct([.. before.Reverse(), .. line, .. after]);
+            double[] along = Distances(line);
+            double length = along[^1];
+
             MapBridgeOutline? outline = outlineOf.TryGetValue(chain, out int index) ? outlines[index].Outline : null;
             var supports = new List<Support>();
-            var joined = new HashSet<GeoPoint>(chain.Points);
             if (trace is not null)
             {
                 trace(Say($"deck {chain.Id}: {chain.Kind}/{chain.Class}, layer {chain.Layer}, length {length:F1} m, width {chain.Width:F1} m, ground at the ends {start:F2} and {end:F2}, mapped height {outline?.HeightMetres}"));
                 Outward(data.Ways, chain.Points[0], "start", Plane, Ground, trace);
                 Outward(data.Ways, chain.Points[^1], "end", Plane, Ground, trace);
+                AtNode(data.Ways, chain.Points[0], "start", trace);
+                AtNode(data.Ways, chain.Points[^1], "end", trace);
+                trace(Say($"  lengthened to {length:F1} m, ends at {start:F2} and {end:F2}"));
             }
 
             foreach ((MapWay way, Spot[] lower) in lowerWays)
@@ -140,10 +151,13 @@ internal static class BridgeRule
                     {
                         double half = width / 2 / Math.Max(sine, 0.2);
                         double reach = chain.Width / 2 / Math.Max(sine, 0.2);
-                        double? highest = Highest(Ground, at, direction, reach, width / 2);
-                        if (highest is double h)
+                        // The centre line of the lower way below the deck; of a waterway the water.
+                        bool wet = way.Kind == MapWayKind.Waterway;
+                        double? under = Below(Ground, at, direction, reach, wet);
+                        if (under is double h)
                         {
-                            supports.Add(new Support(s - half, s + half, h + clearance + Thickness));
+                            bool tagged = !wet && way.MaxPhysicalHeightMetres.HasValue;
+                            supports.Add(new Support(s - half, s + half, h + clearance + Thickness, h, tagged));
                             trace?.Invoke(Say($"  support {way.Kind}/{way.Class} {way.Id.Value}, layer {way.Layer}: {s - half:F1} to {s + half:F1} m, ground used {h:F2}, ground at the crossing {Ground(at):F2}, clearance {clearance:F1}, top {h + clearance + Thickness:F2}"));
                         }
                     }
@@ -154,15 +168,13 @@ internal static class BridgeRule
             {
                 foreach ((double from, double to) in Wet(line, along, rings))
                 {
-                    double? highest = null;
-                    double highestAt = from, lowest = double.PositiveInfinity;
+                    // The level of standing water, the lowest ground of other water.
+                    double? lowest = null;
                     for (double s = from; ; s = Math.Min(to, s + SampleStep))
                     {
                         if (Ground(At(line, along, s)) is double h)
                         {
-                            highestAt = highest is null || h > highest ? s : highestAt;
-                            lowest = Math.Min(lowest, h);
-                            highest = Math.Max(highest ?? h, h);
+                            lowest = Math.Min(lowest ?? h, h);
                         }
 
                         if (s >= to)
@@ -171,10 +183,10 @@ internal static class BridgeRule
                         }
                     }
 
-                    if (highest is double level)
+                    if (lowest is double level)
                     {
-                        supports.Add(new Support(from, to, level + 3 + Thickness));
-                        trace?.Invoke(Say($"  support water {body.Value}: {from:F1} to {to:F1} m, ground used {level:F2} from {highestAt:F1} m, lowest ground there {lowest:F2}, clearance 3.0, top {level + 3 + Thickness:F2}"));
+                        supports.Add(new Support(from, to, level + 3 + Thickness, level, false));
+                        trace?.Invoke(Say($"  support water {body.Value}: {from:F1} to {to:F1} m, ground used {level:F2}, clearance 3.0, top {level + 3 + Thickness:F2}"));
                     }
                 }
             }
@@ -195,7 +207,7 @@ internal static class BridgeRule
                             top = point.S >= middle - reach && point.S <= middle + reach ? Math.Max(top, point.Up) : top;
                         }
 
-                        supports.Add(new Support(s - half, s + half, top + below.Clearance + Thickness));
+                        supports.Add(new Support(s - half, s + half, top + below.Clearance + Thickness, top, true));
                         trace?.Invoke(Say($"  support deck below, layer {below.Layer}: {s - half:F1} to {s + half:F1} m, its top {top:F2}, clearance {below.Clearance:F1}, top {top + below.Clearance + Thickness:F2}"));
                     }
                 }
@@ -211,18 +223,13 @@ internal static class BridgeRule
                 double top = Math.Min(under, Math.Min(start, end)) + outline!.HeightMetres!.Value;
                 double first = supports.Count == 0 ? length / 2 : Math.Clamp(supports.Min(s => s.From), 0, length);
                 double last = supports.Count == 0 ? length / 2 : Math.Clamp(supports.Max(s => s.To), 0, length);
-                if (supports.Exists(s => s.Top > top + 1e-6))
-                {
-                    counts.Add("bridge.clearance-short", "mapped decks leave less room than the clearance");
-                }
-
                 var points = new List<(double, double)> { (0, first <= 0 ? top : start), (first, top), (last, top), (length, last >= length ? top : end) };
                 profile = [.. points.Distinct()];
             }
             else
             {
                 double first = start, final = end;
-                foreach (Support support in supports)
+                foreach (Support support in supports.Where(s => s.Fixed))
                 {
                     first = support.From <= 0 && support.To >= 0 ? Math.Max(first, support.Top) : first;
                     final = support.From <= length && support.To >= length ? Math.Max(final, support.Top) : final;
@@ -242,10 +249,31 @@ internal static class BridgeRule
                 foreach (Support support in supports)
                 {
                     double from = Math.Max(0, support.From), to = Math.Min(length, support.To);
-                    if (from <= to)
+                    if (from > to)
+                    {
+                        continue;
+                    }
+
+                    if (support.Fixed)
                     {
                         points.Add((from, support.Top));
                         points.Add((to, support.Top));
+                        continue;
+                    }
+
+                    // An assumed clearance gives way to the greatest slope from both ends. Between the
+                    // places where that limit bends, the lower of the two is straight.
+                    double slope = GreatestSlope(chain.Kind, chain.Class);
+                    double[] bends =
+                    [
+                        from, to, (support.Top - first) / slope, length - ((support.Top - final) / slope),
+                        (final - first + (slope * length)) / (2 * slope),
+                    ];
+                    foreach (double s in bends.Where(s => s >= from && s <= to))
+                    {
+                        double chord = first + ((final - first) * s / length);
+                        double limit = Math.Max(chord, Math.Min(first + (slope * s), final + (slope * (length - s))));
+                        points.Add((s, Math.Min(support.Top, limit)));
                     }
                 }
 
@@ -253,8 +281,29 @@ internal static class BridgeRule
                 estimated++;
             }
 
-            trace?.Invoke("  profile " + string.Join(", ", profile.Select(p => Say($"{p.S:F1} m: {p.Up:F2}"))));
             var deck = new Deck(line, along, chain.Width, chain.Layer, Clearance(chain.Kind, chain.Class), profile);
+
+            // A lowered deck gets thinner where its underside would reach what lies below.
+            double thickness = Thickness;
+            bool reduced = false;
+            foreach (Support support in supports)
+            {
+                double from = Math.Max(0, support.From), to = Math.Min(length, support.To);
+                if (from <= to)
+                {
+                    double top = Math.Min(deck.TopAt(from), deck.TopAt(to));
+                    reduced |= top < support.Top - 1e-6;
+                    thickness = Math.Min(thickness, Math.Max(ThinnestDeck, top - support.Surface));
+                }
+            }
+
+            if (reduced)
+            {
+                counts.Add("bridge.clearance-short", "bridge decks leave less room than the clearance");
+            }
+
+            trace?.Invoke("  profile " + string.Join(", ", profile.Select(p => Say($"{p.S:F1} m: {p.Up:F2}")))
+                + Say($"; thickness {thickness:F2}"));
             built.Add(deck);
             result.Add(new BridgeDeck
             {
@@ -262,7 +311,7 @@ internal static class BridgeRule
                 Sections = new Sourced<ImmutableArray<DeckSection>>(
                     Sections(deck, outline is null ? null : outlines[index].Ring),
                     mapped ? ValueOrigin.Tagged : ValueOrigin.Estimated, Method, sourceId, null),
-                ThicknessMetres = new Sourced<float>((float)Thickness, ValueOrigin.Estimated, Method, sourceId, null),
+                ThicknessMetres = new Sourced<float>((float)thickness, ValueOrigin.Estimated, Method, sourceId, null),
                 Class = SurfaceRule.WayClass(new MapWay { Id = new FeatureId(chain.Id), Kind = chain.Kind, Class = chain.Class, Line = [] }),
             });
         }
@@ -274,6 +323,87 @@ internal static class BridgeRule
 
         return [.. result.OrderBy(d => d.Id!.Value.Value, StringComparer.Ordinal)];
     }
+
+    private static double GreatestSlope(MapWayKind kind, string type) => kind switch
+    {
+        MapWayKind.Railway or MapWayKind.Tram => 0.03,
+        _ => IsPath(type) ? 0.20 : 0.10,
+    };
+
+    private static bool IsPath(string type) =>
+        type is "footway" or "path" or "steps" or "cycleway" or "bridleway" or "pedestrian";
+
+    // A mapped end often lies on the slope of the embankment. Where the ground along the continuing way
+    // rises above it, the deck reaches to the highest of that ground. Returns the added line, from the end
+    // outward, and the height of the new end.
+    private static (Spot[] Added, double Up) Lengthening(
+        ImmutableArray<MapWay> ways, GeoPoint end, MapWayKind kind, double up, Func<GeoPoint, Spot> plane,
+        Func<Spot, double?> ground, HashSet<GeoPoint> joined)
+    {
+        (double Up, double Distance, Spot[] Path, GeoPoint[] Points)? best = null;
+        foreach (MapWay way in ways.Where(w => !w.Bridge && !w.Tunnel && w.Kind == kind)
+            .OrderBy(w => w.Id.Value, StringComparer.Ordinal))
+        {
+            int at = way.Line.IndexOf(end);
+            foreach (int step in new[] { -1, 1 })
+            {
+                if (at < 0 || at + step < 0 || at + step >= way.Line.Length)
+                {
+                    continue;
+                }
+
+                var points = new List<GeoPoint> { end };
+                for (int i = at + step; i >= 0 && i < way.Line.Length; i += step)
+                {
+                    points.Add(way.Line[i]);
+                }
+
+                Spot[] path = [.. points.Select(plane)];
+                double[] along = Distances(path);
+                if (along[^1] <= 0)
+                {
+                    continue;
+                }
+
+                for (double d = SampleStep; ; d += SampleStep)
+                {
+                    double s = Math.Min(Math.Min(d, EndReach), along[^1]);
+                    if (ground(At(path, along, s)) is double h && h > up + EndStep
+                        && (best is not { } held || h > held.Up + 1e-6 || (h > held.Up - 1e-6 && s < held.Distance)))
+                    {
+                        best = (h, s, path, [.. points]);
+                    }
+
+                    if (s >= EndReach || s >= along[^1])
+                    {
+                        break;
+                    }
+                }
+            }
+        }
+
+        if (best is not { } found)
+        {
+            return ([], up);
+        }
+
+        double[] distances = Distances(found.Path);
+        var added = new List<Spot>();
+        for (int i = 1; i < found.Path.Length && distances[i] < found.Distance; i++)
+        {
+            added.Add(found.Path[i]);
+            joined.Add(found.Points[i]);
+        }
+
+        added.Add(At(found.Path, distances, found.Distance));
+        return ([.. added], found.Up);
+    }
+
+    // For a measuring run: everything mapped at an end of a bridge.
+    private static void AtNode(ImmutableArray<MapWay> ways, GeoPoint end, string which, Action<string> trace) =>
+        trace($"  at the {which}: " + string.Join(", ", ways.Where(w => w.Line.Contains(end)).Select(w =>
+            FormattableString.Invariant(
+                $"{w.Kind}/{w.Class} {w.Id.Value} layer {w.Layer}{(w.Bridge ? " bridge" : "")}{(w.Tunnel ? " tunnel" : "")}"))));
 
     // For a measuring run: the ground outward along every way that goes on from an end of a bridge.
     private static void Outward(
@@ -482,28 +612,21 @@ internal static class BridgeRule
         }
     }
 
-    private static double? Highest(Func<Spot, double?> ground, Spot at, Spot direction, double reach, double side)
+    // The highest ground on the line through a place, for water the lowest.
+    private static double? Below(Func<Spot, double?> ground, Spot at, Spot direction, double reach, bool lowest)
     {
-        double? highest = null;
+        double? found = null;
         int steps = Math.Max(1, (int)Math.Ceiling(reach / SampleStep));
-        int sides = Math.Max(1, (int)Math.Ceiling(side / SampleStep));
         for (int k = -steps; k <= steps; k++)
         {
             double d = reach * k / steps;
-            for (int m = -sides; m <= sides; m++)
+            if (ground(new Spot(at.East + (direction.East * d), at.North + (direction.North * d))) is double h)
             {
-                double o = side * m / sides;
-                var place = new Spot(
-                    at.East + (direction.East * d) - (direction.North * o),
-                    at.North + (direction.North * d) + (direction.East * o));
-                if (ground(place) is double h)
-                {
-                    highest = Math.Max(highest ?? h, h);
-                }
+                found = found is not double held ? h : lowest ? Math.Min(held, h) : Math.Max(held, h);
             }
         }
 
-        return highest;
+        return found;
     }
 
     // The stretches of the line that lie on the water and not on an island.

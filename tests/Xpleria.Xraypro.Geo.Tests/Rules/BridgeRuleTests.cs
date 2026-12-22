@@ -15,11 +15,13 @@ public sealed class BridgeRuleTests
 
     private static MapWay Way(
         string id, double east0, double north0, double east1, double north1,
-        bool bridge = false, double width = 10, int? layer = null) => new()
+        bool bridge = false, double width = 10, int? layer = null, double? physical = null,
+        MapWayKind kind = MapWayKind.Road, string type = "residential") => new()
         {
             Id = new FeatureId(id),
-            Kind = MapWayKind.Road,
-            Class = "residential",
+            Kind = kind,
+            Class = type,
+            MaxPhysicalHeightMetres = physical,
             Line = [At(east0, north0), At(east1, north1)],
             WidthMetres = width,
             Bridge = bridge,
@@ -59,7 +61,8 @@ public sealed class BridgeRuleTests
     public void OneCrossingLiftsTheDeckOverItsFullWidth(double road, double east, double expected)
     {
         BridgeDeck deck = Single(
-            new NoticeCounts(), Way("osm:way/1", 0, 0, 60, 0, bridge: true), Way("osm:way/2", road, -20, road, 20));
+            new NoticeCounts(), Way("osm:way/1", 0, 0, 60, 0, bridge: true),
+            Way("osm:way/2", road, -20, road, 20, physical: 4.5));
 
         Assert.Equal(expected, TopAt(deck, east), 0.01);
         Assert.Equal(ValueOrigin.Estimated, deck.Sections.Origin);
@@ -79,8 +82,8 @@ public sealed class BridgeRuleTests
             Ways =
             [
                 Way("osm:way/1", 0, 0, 60, 0, bridge: true),
-                Way("osm:way/2", 15, -20, 15, 20),
-                Way("osm:way/3", 40, -20, 40, 20),
+                Way("osm:way/2", 15, -20, 15, 20, physical: 4.5),
+                Way("osm:way/3", 40, -20, 40, 20, physical: 4.5),
             ],
         };
 
@@ -144,11 +147,126 @@ public sealed class BridgeRuleTests
         var counts = new NoticeCounts();
 
         BridgeDeck deck = Single(
-            counts, Way("osm:way/1", 0, 0, 60, 0, bridge: true), Way("osm:way/2", 3, -20, 3, 20));
+            counts, Way("osm:way/1", 0, 0, 60, 0, bridge: true), Way("osm:way/2", 3, -20, 3, 20, physical: 4.5));
 
-        // The road is 10 m wide and reaches under the end, where the ground is 400 m: 400 + 4.5 + 1.
-        Assert.Equal(405.5, TopAt(deck, 0), 0.01);
+        // The road is 10 m wide and reaches under the end; it lies at 399 m: 399 + 4.5 + 1.
+        Assert.Equal(404.5, TopAt(deck, 0), 0.01);
         Assert.Equal(1, counts.Count("bridge.step"));
+    }
+
+    // A road at 399 m under the middle, under the quarter, and two roads of which the second lies at
+    // 401 m. From ends at 400 m no road deck rises more than 1 m in 10.
+    [Theory]
+    [InlineData(30, 0, 30, 403)]
+    [InlineData(30, 0, 25, 402.5)]
+    [InlineData(15, 0, 20, 402)]
+    [InlineData(15, 0, 30, 401.5)]
+    [InlineData(15, 40, 10, 401)]
+    [InlineData(15, 40, 35, 402.5)]
+    [InlineData(15, 40, 45, 401.5)]
+    public void ARoadDeckGivesUpClearanceForItsGreatestSlope(double first, double second, double east, double expected)
+    {
+        static double? Terrain(PlanePoint p) => p.EastMetres is <= 1 or >= 59 ? 400 : p.EastMetres > 30.5 ? 401 : 399;
+        var ways = new List<MapWay> { Way("osm:way/1", 0, 0, 60, 0, bridge: true), Way("osm:way/2", first, -20, first, 20) };
+        if (second > 0)
+        {
+            ways.Add(Way("osm:way/3", second, -20, second, 20));
+        }
+
+        var counts = new NoticeCounts();
+
+        BridgeDeck deck = Assert.Single(BridgeRule.Build(new MapData { Ways = [.. ways] }, Plane, Terrain, "osm", counts));
+
+        Assert.Equal(expected, TopAt(deck, east), 0.01);
+        Assert.Equal(1, counts.Count("bridge.clearance-short"));
+    }
+
+    [Theory]
+    [InlineData(MapWayKind.Railway, "rail", 400.9)]
+    [InlineData(MapWayKind.Road, "residential", 403)]
+    [InlineData(MapWayKind.Road, "footway", 403.5)]
+    public void TheGreatestSlopeDependsOnWhatTheDeckCarries(MapWayKind kind, string type, double middle)
+    {
+        BridgeDeck deck = Single(
+            new NoticeCounts(), Way("osm:way/1", 0, 0, 60, 0, bridge: true, kind: kind, type: type),
+            Way("osm:way/2", 30, -20, 30, 20, type: "residential"));
+
+        // 30 m from each end at 3, 10 and 20 percent; 404.5 m is all that the road below asks for.
+        Assert.Equal(Math.Min(404.5, middle == 403.5 ? 404.5 : middle), TopAt(deck, 30), 0.01);
+    }
+
+    [Fact]
+    public void ADeckIsNeverLoweredBelowTheLineBetweenItsEnds()
+    {
+        // The ground itself climbs 9 m over the 60 m, more than a road deck may.
+        static double? Terrain(PlanePoint p) => p.EastMetres >= 59 ? 409 : p.EastMetres <= 1 ? 400 : 399;
+        var data = new MapData
+        {
+            Ways = [Way("osm:way/1", 0, 0, 60, 0, bridge: true), Way("osm:way/2", 30, -20, 30, 20)],
+        };
+
+        BridgeDeck deck = Assert.Single(BridgeRule.Build(data, Plane, Terrain, "osm", new NoticeCounts()));
+
+        Assert.Equal(404.5, TopAt(deck, 30), 0.01);
+    }
+
+    [Fact]
+    public void ALoweredDeckGetsThinner()
+    {
+        // A railway deck over a road that lies only 0.2 m below the ends: 3 percent over 30 m is 0.9 m, so
+        // the deck's top is 400.9 m and 1.1 m lie above the road at 399.8 m. A road at 400.4 m leaves 0.5 m.
+        foreach ((double road, double thickness) in new[] { (399.8, 1.0), (400.4, 0.5), (400.8, 0.3) })
+        {
+            double? Terrain(PlanePoint p) => p.EastMetres is <= 1 or >= 59 ? 400 : road;
+            var data = new MapData
+            {
+                Ways =
+                [
+                    Way("osm:way/1", 0, 0, 60, 0, bridge: true, kind: MapWayKind.Railway, type: "rail"),
+                    Way("osm:way/2", 30, -20, 30, 20),
+                ],
+            };
+
+            BridgeDeck deck = Assert.Single(BridgeRule.Build(data, Plane, Terrain, "osm", new NoticeCounts()));
+
+            // The support is 10 m wide, so its lower ends are 25 m from a bridge end: 400.75 m.
+            Assert.Equal(Math.Clamp(400.75 - road, 0.3, 1), deck.ThicknessMetres.Value, 0.001);
+            Assert.True(thickness >= deck.ThicknessMetres.Value - 0.001);
+        }
+    }
+
+    [Fact]
+    public void OnlyTheGroundOnTheCentreLineOfTheLowerWayCounts()
+    {
+        // A bank 3 m high beside the lower road, within its width of 10 m.
+        static double? Terrain(PlanePoint p) =>
+            p.EastMetres is <= 1 or >= 59 ? 400 : p.EastMetres is > 33 and < 35 ? 402 : 399;
+        var data = new MapData
+        {
+            Ways = [Way("osm:way/1", 0, 0, 60, 0, bridge: true), Way("osm:way/2", 30, -20, 30, 20, physical: 4.5)],
+        };
+
+        BridgeDeck deck = Assert.Single(BridgeRule.Build(data, Plane, Terrain, "osm", new NoticeCounts()));
+
+        Assert.Equal(404.5, TopAt(deck, 30), 0.01);
+    }
+
+    [Fact]
+    public void AnEndOnTheSlopeOfTheEmbankmentIsMovedOut()
+    {
+        // The ground climbs west of the mapped start from 397 m to 400 m over 6 m and stays there.
+        static double? Terrain(PlanePoint p) =>
+            p.EastMetres >= 0 ? (p.EastMetres >= 59 ? 400 : 397) : Math.Min(400, 397 - (p.EastMetres / 2.0));
+        var data = new MapData
+        {
+            Ways = [Way("osm:way/1", 0, 0, 60, 0, bridge: true), Way("osm:way/2", -30, 0, 0, 0)],
+        };
+
+        BridgeDeck deck = Assert.Single(BridgeRule.Build(data, Plane, Terrain, "osm", new NoticeCounts()));
+
+        Assert.Equal(400, TopAt(deck, -6), 0.01);
+        Assert.Equal(400, TopAt(deck, 30), 0.01);
+        Assert.Equal(-6, deck.Sections.Value.Min(s => s.Left.EastMetres), 0.01);
     }
 
     [Fact]
