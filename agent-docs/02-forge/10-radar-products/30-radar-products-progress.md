@@ -24,6 +24,9 @@ This file is the single source of status for the topic.
 
 - The approved design, on paper only: [50-radar-products-design/](50-radar-products-design/00-radar-products-design-index.md). The Orchestrator accepted the structure of its first part and asked for corrections, which are included. The independent review of the whole design asked for changes. They are written, and so are the ten corrections from the second check, which the Orchestrator compared with the pages; findings, rulings and answers: [60-radar-products-design-review.md](60-radar-products-design-review.md).
 
+- Slice S2, ray tracer, on its branch. The Orchestrator reviewed the code and compared it with a separate search in double precision: 51,840 triangles 7.5 km from the origin, 15,000 rays, no difference on the 14,601 rays clear of edges; none of 1,000,000 rays aimed at corners and lines of the terrain passed through. **The speed is not measured yet**; the merge waits for it.
+- Slice S3, part A (frames, geodesy, random numbers), on its branch. Reviewed by the lead engineer and tested by the Orchestrator with a million random lines and a separate calculation of the keys. Small corrections are being made; the merge waits for the .NET version.
+
 ## Broken
 
 - None.

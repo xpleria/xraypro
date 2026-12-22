@@ -44,7 +44,8 @@ public sealed record VerticalDatum(string Name);          // "DHHN2016", "EGM200
 
 - `IElevationSource` returns an `ElevationGrid`, which knows its kind.
 - `Scene.Terrain` is a `TerrainGrid`, which is either a `GroundGrid` or a `SurfaceGrid`. A scene that contains buildings on a `SurfaceGrid` cannot be created: `Scene.Create` is the only way to make one and refuses it (see [20-shared-types.md](20-shared-types.md)).
-- There are two ways to obtain a `GroundGrid`: `GroundGrid.From(grid)`, which throws for a surface model, and `GroundEstimator`, which derives ground from a surface model and marks the result as estimated.
+- From elevation data there are two ways to obtain a `GroundGrid`: `GroundGrid.From(grid)`, which throws for a surface model, and `GroundEstimator`, which derives ground from a surface model and marks the result as estimated. For scenes built by hand there is `GroundGrid.Create`; there the caller answers for the heights being ground.
+- `ElevationGrid`, `IElevationSource` and `GroundGrid.From` are written in slice S6, together with the first reader; `IMapSource` and `MapData` in slice S7.
 - Building base heights are read only from a `GroundGrid`.
 
 `SurfaceModelPolicy` says what happens where only a surface model exists. The application sets a default in `Geo`; each `SceneRequest` can override it:
