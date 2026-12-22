@@ -3,16 +3,24 @@
 classification: [ATTN-PUBLIC]
 
 - **Scope:** How do weather, MTI and PPI sample a sector, and what do they return?
-- **Keywords:** weather, MTI, GMTI, PPI, plots, tracks, tracker, spokes, blocks, visibility, horizon, sector
+- **Keywords:** weather, MTI, GMTI, PPI, plots, tracks, tracker, spokes, beam width, blocks, visibility, horizon, sector
 - **Status:** forge: active
 - **Updated:** 2026-12-22
-- **Sources:** [requirements](../../../../docs/02-requirements.md); [20-shared-types.md](20-shared-types.md); [40-simulation.md](40-simulation.md)
+- **Sources:** [requirements](../../../../docs/02-requirements.md); [20-shared-types.md](20-shared-types.md); [40-simulation.md](40-simulation.md); [note 43](../43-radar-products-radar-formats.md)
 
-Proposed. Numbers, accuracies and value scales come with part B.
+Proposed.
 
 ## Common shape
 
-Each product is one class with one method. The request names the radar (an aircraft identity, or a `PlatformState` for use without `World`), a `Sector` and an optional time. The result is complete and immutable, and carries a `ProductInfo`.
+Each product is one class with one method. The request names the radar (an aircraft identity, or a `PlatformState` for use without `World`), a `Scan` and an optional time. A `Scan` is a sector and the width of a single beam (see [20-shared-types.md](20-shared-types.md)). The result is complete and immutable, and carries a `ProductInfo`.
+
+**From sector to spokes** (weather and PPI):
+
+- Number of spokes: sector angle divided by beam width, rounded up. Their centres divide the sector evenly, and each spoke reports the beam width as its opening. If the division leaves a remainder, the spacing is smaller than the beam width and neighbouring spokes overlap a little. Example: 40 degrees with a beam of 3 degrees give 14 spokes, 2.86 degrees apart.
+- A beam wider than the sector gives one spoke with the full beam width.
+- Weather: if the sector's elevation opening is larger than the beam, the same rule gives several rows of spokes, one above the other. That is how a volume of weather is scanned.
+- Order: rows from low to high, in each row clockwise.
+- Limit: 3,600 spokes per request (start value, option).
 
 These results are small. A full circle of 360 spokes with 1,000 blocks of 2 bytes takes about 0.7 MB. So they are returned whole, and only SAR images are streamed.
 
@@ -25,21 +33,28 @@ public sealed class WeatherRadar {
 }
 
 public interface IWeatherField {
-    float IntensityAt(in GeoPosition position, DateTimeOffset time);   // 0..1
+    ulong? Seed { get; }
+    float IntensityAt(in GeoPosition position, DateTimeOffset time);   // 0..1; NaN: not known
 }
 ```
 
-- The built-in field is a function of seed, position and time, like the rest of the world. Rain areas and storm cells arise in fixed cells of space and time, drift with the wind, grow and decay, and have a vertical extent.
-- A spoke is a cone from the radar. Each block averages a few sample points across the cone's width and the block's length, so a wide beam blurs small cells, as a real one does.
-- The value 0 to 1023 is a rounded, clamped scale; 0 means none. What a step means physically is decided in part B.
+**The built-in field** is a function of seed, position and time, like the rest of the world. It adds two parts and cuts the sum off at 1. All numbers are start values, invented for a plausible picture.
+
+| Part | Shape | Life |
+| --- | --- | --- |
+| Storm cells | Bell-shaped, 3 to 10 km wide, top at 6 to 12 km, peak 0.4 to 1.0 | Born in cells of 40 km and 30 minutes, 0 to 3 each; grow and decay smoothly within 60 minutes |
+| Rain areas | Smooth noise with a scale of 60 km, only its upper part counts; top at 4 km, peak 0.4 | Changes over 3 hours |
+
+- Both drift with one wind per seed. A storm cell is found by looking back along the wind for at most its lifetime, so only a few birth cells need checking.
+- A spoke is a cone from the radar. Each block averages 3 points across, 3 in height and 2 along the block (start values), so a wide beam blurs small cells, as a real one does.
+- **Value:** intensity 0 to 1 becomes 0 to 1023, rounded. 0 means none. **It is the library's own synthetic scale**, neither a rain rate (mm/h) nor an echo strength (dBZ). Either would claim a calibration that does not exist; an application may define its own table.
+- **Validity** is separate from the value. `NotObserved`: the block lies below the Earth's surface, or the field returns no number there. `OutsideCoverage`: beyond the aircraft's region.
 - `IWeatherField` lives in `Weather`. An application can supply its own field, for example from recorded weather.
-- The terrain does not block weather beams in the first version.
+- Terrain does not block weather beams, and rain does not weaken the beam behind it, in the first version.
 
 ## MTI
 
 ```csharp
-public enum TargetType { Air = 1, Ground = 2, Maritime = 3 }
-
 public sealed class MtiRadar {
     public MtiRadar(ITargetSource targets, IPlatformSource? platforms = null,
                     IElevationSource? terrain = null, MtiOptions? options = null);
@@ -54,11 +69,33 @@ public sealed record MtiScan : IRadarProduct {
 }
 ```
 
-- The request holds a single `TargetType`, not a set, so a mixed scan cannot be expressed. The value 0 is refused.
+- The request holds a single `TargetType` (in `Core`), not a set, so a mixed scan cannot be expressed. The value 0 is refused.
 - **Order of work:** targets of this type in the sector, then range and region limits, visibility, speed towards the radar against the mode's minimum, a random detection decision, and measurement errors.
-- **Plot:** time, range, azimuth, speed along the line of sight, position, and errors. **Track:** a stable number, position, speed, course, and type. Plots have no link to the true target; a separate debugging option exposes it. Neither contains a map identity, road name or route (see [30-data-sources.md](30-data-sources.md)).
-- The random draws depend on seed, radar, time and target. The same request gives the same plots; the next scan gives new errors.
-- **Visibility** uses the terrain when an elevation source is configured, with the usual enlarged Earth radius for refraction. Without one, only the horizon of a smooth Earth hides targets, and a notice says so. A surface model is suitable here without conversion, because no buildings are added to it.
+- The random draws depend on measurement seed, radar, time and target. The same request gives the same plots; the next scan gives new errors.
+- A scan is a snapshot: all plots carry the time of the request. The turning of an antenna is not simulated.
+
+| `Plot`, a measurement | `Track`, a state over time |
+| --- | --- |
+| Time | Number, stable while the target exists; time |
+| Slant range, azimuth, elevation angle | Position |
+| Speed along the line of sight, positive when approaching | Speed over ground, course, climb rate |
+| Position calculated from the measurement | Type |
+| Standard errors of range and azimuth | Origin: `Simulation` or `Tracker` |
+
+Plots have no link to the true target; a separate debugging option exposes it. Neither plots nor tracks contain a map identity, road name or route (see [30-data-sources.md](30-data-sources.md)). A plot is a measurement with a time, a track is a state with a time; neither is a decorated form of the other. Tracks from the simulation are exact, and `Origin` marks them as such.
+
+**Profiles per type.** All values are **synthetic defaults**, chosen for plausible results. The performance figures in note 43 belong to particular sensors and test conditions, so they serve as references and are not copied. The profile's name and version go into the product.
+
+| `mti/1` | Air | Ground | Maritime |
+| --- | --- | --- | --- |
+| Detection probability | 0.9 | 0.9 | 0.9 |
+| Range error (standard deviation) | 50 m | 10 m | 30 m |
+| Azimuth error (standard deviation) | 0.1 x beam width | 0.1 x beam width | 0.1 x beam width |
+| Smallest speed towards the radar | 20 m/s | 2 m/s | 1 m/s |
+
+The beam width supplied by the caller thus sets how well a target is located across the beam. False alarms are an option and off by default.
+
+**Visibility** uses the terrain when an elevation source is configured, with the usual enlarged Earth radius (4/3) for refraction. Without one, only the horizon of a smooth Earth hides targets, and a notice says so. A surface model is suitable here without conversion, because no buildings are added to it.
 
 **The place for a tracker:**
 
@@ -79,13 +116,14 @@ public sealed class PpiRadar {
 }
 ```
 
+- The beam is narrow sideways and tall: by default it covers everything from straight down to 10 degrees above the horizontal. The elevation opening is always one row here; the beam width applies sideways only.
 - Each spoke walks outward over the terrain and keeps the steepest angle seen so far. Ground or an object below that angle is hidden. This is the standard line-of-sight walk for terrain visibility; it costs one pass per spoke and needs no ray tracer.
-- A block's value combines the visible surface, its class, its slope towards the radar and visible objects. 0 means no echo. The range 0 to 1023 is the same as for weather.
-- Several walks per spoke cover the beam's width.
-- The block length sets the detail asked of the scene. At long range a beam 1 degree wide is about 870 m across at 50 km, so towns arrive as built-up areas with a mean height, not as single buildings.
+- Several walks per spoke (start value 4) cover the beam's width, and their mean goes into the blocks. Blocks count slant range.
+- **Value:** the sum over the visible surface in a block of *strength by class x sine of the angle between beam and surface*, on a logarithmic scale from −40 to 0 dB onto 1 to 1023; 0 means no echo, also where terrain or a building hides the ground, because a radar measures nothing there either. Blocks beyond the region or the loaded terrain are `OutsideCoverage`. The strengths are a small invented table, `ppi/1`, for the same surface classes as in SAR. Each module keeps its own table, because modules do not depend on each other.
+- The block length sets the detail asked of the scene. At long range a beam 1 degree wide is about 870 m across at 50 km, so towns arrive as built-up areas, not as single buildings.
 
-## Left for part B
+**Which terrain.** A wide picture is better served by the surface itself than by estimated ground with mean town heights on top. So PPI chooses its policy by detail (see [30-data-sources.md](30-data-sources.md)): for blocks of 30 m and longer a surface model is used as it is, without buildings; for finer blocks the ground is estimated and buildings are added. A ground model always gets its buildings or built-up areas.
 
-- Detection probability, accuracy, minimum speed and revisit time per type; final plot and track fields.
-- What the 1024 weather steps stand for, and the structure of realistic storm cells.
-- Echo strength per surface class for PPI, shared with SAR where possible.
+## Exchange formats
+
+The first version returns the types above and writes no radar exchange format. A writer becomes its own optional package when a real consumer names a format and edition, so the core types owe nothing to any of them. [Note 43](../43-radar-products-radar-formats.md) recommends the same and lists which format fits which product. ASTERIX CAT048 and CAT062 come with reuse terms that exclude commercial purposes; that must be settled before such a writer is built.

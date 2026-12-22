@@ -32,7 +32,7 @@ Every module depends on `Core` and on no other module. The one exception comes l
 | `Weather` | Volumetric weather and its spokes | - | `IPlatformSource` (optional) |
 | `Mti` | Plots and tracks for one data type in a sector | - | `ITargetSource`; `IElevationSource` (optional, for masking); `IPlatformSource` (optional) |
 | `Ppi` | PPI spokes from terrain, map and props | - | `ISceneSource`; `IPlatformSource` (optional) |
-| `Sar` | SAR images, ray tracer, image writers | - | `ISceneSource` |
+| `Sar` | SAR images, ray tracer, image writers | - | `ISceneSource`; `ITargetSource` (optional, for moving vehicles); `IPlatformSource` (optional) |
 
 A build test reads the project files and fails on any other reference between modules.
 
@@ -102,7 +102,8 @@ Written in the library instead of taken from a package:
 | Embree bindings | Apache-2.0 and fast, but native. The requirement is rendering directly in C#. It can still be added by anyone behind the ray-tracing interface |
 | ComputeSharp | MIT, but builds on DirectX 12, so Windows only. Relevant for the later graphics-card version, not now |
 
-## Left for part B
+## Format writers
 
-- A trial of both reader packages on real files, in the first Geo slice.
-- Whether format writers (ASTERIX, STANAG 4607, GeoTIFF) exist, and as which optional packages, after the formats note.
+The first version contains the PNG writer and no radar exchange format. ASTERIX, STANAG 4607 or GeoTIFF writers would each be an optional package of its own that depends on `Core` and the product module it writes. Before an ASTERIX writer is built, the terms of the CAT048 and CAT062 documents must be settled: they exclude commercial purposes ([note 43](../43-radar-products-radar-formats.md)).
+
+Both reader packages are tried on real files in slices S6 and S7 of [85-build-order.md](85-build-order.md). If one fails, it can be replaced behind `IMapSource` or `IElevationSource`.

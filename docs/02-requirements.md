@@ -22,7 +22,9 @@ This page is normative. It changes only by owner decision.
 
 ## Request inputs
 
-- For its radar modes, the application supplies slant range, swath width, sector angle and scan sector beam width. How each mode uses them is set by the design.
+- For its radar modes, the application supplies slant range, swath width, sector angle and sector beam width.
+- **Sector angle** is the opening of the whole sector. **Sector beam width** is the width of the single radar beam.
+- The direction of the sector's centre is a separate, required input. Each request states whether it counts from true north or from the aircraft's nose. Both are supported and neither is a default: a request without the reference is rejected with a clear message.
 
 ## SAR images
 
@@ -30,6 +32,7 @@ This page is normative. It changes only by owner decision.
 - OpenStreetMap (OSM) data says what the area contains: buildings, trees, streets, cars and so on.
 - OSM is the authority for buildings. Buildings with their heights, streets, bridges and props such as windmills match the OSM data exactly. Where OSM has no building height, an estimate is allowed and is marked as estimated.
 - Trees and cars do not have to be exact.
+- The first images show parked cars only. Moving vehicles are required before the project counts as finished. They are the same simulated vehicles as in MTI, drawn as a real SAR shows them: displaced or smeared by their motion.
 - The position of the radar relative to the area (altitude, distance, bearing) determines the radar shadows.
 - Realism level: correct geometry with simplified reflections.
 - Rendering is done directly in C#. Versions with and without a graphics card are both built; the one without comes first.
@@ -59,5 +62,5 @@ This page is normative. It changes only by owner decision.
 - **Modules:** Core (shared types and interfaces), Geo (OSM, terrain, height estimates), World (the simulation around each aircraft, and props), Weather, Mti, Ppi and Sar, plus a small demo program. Each module is usable on its own.
 - **SAR ray tracing** sits behind an interface, so a graphics-card version can be added later.
 - **Elevation data** must be free for commercial use. Its source is replaceable.
-- **Finished** means a tagged version on GitHub with the demo program and documentation. Publishing a package needs a separate owner decision.
+- **Finished** means a tagged version on GitHub with the demo program and documentation, including moving vehicles in SAR images. Publishing a package needs a separate owner decision.
 - **First test place:** Friedrichshafen, Germany.

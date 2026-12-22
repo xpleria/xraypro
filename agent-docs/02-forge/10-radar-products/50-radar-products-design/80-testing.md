@@ -42,19 +42,43 @@ The scene is flat by construction, so Earth curvature plays no part. The box sta
 | SAR | The same box seen from north, east, south, west | The shadow points away from the radar each time |
 | SAR | Box height 0 | No shadow |
 | SAR | Box just outside the area, on the radar's side | Its shadow reaches into the image; without the margin it would not |
-| SAR | Worked examples of the geometry note | Added in part B |
+| SAR | Slope falling away from the radar at 14 degrees, lit at 2.7 degrees, 0.5 m pixels, no box | No shadow pixel. The same test with a fixed 2 x 2 rays and no halving must fail |
+| SAR | The same slope at 17 degrees, steeper than the beam (16.7 degrees) | All shadow |
+| SAR | Slope facing the radar steeper than the beam's right angle | Top appears before the foot (layover) |
+| SAR | Radar 100 m high, wall at 100 m | Double reflection at a slant range of 141.421 m at the foot, 141.640 m for a hit 10 m up; its energy counted once |
+| SAR | Swath centre at 100 m on the ground, 40 m wide, radar 100 m high | Slant ranges of the edges 128.062 m and 156.205 m |
+| SAR | Even ground with 1, 2 and 64 intervals per pixel, speckle off | The same brightness, equal to the profile's value |
+| SAR | Asymmetric scene, radar looking right and looking left | The image is turned, never mirrored |
+| SAR | Slant range shorter than the height; near edge behind the point below the aircraft; area partly outside the region | Refused, naming the field |
+| SAR | Aircraft flying straight at the area | Same pixels as from the side, plus the notice `sar.virtual-path` |
+| SAR | Speckle on an even area, 1 and 4 looks | Spread of 1 and 0.5 times the mean; neighbours correlate as on page 55 |
+| SAR, moving | The six vehicles of the table in [57-sar-moving-vehicles.md](57-sar-moving-vehicles.md) | Displacement, range shift and smear as listed, within one pixel |
+| SAR, moving | Standing vehicle, once as a target and once as a prop | The same pixels |
+| SAR, moving | Vehicle outside the area whose echo falls inside, and the reverse | Echo without shadow; shadow without echo |
+| SAR, moving | Car 4.5 m long at 10 m/s along the path, 2 s | Shadow at the true place, ground about 23 percent darker |
+| SAR and MTI | Same world, same moment | SAR draws the vehicles that the target source gives to MTI: same identities and states |
+| World | A waiting vehicle | One target with speed zero; no prop within its outline |
 | Ray tracer | Random scenes, search tree against testing every triangle | The same hits |
 | Ray tracer | Rays aimed at shared edges and corners | No ray passes through |
 | Ray tracer | Height field against the same terrain as triangles | Equal distances within tolerance |
 | Geodesy | Published reference points; there and back | Within 1 mm |
 | Geodesy | Radar at 100 km | 785 m below the tangent plane, within 1 m |
 | Elevation | Building placed on a surface model | Refused |
+| Elevation | Synthetic lakeshore: no data on the lake, valid on land | The first source is used; the lake is flat at the shore's level |
+| Elevation | Gap on land of 4 m; of 40 m | Filled; next source, or failure if the source is required |
 | Elevation | Synthetic town: known ground plus boxes, given as a surface model | Estimated ground within a stated error; roofs not raised twice |
 | Elevation | Two grids with different vertical datums combined | Refused |
 | Heights | Building with a tag, a level count, neither, or an additional source | The right value and origin each time; a tag is never overridden |
+| Heights | The worked examples of [35-height-and-terrain-rules.md](35-height-and-terrain-rules.md), with two different world seeds | The listed heights, the same for both seeds |
+| Bridges | Bridge of 60 m over a road, both ends at 400 m, road at 399 m | Top of the deck at 404.5 m in the middle, marked as estimated |
+| Request inputs | No direction reference; no beam width; no sector angle | Refused each time, naming the field |
+| Request inputs | Aircraft heading 90 degrees, centre direction 10 degrees | Azimuth 100 from the nose, 10 from true north |
+| Request inputs | Centre 350 degrees, sector angle 40 degrees | From 330 to 10 degrees across north; not the same as a full circle |
 | Request inputs | Each input for each product; sector across north | As the table in [20-shared-types.md](20-shared-types.md) says |
 | PPI | Flat ground with one wall | Echo at the wall, nothing in the hidden stretch behind it |
 | Weather | One uniform rain cell | Echo only inside; values from 0 to 1023 |
+| Weather | Clear sky; block beyond the region | Value 0 and valid; `OutsideCoverage` |
+| Spokes | Sector angle 40 degrees, beam width 3 degrees | 14 spokes, 3 degrees wide, 2.86 degrees apart |
 | MTI | All three target types in one sector | A request returns its own type only |
 | MTI | Target moving across the line of sight; target behind a hill | Not detected |
 | Random numbers | The three [published vectors](https://github.com/DEShawResearch/random123/blob/main/tests/kat_vectors) for Philox 4x32-10 | Exact match |
@@ -65,7 +89,7 @@ The scene is flat by construction, so Earth curvature plays no part. The box sta
 - A hundred mixed requests, one after another, shuffled, and all at once: identical results.
 - Two aircraft with overlapping regions: the same targets, identities and positions in the overlap.
 - Adding, moving and removing a second aircraft: the first one's results stay the same.
-- A target's position over a long period, sampled finely: no jump larger than its speed allows, also where two trips join.
+- A target's position over a long period, sampled finely: no jump larger than its speed allows, also where two trips join. For air targets heading and speed are continuous as well, and the turn rate stays within its limit.
 - One of two waiting requests is cancelled: the other still gets its data.
 - Cancelling at random moments: work stops within the target time and memory is released.
 
@@ -93,8 +117,13 @@ Measured with BenchmarkDotNet on a named machine, never as a pass or fail in the
 
 The first slice of the ray tracer replaces the assumed 1 million rays per second and core in [50-sar-pipeline.md](50-sar-pipeline.md) with a measurement. The size limits are set from that.
 
-## Left for part B
+## Real data
 
-- Worked examples from the geometry note as test cases.
-- Checks on the appearance of the real test block (the lakefront around the town hall and the K42 media centre), with the approver's judgement as the last word.
-- Tolerances between Windows and Linux, from the first measured differences.
+Run locally, because no extracts are committed:
+
+- The test block (the lakefront around the town hall and the K42 media centre) uses the 1 m ground model, and the lake is complete.
+- Five recognisable buildings lie where the map has them, within two pixels after allowing for layover.
+- Shares of tagged, level-based and otherwise estimated heights, reported with the image.
+- The look of the image is judged by the approver.
+
+**Tolerance between Windows and Linux:** set from the first measured differences, in slice S4. Identities, random draws and integer decisions must be equal; brightness values may differ within that tolerance.

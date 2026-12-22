@@ -3,12 +3,12 @@
 classification: [ATTN-PUBLIC]
 
 - **Scope:** How does the world run, repeatably, around several aircraft and for concurrent requests?
-- **Keywords:** simulation, World, seed, repeatable, region, radius, overlap, concurrency, time, Philox, trips, targets, props
+- **Keywords:** simulation, World, seed, repeatable, region, radius, overlap, concurrency, time, Philox, trips, flight loops, targets, props
 - **Status:** forge: active
 - **Updated:** 2026-12-22
-- **Sources:** [requirements, "World"](../../../../docs/02-requirements.md); Salmon et al. 2011 and .NET documentation, linked in place, read 2026-12-22
+- **Sources:** [requirements, "World"](../../../../docs/02-requirements.md); Salmon et al. 2011 and .NET documentation, linked in place, read 2026-12-22; arithmetic on this page
 
-Proposed.
+Proposed, except where marked as decided.
 
 ## The world is a function, not a loop
 
@@ -26,11 +26,23 @@ The usual design steps a mutable world forward and takes snapshots. It was rejec
 
 **What it gives up:** targets do not react to each other or to events. There are no traffic jams and no collision avoidance. If an application needs scripted or reacting targets, it adds its own `ITargetSource`; `CompositeTargetSource` combines several.
 
-## Random numbers
+## Random numbers and seeds
 
 A counter-based generator, Philox 4x32-10 ([Salmon et al. 2011](https://www.thesalmons.org/john/random123/papers/random123sc11.pdf)). It computes the n-th number directly from a key and a counter, without a sequence, so results do not depend on the order of calls or the number of threads. The key comes from the seed and a purpose ("ground targets", "speckle"), the counter from stable identities such as cell, target and trip.
 
 `System.Random` was rejected: it is a sequence, so any change in call order changes everything after it.
+
+**There are two kinds of seed: what exists, and how it is measured.**
+
+| Seed | Set in | Drives | Does not touch |
+| --- | --- | --- | --- |
+| World seed | `WorldOptions.Seed` | Targets, trips, flight loops, trees, parked cars | Building heights, roofs, bridges, water levels |
+| Weather seed | `WeatherFieldOptions.Seed` | Rain areas and storm cells | Everything else |
+| Measurement seed | The request, optional, default 0 | Speckle, detection, measurement errors | What exists |
+
+- The weather has its own seed because `Weather` works without `World`. An application normally gives both the same value; the purpose in the key keeps them independent.
+- The key of a measurement also contains the radar's position and the time. So two images taken at different moments differ in speckle even with the same measurement seed, and the same request repeats exactly.
+- `ProductInfo.Seeds` lists each seed that had an influence, with its purpose. Every source reports its own; a composite source reports all.
 
 ## Aircraft and regions
 
@@ -39,44 +51,87 @@ public sealed record RadarPlatform(string Id, ITrajectory Trajectory, double Reg
 
 public interface ITrajectory { PlatformState At(DateTimeOffset time); }   // position, velocity, heading
 
-public sealed class RadarWorld : IPlatformSource, ITargetSource {
+public sealed class RadarWorld : IPlatformSource, ITargetSource, IPropSource {
     public RadarWorld(WorldOptions options, IMapSource? map = null);
     public void AddOrUpdate(RadarPlatform platform);
     public bool Remove(string platformId);
 }
 ```
 
-- The application may supply its own trajectory or use the built-in ones (racetrack and waypoints).
+- **Decided:** the application may supply positions over time, or use the built-in patterns (racetrack and waypoints).
 - The set of aircraft is replaced as a whole on each change, so a running request keeps the set it started with.
 - A region is a **window onto one shared world**, not a world of its own. Two aircraft whose regions overlap see the same target, with the same identity, at the same place.
 - A request is made for one aircraft and sees only that aircraft's region. Adding a second aircraft therefore never changes the first one's results.
 - As an aircraft moves, its window moves. Targets come into view at the edge; none is created or destroyed.
 
+### What the region limits
+
+The region's radius is a distance on the ground from the point below the aircraft.
+
+| Request | Rule |
+| --- | --- |
+| MTI, weather, PPI | The range is cut at the region's edge, with the notice `range.clipped-to-region` |
+| SAR | The whole area must lie inside the region; otherwise the request is refused, naming the distance by which it is exceeded. A partly empty image would be hard to tell from a real one |
+| Any request with a `PlatformState` instead of an aircraft identity | There is no region. A maximum range must be given, and only the limits of the product apply |
+
 ## Targets
 
-The Earth is divided into fixed cells. Each cell is the home of a number of targets per type (air, ground, maritime), drawn from the seed, the cell and a configurable density.
+The interface `ITargetSource` is defined in [20-shared-types.md](20-shared-types.md). `Mti` and `Sar` both use it, so a vehicle in an MTI scan and in a SAR image of the same moment is the same vehicle.
 
-**Movement as numbered trips.** Time is divided into periods of fixed length, offset per target. For every period number *k* the generator gives a point A(k) near the home cell. During period *k* the target travels from A(k) to A(k+1).
+The Earth is divided into fixed cells. Each cell is the home of a number of targets per type (air, ground, maritime), drawn from the seed, the cell and a configurable density. How a target moves depends on its type.
+
+### Air targets: closed flight loops
+
+An aircraft cannot wait or turn on the spot. So it flies a closed loop without end:
+
+1. The generator places 4 to 8 points around the home point, in order of their bearing, so the loop does not cross itself.
+2. Straight legs join them. Each corner is replaced by an arc that touches both legs. Its radius is *v² / (g · tan β)*, with speed *v* and bank angle *β*: at 230 m/s and 25 degrees, 11.6 km.
+3. If a leg is too short for its two arcs, the next draw is tried. After 8 draws the loop is a circle with that radius.
+4. The position at time *t* is the point at distance *(s₀ + v · t)* along the loop, counted around it. *v* is constant.
+5. The altitude follows one sine wave per loop.
+
+Position, heading and speed are therefore continuous at every moment, and the turn rate never exceeds *v / radius* (1.14 degrees per second in the example). The bank angle jumps, which no product shows. Loops come in two sizes, local and long; seen from one region, a long loop looks like through traffic.
+
+Numbered trips with a shared velocity at each end were considered. They never repeat, but their speed varies along the way without a simple bound.
+
+### Ground and maritime targets: numbered trips
+
+Time is divided into periods of fixed length, offset per target. For every period number *k* the generator gives a point A(k) near the home cell. During period *k* the target travels from A(k) to A(k+1).
 
 - The position at any time needs only two points and one route, however long the simulation has run.
 - Consecutive trips join, because each starts where the last one ended.
-- A target that arrives early waits. Parked vehicles and moored vessels come about that way.
+- A target speeds up from standstill and slows down to standstill at a fixed rate, then waits until the period ends. So its speed is continuous too. Waiting gives parked vehicles and moored vessels.
+- If a route is too long for the period, a nearer destination is drawn.
 - Points lie within a fixed reach of the home cell. Finding all targets in a region therefore means looking at the cells within the region plus that reach.
 
-| Type | Points | Route |
-| --- | --- | --- |
-| Air | Airspace, at altitude | Smooth curve with bounded turn rate |
-| Ground | Nodes of the road network | Shortest path on roads, one-way streets respected, speed by road class |
-| Maritime | Water areas | Path that stays on water |
+| Type | Points | Route | Heading |
+| --- | --- | --- | --- |
+| Ground | Nodes of the road network | Shortest path on roads, one-way streets respected, speed by road class | Along the road; it may jump at a junction |
+| Maritime | Water areas | Path that stays on water, corners rounded; slower where the arc is tight | Continuous under way; a new course is taken while stopped |
 
 - A route is a pure function of its inputs. It is cached for speed, and losing the cache changes nothing.
 - Without map data there are no ground or maritime targets. The result then carries a notice such as `roads.unavailable`; an empty answer is never left unexplained.
 
-**Cost, the weakest point of this design.** Finding a road route for every ground vehicle in a region of 100 km radius (31,400 square kilometres) is expensive the first time, and the road data itself is large. Limits: only cells touched by the requested sector are evaluated, trips are short, density has a cap per cell, and routes are computed in parallel and cached. The first World slice measures this before other work depends on it. If it is too slow, the fallback is a fixed set of routes per cell that targets share, which keeps the design and reduces variety.
+### Start values
+
+Invented for a plausible picture, not taken from statistics. All are options.
+
+| | Air | Ground | Maritime |
+| --- | --- | --- | --- |
+| Home cell | 100 km | 10 km | 20 km |
+| Density | 0.0005 per km² | 0.05 per km² | 0.01 per km² of water |
+| In a region of 100 km radius | about 16 | about 1,570 | by water area |
+| Speed | 60 to 250 m/s | Road class, up to 36 m/s | 2 to 15 m/s |
+| Reach | 30 km local, 300 km long | 10 km | 20 km |
+| Period | - | 20 min | 60 min |
+
+**Cost, the weakest point of this design.** Finding a road route for every ground vehicle in a region of 100 km radius (31,400 square kilometres) is expensive the first time, and the road data itself is large. Limits: only cells near the requested sector are evaluated, trips are short, density has a cap per cell, and routes are computed in parallel and cached. The first slice with ground targets measures this before other work depends on it. If it is too slow, the fallback is a fixed set of routes per cell that targets share, which keeps the design and reduces variety.
 
 ## Props
 
-`World` also places the things that need not be exact: trees in woodland, cars in car parks and at roadsides. Their number and position come from the seed and the `FeatureId` of the area they stand in, so they do not move between two images. Objects that OSM maps individually, such as single trees and wind turbines, are placed where the map says.
+`World` also places the things that need not be exact: trees in woodland, cars in car parks and at roadsides. Their number and position come from the world seed and the `FeatureId` of the area they stand in, so they do not move between two images. **A vehicle is either a target or a prop, never both.** Parked cars are props. A ground target that waits between two trips is still a target: MTI and SAR get it from `ITargetSource` with speed zero, and `IPropSource` never returns it. So that the two do not stand in the same place, targets wait on the carriageway, and parked cars stand beside it or in car parks, at least 10 m from any road node where a target can wait.
+
+Objects that OSM maps individually, such as single trees and wind turbines, are placed where the map says.
 
 ## Time
 
@@ -87,14 +142,9 @@ The application passes the time of a request or leaves it out. In that case the 
 | Compared | Promise |
 | --- | --- |
 | Same request, data, version and machine; any number of threads, any order, alone or concurrent | Identical, bit for bit |
-| Same, but Windows compared with Linux, or another processor type | The same targets, identities and random draws. Numbers equal within a tolerance. A decision exactly at a threshold can differ in rare cases |
+| Same, but Windows compared with Linux, or another processor type | The same identities and random draws. Numbers equal within a tolerance. A decision exactly at a threshold can differ in rare cases |
 | Another library version | No promise; the version is part of `ProductInfo` |
 
 The second row is weaker for a documented reason: `Math.Sin` and related functions call the C runtime, and "the exact result or valid input range may differ between different operating systems or architectures" ([System.Math](https://learn.microsoft.com/dotnet/api/system.math.sin)). Own versions of these functions would strengthen the promise, at the cost of speed and maintenance. Not proposed without a need.
 
-To keep the first row, code must not sum floating-point values in an order that depends on threads. Sums run in a fixed order or use integers (see [50-sar-pipeline.md](50-sar-pipeline.md)).
-
-## Left for part B
-
-- Densities, speeds and altitudes per type, and their sources.
-- Period lengths, cell sizes and reach, after the first measurement.
+To keep the first row, code must not sum floating-point values in an order that depends on threads. Sums run in a fixed order or use integers (see [55-sar-image-formation.md](55-sar-image-formation.md)).

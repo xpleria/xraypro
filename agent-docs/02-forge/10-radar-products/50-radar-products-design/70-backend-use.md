@@ -18,6 +18,9 @@ All services are ordinary classes with constructors, safe for use from several t
 services.AddSingleton<IMapSource>(new OsmFileSource("data/area.osm.pbf"));
 services.AddSingleton<IElevationSource>(new GeoTiffElevationSource("data/ground", descriptor));
 services.AddSingleton<RadarWorld>(sp => new RadarWorld(worldOptions, sp.GetRequiredService<IMapSource>()));
+services.AddSingleton<ITargetSource>(sp => sp.GetRequiredService<RadarWorld>());
+services.AddSingleton<IPlatformSource>(sp => sp.GetRequiredService<RadarWorld>());
+services.AddSingleton<IPropSource>(sp => sp.GetRequiredService<RadarWorld>());
 services.AddSingleton<ISceneSource, GeoSceneSource>();
 services.AddSingleton<SarImager>();
 ```
@@ -53,7 +56,7 @@ One large image can occupy every core for minutes. `SarOptions` therefore has:
 
 | Situation | Exception | Usual HTTP answer |
 | --- | --- | --- |
-| Self-crossing polygon, sector out of range, unknown aircraft | `InvalidRequestException`, with the field name | 400 |
+| Self-crossing polygon, sector out of range, missing direction reference or beam width, impossible SAR geometry, area outside the region, unknown aircraft | `InvalidRequestException`, with the field name | 400 |
 | Image above the limits | `RequestTooLargeException`, with the estimate and a pixel spacing that would fit | 413 or 400 |
 | Data missing or unreadable | `DataUnavailableException`, with source, area and whether trying again may help | 503 or 404 |
 | Cancelled | `OperationCanceledException` | none |

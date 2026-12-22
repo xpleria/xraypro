@@ -2,21 +2,36 @@
 
 classification: [ATTN-PUBLIC]
 
-- **Scope:** Which choices does the design propose, what was rejected, what could go wrong, and what is still open?
-- **Keywords:** proposed choices, rejected alternatives, risks, open questions, recommendations, part B
+- **Scope:** Which choices are decided or proposed, what was rejected, what could go wrong, and what is still open?
+- **Keywords:** decided choices, proposed choices, rejected alternatives, risks, open questions, recommendations
 - **Status:** forge: active
 - **Updated:** 2026-12-22
-- **Sources:** the other pages of this design
+- **Sources:** the other pages of this design; decisions of the owner's representative of 2026-12-22
 
-Nothing on this page is decided until the design is approved.
+## Decided
+
+Decided on 2026-12-22, before approval of the design as a whole.
+
+| No. | Question | Decision | Page |
+| --- | --- | --- | --- |
+| Q-1 | Who flies the radar aircraft? | Both: positions supplied by the application, or built-in patterns | [40](40-simulation.md) |
+| Q-2 | How long is a SAR area along the flight path? | As long as the swath is wide, with an optional input to change it | [20](20-shared-types.md) |
+| Q-3 | From where does a direction count? | No default. The caller states true north or aircraft nose; a request without it is refused. The demo uses true north | [20](20-shared-types.md) |
+| Q-4 | What if only a surface model exists? | Estimate the ground, add the buildings, mark the result. The other policies stay selectable | [30](30-data-sources.md) |
+| Q-5 | Moving vehicles in SAR images? | Required before the project counts as finished, as the same vehicles as in MTI, displaced or smeared by their motion. The first images show parked cars only | [57](57-sar-moving-vehicles.md) |
+| Q-6 | Slant range and swath width | Distance to the centre of the swath; width measured on the ground | [55](55-sar-image-formation.md) |
+| Q-7 | Inputs of a scan | Sector angle is the opening of the whole sector, sector beam width the width of the single beam, and the centre direction a separate, required input | [20](20-shared-types.md) |
+| Q-8 | Order of the height rule | Tag, then floor count, then type and footprint | [35](35-height-and-terrain-rules.md) |
 
 ## Proposed choices
+
+These become decided when the design is approved.
 
 | No. | Choice | Main alternative rejected, and why | Page |
 | --- | --- | --- | --- |
 | P-01 | Every module depends on `Core` only | Products referencing `Geo` and `World` directly: simpler wiring, but no module could be used alone | [10](10-modules-and-packages.md) |
 | P-02 | `net10.0` only | Also `netstandard2.0`: wider reach, but loses the vector types and doubles testing | [10](10-modules-and-packages.md) |
-| P-03 | One class interprets the four request inputs | Each module reads them itself: a changed reading would touch four modules | [20](20-shared-types.md) |
+| P-03 | One class translates the application's inputs | Each module reads them itself: a changed reading would touch four modules | [20](20-shared-types.md) |
 | P-04 | Modules share scene features, not triangles | One shared triangle mesh: too fine for PPI at long range | [20](20-shared-types.md) |
 | P-05 | Ground and surface models are different types; buildings need ground | A flag and a warning: easy to overlook, and the error is invisible in the picture | [30](30-data-sources.md) |
 | P-06 | Each building attribute has its own origin and an ordered list of sources | One height field with an "estimated" flag: no room for a second source or for roofs | [30](30-data-sources.md) |
@@ -26,44 +41,62 @@ Nothing on this page is decided until the design is approved.
 | P-10 | Ray tracing directly into the image, line by line | Raw signal simulation: far more cost than the required realism needs | [50](50-sar-pipeline.md) |
 | P-11 | The ray-tracing interface takes batches of rays | "Render a block": faster on a card, but the physics exists twice | [50](50-sar-pipeline.md) |
 | P-12 | Own ray tracer in C#, terrain as a height field | Embree: faster, but native and not C# | [50](50-sar-pipeline.md) |
-| P-13 | Pixel sums in 64-bit integers | Floating-point sums: vary with the threads | [50](50-sar-pipeline.md) |
+| P-13 | Pixel sums in 64-bit integers | Floating-point sums: vary with the threads | [55](55-sar-image-formation.md) |
 | P-14 | Weather and PPI share one spoke type and the range 0 to 1023 | Separate types: the same fields twice | [60](60-weather-mti-ppi.md) |
 | P-15 | Tracks come through `ITrackSource` | Tracks built inside the scan: a tracker would need a rewrite | [60](60-weather-mti-ppi.md) |
 | P-16 | No registration package and no background service | A hosting package: depends on every module | [70](70-backend-use.md) |
 | P-17 | One terrain source per scene; different vertical datums are never combined without a conversion | Blending at the seam: hides a height step that is not real | [30](30-data-sources.md) |
 | P-18 | Exported products contain no map identities or road geometry | Adding them for convenience: could turn a track export into a map database | [30](30-data-sources.md) |
+| P-19 | Coverage by intervals between rays, halved where needed | A fixed number of rays per pixel: false shadows on slopes facing away | [50](50-sar-pipeline.md) |
+| P-20 | A virtual path at right angles to the view, with a notice | Refusing other headings: rejects most requests | [50](50-sar-pipeline.md) |
+| P-21 | A SAR area must lie inside the aircraft's region | Cutting it: a partly empty image is hard to tell from a real one | [40](40-simulation.md) |
+| P-22 | Height rules use no seed and no random variation | Variation per building: suggests knowledge that is not there | [35](35-height-and-terrain-rules.md) |
+| P-23 | Water comes from the map before a source's coverage is judged | Requiring complete tiles: the lakeshore block would fall back to the 30 m model | [35](35-height-and-terrain-rules.md) |
+| P-24 | Air targets fly closed loops, others make trips with stops | Trips for all: aircraft would stop in the air | [40](40-simulation.md) |
+| P-25 | Separate seeds for what exists and for how it is measured | One seed: a new speckle pattern would also move the traffic | [40](40-simulation.md) |
+| P-26 | An invented, versioned brightness profile without calibration | Published values: valid only for their own scene, band and angle | [55](55-sar-image-formation.md) |
+| P-27 | Speckle and resolution in one filter step on the resolution cell | Independent noise per pixel: wrong pattern on a fine grid | [55](55-sar-image-formation.md) |
+| P-28 | No radar exchange formats and no GeoTIFF in the first version | Writers without a consumer: work and licence questions for nobody | [55](55-sar-image-formation.md), [60](60-weather-mti-ppi.md) |
+| P-29 | A moving vehicle lands where a standing point with the same range and range rate would lie | Shifting vehicles in the finished picture: loses hiding by buildings and the shadow that stays behind | [57](57-sar-moving-vehicles.md) |
+| P-30 | The real speed over ground applies along the virtual path | Only its part along the path: nearly zero when flying towards the area, so unlimited displacement | [57](57-sar-moving-vehicles.md) |
+| P-31 | A block without a measurement has a state of its own | The value 0 for both: clear sky and "not looked" could not be told apart | [20](20-shared-types.md) |
 
 ## Questions for the approver
 
-Each has a recommendation that the design already follows, so silence costs nothing. None blocks part B.
+The design follows each recommendation already. None blocks the review.
 
-1. **Who flies the radar aircraft?** (a) The application supplies positions over time; (b) the library flies them on built-in patterns; (c) both. *Recommendation: c.* The interface is the same, and the demo program needs (b).
-2. **How long is a SAR area along the flight path, when it is given by slant range and swath width?** The four inputs do not say. (a) As long as the swath is wide; (b) a required fifth input. *Recommendation: a, with an optional input to change it.*
-3. **From where does the sector angle count?** (a) True north; (b) the aircraft's nose. *Recommendation: a by default, b selectable.* A backend that means (b) and does not say so would get a plausible but wrong sector.
-4. **What if only a surface model exists?** (a) Estimate the ground, add buildings and mark the result; (b) refuse; (c) use the surface without separate buildings. *Recommendation: a, with b and c selectable.* With (b) there is no SAR image outside places with a ground model; with (c) there are no building shadows.
-5. **Are moving vehicles missing from SAR images acceptable?** (a) Yes, parked cars only; (b) draw them as if standing still. *Recommendation: a.* In a real image a moving target is displaced or smeared, so (b) would look right and be wrong.
-6. **Is "within tolerance" between Windows and Linux enough?** *Recommendation: yes.* Repeatability on one system is exact.
+1. **Default form of a SAR image.** (a) Ground range: equal metres, can be laid on a map; (b) slant range: as the radar measures. *Recommendation: a, with b selectable.* The frontend shows a map.
+2. **What do the weather values 0 to 1023 mean?** (a) A plain scale without unit; (b) a rain rate in millimetres per hour. *Recommendation: a.* The simulated weather has no measured basis, and (b) would suggest one.
+3. **Are estimated bridge heights acceptable?** The requirements ask for bridges that match OSM exactly. Position and course do, but OSM seldom has a height. (a) Estimate and mark, as for buildings; (b) leave out bridges without a height. *Recommendation: a.* With (b) nearly all bridges would be missing.
+4. **Number of the first version.** (a) `0.1.0`; (b) `1.0.0`. *Recommendation: a.* The public types should be free to change after their first real use.
+
+5. **What if the caller leaves out the beam width?** (a) Refuse the request; (b) use an invented width per mode, with a notice. *Recommendation: a.* The width sets the number of spokes and the accuracy of plots, so a guess would change results in a way that is easy to miss. The demo program shows sensible values.
 
 ## Risks
 
 | Risk | Effect | Answer |
 | --- | --- | --- |
-| The C# ray tracer is slower than assumed | Long waits, small limits | Measured in the first slice, before the rest is built. Then vector instructions and wider trees; the first hit by drawing triangles as a further option |
-| Road routes for a large region are slow at first | A slow first ground scan | Measured in the first World slice; fallback in [40-simulation.md](40-simulation.md) |
-| Ground estimated from a 30 m surface model is poor in towns | Buildings stand too high or too low, with wrong shadows | Marked in the result and tested on a synthetic town. The test place uses a true ground model |
-| Almost all building heights are estimates | Shadows are correct for the assumed height, not for the real building | Marked with counts; room for a further source |
-| Map outlines are broken or overlap (building and building part) | Holes, double walls | A tolerant triangulation; a building with parts is drawn from its parts; broken outlines are skipped and counted in a notice |
-| A PPI or MTI region needs map data for thousands of square kilometres | Memory, loading time | Coarse detail on request, tiles, a size limit. How OSM data are obtained is still open |
-| A licence duty that the design does not foresee | Changes to result types | Credits carry duties as data; sources are never merged in storage. Two questions are open: the class of exported tracks and raw spokes, and whether the published height rule meets ODbL section 4.6(b) for public images |
+| The C# ray tracer is slower than assumed | Long waits, small limits | Measured in slice S2, before the rest is built. Then vector instructions and wider trees; the first hit by drawing triangles as a further option |
+| Road routes for a large region are slow at first | A slow first ground scan | Measured in slice W2; fallback in [40-simulation.md](40-simulation.md) |
+| The invented brightness looks wrong | The first image is not accepted | The values are a table, changed by eye in slice S8 without touching the geometry |
+| Ground estimated from a 30 m surface model is poor in towns | Buildings stand too high or too low, with wrong shadows | Marked in the result; error measured against the ground model at the test place |
+| Almost all building heights are estimates | Shadows are correct for the assumed height, not for the real building | Marked with counts; the error is measured in slice S7; room for a further source |
+| The lake is cut off or broken in the map extract | Wrong water level, or a fall back to the 30 m model | Checked first in slice S7. The test block names DGM1 as required, so a fall back fails loudly |
+| Map outlines are broken or overlap | Holes, double walls | A tolerant triangulation; a building with parts is drawn from its parts; broken outlines are skipped and counted in a notice |
+| A PPI or MTI region needs map data for thousands of square kilometres | Memory, loading time | Coarse detail on request, tiles, a size limit |
+| Displaced vehicles look like errors: an echo on a roof, a dark trace on the road | Users report a fault that is none | The guide explains it with the known example; the notice gives the number of vehicles drawn and displaced |
+| Preparing for moving vehicles is forgotten in the first image | Step 5 changes finished code | Page 57 lists what the first image must contain; slice S4 checks it |
+| Halving creates many small batches | A graphics card would wait for the processor | At most 7 rounds per block, with a whole block in each batch |
+| A licence duty that the design does not foresee | Changes to result types | Credits carry duties as data; sources are never merged in storage |
 | `Core` grows into a store for everything | Modules become coupled again | Rule in [10-modules-and-packages.md](10-modules-and-packages.md), and a public API file under review |
+
+## Open licence questions
+
+- How exported MTI tracks and raw PPI spokes are classed under the ODbL.
+- Whether the published height and bridge rules meet ODbL section 4.6(b) for public images. The reading is that they may; it is not settled.
+
+Neither stops building. Both must be answered, or named in the guide, before the first version is finished.
 
 ## Experiments
 
-None is needed before approval. The one open number, rays per second in C#, does not decide between designs: the requirement already fixes C#, and P-10 to P-13 hold at any speed. It sets limits and defaults, so it is the first thing step 3 measures.
-
-## Still to come in part B
-
-- Each page's section "Left for part B", from the research notes. Part A already takes in note 41 where it touches the types: elevation kind, vertical datum, credits and exported fields.
-- The build order for steps 3 and 4 in slices, each with files, interfaces and a done-check.
-- The milestone plan with a check per milestone, and the criteria for a finished first version: a tagged version on GitHub with the demo program and documentation.
-- Remaining choices for the approver, with options and recommendations.
+None is needed before approval. The one open number, rays per second in C#, does not decide between designs: the requirement already fixes C#, and P-10 to P-13 hold at any speed. It sets limits and defaults, so slice S2 measures it first.

@@ -25,7 +25,7 @@ public interface IElevationSource {
 ```
 
 - `MapData` holds typed features (buildings and building parts, roads, bridges, water, land cover, trees, car parks, wind turbines), not raw tags. Each has a stable `FeatureId`, for example `osm:way/123`. Tag reading happens in one place in `Geo`.
-- Sources can be layered by coverage: the detailed ground model where it exists, the worldwide one elsewhere. One scene takes its terrain from a single source: the first that covers the whole area. See "Vertical datums" for the reason.
+- Sources can be layered by coverage: the detailed ground model where it exists, the worldwide one elsewhere. One scene takes its terrain from a single source: the first that covers the area. See "Vertical datums" for the reason. What "covers" means at a lakeshore or a state border, how gaps are filled and how water gets its level is defined in [35-height-and-terrain-rules.md](35-height-and-terrain-rules.md). An application can also name the source that must be used; the request then fails instead of falling back.
 - The library opens no network connection unless the application configures a source that needs one, with the application's own `HttpClient`.
 
 ## Ground model or surface model
@@ -47,17 +47,19 @@ public sealed record VerticalDatum(string Name);          // "DHHN2016", "EGM200
 - There are two ways to obtain a `GroundGrid`: `GroundGrid.From(grid)`, which throws for a surface model, and `GroundEstimator`, which derives ground from a surface model and marks the result as estimated.
 - Building base heights are read only from a `GroundGrid`.
 
-`Geo` takes a policy for places where only a surface model exists:
+`SurfaceModelPolicy` says what happens where only a surface model exists. The application sets a default in `Geo`; each `SceneRequest` can override it:
 
 | `SurfaceModelPolicy` | Effect |
 | --- | --- |
-| `EstimateGround` (proposed default) | Remove object heights, add buildings on the estimate, add the notice `ground.estimated-from-surface` |
+| `EstimateGround` (default, decided) | Remove object heights, add buildings on the estimate, add the notice `ground.estimated-from-surface` |
 | `Refuse` | Fail with `DataUnavailableException` |
 | `UseWithoutObjects` | Use the surface as it is and add no buildings; a coarse picture for wide areas |
 
-**Why this default.** `Refuse` is the most honest, but leaves no SAR image outside places with a ground model. `UseWithoutObjects` counts nothing twice, but a 30 m grid shows no single building, so the shadows that make a city image are missing. `EstimateGround` keeps buildings and shadows and moves the error into the ground height, where it is marked. A fourth way, placing buildings at full height on the surface, is the error itself and is not offered.
+**Why this default.** `Refuse` is the most honest, but leaves no SAR image outside places with a ground model. `UseWithoutObjects` counts nothing twice, but a 30 m grid shows no single building, so the shadows that make a city image are missing. `EstimateGround` keeps buildings and shadows and moves the error into the ground height, where it is marked. **It may differ by product.** For a wide PPI picture the surface itself is the better choice than estimated ground with mean town heights on top, so `Ppi` asks for `UseWithoutObjects` when its blocks are 30 m or longer (see [60-weather-mti-ppi.md](60-weather-mti-ppi.md)).
 
-The estimator starts simple: ignore the cells touched by building footprints and woodland, and fill them from the surrounding open cells. That is weak in dense towns, where a 30 m cell seldom sees open ground. Its error is therefore tested against a synthetic town with known ground (see [80-testing.md](80-testing.md)), and the published methods are weighed in part B. It must never be described as a real ground model.
+A fourth way, placing buildings at full height on the surface, is the error itself and is not offered.
+
+The estimator ignores cells touched by buildings and woodland and fills them from the surrounding open cells. The full rule and its test are in [35-height-and-terrain-rules.md](35-height-and-terrain-rules.md). It is weak in dense towns, where a 30 m cell seldom sees open ground, and must never be described as a real ground model.
 
 ### Vertical datums
 
@@ -104,8 +106,8 @@ public interface IBuildingShapeSource {
 | 4 | Estimate from building type and footprint area | `Estimated` | yes |
 
 - OSM stays the authority: a further source fills gaps but never overrides a tagged value. The list order expresses this, and it is configurable.
-- Step 4 always answers, so every building has a height. It is repeatable, because any variation is drawn from the seed and the building's `FeatureId`.
-- `Method` names the rule and its version, for example `levels/1`. A changed rule gets a new version, so an old image still says how its heights came about.
+- Step 4 always answers, so every building has a height. It uses no seed, so a town looks the same in every simulation. The full rule is in [35-height-and-terrain-rules.md](35-height-and-terrain-rules.md).
+- `Method` names the rule and its version, for example `height/1`. A changed rule gets a new version, so an old image still says how its heights came about.
 - `HeightShares` counts the buildings by origin. It is part of the `SceneReport` and of the `ProductInfo`, so an application can show the shares; the notice `heights.estimated` points to it. An individual building can be looked up in the `Scene`.
 - **Where a building stands:** OSM defines a building's height from the lowest point where it meets the terrain to its top edge, roof included ([Key:height](https://wiki.openstreetmap.org/wiki/Key:height)). So the base is the lowest ground height under the footprint, the top is base plus height, and the walls reach down to the ground everywhere.
 
@@ -161,9 +163,11 @@ A `CreditSet` is an immutable set without duplicates. Loading data creates a cre
 - Loaded tiles are immutable and shared between requests.
 - A dataset version stays fixed while the application runs. New data arrive by an explicit refresh, never in the middle of a series of requests, which would break repeatability.
 
-## Left for part B
+## Reading the files
 
-- The height rule in full: floor height by building type, roof allowance, the estimate without floors, and how its error is measured.
-- Reading rules for each tag, tile handling for DGM1, GLO-30 and PBF extracts.
-- The open licence questions: exported tracks and raw spokes, and the duties for public images with estimated heights.
-- The method of `GroundEstimator`.
+- **Map:** a regional extract in PBF format. It is not sorted by place, so the first use reads it once completely and sorts the needed features into tiles in the cache folder. Later requests read tiles only.
+- **Elevation:** a folder of GeoTIFF tiles. Position, spacing and the value for "no data" come from each file. Kind and vertical datum come from the application's `ElevationDescriptor`, because files often do not state them; if a file does and it differs, loading fails.
+- **Resampling** to the scene's grid is bilinear and counts as a change for the credits. If one of the four cells has no data, so does the result.
+- Unknown or malformed tags are skipped and counted in a notice, never guessed.
+
+The licence questions that stay open are listed in [90-choices-and-risks.md](90-choices-and-risks.md).

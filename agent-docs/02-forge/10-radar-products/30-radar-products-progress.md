@@ -14,10 +14,12 @@ This file is the single source of status for the topic.
 
 - Documentation trees and the public repository gate are set up.
 - [Note 41](41-radar-products-data-sources.md), data sources and licences. The Orchestrator compared the licence quotes for LGL data, Copernicus GLO-30 and the main ODbL sections with the publishers' texts: they match, and both elevation sources allow commercial use. The other sources in the note were not checked a second time.
+- [Note 42](42-radar-products-sar-geometry.md), SAR image geometry. The Orchestrator recalculated its worked examples and they agree, except the wall-ground reflection, which was checked by reasoning only. The published backscatter figures were not checked a second time; the note itself marks them as scene observations, not material constants.
+- [Note 43](43-radar-products-radar-formats.md), radar data and exchange formats. The Orchestrator compared the main encoding values and the reuse notice with the five EUROCONTROL documents: they match. The NOAA document, the performance figures and the other sources were not checked a second time.
 
 ## Built but unverified
 
-- Design part A, what research does not decide: [50-radar-products-design/](50-radar-products-design/00-radar-products-design-index.md). Written, not yet reviewed; everything in it is proposed.
+- The complete design: [50-radar-products-design/](50-radar-products-design/00-radar-products-design-index.md). The Orchestrator accepted the structure of its first part and asked for corrections, which are included. The rest, and the corrections, are not yet reviewed.
 
 ## Broken
 
@@ -32,7 +34,7 @@ This file is the single source of status for the topic.
 - **Accepted:** none yet
 - **Implemented, awaiting owner check:** none yet
 - **Blocked on an owner answer:** none yet
-- **Queued:** steps 3 and 4 of the plan
+- **Queued:** steps 3 to 5 of the plan
 
 ## To verify
 
@@ -43,6 +45,9 @@ This file is the single source of status for the topic.
 ## Findings that shape the design
 
 - **Copernicus GLO-30 is a surface model** that already includes buildings and trees. Placing full-height buildings on it counts part of their height twice. LGL DGM1 is bare ground and avoids this at the test place.
+- **No usable table of reflection values per material was found.** Published figures belong to their scene, band and angle. The first images therefore use a synthetic, versioned brightness profile and claim no calibration.
+- **"Slant range" alone is ambiguous.** Note 42 proposes the distance to the centre of the swath, with the swath width measured on the ground.
+- **No exchange format in the first version is proposed.** The products stay neutral, and format writers are optional later additions. The ASTERIX CAT048 and CAT062 documents may not be used for commercial purposes; what that means for a writer in a freely licensed library is to be settled before one is built.
 - **OSM has almost no building heights at the test place.** In the box 47.645 to 47.665 north, 9.460 to 9.500 east, 4942 buildings are mapped: 2 have `height`, 769 have only `building:levels`, 4171 have neither. Source: Overpass API, data of 2026-12-22 03:47 UTC, ways and relations tagged `building`. So most heights there will be estimates. The first version accepts this and marks them.
 
 ## Pending docs update
@@ -51,6 +56,6 @@ None.
 
 ## Next actions
 
-1. Researcher: note 42, then 43.
-2. Orchestrator: review design part A. Lead Engineer: part B as the notes arrive.
+1. Research (step 1) is complete.
+2. Independent review of the complete design, then its approval.
 3. Test block, approved 2026-12-22: the lakefront block around the town hall and the K42 media centre, near 47.651 north, 9.481 east. Report the share of tagged, level-based and otherwise estimated building heights with the first image.
