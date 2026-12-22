@@ -105,7 +105,7 @@ public sealed class MapReviewTests
 
     private static double Top(Scene scene, int way) => Assert
         .Single(scene.Bridges, b => b.Id!.Value.Value == $"osm:way/{way}")
-        .Sections.Value.Max(s => s.TopUpMetres);
+        .Sections.Value.Max(s => s.UpMetres);
 
     [Fact]
     public async Task ALowerBridgeThatContinuesOutsideTheAreaIsLoadedWhole()
