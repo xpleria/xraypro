@@ -108,13 +108,15 @@ internal sealed class SceneMesh
     /// <summary>Converts a scene.</summary>
     /// <param name="scene">The scene.</param>
     /// <param name="classSpacing">Cell size for the material of the terrain; the image's pixel spacing.</param>
+    /// <param name="ct">Cancels the work.</param>
     /// <exception cref="InvalidRequestException">An outline cannot be used.</exception>
-    public static SceneMesh Create(Scene scene, double classSpacing)
+    public static SceneMesh Create(Scene scene, double classSpacing, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(scene);
         var builder = new MeshBuilder();
         for (int i = 0; i < scene.Solids.Length; i++)
         {
+            ct.ThrowIfCancellationRequested();
             Solid solid = scene.Solids[i];
             string name = solid.Id?.Value ?? string.Create(CultureInfo.InvariantCulture, $"entry {i} of the list");
             BuildingShapes.Add(builder, solid, name);
@@ -122,18 +124,20 @@ internal sealed class SceneMesh
 
         foreach (BridgeDeck bridge in scene.Bridges)
         {
+            ct.ThrowIfCancellationRequested();
             BuildingShapes.Add(builder, bridge);
         }
 
         foreach (Prop prop in scene.Props)
         {
-            PropShapes.Add(builder, scene.Frame, prop);
+            ct.ThrowIfCancellationRequested();
+            PropShapes.Add(builder, scene.Frame, scene.Terrain, prop);
         }
 
         TerrainLayout layout = scene.Terrain.Layout;
         var terrain = new HeightField(
             new Vector2((float)layout.WestMetres, (float)layout.SouthMetres), (float)layout.SpacingMetres,
             layout.Rows - 1, layout.Columns - 1, scene.Terrain.Heights);
-        return builder.ToMesh(terrain, ClassGrid.Create(scene, classSpacing));
+        return builder.ToMesh(terrain, ClassGrid.Create(scene, classSpacing, ct));
     }
 }

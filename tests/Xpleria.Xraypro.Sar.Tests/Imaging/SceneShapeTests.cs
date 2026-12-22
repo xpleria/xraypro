@@ -36,7 +36,7 @@ public sealed class SceneShapeTests
             Credits = CreditSet.None,
         };
         fill(parts);
-        return SceneMesh.Create(Scene.Create(parts), classSpacing);
+        return SceneMesh.Create(Scene.Create(parts), classSpacing, TestContext.Current.CancellationToken);
     }
 
     private static async Task<(RayHit Hit, Vector3 At)[]> Look(SceneMesh mesh, params (Vector3 From, Vector3 To)[] looks)
@@ -390,7 +390,7 @@ public sealed class SceneShapeTests
                 Kind = kind, Position = new GeoPoint(50, 9), BaseHeightMetres = 0, LengthMetres = length, WidthMetres = width,
                 HeightMetres = height, SizeOrigin = ValueOrigin.Estimated, OrientationDegrees = degrees,
             });
-            Vector3[] vertices = SceneMesh.Create(Scene.Create(parts), 0.5).Geometry.Vertices.ToArray();
+            Vector3[] vertices = SceneMesh.Create(Scene.Create(parts), 0.5, TestContext.Current.CancellationToken).Geometry.Vertices.ToArray();
 
             // The lowest corners are the foot, and none of them is above the ground.
             float lowest = vertices.Min(v => v.Z);

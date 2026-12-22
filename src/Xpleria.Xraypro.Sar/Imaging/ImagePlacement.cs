@@ -22,6 +22,9 @@ internal sealed class ImagePlacement
 
     private const int MostPixelsOfASide = 1_000_000;
 
+    // Rays are aimed with float numbers, which are 1 mm apart at 14 km.
+    private const double SmallestPixel = 0.01;
+
     // Pixels around a turned picture. The four neighbours of a pixel's centre end at most 1.62 pixels outside it.
     private const int TurnedBorder = 2;
 
@@ -55,9 +58,9 @@ internal sealed class ImagePlacement
     public static ImagePlacement Create(SarArea area, double spacing, RangeProjection projection)
     {
         ArgumentNullException.ThrowIfNull(area);
-        if (!(spacing > 0 && double.IsFinite(spacing)))
+        if (!(spacing >= SmallestPixel && double.IsFinite(spacing)))
         {
-            throw new InvalidRequestException("PixelSpacingMetres", "a number above 0 is expected.");
+            throw new InvalidRequestException("PixelSpacingMetres", "a finite number of 0.01 or more is expected.");
         }
 
         if (projection is not (RangeProjection.Ground or RangeProjection.Slant))
@@ -158,28 +161,82 @@ internal sealed class ImagePlacement
     {
         (double nearEdge, double farEdge, double from, double to) = Seen(border);
         (double near, double far) = (0, 0);
-        foreach (double end in new[] { from, to })
+        foreach (double edge in new[] { from, to })
         {
             (double before, double behind) = SceneMargins.Around(
-                _view.Plane(end), nearEdge, farEdge, _view.ReferenceHeightMetres, lowest, highest);
+                _view.Plane(edge), nearEdge, farEdge, _view.ReferenceHeightMetres, lowest, highest);
             (near, far) = (Math.Max(near, before), Math.Max(far, behind));
         }
 
         (double sine, double cosine) = Math.SinCos((_view.LookDirectionDegrees - Grid.OrientationDegrees) * Math.PI / 180);
 
-        // The middles as well: a parallel of latitude is not a straight line.
+        double first = nearEdge - near;
+        double last = farEdge + far;
+        double start = from - reflection;
+        double end = to + reflection;
         var points = new List<GeoPoint>();
         for (int i = 0; i <= 4; i++)
         {
             for (int k = 0; k <= 4; k++)
             {
-                double across = nearEdge - near + (i / 4.0 * (farEdge + far - nearEdge + near));
-                double along = from - reflection + (k / 4.0 * (to - from + (2 * reflection)));
-                points.Add(Grid.ToGeographic((across * sine) + (along * cosine), -(across * cosine) + (along * sine)));
+                points.Add(At(first + (i / 4.0 * (last - first)), start + (k / 4.0 * (end - start))));
             }
         }
 
+        // A parallel of latitude is not a straight line: an edge of 100 km can reach 15 m beyond the points above.
+        double middle = points[0].LongitudeDegrees;
+        foreach (Func<double, GeoPoint> side in new Func<double, GeoPoint>[]
+        {
+            share => At(first + (share * (last - first)), start), share => At(first + (share * (last - first)), end),
+            share => At(first, start + (share * (end - start))), share => At(last, start + (share * (end - start))),
+        })
+        {
+            points.Add(Greatest(side, point => point.LatitudeDegrees));
+            points.Add(Greatest(side, point => -point.LatitudeDegrees));
+            points.Add(Greatest(side, point => Math.IEEERemainder(point.LongitudeDegrees - middle, 360)));
+            points.Add(Greatest(side, point => -Math.IEEERemainder(point.LongitudeDegrees - middle, 360)));
+        }
+
         return GeoBounds.From(points);
+
+        GeoPoint At(double across, double along) =>
+            Grid.ToGeographic((across * sine) + (along * cosine), -(across * cosine) + (along * sine));
+
+        // Halves in on the greatest value along a side, which has at most one between its ends.
+        static GeoPoint Greatest(Func<double, GeoPoint> side, Func<GeoPoint, double> value)
+        {
+            (double low, double high) = (0, 1);
+            for (int i = 0; i < 30; i++)
+            {
+                double third = (high - low) / 3;
+                (low, high) = value(side(low + third)) < value(side(high - third)) ? (low + third, high) : (low, high - third);
+            }
+
+            return side((low + high) / 2);
+        }
+    }
+
+    /// <summary>Refuses a picture that no array can hold. A picture that is streamed in the radar's grid needs none.</summary>
+    /// <exception cref="RequestTooLargeException">The picture has too many pixels.</exception>
+    public void CheckFitsInArray()
+    {
+        long pixels = (long)Grid.Rows * Grid.Columns;
+        if (pixels <= Array.MaxLength)
+        {
+            return;
+        }
+
+        // Each side may get two pixels more, because both ends are rounded outwards: (w / s + 2) (h / s + 2) = most.
+        double width = Grid.Columns * Grid.PixelSpacingMetres;
+        double height = Grid.Rows * Grid.PixelSpacingMetres;
+        double sum = width + height;
+        double fitting = width * height / (Math.Sqrt((sum * sum) + (width * height * (Array.MaxLength - 4.0))) - sum);
+        throw new RequestTooLargeException(string.Create(
+            CultureInfo.InvariantCulture,
+            $"{pixels} pixels; at most {Array.MaxLength} fit in memory, with pixels of {fitting:0.######} m or more."))
+        {
+            FittingPixelSpacingMetres = fitting,
+        };
     }
 
     /// <summary>

@@ -281,8 +281,7 @@ internal sealed class LineTracer : IBlockTracer
         {
             double range = (a.Range + b.Range) / 2;
             double area = _frame.LineSpacingMetres * range * Math.Abs(b.Angle - a.Angle);
-            double energy = (a.Echo + b.Echo) / 2 * area / _frame.PixelArea(plane, range);
-            sums.Add(_firstRow + (pair.Line / ImageFrame.Density), a.Column, b.Column, energy);
+            Spread(sums, plane, pair, (a.Echo + b.Echo) / 2 * area);
         }
         else if (halvings < _mostHalvings)
         {
@@ -290,6 +289,39 @@ internal sealed class LineTracer : IBlockTracer
         }
 
         // Otherwise it is an edge: nothing lies between the two.
+    }
+
+    // Divides an echo among the pixels between two hits. In slant range each pixel covers another area on the ground, so
+    // each part is divided by that of its own pixel. The middle of the interval would not do: it can lie in front of the
+    // image, even nearer than any ground.
+    private void Spread(RowSums sums, in LinePlane plane, in Pair pair, double echo)
+    {
+        int row = _firstRow + (pair.Line / ImageFrame.Density);
+        (double from, double to) = (pair.Near.Column, pair.Far.Column);
+        if (_frame.StartRangeMetres is not double start)
+        {
+            sums.Add(row, from, to, echo / _frame.PixelArea(plane, 0));
+            return;
+        }
+
+        (from, to) = from <= to ? (from, to) : (to, from);
+        double width = to - from;
+        if (width < 1e-9)
+        {
+            (to, width) = (from, 0);
+        }
+
+        int end = (int)Math.Clamp(Math.Floor(to) + 1, 0, _frame.Columns);
+        for (int column = (int)Math.Clamp(Math.Floor(from), 0, _frame.Columns); column < end; column++)
+        {
+            (double low, double high) = (Math.Max(from, column), Math.Min(to, column + 1.0));
+            double share = width == 0 ? 1 : (high - low) / width;
+            if (share > 0)
+            {
+                double pixel = _frame.PixelArea(plane, start + ((column + 0.5) * _frame.SpacingMetres));
+                sums.Add(row, low, high, echo * share / pixel);
+            }
+        }
     }
 
     private bool OnOneSurface(in LinePlane plane, in Sample a, in Sample b)

@@ -160,7 +160,7 @@ public sealed class SceneMeshTests
     [Fact]
     public async Task RaysMeetRoofYardAndWallsWithTheirNormals()
     {
-        SceneMesh mesh = SceneMesh.Create(Town(Block(Square, Yard)), 1);
+        SceneMesh mesh = SceneMesh.Create(Town(Block(Square, Yard)), 1, TestContext.Current.CancellationToken);
 
         (RayHit roof, Face? onRoof) = await Look(mesh, new(1, 1, 100), new(1, 1, 0));
         Assert.Equal(80, roof.Distance, 3);
@@ -188,7 +188,7 @@ public sealed class SceneMeshTests
     public async Task ARaisedPartIsClosedFromBelow()
     {
         Solid raised = Block(Square) with { UndersideUpMetres = From(8f) };
-        SceneMesh mesh = SceneMesh.Create(Town(raised), 1);
+        SceneMesh mesh = SceneMesh.Create(Town(raised), 1, TestContext.Current.CancellationToken);
         (RayHit hit, Face? face) = await Look(mesh, new(5, 5, 1), new(5, 5, 50));
         Assert.Equal(7, hit.Distance, 3);
         Assert.Equal(new Face(SurfaceClass.Concrete, -Vector3.UnitZ), face);
@@ -201,9 +201,9 @@ public sealed class SceneMeshTests
         PlanePoint[] bow = [new(0, 0), new(4, 0), new(1, 3), new(3, 3)];
         Solid broken = Block(bow);
         Assert.Contains("osm:way/7", Assert.Throws<InvalidRequestException>(
-            () => SceneMesh.Create(Town(Block(Square), broken), 1)).Message, StringComparison.Ordinal);
+            () => SceneMesh.Create(Town(Block(Square), broken), 1, TestContext.Current.CancellationToken)).Message, StringComparison.Ordinal);
         Assert.Contains("entry 1 of the list", Assert.Throws<InvalidRequestException>(
-            () => SceneMesh.Create(Town(Block(Square), broken with { Id = null }), 1)).Message, StringComparison.Ordinal);
+            () => SceneMesh.Create(Town(Block(Square), broken with { Id = null }), 1, TestContext.Current.CancellationToken)).Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -217,15 +217,21 @@ public sealed class SceneMeshTests
         Assert.Throws<InvalidRequestException>(() => Divide(Square, Small(12, 5)));
         Assert.Throws<InvalidRequestException>(() => Divide(Square, Yard, Small(5, 5)));
 
-        // All its points lie on the outline, but the hole lies in the notch.
+        // A hole in a notch of the outline, so between its corners but not inside.
         PlanePoint[] notched = [new(0, 0), new(5, 0.1f), new(5.1f, 0), new(10, 0), new(10, 10), new(0, 10), new(-1, 5)];
         PlanePoint[] shallow = [new(0, 0), new(5, 0.1f), new(10, 0), new(10, 10), new(0, 10)];
         Assert.NotEmpty(Divide(notched));
-        Assert.Throws<InvalidRequestException>(() => Divide(shallow, [new(4.9f, 0.01f), new(5, 0.05f), new(5.1f, 0.01f)]));
+        PlanePoint[] inNotch = [new(4.9f, 0.01f), new(5, 0.05f), new(5.1f, 0.01f)];
+        Assert.Throws<InvalidRequestException>(() => Divide(shallow, inNotch));
 
         // A hole that only touches its outline is good.
-        Assert.NotEmpty(Divide(Square, [new(0, 4), new(0, 6), new(2, 5)]));
+        PlanePoint[] touching = [new(0, 4), new(0, 6), new(2, 5)];
+        Assert.NotEmpty(Divide(Square, touching));
     }
+
+    [Fact]
+    public void BuildingTheSurfacesCanBeCancelled() => Assert.Throws<OperationCanceledException>(
+        () => SceneMesh.Create(Town(Block(Square, Yard)), 1, new CancellationToken(true)));
 
     [Fact]
     public void CoordinatesBeyondAnySceneAreRefusedByName()

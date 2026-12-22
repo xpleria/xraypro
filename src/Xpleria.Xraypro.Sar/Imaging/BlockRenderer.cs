@@ -67,8 +67,10 @@ internal sealed class BlockRenderer
     /// <returns>The number of rays.</returns>
     public async Task<long> RenderAsync(int rows, int columns, Deliver deliver, CancellationToken ct)
     {
+        int blocks = (int)(((long)rows + _blockRows - 1) / _blockRows);
+        int threads = Math.Clamp(blocks, 1, _threads);
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        using var free = new SemaphoreSlim(_threads);
+        using var free = new SemaphoreSlim(threads);
         var tracers = new ConcurrentBag<IBlockTracer>();
         var unused = new ConcurrentBag<RowSums>();
         var waiting = new ConcurrentQueue<(int Block, TaskCompletionSource<RowSums> Result)>();
@@ -84,12 +86,11 @@ internal sealed class BlockRenderer
                 distantRays = await _distant(distant, stop.Token).ConfigureAwait(false);
             }
 
-            int blocks = (int)(((long)rows + _blockRows - 1) / _blockRows);
             int next = 0;
             RowSums? before = null;
             for (int block = 0; block < blocks; block++)
             {
-                for (; next < blocks && results.Count < _threads + Spare; next++)
+                for (; next < blocks && results.Count < threads + Spare; next++)
                 {
                     var result = new TaskCompletionSource<RowSums>(TaskCreationOptions.RunContinuationsAsynchronously);
                     waiting.Enqueue((next, result));
@@ -99,6 +100,7 @@ internal sealed class BlockRenderer
 
                 // A block that fails gives no result, but it cancels this wait.
                 RowSums current = await results.Dequeue().WaitAsync(stop.Token).ConfigureAwait(false);
+                work.RemoveAll(task => task.IsCompletedSuccessfully);
                 if (before is not null)
                 {
                     // A block is finished once its neighbour is, because no contribution reaches further.

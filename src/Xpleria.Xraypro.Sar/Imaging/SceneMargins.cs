@@ -55,7 +55,7 @@ internal static class SceneMargins
         double Whole(double margin) => Math.Ceiling(margin / frame.LineSpacingMetres) * frame.LineSpacingMetres;
     }
 
-    /// <summary>The rays of a line that reach every place that appears in a part of it.</summary>
+    /// <summary>The rays of a line that reach every place that appears in a part of it, and one more at each end.</summary>
     /// <param name="aimed">An image with its margins.</param>
     /// <param name="line">The line.</param>
     /// <param name="near">Across where the part starts, inside the image.</param>
@@ -68,8 +68,8 @@ internal static class SceneMargins
         (double first, double last, _) = Targets(aimed, aimed.Line(line), near, far, lowest, highest);
         double start = aimed.TargetAcross(0);
         int rays = aimed.RaysPerLine;
-        int from = (int)Math.Clamp(Math.Floor((first - start) / aimed.LineSpacingMetres), 0, rays - 1);
-        int end = (int)Math.Clamp(Math.Ceiling((last - start) / aimed.LineSpacingMetres) + 1, from + 1, rays);
+        int from = (int)Math.Clamp(Math.Floor((first - start) / aimed.LineSpacingMetres) - 1, 0, rays - 1);
+        int end = (int)Math.Clamp(Math.Ceiling((last - start) / aimed.LineSpacingMetres) + 2, from + 1, rays);
         return (from, end);
     }
 

@@ -85,6 +85,7 @@ internal sealed class SinkDelivery
         {
             HasBegun = true;
             await _sink.BeginAsync(_header, ct).ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
         }
 
         int count = checked(rows * sums.Columns);

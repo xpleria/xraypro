@@ -10,7 +10,11 @@ namespace Xpleria.Xraypro.Sar.Imaging;
 internal static class PropShapes
 {
     /// <summary>Adds an object.</summary>
-    public static void Add(MeshBuilder builder, LocalFrame frame, Prop prop)
+    /// <param name="builder">Takes the surfaces.</param>
+    /// <param name="frame">Frame of the scene.</param>
+    /// <param name="ground">The terrain the object stands on.</param>
+    /// <param name="prop">The object.</param>
+    public static void Add(MeshBuilder builder, LocalFrame frame, TerrainGrid ground, Prop prop)
     {
         GeoPoint at = prop.Position;
         LocalPoint foot = frame.ToLocal(new GeoPosition(
@@ -19,7 +23,7 @@ internal static class PropShapes
         LocalVector ahead = frame.ToLocalDirection(at, new LocalVector(east, north, 0));
         double length = Math.Sqrt((ahead.East * ahead.East) + (ahead.North * ahead.North));
         var body = new Body(
-            builder, foot, ahead.East / length, ahead.North / length, prop.LengthMetres, prop.WidthMetres, prop.HeightMetres);
+            builder, ground, foot, ahead.East / length, ahead.North / length, prop.LengthMetres, prop.WidthMetres, prop.HeightMetres);
 
         switch (prop.Kind)
         {
@@ -72,10 +76,14 @@ internal static class PropShapes
 
     /// <summary>The place, direction and size of an object.</summary>
     private readonly record struct Body(
-        MeshBuilder Builder, LocalPoint Foot, double AheadEast, double AheadNorth, double Length, double Width, double Height)
+        MeshBuilder Builder, TerrainGrid Ground, LocalPoint Foot, double AheadEast, double AheadNorth,
+        double Length, double Width, double Height)
     {
-        /// <summary>How far an object reaches into the ground, so that no gap opens below it on a slope.</summary>
-        public double Sink => 0.25 * Math.Max(Length, Width);
+        /// <summary>
+        /// How far an object reaches into the ground, so that no gap opens below it on a slope: at least to the lowest
+        /// corner of the terrain cells it stands on.
+        /// </summary>
+        public double Sink => Math.Max(0.25 * Math.Max(Length, Width), Foot.UpMetres - LowestGround());
 
         /// <summary>Adds a box over the given share of length and width.</summary>
         public void Box(SurfaceClass material, double share, double from, double to)
@@ -121,6 +129,31 @@ internal static class PropShapes
                 Builder.Polygon(
                     SurfaceClass.Metal, At(-width / 2, 0), At(-width / 2, radius), At(width / 2, radius), At(width / 2, 0));
             }
+        }
+
+        private double LowestGround()
+        {
+            TerrainLayout layout = Ground.Layout;
+            double reach = Math.Sqrt((Length * Length) + (Width * Width)) / 2;
+            (int west, int east) = Corners(Foot.EastMetres - layout.WestMetres, layout.Columns);
+            (int south, int north) = Corners(Foot.NorthMetres - layout.SouthMetres, layout.Rows);
+            ReadOnlySpan<float> heights = Ground.Heights.Span;
+            double lowest = double.PositiveInfinity;
+            for (int row = south; row <= north; row++)
+            {
+                for (int column = west; column <= east; column++)
+                {
+                    // False for NaN, a height without data.
+                    float height = heights[(row * layout.Columns) + column];
+                    lowest = height < lowest ? height : lowest;
+                }
+            }
+
+            return lowest;
+
+            (int First, int Last) Corners(double middle, int count) => (
+                (int)Math.Clamp(Math.Floor((middle - reach) / layout.SpacingMetres), 0, count - 1),
+                (int)Math.Clamp(Math.Ceiling((middle + reach) / layout.SpacingMetres), 0, count - 1));
         }
 
         // Walls between two rings of equal count, counter-clockwise seen from above, and the lid.

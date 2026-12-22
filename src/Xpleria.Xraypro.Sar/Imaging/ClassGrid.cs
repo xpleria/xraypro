@@ -35,8 +35,9 @@ internal sealed class ClassGrid
     /// <summary>Draws the patches of a scene in their order, or gives null if there are none.</summary>
     /// <param name="scene">The scene.</param>
     /// <param name="spacing">Side of a cell; the image's pixel spacing.</param>
+    /// <param name="ct">Cancels the work.</param>
     /// <exception cref="InvalidRequestException">An outline crosses itself.</exception>
-    public static ClassGrid? Create(Scene scene, double spacing)
+    public static ClassGrid? Create(Scene scene, double spacing, CancellationToken ct)
     {
         if (scene.Surfaces.Length == 0)
         {
@@ -46,6 +47,7 @@ internal sealed class ClassGrid
         var grid = new ClassGrid(scene.Terrain.Layout, spacing);
         for (int i = 0; i < scene.Surfaces.Length; i++)
         {
+            ct.ThrowIfCancellationRequested();
             SurfacePatch patch = scene.Surfaces[i];
             IReadOnlyList<PlanePoint>[] rings = [patch.Outline, .. patch.Holes];
             if (OutlineCheck.HasCrossing(rings))

@@ -19,10 +19,12 @@ internal sealed class TurnedImage : IPixelRows
     private readonly int _radarRows;
     private readonly int _radarColumns;
 
-    // Row and column in the radar's grid, counted from the centre of its first pixel, for the first pixel of the picture;
-    // and how much they grow with each row and column of the picture.
-    private readonly double _row;
-    private readonly double _column;
+    // Pixels are counted from the anchor, in the picture and in the radar's grid. So a place is calculated from the same
+    // numbers in every picture of a series, and all choose the same neighbour where two are equally near.
+    private readonly double _firstRow;
+    private readonly double _firstColumn;
+    private readonly double _firstRadarRow;
+    private readonly double _firstRadarColumn;
     private readonly double _sine;
     private readonly double _cosine;
 
@@ -37,11 +39,10 @@ internal sealed class TurnedImage : IPixelRows
         (Rows, Columns) = (picture.Rows, picture.Columns);
         (_radarRows, _radarColumns) = (frame.Rows, frame.Columns);
         (_sine, _cosine) = Math.SinCos((picture.LookDirectionDegrees - picture.OrientationDegrees) * Math.PI / 180);
-        (double right, double down) = picture.ToPlane(new PixelPosition(0.5, 0.5));
-        double across = (right * _sine) - (down * _cosine);
-        double along = (right * _cosine) + (down * _sine);
-        _row = ((along - frame.StartAlongMetres) / frame.SpacingMetres) - 0.5;
-        _column = ((across - frame.StartAcrossMetres) / frame.SpacingMetres) - 0.5;
+        (double right, double down) = picture.ToPlane(new PixelPosition(0, 0));
+        (_firstRow, _firstColumn) = (Math.Round(down / picture.PixelSpacingMetres), Math.Round(right / picture.PixelSpacingMetres));
+        _firstRadarRow = Math.Round(frame.StartAlongMetres / frame.SpacingMetres);
+        _firstRadarColumn = Math.Round(frame.StartAcrossMetres / frame.SpacingMetres);
         _values = new float[checked(Rows * Columns)];
         _states = new byte[_values.Length];
     }
@@ -66,14 +67,18 @@ internal sealed class TurnedImage : IPixelRows
         (double low, double high) = (firstRow - 1, firstRow + rows - 1);
         for (int row = 0; row < Rows; row++)
         {
-            double atStart = _row + (row * _sine);
-            (int from, int end) = Between(atStart, low, high);
+            double down = _firstRow + row + 0.5;
+            (int from, int end) = Between(
+                (down * _sine) + ((_firstColumn + 0.5) * _cosine) - (_firstRadarRow + 0.5), low, high);
             for (int column = from; column < end; column++)
             {
-                double radarRow = atStart + (column * _cosine);
+                double right = _firstColumn + column + 0.5;
+                double along = (down * _sine) + (right * _cosine);
+                double radarRow = along - (_firstRadarRow + 0.5);
                 if (radarRow >= low && radarRow < high)
                 {
-                    Put((row * Columns) + column, radarRow - low, _column + (column * _sine) - (row * _cosine));
+                    int nearest = (int)(Math.Floor(along) - _firstRadarRow - low);
+                    Put((row * Columns) + column, radarRow - low, nearest, (right * _sine) - (down * _cosine));
                 }
             }
         }
@@ -139,17 +144,21 @@ internal sealed class TurnedImage : IPixelRows
             (int)Math.Clamp(Math.Ceiling(Math.Max(a, b)) + 2, 0, Columns));
     }
 
-    // Shadow takes part with its value 0, so dark places stay dark. The state is that of the nearest pixel.
-    private void Put(int index, double row, double column)
+    // Shadow takes part with its value 0, so dark places stay dark. The state is that of the nearest pixel, which is
+    // the one that holds the place.
+    private void Put(int index, double row, int nearestRow, double across)
     {
+        double column = across - (_firstRadarColumn + 0.5);
         int upper = (int)row;
         int left = (int)Math.Floor(column);
+        int nearestColumn = (int)(Math.Floor(across) - _firstRadarColumn);
         (double down, double right) = (row - upper, column - left);
         int start = (upper * _radarColumns) + left;
         double above = (_blockValues[start] * (1 - right)) + (_blockValues[start + 1] * right);
         double below = (_blockValues[start + _radarColumns] * (1 - right)) + (_blockValues[start + _radarColumns + 1] * right);
         _values[index] = (float)((above * (1 - down)) + (below * down));
-        _states[index] = _blockStates[start + (down >= 0.5 ? _radarColumns : 0) + (right >= 0.5 ? 1 : 0)];
+        _states[index] = _blockStates[
+            start + (nearestRow > upper ? _radarColumns : 0) + (nearestColumn > left ? 1 : 0)];
         _written++;
     }
 }

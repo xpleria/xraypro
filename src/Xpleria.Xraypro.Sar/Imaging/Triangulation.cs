@@ -6,6 +6,9 @@ namespace Xpleria.Xraypro.Sar.Imaging;
 /// <summary>Divides an outline with holes into triangles. The only place that knows the package used for it.</summary>
 internal static class Triangulation
 {
+    // Far beyond any scene. The squares of greater coordinates would overflow a float in the package.
+    private const float Farthest = 1e6f;
+
     /// <summary>Corners of the triangles, three each, counter-clockwise seen from above.</summary>
     /// <param name="outline">Counter-clockwise, the first point not repeated.</param>
     /// <param name="holes">Clockwise.</param>
@@ -16,7 +19,12 @@ internal static class Triangulation
         IReadOnlyList<PlanePoint> outline, IReadOnlyList<IReadOnlyList<PlanePoint>> holes, string field, string name)
     {
         IReadOnlyList<PlanePoint>[] rings = [outline, .. holes];
-        if (OutlineCheck.HasCrossing(rings))
+        if (!rings.All(ring => ring.All(point => Math.Abs(point.EastMetres) <= Farthest && Math.Abs(point.NorthMetres) <= Farthest)))
+        {
+            throw new InvalidRequestException(field, $"coordinates within 1000 km of the origin are expected for {name}.");
+        }
+
+        if (OutlineCheck.HasCrossing(rings) || !OutlineCheck.HolesLieInside(outline, holes))
         {
             throw Refused(field, name);
         }
@@ -55,8 +63,8 @@ internal static class Triangulation
             covered += Area(corners.AsSpan(i, 3));
         }
 
-        // Holes are clockwise, so their areas are negative. The sums differ if a hole lies outside or in another
-        // hole, or if a part of the outline runs the wrong way round or twice.
+        // Holes are clockwise, so their areas are negative. The sums differ if a part of the outline runs the wrong way
+        // round or twice.
         double expected = rings.Sum(ring => Area([.. ring]));
         if (Math.Abs(covered - expected) > 0.01 + (1e-6 * Math.Abs(expected)))
         {

@@ -23,6 +23,7 @@ internal static class SceneLoader
     /// <param name="border">Border that finished pixels need.</param>
     /// <param name="ct">Cancels the work.</param>
     /// <exception cref="InvalidRequestException">The bounds of the heights are not in order, or the scene lies elsewhere.</exception>
+    /// <exception cref="DataUnavailableException">The scene stands on another terrain than the series.</exception>
     public static async Task<Scene> LoadAsync(
         ISceneSource source, ImagePlacement placement, SarArea area, double reflection, double border, CancellationToken ct)
     {
@@ -59,6 +60,15 @@ internal static class SceneLoader
         }
 
         Scene scene = await source.GetSceneAsync(Request(loaded), ct).ConfigureAwait(false);
+        if (series.Scene.Terrain is TerrainOrigin required && scene.Report.Terrain != required)
+        {
+            TerrainOrigin given = scene.Report.Terrain;
+            throw new DataUnavailableException(
+                required.SourceId,
+                $"the scene stands on the terrain {given.SourceId} {given.DatasetVersion}, not on that of the series, {required.DatasetVersion}.",
+                false);
+        }
+
         return scene.Frame.Origin == frame.Origin
             ? scene
             : throw new InvalidRequestException(

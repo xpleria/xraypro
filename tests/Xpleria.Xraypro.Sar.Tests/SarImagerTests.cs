@@ -173,9 +173,10 @@ public sealed class SarImagerTests
         Assert.True(Holds(slow.Given.Value, steady.Given!.Value));
         Assert.NotNull(image);
 
+        // Two areas can share an edge, whose place is calculated anew: a micrometre is allowed.
         static bool Holds(GeoBounds outer, GeoBounds inner) =>
-            outer.Contains(new GeoPoint(inner.SouthDegrees, inner.WestDegrees))
-            && outer.Contains(new GeoPoint(inner.NorthDegrees, inner.EastDegrees));
+            outer.Contains(new GeoPoint(inner.SouthDegrees + 1e-11, inner.WestDegrees + 1e-11))
+            && outer.Contains(new GeoPoint(inner.NorthDegrees - 1e-11, inner.EastDegrees - 1e-11));
     }
 
     [Fact]

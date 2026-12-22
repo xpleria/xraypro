@@ -77,15 +77,16 @@ internal sealed record ImageFrame
     public double LineSpacingMetres => SpacingMetres / Density;
 
     /// <summary>
-    /// First rays of a line. They point to whole multiples of their distance, and the first and the last lie on the
-    /// ends of the image with its margins or less than one distance outside.
+    /// First rays of a line. They point to whole multiples of their distance. The first and the last lie one to two
+    /// distances outside the image with its margins: a ray meets the ground up to some millimetres beside its target, and
+    /// one aimed at the edge itself would leave a part of the last pixel out.
     /// </summary>
     public int RaysPerLine => (int)(Math.Ceiling(
-        ((StartAcrossMetres + WidthMetres + FarMarginMetres) / LineSpacingMetres) - Rounding) - FirstRay) + 1;
+        ((StartAcrossMetres + WidthMetres + FarMarginMetres) / LineSpacingMetres) - Rounding) - FirstRay) + 2;
 
     // Number of the first ray, counted from the origin. Each ray is calculated from one whole number, so it is the same
     // to the last bit in every image of a series, wherever the image starts.
-    private double FirstRay => Math.Floor(((StartAcrossMetres - NearMarginMetres) / LineSpacingMetres) + Rounding);
+    private double FirstRay => Math.Floor(((StartAcrossMetres - NearMarginMetres) / LineSpacingMetres) + Rounding) - 1;
 
     /// <summary>
     /// First ray of every line and the one after its last, if the picture needs only a part of each line; null means

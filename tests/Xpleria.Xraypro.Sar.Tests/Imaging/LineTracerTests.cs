@@ -67,7 +67,7 @@ public sealed class LineTracerTests
             parts.Solids.Add(solid);
         }
 
-        return SceneMesh.Create(Scene.Create(parts), 0.5);
+        return SceneMesh.Create(Scene.Create(parts), 0.5, TestContext.Current.CancellationToken);
     }
 
     internal static async Task<(RowSums Sums, LineTracer Tracer)> Render(

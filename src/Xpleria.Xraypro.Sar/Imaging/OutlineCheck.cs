@@ -37,6 +37,86 @@ internal static class OutlineCheck
         return false;
     }
 
+    /// <summary>
+    /// Whether each hole lies inside the outline and in no other hole. It may touch them. Only for rings that do not
+    /// cross: then one place inside a hole speaks for all of it.
+    /// </summary>
+    /// <param name="outline">The outline.</param>
+    /// <param name="holes">Its holes.</param>
+    public static bool HolesLieInside(IReadOnlyList<PlanePoint> outline, IReadOnlyList<IReadOnlyList<PlanePoint>> holes)
+    {
+        for (int i = 0; i < holes.Count; i++)
+        {
+            if (PlaceInside(holes[i]) is not (double east, double north))
+            {
+                // Without an area it does no harm.
+                continue;
+            }
+
+            if (!Holds(outline, east, north))
+            {
+                return false;
+            }
+
+            for (int k = 0; k < holes.Count; k++)
+            {
+                if (k != i && Holds(holes[k], east, north))
+                {
+                    return false;
+                }
+            }
+        }
+
+        return true;
+    }
+
+    // The middle of the widest part of a ring, halfway between the two neighbouring heights that lie farthest apart.
+    private static (double East, double North)? PlaceInside(IReadOnlyList<PlanePoint> ring)
+    {
+        double[] norths = [.. ring.Select(point => (double)point.NorthMetres).Order()];
+        (double gap, double north) = (0, 0);
+        for (int i = 1; i < norths.Length; i++)
+        {
+            if (norths[i] - norths[i - 1] > gap)
+            {
+                (gap, north) = (norths[i] - norths[i - 1], (norths[i] + norths[i - 1]) / 2);
+            }
+        }
+
+        List<double> crossings = Crossings(ring, north);
+        crossings.Sort();
+        (double width, double east) = (0, 0);
+        for (int i = 0; i + 1 < crossings.Count; i += 2)
+        {
+            if (crossings[i + 1] - crossings[i] > width)
+            {
+                (width, east) = (crossings[i + 1] - crossings[i], (crossings[i + 1] + crossings[i]) / 2);
+            }
+        }
+
+        return width > 0 ? (east, north) : null;
+    }
+
+    private static bool Holds(IReadOnlyList<PlanePoint> ring, double east, double north) =>
+        Crossings(ring, north).Count(crossing => crossing < east) % 2 == 1;
+
+    // Where a line from west to east crosses the sides.
+    private static List<double> Crossings(IReadOnlyList<PlanePoint> ring, double north)
+    {
+        var crossings = new List<double>();
+        for (int i = 0; i < ring.Count; i++)
+        {
+            (PlanePoint a, PlanePoint b) = (ring[i], ring[i + 1 < ring.Count ? i + 1 : 0]);
+            if (a.NorthMetres > north != b.NorthMetres > north)
+            {
+                double share = (north - a.NorthMetres) / ((double)b.NorthMetres - a.NorthMetres);
+                crossings.Add(a.EastMetres + (share * ((double)b.EastMetres - a.EastMetres)));
+            }
+        }
+
+        return crossings;
+    }
+
     private static bool Cross(Side a, Side b) =>
         Turn(a.From, a.To, b.From) * Turn(a.From, a.To, b.To) < 0
         && Turn(b.From, b.To, a.From) * Turn(b.From, b.To, a.To) < 0;
