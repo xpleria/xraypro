@@ -144,47 +144,50 @@ internal sealed class AreaResolver(ISceneSource source)
         };
     }
 
-    // The ground along the direction, as far as the range can be reached on the lowest and on the highest of it.
+    // The ground along the direction, wherever the range can be reached. Like the area around an image, the stretch
+    // starts as the longest and shrinks with the heights on it, so it never loses a place.
     private async Task<TerrainResult> StripAsync(
         PlatformState radar, double azimuth, double range, TerrainOrigin? origin, CancellationToken ct)
     {
+        // Heights above the radar cannot be reached by looking down.
         GeoPosition position = radar.Position;
-        double lowest = double.PositiveInfinity;
-        double highest = double.NegativeInfinity;
-        double from = GroundSearch.OnLevel(position, azimuth, range, Math.Min(0, position.HeightMetres));
-        double to = from;
-        for (int round = 0; round < MostRounds; round++)
+        double lowest = double.NegativeInfinity;
+        double highest = position.HeightMetres;
+        double from = 0;
+        double to = GroundSearch.OnLevel(position, azimuth, range, highest);
+        for (int round = 0; round < SceneLoader.MostRounds; round++)
         {
-            double detail = Detail(to - from);
-            double spare = 20 + (4 * detail);
-            (double start, double end) = (Math.Max(0, from - spare), to + spare);
-            GeoPoint[] line = [.. Enumerable.Range(0, 9).Select(i =>
-                Geodesy.From(position.Point, azimuth, start + ((end - start) * i / 8)).Point)];
-            SceneRequest request = Around(line[4], line, AroundPoint, detail, radar.Time, origin);
-            HeightExtent extent = await source.GetHeightExtentAsync(request, ct).ConfigureAwait(false);
-            lowest = Math.Min(lowest, extent.LowestGroundMetres);
-            highest = Math.Max(highest, extent.HighestGroundMetres);
-            if (!(double.IsFinite(lowest) && double.IsFinite(highest) && lowest <= highest))
+            // Asked at the finest detail: averages over coarser cells would hide peaks and valleys.
+            HeightExtent extent = await source.GetHeightExtentAsync(Stretch(FinestMetres), ct).ConfigureAwait(false);
+            if (!(double.IsFinite(extent.LowestGroundMetres) && double.IsFinite(extent.HighestGroundMetres)
+                && extent.LowestGroundMetres <= extent.HighestGroundMetres))
             {
                 throw new InvalidRequestException(
                     nameof(SarInputs.SlantRangeMetres), "height bounds in order are expected from the scene source.");
             }
 
-            // Heights above the radar cannot be reached by looking down.
-            double near = GroundSearch.OnLevel(position, azimuth, range, Math.Min(lowest, position.HeightMetres));
-            double far = GroundSearch.OnLevel(position, azimuth, range, Math.Min(highest, position.HeightMetres));
-            (near, far) = (Math.Min(near, far), Math.Max(near, far));
-            if (near >= start && far <= end)
+            lowest = Math.Min(Math.Max(lowest, extent.LowestGroundMetres), position.HeightMetres);
+            highest = Math.Min(highest, extent.HighestGroundMetres);
+            double before = to - from + (2 * Spare(FinestMetres));
+            from = GroundSearch.OnLevel(position, azimuth, range, lowest);
+            to = Math.Max(from, GroundSearch.OnLevel(position, azimuth, range, highest));
+            if (to - from + (2 * Spare(FinestMetres)) > SceneLoader.WorthAnotherRound * before)
             {
-                return await source.GetTerrainAsync(request, ct).ConfigureAwait(false);
+                break;
             }
-
-            (from, to) = (Math.Min(from, near), Math.Max(to, far));
         }
 
-        throw new InvalidRequestException(nameof(SarInputs.SlantRangeMetres), string.Create(
-            CultureInfo.InvariantCulture,
-            $"the heights along the direction, now from {lowest:0} to {highest:0} m, still grow after {MostRounds} rounds."));
+        return await source.GetTerrainAsync(Stretch(Detail(to - from)), ct).ConfigureAwait(false);
+
+        SceneRequest Stretch(double detail)
+        {
+            (double start, double end) = (Math.Max(0, from - Spare(detail)), to + Spare(detail));
+            GeoPoint[] line = [.. Enumerable.Range(0, 9).Select(i =>
+                Geodesy.From(position.Point, azimuth, start + ((end - start) * i / 8)).Point)];
+            return Around(line[4], line, AroundPoint, detail, radar.Time, origin);
+        }
+
+        static double Spare(double detail) => 20 + (4 * detail);
     }
 
     // Only the middle must have data. Gaps elsewhere are for the search to judge.

@@ -37,9 +37,11 @@ internal static class SceneMargins
         double far = near + frame.WidthMetres;
         double first = near;
         double last = far;
+        bool cut = false;
         foreach (LinePlane plane in new[] { frame.Line(0), frame.Line(frame.Lines - 1) })
         {
-            (double before, double behind) = Targets(frame, plane, near, far, lowest, highest);
+            (double before, double behind, bool isCut) = Targets(frame, plane, near, far, lowest, highest);
+            cut |= isCut;
             (first, last) = (Math.Min(first, before), Math.Max(last, behind));
         }
 
@@ -47,6 +49,7 @@ internal static class SceneMargins
         {
             NearMarginMetres = Whole(near - first),
             FarMarginMetres = Whole(last - far),
+            CutsTops = cut,
         };
 
         double Whole(double margin) => Math.Ceiling(margin / frame.LineSpacingMetres) * frame.LineSpacingMetres;
@@ -62,7 +65,7 @@ internal static class SceneMargins
     public static (int First, int End) Section(
         ImageFrame aimed, int line, double near, double far, double lowest, double highest)
     {
-        (double first, double last) = Targets(aimed, aimed.Line(line), near, far, lowest, highest);
+        (double first, double last, _) = Targets(aimed, aimed.Line(line), near, far, lowest, highest);
         double start = aimed.TargetAcross(0);
         int rays = aimed.RaysPerLine;
         int from = (int)Math.Clamp(Math.Floor((first - start) / aimed.LineSpacingMetres), 0, rays - 1);
@@ -71,14 +74,14 @@ internal static class SceneMargins
     }
 
     // Where the first and the last ray must point. A ray that meets a place below or above the reference surface points
-    // to one before or behind it.
-    private static (double First, double Last) Targets(
+    // to one before or behind it. Rays that would have to point too close to the horizon are cut off.
+    private static (double First, double Last, bool IsCut) Targets(
         ImageFrame frame, in LinePlane plane, double near, double far, double lowest, double highest)
     {
         double farthest = Math.Min(
             plane.HorizonAcross(0.99), plane.RadarAcross + (FarthestRay * (frame.RadarHeightMetres - frame.ReferenceHeightMetres)));
         double first = Math.Min(near, plane.AimAt(plane.RangeTo(near), lowest) ?? near);
-        double last = Math.Max(far, Math.Min(plane.AimAt(plane.RangeTo(far), highest) ?? farthest, farthest));
-        return (first, last);
+        double top = plane.AimAt(plane.RangeTo(far), highest) ?? double.PositiveInfinity;
+        return (first, Math.Max(far, Math.Min(top, farthest)), top > farthest);
     }
 }

@@ -64,6 +64,12 @@ internal sealed record ImageFrame
     /// </summary>
     public double FarMarginMetres { get; init; }
 
+    /// <summary>
+    /// Whether the last ray passes below the highest place of the scene where it would appear at the far edge. Such a
+    /// top can then be missing there.
+    /// </summary>
+    public bool CutsTops { get; init; }
+
     /// <summary>Lines of the whole image.</summary>
     public int Lines => Rows * Density;
 
