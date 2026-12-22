@@ -260,6 +260,100 @@ public sealed class HeightBoundsTests : IDisposable
         Assert.Equal(first, again);
     }
 
+    // Gives heights only, and has none for places east of step 100.
+    private sealed class Holed : IElevationSource
+    {
+        private readonly Ground _inner = new(Terrain);
+
+        public int Refused { get; private set; }
+
+        public ElevationDescriptor Descriptor => _inner.Descriptor;
+
+        public ValueTask<ElevationGrid> GetElevationAsync(GeoBounds bounds, double spacingMetres, CancellationToken ct)
+        {
+            if (bounds.WestDegrees > 9 + (60 * Step) && bounds.EastDegrees < 9 + (80 * Step))
+            {
+                Refused++;
+                throw new DataUnavailableException("ground", "no data here.", false);
+            }
+
+            return _inner.GetElevationAsync(bounds, spacingMetres, ct);
+        }
+    }
+
+    [Fact]
+    public async Task ABlockWithoutDataDoesNotEndTheSearch()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        var ground = new Holed();
+
+        // The hollow at the far end of the lake lies beyond the blocks that are refused.
+        HeightExtent extent = await new GeoSceneSource(new PbfMapSource(Extract(), Source("map")), [ground])
+            .GetHeightExtentAsync(Request(Area(32, 8, 3, 3)), ct);
+
+        Assert.True(ground.Refused > 0);
+        Assert.True(extent.LowestGroundMetres <= 500 - 40);
+    }
+
+    [Fact]
+    public async Task AHouseAtALimitOfAreaIsNotAboveTheBounds()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        SceneRequest request = Request(Area(0, 0, 4, 4));
+
+        // Squares of about 397 to 403 square metres, measured in the frame of the scene.
+        for (int i = 0; i <= 12; i++)
+        {
+            double side = Math.Sqrt(397 + (i * 0.5));
+            string path = Path.Combine(_folder, $"house{i}.osm.pbf");
+            using (FileStream stream = File.Create(path))
+            {
+                var target = new PBFOsmStreamTarget(stream);
+                target.Initialize();
+                (double East, double North)[] corners = [(0, 0), (side, 0), (side, side), (0, side)];
+                for (int corner = 0; corner < 4; corner++)
+                {
+                    GeoPosition at = request.Frame.ToGeographic(new LocalPoint(corners[corner].East, corners[corner].North, 0));
+                    target.AddNode(new Node { Id = corner + 1, Latitude = at.LatitudeDegrees, Longitude = at.LongitudeDegrees });
+                }
+
+                target.AddWay(new Way { Id = 1, Nodes = [1, 2, 3, 4, 1], Tags = new TagsCollection(new Tag("building", "yes")) });
+                target.Flush();
+                target.Close();
+            }
+
+            var scenes = new GeoSceneSource(new PbfMapSource(path, Source("map")), [new Ground((_, _) => 500)]);
+            HeightExtent extent = await scenes.GetHeightExtentAsync(request, ct);
+            Scene scene = await scenes.GetSceneAsync(request, ct);
+            Solid house = Assert.Single(scene.Solids);
+            double top = scene.Frame.ToGeographic(new LocalPoint(
+                house.Outline[0].EastMetres, house.Outline[0].NorthMetres, house.TopUpMetres.Value)).HeightMetres;
+            Assert.True(top <= extent.HighestTopMetres + 0.01, $"{side * side} m2: {top} above {extent.HighestTopMetres}");
+        }
+    }
+
+    [Theory]
+    [InlineData(2)]
+    [InlineData(40)]
+    [InlineData(-1)]
+    public async Task ADamagedSummaryIsBuiltFromTheTilesAgain(int keep)
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        string file = Extract(), cache = Path.Combine(_folder, "cache");
+        SceneRequest request = Request(Area(32, 8, 3, 3));
+        HeightExtent expected = await new GeoSceneSource(new PbfMapSource(file, Source("map"), cache), [new Ground(Terrain)])
+            .GetHeightExtentAsync(request, ct);
+        string summary = Assert.Single(Directory.GetFiles(cache, "summary.bin", SearchOption.AllDirectories));
+        byte[] whole = File.ReadAllBytes(summary);
+        File.WriteAllBytes(summary, whole[..(keep < 0 ? whole.Length - 8 : keep)]);
+
+        HeightExtent after = await new GeoSceneSource(new PbfMapSource(file, Source("map"), cache), [new Ground(Terrain)])
+            .GetHeightExtentAsync(request, ct);
+
+        Assert.Equal(expected, after);
+        Assert.Equal(whole.Length, new FileInfo(summary).Length);
+    }
+
     private void Write(int raise)
     {
         // 2 km by 2 km in steps of 100 m, one high cell.

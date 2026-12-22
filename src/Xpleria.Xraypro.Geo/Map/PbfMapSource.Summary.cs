@@ -86,8 +86,18 @@ public sealed partial class PbfMapSource : ISummarisedMapSource
                         (float)((p.LongitudeDegrees - ring[0].LongitudeDegrees) * east),
                         (float)((p.LatitudeDegrees - ring[0].LatitudeDegrees) * 111_320))),
                 ];
-                HeightResult height = HeightRule.Apply(building, building.Type, outline, 0, "extent", ignored);
-                standing.Add((Box.Of(ring), height.TopUpMetres.Value));
+                // The rule changes at limits of length and area, and the scene measures the outline a little
+                // differently. So it is asked for a little smaller and a little larger one too.
+                double top = 0;
+                foreach (float scale in new[] { 0.995f, 1f, 1.005f })
+                {
+                    ImmutableArray<PlanePoint> sized =
+                        [.. outline.Select(p => new PlanePoint(p.EastMetres * scale, p.NorthMetres * scale))];
+                    HeightResult height = HeightRule.Apply(building, building.Type, sized, 0, "extent", ignored);
+                    top = Math.Max(top, height.TopUpMetres.Value);
+                }
+
+                standing.Add((Box.Of(ring), top));
             }
 
             foreach (MapPoint point in data.Points)
@@ -223,7 +233,8 @@ public sealed partial class PbfMapSource : ISummarisedMapSource
         public static List<Entry> FromBytes(byte[] bytes)
         {
             using var from = new BinaryReader(new MemoryStream(bytes), Encoding.UTF8);
-            var entries = new List<Entry>(from.ReadInt32());
+            int count = from.ReadInt32();
+            var entries = new List<Entry>();
             while (from.BaseStream.Position < from.BaseStream.Length)
             {
                 var kind = (EntryKind)from.ReadByte();
@@ -239,7 +250,38 @@ public sealed partial class PbfMapSource : ISummarisedMapSource
                 entries.Add(new Entry(kind, box, height, layer, blocks));
             }
 
-            return entries;
+            return entries.Count == count ? entries : throw new InvalidDataException("The summary is cut off.");
+        }
+
+        // The stored entries of a tile folder. A file that is missing or damaged is built from the tiles again.
+        public static List<Entry> FromFolder(string folder)
+        {
+            string path = Path.Combine(folder, SummaryFile);
+            try
+            {
+                return FromBytes(File.ReadAllBytes(path));
+            }
+            catch (Exception error) when (error is IOException or InvalidDataException or ArgumentException or OverflowException)
+            {
+                var summaries = new Summaries();
+                foreach (string tile in Directory.EnumerateFiles(folder, "*.pbf").Order(StringComparer.Ordinal))
+                {
+                    summaries.Add(Path.GetFileNameWithoutExtension(tile), File.ReadAllBytes(tile), CancellationToken.None);
+                }
+
+                string beside = path + ".tmp-" + Guid.NewGuid().ToString("N");
+                try
+                {
+                    File.WriteAllBytes(beside, summaries.ToBytes());
+                    File.Move(beside, path, true);
+                }
+                catch (Exception stored) when (stored is IOException or UnauthorizedAccessException)
+                {
+                    // Costs time in a later run, not a result.
+                }
+
+                return summaries.Entries;
+            }
         }
     }
 

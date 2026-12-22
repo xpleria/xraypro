@@ -263,7 +263,7 @@ public sealed partial class PbfMapSource : IMapSource
 
         return new Prepared(done, null,
             JsonSerializer.Deserialize<GeoBounds?>(File.ReadAllText(Path.Combine(done, "box.json"))),
-            new(() => new SummaryIndex(Summaries.FromBytes(File.ReadAllBytes(Path.Combine(done, SummaryFile))))));
+            new(() => new SummaryIndex(Summaries.FromFolder(done))));
     }
 
     // Three passes: relations say which ways are needed, ways say which nodes are.

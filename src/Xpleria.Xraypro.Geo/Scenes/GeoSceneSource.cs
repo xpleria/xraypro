@@ -251,10 +251,15 @@ public sealed class GeoSceneSource : ISceneSource
                 continue;
             }
 
-            try
+            // The area, and the ground beyond it that a level or a deck there depends on. A block that lies
+            // wholly in the area is covered already.
+            IEnumerable<GeoBounds> beyond = (summary?.GroundBlocks ?? []).Where(block =>
+                block.SouthDegrees < reach.SouthDegrees || block.NorthDegrees > reach.NorthDegrees
+                || block.WestDegrees < reach.WestDegrees || block.EastDegrees > reach.EastDegrees);
+            bool answered = false;
+            foreach (GeoBounds part in beyond.Prepend(reach))
             {
-                // The area, and the ground that a level or a deck there depends on.
-                foreach (GeoBounds part in (summary?.GroundBlocks ?? []).Prepend(reach))
+                try
                 {
                     if (source is IElevationExtentSource knows)
                     {
@@ -275,11 +280,17 @@ public sealed class GeoSceneSource : ISceneSource
                             highest = height > highest ? height : highest;
                         }
                     }
+
+                    answered = true;
+                }
+                catch (DataUnavailableException)
+                {
+                    // This source cannot answer here; the other parts and a later source may.
                 }
             }
-            catch (DataUnavailableException)
+
+            if (!answered)
             {
-                // This source cannot answer here; a later one may.
                 continue;
             }
 

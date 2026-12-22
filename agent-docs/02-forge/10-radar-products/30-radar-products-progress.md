@@ -100,4 +100,4 @@ alone) is ready and has not run.
 
 Built (CI green), not yet measured on real data: ground extremes per 1 km block of each elevation file, map summaries written by the sort (tile format 3, so tiles are sorted again once), `IPropExtentSource`, design on page 30. The measuring test prints the time for 100 x 100 km, the share the terrain files cover, and the bounds beside those of the loaded test block.
 
-Wider than needed, on purpose: the small objects of a tile count as one box; decks are followed while their boxes meet. Not tested: a segment across the 180 degree meridian, a clearance from a mapped physical height, a damaged extremes or summary file. A damaged summary file fails the request until the tile folder is removed.
+Wider than needed, on purpose: the small objects of a tile count as one box; decks are followed while their boxes meet. Not tested: a segment across the 180 degree meridian, a clearance from a mapped physical height, a damaged extremes file. A missing or damaged summary file is built from the tiles again.

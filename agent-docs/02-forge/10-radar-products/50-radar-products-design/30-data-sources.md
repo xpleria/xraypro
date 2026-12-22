@@ -182,6 +182,7 @@ Decided for the offline sources:
 - **Ground files.** The lowest and highest cell of each 1 km block of a file, stored in the cache folder under the path, size and time of the file.
 - **Props.** A source may implement `IPropExtentSource`: greatest height above ground, and greatest top above sea level of a prop that states its own base. Any other source is asked for all props of the area.
 - **Other map sources** are read as before.
+- **Limit.** A body with no height within 200 m of its shore takes its level from cells inside it. Those cells are not in the stored blocks, so its level may lie outside the bounds.
 
 ## Cache
 
