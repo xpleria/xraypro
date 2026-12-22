@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using System.Globalization;
+using System.Globalization;
 using Xpleria.Xraypro.Core;
 
 namespace Xpleria.Xraypro.Sar.Imaging;
@@ -11,6 +12,9 @@ internal sealed class AreaResolver(ISceneSource source)
     private const double FinestMetres = 1;
     private const double MostCells = 1000;
     private const int MostRounds = 8;
+
+    // A search in steps above this is reported (start value).
+    private const double CoarseMetres = 10;
 
     // Half a side of the ground that is read around a point.
     private const double AroundPoint = 5;
@@ -27,14 +31,13 @@ internal sealed class AreaResolver(ISceneSource source)
         TerrainOrigin? origin = null;
         for (int round = 0; round < MostRounds; round++)
         {
-            (double height, TerrainOrigin used, Notice? notice) =
+            (double height, TerrainOrigin used, ImmutableArray<Notice> found) =
                 await GroundAsync(inputs, radar, origin, ct).ConfigureAwait(false);
             Resolved<SarArea> placed = RequestConvention.Default.ToSarArea(inputs, radar, height);
             TerrainResult terrain = await CoverAsync(placed.Value, null, ct).ConfigureAwait(false);
             if (terrain.Origin == used)
             {
-                ImmutableArray<Notice> notices = [.. placed.Notices, .. terrain.Notices];
-                return With(placed.Value, terrain, notice is null ? notices : notices.Add(notice));
+                return With(placed.Value, terrain, [.. placed.Notices, .. terrain.Notices, .. found]);
             }
 
             origin = terrain.Origin;
@@ -52,7 +55,7 @@ internal sealed class AreaResolver(ISceneSource source)
         Resolved<SarArea> placed = RequestConvention.Default.ToSarArea(inputs, series);
         TerrainResult terrain = await CoverAsync(placed.Value, series.Scene.Terrain, ct).ConfigureAwait(false);
         var seen = new Notice("sar.series", string.Create(
-            System.Globalization.CultureInfo.InvariantCulture,
+            CultureInfo.InvariantCulture,
             $"The image is made with the radar where it was at {series.Geometry.Radar.Time.UtcDateTime:yyyy-MM-dd HH:mm:ss} UTC, like the others of its series."));
         ImmutableArray<Notice> notices = [.. placed.Notices, .. terrain.Notices, seen];
         return series.Scene.Terrain is null
@@ -93,7 +96,7 @@ internal sealed class AreaResolver(ISceneSource source)
             },
             ct).ConfigureAwait(false);
 
-    private async Task<(double Height, TerrainOrigin Origin, Notice? Notice)> GroundAsync(
+    private async Task<(double Height, TerrainOrigin Origin, ImmutableArray<Notice> Notices)> GroundAsync(
         SarInputs inputs, PlatformState radar, TerrainOrigin? origin, CancellationToken ct)
     {
         if (inputs.Polygon is not null || inputs.CentrePoint is not null)
@@ -107,13 +110,26 @@ internal sealed class AreaResolver(ISceneSource source)
             double height = GroundSearch.HeightAt(terrain, point);
             return double.IsNaN(height)
                 ? throw new InvalidRequestException(Field(inputs), "the ground there has no data.")
-                : (height, terrain.Origin, null);
+                : (height, terrain.Origin, []);
         }
 
         (double azimuth, double range) = Direction(inputs, radar);
-        TerrainResult strip = await StripAsync(radar, azimuth, range, origin, ct).ConfigureAwait(false);
+        (TerrainResult strip, bool coarse) = await StripAsync(radar, azimuth, range, origin, ct).ConfigureAwait(false);
         GroundSearch.Result found = GroundSearch.Find(strip, radar.Position, azimuth, range);
-        return (found.HeightMetres, strip.Origin, found.Ambiguity);
+        var notices = new List<Notice>();
+        if (found.Ambiguity is Notice several)
+        {
+            notices.Add(several);
+        }
+
+        if (coarse)
+        {
+            notices.Add(new Notice("sar.range-coarse", string.Create(
+                CultureInfo.InvariantCulture,
+                $"The ground was searched in steps of {strip.Terrain.Layout.SpacingMetres:0} m; a narrow valley or peak that is nearer to the radar can have been missed.")));
+        }
+
+        return (found.HeightMetres, strip.Origin, [.. notices]);
     }
 
     // Direction at the radar from true north, and the range, both checked.
@@ -145,8 +161,9 @@ internal sealed class AreaResolver(ISceneSource source)
     }
 
     // The ground along the direction, wherever the range can be reached. Like the area around an image, the stretch
-    // starts as the longest and shrinks with the heights on it, so it never loses a place.
-    private async Task<TerrainResult> StripAsync(
+    // starts as the longest and shrinks with the heights on it, so it never loses a place. A long stretch is read in
+    // coarse steps, because the ground is loaded as an area. Data that are coarse themselves are not reported.
+    private async Task<(TerrainResult Strip, bool Coarse)> StripAsync(
         PlatformState radar, double azimuth, double range, TerrainOrigin? origin, CancellationToken ct)
     {
         // Heights above the radar cannot be reached by looking down.
@@ -177,7 +194,9 @@ internal sealed class AreaResolver(ISceneSource source)
             }
         }
 
-        return await source.GetTerrainAsync(Stretch(Detail(to - from)), ct).ConfigureAwait(false);
+        double step = Detail(to - from);
+        TerrainResult strip = await source.GetTerrainAsync(Stretch(step), ct).ConfigureAwait(false);
+        return (strip, step > CoarseMetres && strip.Terrain.Layout.SpacingMetres > CoarseMetres);
 
         SceneRequest Stretch(double detail)
         {

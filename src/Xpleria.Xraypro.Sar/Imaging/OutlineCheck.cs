@@ -39,7 +39,8 @@ internal static class OutlineCheck
 
     /// <summary>
     /// Whether each hole lies inside the outline and in no other hole. It may touch them. Only for rings that do not
-    /// cross: then one place inside a hole speaks for all of it.
+    /// cross: then the corners, the middles of the sides and one place inside speak for all of a hole. The corners are
+    /// needed because a hole can lie across a side with two corners exactly on it, which does not count as a crossing.
     /// </summary>
     /// <param name="outline">The outline.</param>
     /// <param name="holes">Its holes.</param>
@@ -53,14 +54,16 @@ internal static class OutlineCheck
                 continue;
             }
 
-            if (!Holds(outline, east, north))
+            if (!Holds(outline, east, north) || !Edge(holes[i]).All(place => Holds(outline, place) || Touches(outline, place)))
             {
                 return false;
             }
 
             for (int k = 0; k < holes.Count; k++)
             {
-                if (k != i && Holds(holes[k], east, north))
+                IReadOnlyList<PlanePoint> other = holes[k];
+                if (k != i && (Holds(other, east, north)
+                    || Edge(holes[i]).Any(place => Holds(other, place) && !Touches(other, place))))
                 {
                     return false;
                 }
@@ -69,6 +72,41 @@ internal static class OutlineCheck
 
         return true;
     }
+
+    // The corners of a ring and the middles of its sides.
+    private static IEnumerable<(double East, double North)> Edge(IReadOnlyList<PlanePoint> ring)
+    {
+        for (int i = 0; i < ring.Count; i++)
+        {
+            (PlanePoint a, PlanePoint b) = (ring[i], ring[i + 1 < ring.Count ? i + 1 : 0]);
+            yield return (a.EastMetres, a.NorthMetres);
+            yield return (((double)a.EastMetres + b.EastMetres) / 2, ((double)a.NorthMetres + b.NorthMetres) / 2);
+        }
+    }
+
+    // Whether a place lies on a ring, within a millimetre and what a float leaves out far from the origin.
+    private static bool Touches(IReadOnlyList<PlanePoint> ring, (double East, double North) place)
+    {
+        double near = 0.001 + (2.5e-7 * Math.Max(Math.Abs(place.East), Math.Abs(place.North)));
+        for (int i = 0; i < ring.Count; i++)
+        {
+            (PlanePoint a, PlanePoint b) = (ring[i], ring[i + 1 < ring.Count ? i + 1 : 0]);
+            (double alongEast, double alongNorth) = ((double)b.EastMetres - a.EastMetres, (double)b.NorthMetres - a.NorthMetres);
+            (double east, double north) = (place.East - a.EastMetres, place.North - a.NorthMetres);
+            double square = (alongEast * alongEast) + (alongNorth * alongNorth);
+            double share = square > 0 ? Math.Clamp(((east * alongEast) + (north * alongNorth)) / square, 0, 1) : 0;
+            (east, north) = (east - (share * alongEast), north - (share * alongNorth));
+            if ((east * east) + (north * north) <= near * near)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool Holds(IReadOnlyList<PlanePoint> ring, (double East, double North) place) =>
+        Holds(ring, place.East, place.North);
 
     // The middle of the widest part of a ring, halfway between the two neighbouring heights that lie farthest apart.
     private static (double East, double North)? PlaceInside(IReadOnlyList<PlanePoint> ring)

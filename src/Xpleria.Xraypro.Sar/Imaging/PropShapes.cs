@@ -14,11 +14,16 @@ internal static class PropShapes
     /// <param name="frame">Frame of the scene.</param>
     /// <param name="ground">The terrain the object stands on.</param>
     /// <param name="prop">The object.</param>
-    public static void Add(MeshBuilder builder, LocalFrame frame, TerrainGrid ground, Prop prop)
+    /// <param name="name">Name for a refusal.</param>
+    /// <exception cref="InvalidRequestException">It lies beyond any scene, or is larger.</exception>
+    public static void Add(MeshBuilder builder, LocalFrame frame, TerrainGrid ground, Prop prop, string name)
     {
         GeoPoint at = prop.Position;
         LocalPoint foot = frame.ToLocal(new GeoPosition(
             at.LatitudeDegrees, at.LongitudeDegrees, prop.BaseHeightMetres!.Value, VerticalReference.MeanSeaLevel));
+        Triangulation.CheckNear(
+            nameof(Scene.Props), name, foot.EastMetres, foot.NorthMetres, foot.UpMetres,
+            prop.LengthMetres, prop.WidthMetres, prop.HeightMetres);
         (double east, double north) = Math.SinCos(prop.OrientationDegrees * Math.PI / 180);
         LocalVector ahead = frame.ToLocalDirection(at, new LocalVector(east, north, 0));
         double length = Math.Sqrt((ahead.East * ahead.East) + (ahead.North * ahead.North));

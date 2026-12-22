@@ -15,6 +15,7 @@ internal static class BuildingShapes
     {
         float top = solid.TopUpMetres.Value;
         float bottom = solid.UndersideUpMetres?.Value ?? solid.BaseUpMetres;
+        Triangulation.CheckNear(nameof(Scene.Solids), name, top, bottom);
         PlanePoint[] plan = Triangulation.Divide(
             solid.Outline, [.. solid.Holes.Select(hole => (IReadOnlyList<PlanePoint>)hole)], nameof(Scene.Solids), name);
         RoofForm? roof = RoofForm.Of(solid, plan);
@@ -52,10 +53,18 @@ internal static class BuildingShapes
     }
 
     /// <summary>Adds a bridge deck: top, underside, both sides and both ends.</summary>
-    public static void Add(MeshBuilder builder, BridgeDeck bridge)
+    /// <exception cref="InvalidRequestException">It lies beyond any scene.</exception>
+    public static void Add(MeshBuilder builder, BridgeDeck bridge, string name)
     {
         float thickness = bridge.ThicknessMetres.Value;
         IReadOnlyList<DeckSection> sections = bridge.Sections.Value;
+        foreach (DeckSection section in sections)
+        {
+            Triangulation.CheckNear(
+                nameof(Scene.Bridges), name, section.Left.EastMetres, section.Left.NorthMetres,
+                section.Right.EastMetres, section.Right.NorthMetres, section.UpMetres, thickness);
+        }
+
         for (int i = 0; i + 1 < sections.Count; i++)
         {
             (Vector3 leftA, Vector3 rightA, Vector3 lowLeftA, Vector3 lowRightA) = Corners(sections[i]);

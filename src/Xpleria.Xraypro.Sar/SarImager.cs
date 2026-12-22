@@ -154,9 +154,9 @@ public sealed class SarImager
 
         if (frame.CutsTops)
         {
-            notices.Add(new Notice("sar.high-top", string.Create(
-                CultureInfo.InvariantCulture,
-                $"The highest top around the image, at {mesh.HighestMetres:0} m, is too close to the radar's height; its upper part can be missing at the far edge.")));
+            notices.Add(new Notice(
+                "sar.high-top",
+                "The highest top around the image is too close to the radar's height; its upper part can be missing at the far edge."));
         }
 
         // The sink and the caller share this list, so neither may change it.

@@ -46,7 +46,7 @@ This file is the single source of status for the topic.
 - **Accepted:** the design, 2026-12-22, with conditions on [the build order page](50-radar-products-design/85-build-order.md); slice S1 (skeleton), checked and merged by the Orchestrator on 2026-12-22: seven empty modules with test projects, the build workflow, the module rule and the public API files
 - **Implemented, awaiting owner check:** none yet
 - **Blocked on an owner answer:** none yet
-- **In work:** S4 (geometry of the image), step 9: the [independent review](61-radar-products-s4-code-review.md) asked for changes. They are made. A second look from the implementer's own model family found one of them incomplete (J-23), and the two reviewers have not judged them yet; W0 (trees and parked cars)
+- **In work:** S4 (geometry of the image), step 9: the [independent review](61-radar-products-s4-code-review.md) asked for changes. They are made. A second look from the implementer's own model family found one of them incomplete (J-23) and five smaller points; these are corrected too, and the two reviewers have not judged them yet; W0 (trees and parked cars)
 - **Queued:** S5, and beside S4 and W0 the free slices E1, W1 and M1; the rest of steps 3 to 6
 
 ## Notes for S5

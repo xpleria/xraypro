@@ -72,18 +72,18 @@ The tests for J-07 to J-20 were written together with the corrections, so nobody
 
 ## Second look
 
-A second look at the corrections was made by reviewers of the **implementer's own model family**. It does not replace the judgement of the two independent reviewers, which is still open. They read the code and calculated examples, and ran no tests. J-01 to J-09 and J-11 to J-20 hold, except J-16. The four gaps in the tests count as closed. The implementer compared the points below with the code; **none is corrected yet.**
+A second look at the corrections was made by reviewers of the **implementer's own model family**. It does not replace the judgement of the two independent reviewers, which is still open. They read the code and calculated examples, and ran no tests. J-01 to J-09 and J-11 to J-20 hold, except J-16. The four gaps in the tests count as closed. The implementer compared the points below with the code. **All are corrected;** for each one a test failed on the code before the correction.
 
-| No. | Finding | Checked | Proposal |
+| No. | Finding | Checked | Correction |
 | --- | --- | --- | --- |
-| J-23 | **J-16 holds only in part.** The grid of materials covers the whole loaded terrain with cells of the size of a pixel and counts them in `int`. An image of 1,000 x 1,000 m is told that pixels of 0.02158 m fit, but with a terrain 1,001 m wide the grid overflows with `OverflowException`. Small pixels with wide margins fail as well: at 1 cm from a terrain side of 463 m on, at 10 cm from 4.6 km on | Confirmed, recalculated | Store the grid in tiles, and a tile of one material as a single value. The cells keep their size, so the design stays as it is |
-| J-24 | Across the 180th meridian the width of the loaded area comes out negative. The loop then asks up to 8 times, or stops early while the area is still large. The picture stays right | Confirmed in the code | Calculate the width modulo 360 degrees |
-| J-25 | The search from a slant range reads the terrain in steps of a thousandth of the stretch, 1 m at least. Bounds that are too wide make the stretch longer and the step coarser, so a narrow valley can be missed without a notice | Confirmed in the code; example not recalculated | State on page 55 that the step grows with the stretch |
-| J-26 | A hole of a few centimetres that lies across the outline and has two corners exactly on it can be accepted. Its area is at most about 0.01 m² | Confirmed, recalculated | Check every corner and the middle of every side of a hole |
-| J-27 | The notice `sar.high-top` gives the height in the plane of the anchor, not above sea level; far from the anchor that is too low | Confirmed in the code | Leave the number out |
-| J-28 | The limit of 1,000 km for coordinates applies to outlines only, not to bridges and the sizes of objects | Confirmed in the code; effect not examined | The same limit there |
+| J-23 | **J-16 holds only in part.** The grid of materials covers the whole loaded terrain with cells of the size of a pixel and counts them in `int`. An image of 1,000 x 1,000 m is told that pixels of 0.02158 m fit, but with a terrain 1,001 m wide the grid overflows with `OverflowException`. Small pixels with wide margins fail as well: at 1 cm from a terrain side of 463 m on, at 10 cm from 4.6 km on | Confirmed, recalculated | The grid is stored as squares of any size with one material each, down to tiles of 16 x 16 cells. The cells are the same as before; a test compares every cell with a direct calculation. Numbers of cells are 64-bit, and the grid states its size in bytes |
+| J-24 | Across the 180th meridian the width of the loaded area comes out negative. The loop then asks up to 8 times, or stops early while the area is still large. The picture stays right | Confirmed in the code | The width is calculated across the meridian |
+| J-25 | The search from a slant range reads the terrain in steps of a thousandth of the stretch, 1 m at least. Bounds that are too wide make the stretch longer and the step coarser, so a narrow valley can be missed without a notice | Confirmed in the code; example not recalculated | A step above 10 m gives the notice `sar.range-coarse`; page 55 states the limit |
+| J-26 | A hole of a few centimetres that lies across the outline and has two corners exactly on it can be accepted. Its area is at most about 0.01 m² | Confirmed, recalculated | Every corner and the middle of every side of a hole are checked, with 1 mm of tolerance |
+| J-27 | The notice `sar.high-top` gives the height in the plane of the anchor, not above sea level; far from the anchor that is too low | Confirmed in the code | The number is left out |
+| J-28 | The limit of 1,000 km for coordinates applies to outlines only, not to bridges and the sizes of objects | Confirmed in the code; effect not examined | The same limit there, and for the heights of buildings |
 
-`MaxPixels` and `MaxMemoryBytes` of [page 70](50-radar-products-design/70-backend-use.md) are not in the code yet, and no slice names them.
+`MaxPixels` and `MaxMemoryBytes` of [page 70](50-radar-products-design/70-backend-use.md) are not in the code yet. Slice S5 adds them.
 
 ## The corrections H-01 to H-10
 

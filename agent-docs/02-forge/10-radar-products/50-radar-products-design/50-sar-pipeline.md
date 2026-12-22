@@ -28,7 +28,7 @@ The requirement, correct geometry with simplified reflections, matches this clas
 
 ### Shapes and materials
 
-- **Material cells** are as large as an image pixel and lie at whole multiples of that size from the frame's origin. So two images of a series give the same place the same material.
+- **Material cells** are as large as an image pixel and lie at whole multiples of that size from the frame's origin. So two images of a series give the same place the same material. They are stored as squares: one of a single material is one value whatever its size, any other is divided into four, down to tiles of 16 x 16 cells. The memory therefore follows the length of the outlines, and small pixels on wide terrain are no problem.
 - **Standing objects** reach a little into the ground, so that no gap opens below them on a slope.
 - **Cars are plain boxes,** parked and moving ones alike: a standing vehicle must give the same pixels either way ([80-testing.md](80-testing.md)).
 - **Trees, wind turbines and windmills** have the exact place, direction and size. The proportions within are invented.
@@ -312,7 +312,7 @@ With margins of 200 m towards the radar and 100 m on the other sides (assumed), 
 | Mask | 4 MB | 100 MB | 400 MB |
 | Blocks in progress | 8 MB | 41 MB | 82 MB |
 | Rays, hits and waiting lists | 168 MB | 168 MB | 168 MB |
-| Surface classes, with margins | 6 MB | 110 MB | 441 MB |
+| Surface classes, with margins, at most | 6 MB | 110 MB | 441 MB |
 | Terrain and its pyramid, with margins | 11 MB | 193 MB | 193 MB |
 | Buildings, with margins | 5 MB | 82 MB | 82 MB |
 | **Total** | **218 MB** | **1,094 MB** | **2,965 MB** |

@@ -19,9 +19,12 @@ internal static class Triangulation
         IReadOnlyList<PlanePoint> outline, IReadOnlyList<IReadOnlyList<PlanePoint>> holes, string field, string name)
     {
         IReadOnlyList<PlanePoint>[] rings = [outline, .. holes];
-        if (!rings.All(ring => ring.All(point => Math.Abs(point.EastMetres) <= Farthest && Math.Abs(point.NorthMetres) <= Farthest)))
+        foreach (IReadOnlyList<PlanePoint> ring in rings)
         {
-            throw new InvalidRequestException(field, $"coordinates within 1000 km of the origin are expected for {name}.");
+            foreach (PlanePoint point in ring)
+            {
+                CheckNear(field, name, point.EastMetres, point.NorthMetres);
+            }
         }
 
         if (OutlineCheck.HasCrossing(rings) || !OutlineCheck.HolesLieInside(outline, holes))
@@ -72,6 +75,19 @@ internal static class Triangulation
         }
 
         return corners;
+    }
+
+    /// <summary>Refuses coordinates and sizes beyond any scene; NaN as well.</summary>
+    /// <exception cref="InvalidRequestException">One is too great.</exception>
+    internal static void CheckNear(string field, string name, params ReadOnlySpan<double> metres)
+    {
+        foreach (double value in metres)
+        {
+            if (!(Math.Abs(value) <= Farthest))
+            {
+                throw new InvalidRequestException(field, $"coordinates and sizes within 1000 km are expected for {name}.");
+            }
+        }
     }
 
     /// <summary>Area of a ring, positive if it runs counter-clockwise.</summary>

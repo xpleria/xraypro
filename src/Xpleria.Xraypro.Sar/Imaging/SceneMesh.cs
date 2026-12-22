@@ -118,20 +118,20 @@ internal sealed class SceneMesh
         {
             ct.ThrowIfCancellationRequested();
             Solid solid = scene.Solids[i];
-            string name = solid.Id?.Value ?? string.Create(CultureInfo.InvariantCulture, $"entry {i} of the list");
-            BuildingShapes.Add(builder, solid, name);
+            BuildingShapes.Add(builder, solid, solid.Id?.Value ?? Entry(i));
         }
 
-        foreach (BridgeDeck bridge in scene.Bridges)
+        for (int i = 0; i < scene.Bridges.Length; i++)
         {
             ct.ThrowIfCancellationRequested();
-            BuildingShapes.Add(builder, bridge);
+            BridgeDeck bridge = scene.Bridges[i];
+            BuildingShapes.Add(builder, bridge, bridge.Id?.Value ?? Entry(i));
         }
 
-        foreach (Prop prop in scene.Props)
+        for (int i = 0; i < scene.Props.Length; i++)
         {
             ct.ThrowIfCancellationRequested();
-            PropShapes.Add(builder, scene.Frame, scene.Terrain, prop);
+            PropShapes.Add(builder, scene.Frame, scene.Terrain, scene.Props[i], Entry(i));
         }
 
         TerrainLayout layout = scene.Terrain.Layout;
@@ -139,5 +139,7 @@ internal sealed class SceneMesh
             new Vector2((float)layout.WestMetres, (float)layout.SouthMetres), (float)layout.SpacingMetres,
             layout.Rows - 1, layout.Columns - 1, scene.Terrain.Heights);
         return builder.ToMesh(terrain, ClassGrid.Create(scene, classSpacing, ct));
+
+        static string Entry(int i) => string.Create(CultureInfo.InvariantCulture, $"entry {i} of the list");
     }
 }

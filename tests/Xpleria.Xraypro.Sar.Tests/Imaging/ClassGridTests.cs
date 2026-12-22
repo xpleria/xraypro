@@ -120,5 +120,8 @@ public sealed class ClassGridTests
             Assert.Equal(SurfaceClass.Water, grid.At(sign * (40 + spacing + inside), 0));
             Assert.Equal(SurfaceClass.Water, grid.At(sign * side * 0.49, side * 0.49));
         }
+
+        // The memory follows the 400 m of outlines: 40,000 cells of 1 cm, each with a tile's width of 16 beside it.
+        Assert.InRange(grid.SizeBytes, 1, 5_000_000);
     }
 }

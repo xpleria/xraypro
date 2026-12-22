@@ -74,8 +74,12 @@ internal static class SceneLoader
             : throw new InvalidRequestException(
                 nameof(SarRequest.Area), "a scene whose frame has its origin at the anchor of the series, at height 0, is expected.");
 
-        static double Size(GeoBounds bounds) =>
-            (bounds.NorthDegrees - bounds.SouthDegrees) * (bounds.EastDegrees - bounds.WestDegrees);
+        // Across the 180 degree meridian the west has the greater longitude.
+        static double Size(GeoBounds bounds)
+        {
+            double width = bounds.EastDegrees - bounds.WestDegrees;
+            return (bounds.NorthDegrees - bounds.SouthDegrees) * (width < 0 ? width + 360 : width);
+        }
 
         SceneRequest Request(GeoBounds bounds) => new()
         {
