@@ -18,7 +18,7 @@ public sealed record ElevationCacheOptions(string? Folder = null, long MemoryLim
 /// read again; without one the index is in memory only. <see cref="PrepareAsync"/> lists the folder
 /// ahead of the first request.
 /// </remarks>
-public sealed class ElevationTileSource : IElevationSource
+public sealed class ElevationTileSource : IElevationSource, IStampedElevation
 {
     private const int FormatVersion = 1;
 
@@ -359,7 +359,7 @@ public sealed class ElevationTileSource : IElevationSource
 
     // Everything its heights depend on: the source, the way of reading and every file with its size and
     // time. Missing tiles count too: a new one changes the stamp.
-    internal async Task<string> StampAsync(CancellationToken ct)
+    async Task<string> IStampedElevation.StampAsync(CancellationToken ct)
     {
         Index index = await IndexAsync(ct).ConfigureAwait(false);
         var text = new System.Text.StringBuilder();

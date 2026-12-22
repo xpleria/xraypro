@@ -8,6 +8,9 @@ internal sealed class NoticeCounts
 {
     private readonly SortedDictionary<string, (int Count, string Text)> _counts = new(StringComparer.Ordinal);
 
+    // For a measuring run: told the object, key and value of every tag that could not be read.
+    public Action<string, string, string>? Rejected { get; init; }
+
     // The text says what was counted and follows the number, for example "building tags could not be read".
     public void Add(string code, string text, int count = 1) =>
         _counts[code] = ((_counts.TryGetValue(code, out var old) ? old.Count : 0) + count, text);

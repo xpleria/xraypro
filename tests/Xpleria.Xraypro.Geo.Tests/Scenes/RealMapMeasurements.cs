@@ -12,7 +12,9 @@ namespace Xpleria.Xraypro.Geo.Tests.Scenes;
 
 /// <summary>
 /// A measuring run over the real data of the test place, not a check. It runs only where XRAYPRO_DATA
-/// names the data folder and XRAYPRO_MEASURE names the file for the figures.
+/// names the data folder and XRAYPRO_MEASURE names the file for the figures. XRAYPRO_TILES may name a
+/// folder that keeps the sorted tiles and the found water levels, so that a later run does not sort or
+/// search them again.
 /// </summary>
 public sealed class RealMapMeasurements
 {
@@ -39,14 +41,28 @@ public sealed class RealMapMeasurements
         try
         {
             // 1. The first sort, before anything else takes memory, and a request after it.
+            string? kept = Environment.GetEnvironmentVariable("XRAYPRO_TILES");
             var map = new PbfMapSource(
-                Path.Combine(data!, Extract), Credit("osm"), Path.Combine(folder, "map"));
-            var clock = Stopwatch.StartNew();
-            await map.GetFeaturesAsync(Place, MapLayers.All, ct);
-            using (Process process = Process.GetCurrentProcess())
+                Path.Combine(data!, Extract), Credit("osm"),
+                string.IsNullOrEmpty(kept) ? Path.Combine(folder, "map") : kept);
+            string sorted = map.TileFolder()!;
+            bool before = Directory.Exists(sorted);
+            string Peak()
             {
-                Say(F($"first sort with its first request: {clock.Elapsed.TotalSeconds:F1} s, peak working set of the test process {process.PeakWorkingSet64 >> 20} MB"));
+                using Process process = Process.GetCurrentProcess();
+                return F($"peak working set of the test process so far {process.PeakWorkingSet64 >> 20} MB");
             }
+
+            var clock = Stopwatch.StartNew();
+            await map.PrepareAsync(ct);
+            Say(F($"tiles were already sorted: {before}; PrepareAsync: {clock.Elapsed.TotalSeconds:F1} s, {Peak()}"));
+            clock.Restart();
+            await map.GetFeaturesAsync(Place, MapLayers.All, ct);
+            Say(F($"first request: {clock.Elapsed.TotalSeconds:F1} s, {Peak()}"));
+
+            FileInfo[] tiles = [.. new DirectoryInfo(sorted).EnumerateFiles("*.pbf")];
+            long Bytes(string name) => tiles.FirstOrDefault(tile => tile.Name == name)?.Length ?? 0;
+            Say(F($"sorted tiles: {tiles.Length} files, {tiles.Sum(tile => tile.Length)} bytes total, large tile {Bytes("large.pbf")} bytes, large water tile {Bytes("w-large.pbf")} bytes"));
 
             clock.Restart();
             MapData place = await map.GetFeaturesAsync(Place, MapLayers.All, ct);
@@ -55,50 +71,83 @@ public sealed class RealMapMeasurements
             await map.GetFeaturesAsync(new GeoBounds(47.70, 9.55, 47.72, 9.59), MapLayers.All, ct);
             Say(F($"request elsewhere: {clock.Elapsed.TotalSeconds:F2} s"));
 
-            Lake(place, Say);
             StepThree(place, Say);
 
             (IElevationSource ground, IElevationSource surface) = Elevation(data!, folder);
-            var scenes = new GeoSceneSource(map, [ground, surface]);
+            var timedMap = new TimedMap(map);
+            IElevationSource[] sources = [new TimedElevation(ground, Say), new TimedElevation(surface, Say)];
+            string? levels = string.IsNullOrEmpty(kept) ? null : kept;
+            var scenes = new GeoSceneSource(timedMap, sources, cacheFolder: levels);
 
-            // 3 and 4. The test block: 1 km square around the town hall.
+            // 3 and 4. The test block: 1 km square around the town hall, with the time of each stage.
             SceneRequest block = Request(new GeoBounds(47.6465, 9.4743, 47.6555, 9.4877), 1);
+            var rejected = new HashSet<(string Object, string Key, string Value)>();
+            map.Rejected = (item, key, value) => rejected.Add((item, key, value));
+            scenes.Trace = line => { if (line.StartsWith("  stage", StringComparison.Ordinal)) { Say(line); } };
+            timedMap.Say = Say;
             clock.Restart();
             Scene scene = await scenes.GetSceneAsync(block, ct);
             Say(F($"test block, GetSceneAsync: {clock.Elapsed.TotalSeconds:F2} s"));
+            map.Rejected = null;
+            clock.Restart();
+            await scenes.GetSceneAsync(block, ct);
+            Say(F($"test block, second GetSceneAsync, same scene source: {clock.Elapsed.TotalSeconds:F2} s"));
+            clock.Restart();
+            await new GeoSceneSource(timedMap, sources, cacheFolder: levels) { Trace = scenes.Trace }.GetSceneAsync(block, ct);
+            Say(F($"test block, second GetSceneAsync, new scene source: {clock.Elapsed.TotalSeconds:F2} s"));
             clock.Restart();
             await scenes.GetHeightExtentAsync(block, ct);
-            Say(F($"test block, GetHeightExtentAsync: {clock.Elapsed.TotalSeconds:F2} s"));
+            Say(F($"test block, GetHeightExtentAsync, after GetSceneAsync and with its water levels cached: {clock.Elapsed.TotalSeconds:F2} s"));
+            clock.Restart();
+            var fresh = new GeoSceneSource(timedMap, sources, cacheFolder: levels) { Trace = scenes.Trace };
+            await fresh.GetHeightExtentAsync(block, ct);
+            Say(F($"test block, GetHeightExtentAsync, by a new scene source: {clock.Elapsed.TotalSeconds:F2} s"));
+            timedMap.Say = null;
             Say(F($"test block, terrain from {scene.Report.Terrain.SourceId}, heights {scene.Report.BuildingHeights}"));
             foreach (Notice notice in scene.Report.Notices)
             {
                 Say(F($"  notice {notice.Code}: {notice.Text}"));
             }
 
-            // 5. The bridges of the whole test place.
+            Say(F($"unreadable tags of the test block request, by key: {rejected.Count}"));
+            foreach (var key in rejected.GroupBy(r => r.Key).OrderByDescending(g => g.Count()))
+            {
+                string values = string.Join(", ", key.GroupBy(r => r.Value).OrderByDescending(g => g.Count())
+                    .ThenBy(g => g.Key, StringComparer.Ordinal).Take(5).Select(g => F($"\"{g.Key}\" x {g.Count()}")));
+                Say(F($"  {key.Key}: {key.Count()}; {values}"));
+            }
+
+            await Water(map, timedMap.LargestWater!.Value, Say, ct);
+
+            // 5. The bridges of the whole test place, with every support.
+            Say("bridge heights are metres above the frame's tangent plane, its origin at 400 m");
+            scenes.Trace = Say;
             Scene wide = await scenes.GetSceneAsync(Request(Place, 4), ct);
+            scenes.Trace = null;
             Say(F($"test place, terrain from {wide.Report.Terrain.SourceId}"));
             foreach (Notice notice in wide.Report.Notices.Where(n => n.Code.Contains("bridge", StringComparison.Ordinal)))
             {
                 Say(F($"  notice {notice.Code}: {notice.Text}"));
             }
 
-            Bridges(wide, await map.GetFeaturesAsync(Grow(Place, 0.01), MapLayers.All, ct), Say);
+            MapData around = await map.GetFeaturesAsync(Grow(Place, 0.01), MapLayers.All, ct);
+            Bridges(wide, around, Say);
+
+            // The same on the finest terrain, to see what the spacing of 4 m does to the ends.
+            try
+            {
+                Say("test place again with terrain at 1 m:");
+                Bridges(await scenes.GetSceneAsync(Request(Place, 1), ct), around, Say);
+            }
+            catch (XrayproException error)
+            {
+                Say(F($"  not possible: {error.Message}"));
+            }
         }
         finally
         {
             Directory.Delete(folder, recursive: true);
         }
-    }
-
-    // 2. Whether "Obersee" lies wholly inside Lake Constance, by the rule the terrain uses.
-    private static void Lake(MapData place, Action<string> say)
-    {
-        var plane = new SourcePlane(ElevationCrs.Utm(32, north: true));
-        WaterShape[] Parts(string id) =>
-            [.. place.Water.Where(w => w.Id.Value == id).Select(w => new WaterShape(w, plane))];
-        WaterShape[] lake = Parts("osm:relation/1156846"), part = Parts("osm:relation/3168629");
-        say(F($"Lake Constance: {lake.Length} part(s), Obersee: {part.Length} part(s), wholly inside: {part.Length > 0 && part.All(p => lake.Any(l => l.Holds(p)))}"));
     }
 
     // 3b. The error of step 3: hide the level count and compare the estimate with the height from levels.
@@ -158,6 +207,26 @@ public sealed class RealMapMeasurements
             double[] size = [.. list.Select(Math.Abs).Order()];
             say(F($"step 3 against levels, {group}: {list.Count} buildings, mean {list.Average():F2} m, mean absolute {size.Average():F2} m, 90th percentile {size[(int)(0.9 * (size.Length - 1))]:F2} m"));
         }
+    }
+
+    // The largest water request of the run, from the water tiles and from the tiles that hold everything.
+    private static async Task Water(PbfMapSource map, GeoBounds bounds, Action<string> say, CancellationToken ct)
+    {
+        var answers = new List<string>();
+        foreach (bool full in new[] { false, true })
+        {
+            map.FullTilesOnly = full;
+            var clock = Stopwatch.StartNew();
+            MapData data = await map.GetFeaturesAsync(bounds, MapLayers.Water, ct);
+            say(F($"water request {Size(bounds)} from {(full ? "full" : "water")} tiles: {clock.Elapsed.TotalSeconds:F2} s, {data.Water.Length} water body parts, {data.Ways.Length} lines"));
+            answers.Add(System.Text.Json.JsonSerializer.Serialize(new
+            {
+                data.Water, data.Ways, data.Coastlines, data.Buildings, data.Areas, data.Points, data.BridgeOutlines,
+            }));
+        }
+
+        map.FullTilesOnly = false;
+        say(F($"water answers identical apart from the notices: {answers[0] == answers[1]}"));
     }
 
     // Decks that rise more than 10 percent at an end, and what their centre line passes over.
@@ -270,6 +339,56 @@ public sealed class RealMapMeasurements
 
         return Side(a, b, c) * Side(a, b, d) < 0 && Side(c, d, a) * Side(c, d, b) < 0;
     }
+
+    private sealed class TimedMap(IMapSource inner) : IMapSource
+    {
+        public Action<string>? Say { get; set; }
+
+        public GeoBounds? LargestWater { get; private set; }
+
+        public SourceDescriptor Descriptor => inner.Descriptor;
+
+        public async ValueTask<MapData> GetFeaturesAsync(GeoBounds bounds, MapLayers layers, CancellationToken ct)
+        {
+            static double Area(GeoBounds b) => (b.EastDegrees - b.WestDegrees) * (b.NorthDegrees - b.SouthDegrees);
+            if (layers == MapLayers.Water && (LargestWater is not { } held || Area(bounds) > Area(held)))
+            {
+                LargestWater = bounds;
+            }
+
+            var clock = Stopwatch.StartNew();
+            MapData data = await inner.GetFeaturesAsync(bounds, layers, ct);
+            Say?.Invoke(F($"    map request {layers}, {Size(bounds)}: {clock.Elapsed.TotalSeconds:F2} s"));
+            return data;
+        }
+    }
+
+    private sealed class TimedElevation(IElevationSource inner, Action<string> say) : IElevationSource, IStampedElevation
+    {
+        public Task<string> StampAsync(CancellationToken ct) => ((IStampedElevation)inner).StampAsync(ct);
+
+        public ElevationDescriptor Descriptor => inner.Descriptor;
+
+        public async ValueTask<ElevationGrid> GetElevationAsync(GeoBounds bounds, double spacingMetres, CancellationToken ct)
+        {
+            var clock = Stopwatch.StartNew();
+            string asked = F($"    elevation request {Descriptor.Source.Id}, {Size(bounds)} at {spacingMetres} m");
+            try
+            {
+                ElevationGrid grid = await inner.GetElevationAsync(bounds, spacingMetres, ct);
+                say(F($"{asked}: {grid.Heights.Length} cells, {clock.Elapsed.TotalSeconds:F2} s"));
+                return grid;
+            }
+            catch (DataUnavailableException)
+            {
+                say(F($"{asked}: no data, {clock.Elapsed.TotalSeconds:F2} s"));
+                throw;
+            }
+        }
+    }
+
+    private static string Size(GeoBounds b) => F(
+        $"{(b.EastDegrees - b.WestDegrees) * 75.2:F1} x {(b.NorthDegrees - b.SouthDegrees) * 111.2:F1} km");
 
     private static (IElevationSource Ground, IElevationSource Surface) Elevation(string data, string folder)
     {
