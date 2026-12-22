@@ -171,6 +171,95 @@ public sealed class PbfMapSourceTests : IDisposable
         }
     }
 
+    private static readonly GeoBounds Everything = new(47.9, 8.9, 48.5, 10.0);
+
+    private static string Answer(MapData data) => System.Text.Json.JsonSerializer.Serialize(new
+    {
+        data.Water, data.Ways, data.Coastlines, data.Buildings, data.Areas, data.Points, data.BridgeOutlines,
+    });
+
+    [Fact]
+    public async Task KeptTilesGiveTheSameAnswerAsParsedOnes()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        string file = WaterExtract(), cache = Path.Combine(_folder, "cache");
+        int parsed = 0;
+        var none = new PbfMapSource(file, Source(), cache) { TileCacheBytes = 0 };
+        var all = new PbfMapSource(file, Source(), cache) { TileParsed = () => Interlocked.Increment(ref parsed) };
+        string expected = Answer(await none.GetFeaturesAsync(Everything, MapLayers.All, ct));
+        Assert.Equal(0, none.HeldBytes);
+
+        Assert.Equal(expected, Answer(await all.GetFeaturesAsync(Everything, MapLayers.All, ct)));
+        int first = parsed;
+        Assert.Equal(expected, Answer(await all.GetFeaturesAsync(Everything, MapLayers.All, ct)));
+        Assert.True(first > 0);
+        Assert.Equal(first, parsed);
+
+        // Room for half: tiles are dropped, and parsed again.
+        int again = 0;
+        var half = new PbfMapSource(file, Source(), cache)
+        {
+            TileCacheBytes = all.HeldBytes / 2,
+            TileParsed = () => Interlocked.Increment(ref again),
+        };
+        for (int i = 0; i < 3; i++)
+        {
+            Assert.Equal(expected, Answer(await half.GetFeaturesAsync(Everything, MapLayers.All, ct)));
+            Assert.InRange(half.HeldBytes, 1, half.TileCacheBytes);
+        }
+
+        Assert.True(again > first);
+    }
+
+    [Fact]
+    public async Task TheNumberOfThreadsDoesNotChangeTheAnswer()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        string file = WaterExtract();
+        var answers = new List<string>();
+        foreach (int threads in new[] { 1, 8 })
+        {
+            var source = new PbfMapSource(file, Source()) { ParseThreads = threads };
+            answers.Add(Answer(await source.GetFeaturesAsync(Everything, MapLayers.All, ct)));
+        }
+
+        Assert.Equal(answers[0], answers[1]);
+    }
+
+    [Fact]
+    public async Task RequestsAtTheSameTimeShareTheTiles()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        string file = WaterExtract();
+        var source = new PbfMapSource(file, Source());
+        string expected = Answer(await new PbfMapSource(file, Source()) { TileCacheBytes = 0 }
+            .GetFeaturesAsync(Everything, MapLayers.All, ct));
+
+        MapData[] answers = await Task.WhenAll(Enumerable.Range(0, 8)
+            .Select(_ => source.GetFeaturesAsync(Everything, MapLayers.All, ct).AsTask()));
+
+        Assert.All(answers, a => Assert.Equal(expected, Answer(a)));
+    }
+
+    [Fact]
+    public async Task ACancelledRequestLeavesOnlyWholeTiles()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        string file = WaterExtract();
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var source = new PbfMapSource(file, Source()) { TileParsed = cancel.Cancel };
+        await source.PrepareAsync(ct);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            async () => await source.GetFeaturesAsync(Everything, MapLayers.All, cancel.Token));
+        Assert.True(source.HeldBytes > 0);
+
+        MapData after = await source.GetFeaturesAsync(Everything, MapLayers.All, ct);
+        MapData expected = await new PbfMapSource(file, Source()) { TileCacheBytes = 0 }
+            .GetFeaturesAsync(Everything, MapLayers.All, ct);
+        Assert.Equal(Answer(expected), Answer(after));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

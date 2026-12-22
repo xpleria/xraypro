@@ -184,6 +184,8 @@ A `CreditSet` is an immutable set without duplicates. Loading data creates a cre
 - Loaded tiles are immutable and shared between requests.
 - A dataset version stays fixed while the application runs. New data arrive by an explicit refresh, never in the middle of a series of requests, which would break repeatability.
 
+The map source keeps its parsed tiles in this way: a limit of 256 MB (settable, 0 = off) of estimated object bytes, the least recently used tile dropped first. Cached tiles are not changed. Tiles that are missing are parsed with at most four threads.
+
 ## Reading the files
 
 - **Map:** a regional extract in PBF format. It is not sorted by place, so the first use reads it once completely and sorts the needed features into tiles in the cache folder. Later requests read tiles only. A tile holds every feature that touches it, complete and not cut.

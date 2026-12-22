@@ -406,6 +406,13 @@ internal static class BridgeRule
                 counts.Add("bridge.clearance-short", "bridge decks leave less room than the clearance");
             }
 
+            double greatest = GreatestSlope(chain.Kind, chain.Class);
+            if (profile.Zip(profile.Skip(1))
+                .Any(p => Math.Abs(p.Second.Up - p.First.Up) > (greatest * (p.Second.S - p.First.S)) + 0.001))
+            {
+                counts.Add("bridge.steep", "bridge decks are steeper than the greatest slope of their kind");
+            }
+
             trace?.Invoke("  profile " + string.Join(", ", profile.Select(p => Say($"{p.S:F1} m: {p.Up:F2}")))
                 + Say($"; thickness {thickness:F2}"));
             built.Add(deck);
