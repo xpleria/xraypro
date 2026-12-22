@@ -126,7 +126,12 @@ For a wall square to the beam, every height on the wall leads to nearly the same
 
 Floating-point sums change with the order of additions, so threads would make the image vary from run to run. **Pixels therefore accumulate in 64-bit integers**, scaled by 2^32. Integer addition gives the same sum in any order. That leaves room for about 93 dB above a pixel value of 1 and 96 dB below it; the profile's values and the smallest intervals after 6 halvings lie well inside. The greatest possible sum is that of a surface 5 km deep facing the radar at 1,000 times the brightness of 1, all in one column of 0.25 m: 2 x 10⁷, a hundredth of the limit. Rounding to the scale's smallest unit is 96 dB below 1 and far below the noise floor.
 
-Direct returns and double reflections go to two separate sums if `SarOptions.KeepLayers` is set, for tests and explanations. Normally there is one.
+Direct returns and double reflections go to one sum. **Whoever needs them apart makes two images:** one with `SarOptions.MaxReflectionMetres = 0`, which is the direct part, and one as usual. The second minus the first is the reflected part. Two conditions:
+
+- **Speckle off, and everything else in the request and the options the same.** `MaxReflectionMetres` also widens the area that is loaded. The size of the picture and the direct part do not depend on that; a test compares both images where no wall can reflect.
+- **Subtract linear power only,** the values of `SarImage.Intensity`. The difference of decibels or of grey values in a PNG file means nothing.
+
+An option `KeepLayers` with two sums was planned and left out: it would double sums, filter, sink and memory for something that two requests give already. The price is the time of a second image.
 
 ## Resolution, noise and speckle
 

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using Xpleria.Xraypro.Core;
@@ -33,6 +34,10 @@ internal sealed class ImageFinish : IPixelRows
     private readonly byte[] _states;
 
     private readonly float[] _values;
+
+    // Arrays of the workers, kept from call to call. New ones each time would be large garbage that .NET clears late:
+    // about 1 GB over a picture of 10,000 x 10,000 pixels.
+    private readonly ConcurrentBag<Buffers> _buffers = [];
     private SemaphoreSlim _cores = new(1);
     private int _taken;
     private int _given;
@@ -117,22 +122,15 @@ internal sealed class ImageFinish : IPixelRows
         ArgumentOutOfRangeException.ThrowIfNotEqual(firstRow, _taken);
         ArgumentOutOfRangeException.ThrowIfNotEqual(picture.Columns, _made);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(rows, MostRows);
-        await EachAsync(firstRow, rows, () =>
-        {
-            var values = new float[_made];
-            var states = new byte[_made];
-            var parts = new float[_planes * _made];
-            return row => Along(picture, row, values, states, parts);
-        }, ct).ConfigureAwait(false);
+        await EachAsync(
+            firstRow, rows, (row, buffers) => Along(picture, row, buffers.Values, buffers.States, buffers.Parts), ct)
+            .ConfigureAwait(false);
         _taken += rows;
 
         _firstGiven = _given;
         int ready = Math.Max(0, Math.Min(_rows, _taken - (2 * _border)) - _given);
-        await EachAsync(_firstGiven, ready, () =>
-        {
-            var sum = new float[Columns];
-            return row => Across(row, sum);
-        }, ct).ConfigureAwait(false);
+        await EachAsync(
+            _firstGiven, ready, (row, buffers) => Across(row, buffers.Values.AsSpan(0, Columns)), ct).ConfigureAwait(false);
         _given += ready;
         return (_firstGiven, ready);
     }
@@ -150,7 +148,7 @@ internal sealed class ImageFinish : IPixelRows
     private static int Planes(bool speckle, int looks) => speckle ? 2 * looks : 1;
 
     // Does the rows on one core and on all others that are free now.
-    private async Task EachAsync(int first, int count, Func<Action<int>> worker, CancellationToken ct)
+    private async Task EachAsync(int first, int count, Action<int, Buffers> make, CancellationToken ct)
     {
         if (count == 0)
         {
@@ -169,17 +167,23 @@ internal sealed class ImageFinish : IPixelRows
 
         void Work()
         {
+            Buffers? buffers = null;
             try
             {
-                Action<int> make = worker();
+                buffers = _buffers.TryTake(out Buffers? kept) ? kept : new Buffers(_made, _planes);
                 for (int row = Interlocked.Increment(ref next) - 1; row < first + count; row = Interlocked.Increment(ref next) - 1)
                 {
                     ct.ThrowIfCancellationRequested();
-                    make(row);
+                    make(row, buffers);
                 }
             }
             finally
             {
+                if (buffers is not null)
+                {
+                    _buffers.Add(buffers);
+                }
+
                 _cores.Release();
             }
         }
@@ -242,13 +246,13 @@ internal sealed class ImageFinish : IPixelRows
     }
 
     // One row of the image: the filter across the rows, then power and mean over the looks.
-    private void Across(int row, float[] sum)
+    private void Across(int row, Span<float> sum)
     {
         Span<float> result = _values.AsSpan((row - _firstGiven) * Columns, Columns);
         result.Clear();
         for (int plane = 0; plane < _planes; plane++)
         {
-            sum.AsSpan().Clear();
+            sum.Clear();
             for (int k = 0; k < _weights.Length; k++)
             {
                 int slot = (row + k) % _slots;
@@ -295,5 +299,15 @@ internal sealed class ImageFinish : IPixelRows
         {
             sum[i] += values[i] * values[i] * weight;
         }
+    }
+
+    // What one worker needs for a row.
+    private sealed class Buffers(int columns, int planes)
+    {
+        public float[] Values { get; } = new float[columns];
+
+        public byte[] States { get; } = new byte[columns];
+
+        public float[] Parts { get; } = new float[planes * columns];
     }
 }

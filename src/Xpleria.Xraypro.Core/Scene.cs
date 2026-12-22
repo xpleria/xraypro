@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Globalization;
 
 namespace Xpleria.Xraypro.Core;
 
@@ -179,7 +180,11 @@ public sealed class Scene
 
         if (!(roof >= 0 && roof <= top - walls) || (solid.Roof.Value == RoofShape.Flat && roof > 0))
         {
-            throw new InvalidRequestException(Field, "a roof height from 0 to the body's height, 0 for a flat roof, is expected.");
+            string body = solid.UndersideUpMetres is null ? "base" : "underside";
+            string name = solid.Id is FeatureId id ? $" of {id.Value}" : string.Empty;
+            throw new InvalidRequestException(Field, string.Create(
+                CultureInfo.InvariantCulture,
+                $"a roof height from 0 to the body's height, 0 for a flat roof, is expected; the {solid.Roof.Value} roof{name} is {roof} m high, the top at {top} m, the {body} at {walls} m."));
         }
 
         return solid with { Outline = outline, Holes = holes };

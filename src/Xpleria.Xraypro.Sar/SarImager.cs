@@ -46,12 +46,14 @@ public sealed record SarOptions
     /// <summary>Cores for one image; null means all but one.</summary>
     public int? MaxDegreeOfParallelism { get; init; }
 
-    /// <summary>Largest image accepted, in pixels (start value).</summary>
+    /// <summary>Largest image accepted, in pixels.</summary>
     public long MaxPixels { get; init; } = 110_000_000;
 
     /// <summary>
     /// Memory for one image with its scene (start value). It is checked before the scene is loaded and again when its
     /// size is known. If it is short, fewer cores are used before the image is refused.
+    /// It counts what is kept while the image is made. The process can need more for a time, because .NET does not clear
+    /// memory at once; leave room for that.
     /// </summary>
     public long MaxMemoryBytes { get; init; } = 2_000_000_000;
 

@@ -54,7 +54,7 @@ This file is the single source of status for the topic.
 - **Order of work, proposed:** the limits first, because the list of distant contributions needs `MaxMemoryBytes`; then the profile with double reflections, resolution, speckle, display, PNG.
 - **The limits are in the code** (`SizeLimits`). `IRayScene` got a new member for it, `SizeBytes`.
 - **`DistantContributions` counts towards `MaxMemoryBytes`** and refuses beyond it. Double reflections that land in another block use it. If images are refused for it, contributions to the same pixels can be added together.
-- **Double reflections are in the code** (`LineTracer`), also for rows beside the image (`ImageFrame.BorderRows`). Open: 5 x 5 km has not been measured with them, `KeepLayers` is missing. **The brightness profile can be exchanged** (`SarOptions.Brightness`, default `VisualBrightness`, `visual/1`).
+- **Double reflections are in the code** (`LineTracer`), also for rows beside the image (`ImageFrame.BorderRows`). The two parts are not kept apart; page 55 says how to get them from two images. **The brightness profile can be exchanged** (`SarOptions.Brightness`, default `VisualBrightness`, `visual/1`).
 - **Up to three refusals for memory in a row** are possible, each with a coarser pixel: before loading, with the scene, and with the ray tree. The size of the tree is known only when it is built.
 - **A turned picture is held twice when it is returned in memory:** once while it is made and once in the result. `Estimate` has to count both.
 - **`ProductInfo` and `ImageGrid` of an image go through `System.Text.Json`**, with tests on a real image; the info also comes back unchanged. `SarRequest.MeasurementSeed` is text in JSON, because JavaScript rounds large numbers.
@@ -70,6 +70,11 @@ Two tests of [page 53](50-radar-products-design/53-sar-area-and-neighbours.md) n
 
 ## To verify
 
+- **A test failure without a known cause.** On 2026-12-22, between 17:32 and 17:51, `SceneShapeTests.EachPartOfTheWorkCanBeCancelled(part: "building")` failed once in a full run of the 257 `Sar` tests on a copy of the S4 branch (at about `b3dbd51`; the exact state was not recorded).
+  - Message: `InvalidRequestException : Solids: a roof height from 0 to the body's height, 0 for a flat roof, is expected.`, from `Scene.Copy(Solid)`. The numbers of the test are fixed and valid: base -1, top 10, roof 4, gabled.
+  - 502 repeats of the test class alone, four at a time, did not fail. Full runs before and after passed.
+  - The check depends on these numbers only. The test program brings no native library; the ray tracer and the triangulation are managed code. What remains is .NET itself, other software that loads itself into the process, or the hardware; nothing is proven.
+  - The refusal now names its numbers. If it happens again, keep the whole log.
 - Licence class of exported MTI plots and tracks, and of raw PPI spokes, under the ODbL.
 - What ODbL sections 4.4 and 4.6 require when a public image is made from OSM buildings with estimated heights. Section 4.6(b) accepts the method of the alterations, such as an algorithm, so a published, repeatable estimate rule may be enough.
 
