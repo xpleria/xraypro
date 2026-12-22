@@ -6,7 +6,7 @@ namespace Xpleria.Xraypro.Geo.Elevation;
 /// <summary>Reads XYZ sample centres on a regular grid.</summary>
 internal static class XyzTileReader
 {
-    internal static ElevationRaster Read(TextReader input, CancellationToken ct = default)
+    internal static ElevationRaster Read(TextReader input, CancellationToken ct = default, double nativeSpacing = 0)
     {
         var points = new Dictionary<(double X, double Y), double>();
         var xs = new HashSet<double>();
@@ -42,12 +42,8 @@ internal static class XyzTileReader
         {
             throw Error("XYZ file is empty.");
         }
-        var (minX, spacingX, columns) = Axis(xs);
-        var (minY, spacingY, rows) = Axis(ys);
-        if (Math.Abs(spacingX - spacingY) > spacingX * 1e-3)
-        {
-            throw Error("XYZ coordinates do not form a grid of square cells.");
-        }
+        var (minX, spacingX, columns) = Axis(xs, nativeSpacing);
+        var (minY, spacingY, rows) = Axis(ys, nativeSpacing);
         var count = (long)columns * rows;
         if (count > Array.MaxLength)
         {
@@ -64,7 +60,7 @@ internal static class XyzTileReader
         return new ElevationRaster(columns, rows, minX, minY, spacingX, spacingY, heights);
     }
 
-    private static (double Min, double Spacing, int Count) Axis(HashSet<double> values)
+    private static (double Min, double Spacing, int Count) Axis(HashSet<double> values, double nativeSpacing)
     {
         var coordinates = values.Order().ToArray();
         if (coordinates.Length < 2)
@@ -78,7 +74,7 @@ internal static class XyzTileReader
             spacing = Math.Min(spacing, coordinates[i] - coordinates[i - 1]);
         }
 
-        var slack = spacing * 1e-3;
+        const double slack = 1e-7;
         for (var i = 1; i < coordinates.Length; i++)
         {
             var other = coordinates[i] - coordinates[i - 1];
@@ -94,6 +90,18 @@ internal static class XyzTileReader
 
         // The whole width gives the step more exactly than one difference does.
         spacing = (coordinates[^1] - coordinates[0]) / Math.Round((coordinates[^1] - coordinates[0]) / spacing);
+        // A gappy grid may hold only every second line; a known native step says so.
+        if (nativeSpacing > 0 && spacing > 1.5 * nativeSpacing
+            && Math.Abs((spacing / nativeSpacing) - Math.Round(spacing / nativeSpacing)) < 1e-6)
+        {
+            spacing = nativeSpacing;
+        }
+
+        if (spacing < nativeSpacing * (1 - 1e-6))
+        {
+            throw Error("XYZ coordinates are not on a grid of the native spacing.");
+        }
+
         var extent = (coordinates[^1] - coordinates[0]) / spacing;
         if (!double.IsFinite(extent) || extent >= int.MaxValue)
         {

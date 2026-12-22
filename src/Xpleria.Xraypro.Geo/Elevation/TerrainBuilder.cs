@@ -12,10 +12,15 @@ namespace Xpleria.Xraypro.Geo.Elevation;
 /// corners lie at whole multiples of the spacing from the frame's origin, and the same corner gets
 /// the same height whatever area is requested or loaded.
 /// </summary>
+/// <remarks>
+/// The water passed to a build must hold every body that reaches the loaded area and 1 km around it,
+/// and every body beside those: a level is read from the shore, and water that is missing there counts as land.
+/// </remarks>
 public sealed class TerrainBuilder
 {
     private const long MaximumCorners = 64_000_000;
-    private const double WaterReachMetres = 200;
+    // Generous: water too many does no harm, water too few would count as shore.
+    private const double WaterReachMetres = 1000;
 
     private readonly ImmutableArray<IElevationSource> _sources;
     private readonly SurfaceModelPolicy _policy;
@@ -203,10 +208,8 @@ public sealed class TerrainBuilder
 
         // The requested area lies in the loaded one; the far reach around it need not be looked at.
         (double west, double south, double east, double north) = plane.Envelope(request.LoadedArea);
-        double middle = grid.WestX + (grid.Columns * grid.SpacingX / 2);
-        double turn = plane.Near(west, middle) - west;
-        (int firstColumn, int firstRow, _, _) = lattice.Locate(west + turn, south);
-        (int lastColumn, int lastRow, _, _) = lattice.Locate(east + turn, north);
+        (int firstColumn, int firstRow, _, _) = lattice.Locate(west, south);
+        (int lastColumn, int lastRow, _, _) = lattice.Locate(east, north);
         for (int row = Math.Max(0, firstRow); row <= Math.Min(grid.Rows - 1, lastRow + 1); row++)
         {
             ct.ThrowIfCancellationRequested();
@@ -306,11 +309,6 @@ public sealed class TerrainBuilder
         SourcePlane plane, ElevationGrid grid, Lattice lattice, CellFiller filler, GeoPoint place)
     {
         (double x, double y) = plane.ToSource(place);
-        if (grid.Descriptor.Crs.UtmZone == 0)
-        {
-            x += 360 * Math.Round((grid.WestX + (grid.Columns * grid.SpacingX / 2) - x) / 360);
-        }
-
         (int c, int r, double fx, double fy) = lattice.Locate(x, y);
         double sum = 0;
         CellState state = CellState.Source;

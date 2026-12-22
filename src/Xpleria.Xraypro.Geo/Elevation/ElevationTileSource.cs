@@ -51,19 +51,20 @@ public sealed class ElevationTileSource : IElevationSource
     /// <inheritdoc/>
     public async ValueTask<ElevationGrid> GetElevationAsync(GeoBounds bounds, double spacingMetres, CancellationToken ct)
     {
+        ct.ThrowIfCancellationRequested();
         Index index = await IndexAsync(ct).ConfigureAwait(false);
         Tile[] tiles = index.Tiles;
         var plane = new SourcePlane(Descriptor.Crs);
         (double west, double south, double east, double north) = plane.Envelope(bounds);
         // A folder without tiles answers with no data, so that the next source can be tried.
-        double nominal = Descriptor.NativeSpacingMetres / (Descriptor.Crs.UtmZone == 0 ? SourcePlane.MetresPerDegree : 1);
+        double nominal = Math.Max(spacingMetres, Descriptor.NativeSpacingMetres) / (Descriptor.Crs.UtmZone == 0 ? SourcePlane.MetresPerDegree : 1);
         double sx = tiles.Length > 0 ? tiles[0].SpacingX : nominal, sy = tiles.Length > 0 ? tiles[0].SpacingY : nominal;
         double phaseX = tiles.Length > 0 ? tiles[0].West - (Math.Floor(tiles[0].West / sx) * sx) : 0;
         double phaseY = tiles.Length > 0 ? tiles[0].South - (Math.Floor(tiles[0].South / sy) * sy) : 0;
 
         // Whole blocks, counted from the same place for every request.
         double cell = sy * plane.MetresPerUnit(south).Y;
-        int block = (int)Math.Clamp(Math.Floor((spacingMetres / cell) + 1e-6), 1, 4096);
+        int block = tiles.Length == 0 ? 1 : (int)Math.Clamp(Math.Floor((spacingMetres / cell) + 1e-6), 1, 4096);
         if (Descriptor.Crs.UtmZone == 0)
         {
             // Blocks must be the same on both sides of the 180 degree meridian.
@@ -198,7 +199,10 @@ public sealed class ElevationTileSource : IElevationSource
                 throw Unavailable("The tiles of the folder do not lie on one grid.");
             }
 
-            overlap |= tiles.Exists(other => Overlaps(other, tile));
+            overlap |= tiles.Exists(other => Overlaps(other, tile)
+                || (Descriptor.Crs.UtmZone == 0
+                    && (Overlaps(other, tile with { West = tile.West + 360 })
+                        || Overlaps(other, tile with { West = tile.West - 360 }))));
             tiles.Add(tile);
         }
 
@@ -225,7 +229,9 @@ public sealed class ElevationTileSource : IElevationSource
     // A tile is loaded once however many requests wait; the load stops when nobody waits any more.
     private async ValueTask<ElevationRaster> RasterAsync(Tile tile, CancellationToken ct)
     {
-        string path = tile.Path;
+        // A file that changed between two listings is another tile.
+        string path = string.Create(
+            System.Globalization.CultureInfo.InvariantCulture, $"{tile.Path}|{tile.Length}|{tile.Changed.Ticks}");
         Load load;
         lock (_gate)
         {
@@ -300,25 +306,26 @@ public sealed class ElevationTileSource : IElevationSource
         }
 
         string? cached = CachePath(path);
-        if (cached is not null && File.Exists(cached) && TileFile.Read(cached) is { } held)
-        {
-            return held;
-        }
-
+        ElevationRaster? held = cached is not null && File.Exists(cached) ? TileFile.Read(cached) : null;
         ElevationRaster raster;
-        if (Extension(path) == ".xyz")
+        if (held is not null)
+        {
+            raster = held;
+        }
+        else if (Extension(path) == ".xyz")
         {
             using var reader = new StreamReader(path);
-            raster = XyzTileReader.Read(reader, ct);
+            raster = XyzTileReader.Read(reader, ct, Descriptor.Crs.UtmZone == 0 ? 0 : Descriptor.NativeSpacingMetres);
         }
         else
         {
             raster = GeoTiffTileReader.Read(path);
         }
 
+        // The cache is shared between descriptors, so its tiles are checked like the files.
         CheckSystem(raster.EpsgCode);
         CheckDatum(raster.VerticalEpsgCode);
-        if (cached is not null)
+        if (cached is not null && held is null)
         {
             Directory.CreateDirectory(Path.GetDirectoryName(cached)!);
 
@@ -377,6 +384,8 @@ public sealed class ElevationTileSource : IElevationSource
             null => Descriptor.Datum.Name,
             3855 => "EGM2008",
             5773 => "EGM96",
+            5621 => "EVRF2007",
+            5703 => "NAVD88",
             7837 => "DHHN2016",
             _ => null,
         };

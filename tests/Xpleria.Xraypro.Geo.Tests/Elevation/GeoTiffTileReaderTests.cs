@@ -70,8 +70,10 @@ public sealed class GeoTiffTileReaderTests
         finally { File.Delete(path); }
     }
 
-    [Fact]
-    public async Task AnotherVerticalSystemThanTheDescriptorsIsRefused()
+    [Theory]
+    [InlineData((ushort)5773, "EGM96")]
+    [InlineData((ushort)5703, "NAVD88")]
+    public async Task AVerticalSystemMustBeTheDescriptorsAlsoFromTheCache(ushort code, string datum)
     {
         string folder = Directory.CreateTempSubdirectory().FullName;
         try
@@ -88,11 +90,11 @@ public sealed class GeoTiffTileReaderTests
                 tiff.SetField((TiffTag)33550, 3, new double[] { 0.1, 0.1, 0 });
                 tiff.SetField((TiffTag)33922, 6, new double[] { 0, 0, 0, 9, 48, 0 });
                 // GeoKeys: geographic WGS 84 and the vertical system EPSG:5773, EGM96.
-                tiff.SetField((TiffTag)34735, 12, new ushort[] { 1, 1, 0, 2, 2048, 0, 1, 4326, 4096, 0, 1, 5773 });
+                tiff.SetField((TiffTag)34735, 12, new ushort[] { 1, 1, 0, 2, 2048, 0, 1, 4326, 4096, 0, 1, code });
                 Assert.True(tiff.WriteScanline(new byte[4], 0));
             }
 
-            var source = new ElevationTileSource(folder, new ElevationDescriptor(
+            ElevationTileSource Open(string name) => new(folder, new ElevationDescriptor(
                 new SourceDescriptor(new DataCredit
                 {
                     SourceId = "v",
@@ -103,11 +105,16 @@ public sealed class GeoTiffTileReaderTests
                     DatasetVersion = "1",
                     Duties = LicenceDuties.Attribution,
                 }),
-                ElevationKind.Ground, ElevationCrs.Wgs84, 11_000, new VerticalDatum("DHHN2016"), null));
+                ElevationKind.Ground, ElevationCrs.Wgs84, 11_000, new VerticalDatum(name), null),
+                new ElevationCacheOptions(Path.Combine(folder, "cache")));
+            var area = new GeoBounds(47.99, 9, 48.01, 9.1);
 
-            var error = await Assert.ThrowsAsync<DataUnavailableException>(async () => await source.GetElevationAsync(
-                new GeoBounds(47.99, 9, 48.01, 9.1), 1, TestContext.Current.CancellationToken));
-            Assert.Contains("5773", error.Message, StringComparison.Ordinal);
+            // The right datum loads and fills the cache; a wrong one is refused from that cache.
+            await Open(datum).GetElevationAsync(area, 1, TestContext.Current.CancellationToken);
+            var error = await Assert.ThrowsAsync<DataUnavailableException>(async () =>
+                await Open("DHHN2016").GetElevationAsync(area, 1, TestContext.Current.CancellationToken));
+            Assert.Contains(
+                code.ToString(System.Globalization.CultureInfo.InvariantCulture), error.Message, StringComparison.Ordinal);
         }
         finally
         {

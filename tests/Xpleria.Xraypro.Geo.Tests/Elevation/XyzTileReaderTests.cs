@@ -31,7 +31,7 @@ public sealed class XyzTileReaderTests
     public void RefusesInvalidFiles(string text)
     {
         using var input = new StringReader(text);
-        Assert.Throws<DataUnavailableException>(() => XyzTileReader.Read(input, TestContext.Current.CancellationToken));
+        Assert.Throws<DataUnavailableException>(() => XyzTileReader.Read(input, TestContext.Current.CancellationToken, 1));
     }
 
     [Fact]
@@ -44,5 +44,28 @@ public sealed class XyzTileReaderTests
         Assert.Equal((6, 2), (raster.Columns, raster.Rows));
         Assert.Equal(1, raster.SpacingX);
         Assert.True(float.IsNaN(raster.Heights[1]));
+    }
+
+    [Fact]
+    public void ALargeUnevenStepStillFindsTheCommonOne()
+    {
+        using var input = new StringReader("0 0 1\n1001 1001 2\n3002 3002 3\n");
+
+        var raster = XyzTileReader.Read(input, TestContext.Current.CancellationToken);
+
+        Assert.Equal(1, raster.SpacingX);
+    }
+
+    [Theory]
+    [InlineData(0, 2)]
+    [InlineData(1, 1)]
+    public void TheNativeStepFillsAMissingLine(double native, double expected)
+    {
+        using var input = new StringReader("0 0 1\n2 0 2\n0 1 3\n2 1 4\n");
+
+        var raster = XyzTileReader.Read(input, TestContext.Current.CancellationToken, native);
+
+        Assert.Equal(expected, raster.SpacingX);
+        Assert.Equal(1, raster.SpacingY);
     }
 }

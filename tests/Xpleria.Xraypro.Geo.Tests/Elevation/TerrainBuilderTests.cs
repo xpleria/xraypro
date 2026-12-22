@@ -226,8 +226,10 @@ public sealed class TerrainBuilderTests : IDisposable
             _folder, descriptor with { Source = new SourceDescriptor(descriptor.Source.Credit with { DatasetUrl = null }) }));
     }
 
-    [Fact]
-    public async Task WaterAndBlocksAtTheAntimeridianGiveTheSameCorners()
+    [Theory]
+    [InlineData(179.9995)]
+    [InlineData(-179.996)]
+    public async Task WaterAndBlocksAtTheAntimeridianGiveTheSameCorners(double centre)
     {
         // Degrees, 0.0001 degrees apart, one file on each side of the 180 degree meridian.
         const double Step = 0.0001;
@@ -250,7 +252,8 @@ public sealed class TerrainBuilderTests : IDisposable
         var source = new ElevationTileSource(
             folder,
             Descriptor("d", ElevationKind.Ground, null) with { Crs = ElevationCrs.Wgs84, NativeSpacingMetres = 11 });
-        var frame = new LocalFrame(new GeoPosition(0.005, 179.9995, 0, VerticalReference.MeanSeaLevel));
+        var frame = new LocalFrame(new GeoPosition(0.005, centre, 0, VerticalReference.MeanSeaLevel));
+        static double Wrap(double longitude) => Math.IEEERemainder(longitude, 360);
         var lake = new WaterBody(
             new FeatureId("lake"), WaterKind.Standing,
             [new(0.004, -179.9995), new(0.006, -179.9995), new(0.006, -179.9985), new(0.004, -179.9985)]);
@@ -258,9 +261,9 @@ public sealed class TerrainBuilderTests : IDisposable
         {
             Frame = frame,
             RequestedArea = SceneFootprint.FromQuad(new GeoQuad(
-                new(0.005 - half, 179.9995 - half), new(0.005 - half, -180 + half - 0.0005),
-                new(0.005 + half, -180 + half - 0.0005), new(0.005 + half, 179.9995 - half))),
-            LoadedArea = new GeoBounds(0.005 - loaded, 179.9995 - loaded, 0.005 + loaded, -180 + loaded - 0.0005),
+                new(0.005 - half, Wrap(centre - half)), new(0.005 - half, Wrap(centre + half)),
+                new(0.005 + half, Wrap(centre + half)), new(0.005 + half, Wrap(centre - half)))),
+            LoadedArea = new GeoBounds(0.005 - loaded, Wrap(centre - loaded), 0.005 + loaded, Wrap(centre + loaded)),
             SmallestDetailMetres = 70,
             Time = DateTimeOffset.UnixEpoch,
         };
@@ -355,6 +358,48 @@ public sealed class TerrainBuilderTests : IDisposable
 
         await Assert.ThrowsAsync<DataUnavailableException>(
             () => Build(source, Request(frame, 200.1, 200.1, 200.9, 200.9)));
+    }
+
+    [Fact]
+    public async Task AnEmptyFineSourceDoesNotBlockAWideRequest()
+    {
+        string empty = Directory.CreateDirectory(Path.Combine(_folder, "none")).FullName;
+        var source = new ElevationTileSource(empty, Descriptor("a", ElevationKind.Ground, null));
+
+        ElevationGrid grid = await source.GetElevationAsync(
+            new GeoBounds(47, 9, 47.5, 9.5), 100, TestContext.Current.CancellationToken);
+
+        Assert.DoesNotContain(grid.Heights.ToArray(), float.IsFinite);
+    }
+
+    [Fact]
+    public async Task ACancelledRequestThrowsEvenWithoutATileToRead()
+    {
+        ElevationTileSource source = Source("a", (x, y) => 400);
+        GeoBounds bounds = GeoBounds.From(Ring(100, 100, 140, 140));
+        await source.GetElevationAsync(bounds, 1, TestContext.Current.CancellationToken);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            async () => await source.GetElevationAsync(new GeoBounds(0, 0, 0.001, 0.001), 1, new CancellationToken(true)));
+    }
+
+    [Fact]
+    public async Task TheSameColumnOnBothSidesOfTheSeamCountsOnce()
+    {
+        string folder = Directory.CreateDirectory(Path.Combine(_folder, "seam")).FullName;
+        File.WriteAllText(Path.Combine(folder, "a.xyz"), "179.999 0 0\n180 0 0\n179.999 0.001 0\n180 0.001 0\n");
+        File.WriteAllText(Path.Combine(folder, "b.xyz"), "-180 0 100\n-179.999 0 100\n-180 0.001 100\n-179.999 0.001 100\n");
+        var source = new ElevationTileSource(
+            folder,
+            Descriptor("d", ElevationKind.Ground, null) with { Crs = ElevationCrs.Wgs84, NativeSpacingMetres = 110 });
+
+        ElevationGrid grid = await source.GetElevationAsync(
+            new GeoBounds(0, 179.9995, 0.001, -179.9995), 1, TestContext.Current.CancellationToken);
+
+        int column = (int)Math.Round((180 - grid.WestX) / grid.SpacingX);
+        column = column < 0 ? column + 360_000 : column;
+        int row = (int)Math.Round(-grid.SouthY / grid.SpacingY);
+        Assert.Equal(0, grid.At(column, row));
     }
 
     private static Task<TerrainBuildResult> Build(
