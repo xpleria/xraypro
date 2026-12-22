@@ -101,8 +101,8 @@ internal struct TracedRay
     public readonly RayHit Result => HasHit ? new RayHit(BestDistance, _primitive, _u, _v) : RayHit.Miss;
 
     /// <summary>
-    /// Whether the ray crosses a box at a distance that can still matter. The fourth elements of the corners may hold
-    /// anything finite.
+    /// Whether the ray crosses a box at a distance that can still matter. The fourth elements of the corners must be
+    /// finite, and 0 for speed: subnormal numbers are very slow on some processors.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public readonly bool Crosses(Vector128<float> low, Vector128<float> high, out float near) =>
