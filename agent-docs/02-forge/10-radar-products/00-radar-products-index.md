@@ -35,3 +35,4 @@ Research and the first part of the design are under way. Full state: [30-radar-p
 | [41-radar-products-data-sources.md](41-radar-products-data-sources.md) | Which data can radar products use, and what notices and height estimates are needed? |
 | [42-radar-products-sar-geometry.md](42-radar-products-sar-geometry.md) | Which SAR geometry, sampling and image effects should the simulation reproduce? |
 | [43-radar-products-radar-formats.md](43-radar-products-radar-formats.md) | Which measurements, tracks, spokes and image formats should the library model or export? |
+| [44-radar-products-graphics-card.md](44-radar-products-graphics-card.md) | Which graphics-card backends fit the SAR ray tracer, and what must its interface guarantee? |
