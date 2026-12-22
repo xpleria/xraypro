@@ -15,9 +15,11 @@ namespace Xpleria.Xraypro.Geo.Map;
 /// <summary>Map features from a regional OpenStreetMap extract in PBF format.</summary>
 /// <remarks>
 /// The first use reads the file once completely and sorts what is needed into tiles; later requests
-/// read tiles only. Without a cache folder the tiles are held in memory.
+/// read tiles only. With a cache folder the sort works on disk, so its memory does not grow with the nodes
+/// and ways of the extract, and the nodes of the extract must be sorted by id. Without a cache folder
+/// everything is held in memory, which suits small extracts only.
 /// </remarks>
-public sealed class PbfMapSource : IMapSource
+public sealed partial class PbfMapSource : IMapSource
 {
     private const int FormatVersion = 1;
     private const double TileNorth = 0.02;
@@ -206,31 +208,7 @@ public sealed class PbfMapSource : IMapSource
         string done = Path.Combine(_cacheFolder, name);
         if (!Directory.Exists(done))
         {
-            // Written beside and moved at the end, so that a half sorted folder is never taken.
-            string work = done + ".tmp-" + Guid.NewGuid().ToString("N");
-            Directory.CreateDirectory(work);
-            try
-            {
-                GeoBounds? box = Sort((key, bytes) => File.WriteAllBytes(Path.Combine(work, key + ".pbf"), bytes), ct);
-                File.WriteAllText(Path.Combine(work, "box.json"), JsonSerializer.Serialize(box));
-                File.WriteAllText(Path.Combine(work, "credit.json"), JsonSerializer.Serialize(credit));
-                ct.ThrowIfCancellationRequested();
-                try
-                {
-                    Directory.Move(work, done);
-                }
-                catch (IOException) when (Directory.Exists(done))
-                {
-                    // Another process was faster; its tiles are the same.
-                }
-            }
-            finally
-            {
-                if (Directory.Exists(work))
-                {
-                    Directory.Delete(work, true);
-                }
-            }
+            SortToFolder(done, credit, ct);
         }
 
         return new Prepared(done, null,
