@@ -1116,4 +1116,4 @@ override Xpleria.Xraypro.Core.PropExtent.GetHashCode() -> int
 override Xpleria.Xraypro.Core.PropExtent.ToString() -> string!
 static Xpleria.Xraypro.Core.PropExtent.operator ==(Xpleria.Xraypro.Core.PropExtent? left, Xpleria.Xraypro.Core.PropExtent? right) -> bool
 static Xpleria.Xraypro.Core.PropExtent.operator !=(Xpleria.Xraypro.Core.PropExtent? left, Xpleria.Xraypro.Core.PropExtent? right) -> bool
-virtual Xpleria.Xraypro.Core.PropExtent.<Clone>$() -> Xpleria.Xraypro.Core.PropExtent!
+Xpleria.Xraypro.Core.PropExtent.<Clone>$() -> Xpleria.Xraypro.Core.PropExtent!
