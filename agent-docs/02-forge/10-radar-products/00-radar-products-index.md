@@ -34,3 +34,4 @@ Research and the first part of the design are under way. Full state: [30-radar-p
 | [30-radar-products-progress.md](30-radar-products-progress.md) | What is verified, what is broken, and what is next? |
 | [41-radar-products-data-sources.md](41-radar-products-data-sources.md) | Which data can radar products use, and what notices and height estimates are needed? |
 | [42-radar-products-sar-geometry.md](42-radar-products-sar-geometry.md) | Which SAR geometry, sampling and image effects should the simulation reproduce? |
+| [43-radar-products-radar-formats.md](43-radar-products-radar-formats.md) | Which measurements, tracks, spokes and image formats should the library model or export? |
