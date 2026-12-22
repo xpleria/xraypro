@@ -44,7 +44,8 @@ public readonly record struct GeoPosition(
     double HeightMetres, VerticalReference Reference);
 ```
 
-- The library works in heights above mean sea level. An ellipsoidal height is accepted only if an `IGeoidModel` is configured; otherwise the request is refused with an explanation.
+- The library works in heights above mean sea level. A request with an ellipsoidal height is refused with an explanation; the application converts it first. A geoid model that does this inside the library can be added later without changing existing types.
+- **The conversion uses a height above mean sea level as if it were ellipsoidal,** for the radar and the ground alike. Both shift by the same amount, so the picture stays consistent. At a distance of 100 km this changes lengths by 0.8 m where the two surfaces are 48 m apart, as around the test place, and by 1.7 m at the greatest separation on Earth, about 106 m. If the separation differs between radar and area, the radar's height is wrong by that difference, usually a few metres.
 - "Mean sea level" is not one surface: DGM1 uses DHHN2016, GLO-30 uses EGM2008. Every elevation grid and every scene carries its exact datum, and data with different datums are never combined without an explicit conversion (see [30-data-sources.md](30-data-sources.md)).
 - A radar height above mean sea level is read in the datum of the scene. `ProductInfo` names that datum. So the same number means a slightly different height over another terrain source; next to flight altitudes the difference is small.
 

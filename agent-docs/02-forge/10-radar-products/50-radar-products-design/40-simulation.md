@@ -32,6 +32,15 @@ A counter-based generator, Philox 4x32-10 ([Salmon et al. 2011](https://www.thes
 
 `System.Random` was rejected: it is a sequence, so any change in call order changes everything after it.
 
+**How a key is made** (settled in slice S3; a change alters every random result):
+
+1. The purpose is a fixed ASCII text. Its FNV-1a hash with 64 bits, low word first, gives the counter `(hash low, hash high, 0, 0)`.
+2. The seed gives the key `(seed low, seed high)`.
+3. The first two words of Philox 4x32-10 for this counter and key are the new key.
+4. Where a key contains more than seed and purpose, such as the radar's position and the time of a measurement, each further block of four words is the counter of one more such step, with the previous key. Numbers of type `double` enter with their 64 bits, low word first, and negative zero as zero; times as UTC ticks.
+
+A key is used either to make further keys or to draw numbers, never for both. A plain exclusive-or of seed and hash was rejected: for any two purposes there are pairs of seeds that give the same key.
+
 **There are two kinds of seed: what exists, and how it is measured.**
 
 | Seed | Set in | Drives | Does not touch |
