@@ -43,7 +43,7 @@ public sealed class BlockRendererTests
         };
         (RowSums expected, LineTracer whole) = await LineTracerTests.Render(mesh, frame);
         await using IRayScene scene = await new ProcessorRayTracer().PrepareAsync(mesh.Geometry, Token);
-        var renderer = new BlockRenderer(() => new LineTracer(mesh, scene, frame, batch), threads, blockRows);
+        var renderer = new BlockRenderer(() => new LineTracer(mesh, scene, frame, LineTracerTests.Brightness, batch), threads, blockRows);
         int next = 0;
         long rays = await renderer.RenderAsync(
             frame.Rows, frame.Columns,

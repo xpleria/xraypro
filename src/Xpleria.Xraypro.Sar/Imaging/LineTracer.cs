@@ -61,6 +61,7 @@ internal sealed class LineTracer : IBlockTracer
     private readonly Ray[] _lowerRays;
     private readonly RayHit[] _lowerHits;
     private readonly int[] _lowerSlots;
+    private readonly SurfaceBrightness _brightness;
 
     // Intervals whose reflections are still to be followed, and those that are on their way back.
     private readonly Mirror[] _mirrors;
@@ -72,9 +73,12 @@ internal sealed class LineTracer : IBlockTracer
     /// <param name="mesh">The scene.</param>
     /// <param name="scene">The same scene, prepared for rays.</param>
     /// <param name="frame">Where the image lies.</param>
+    /// <param name="brightness">How bright its surfaces are.</param>
     /// <param name="batch">Most rays of one call; at least 2.</param>
     /// <param name="mostHalvings">Fewer than <see cref="MostHalvings"/> only for tests that must fail then.</param>
-    public LineTracer(SceneMesh mesh, IRayScene scene, ImageFrame frame, int batch, int mostHalvings = MostHalvings)
+    public LineTracer(
+        SceneMesh mesh, IRayScene scene, ImageFrame frame, SurfaceBrightness brightness, int batch,
+        int mostHalvings = MostHalvings)
     {
         ArgumentOutOfRangeException.ThrowIfGreaterThan((uint)mostHalvings, (uint)MostHalvings, nameof(mostHalvings));
         _mostHalvings = mostHalvings;
@@ -82,6 +86,7 @@ internal sealed class LineTracer : IBlockTracer
         _mesh = mesh;
         _scene = scene;
         _frame = frame;
+        _brightness = brightness;
         (double sine, double cosine) = Math.SinCos(frame.LookDirectionDegrees * Math.PI / 180);
         _across = new Vector3((float)sine, (float)cosine, 0);
         _along = new Vector3((float)cosine, (float)-sine, 0);
@@ -307,7 +312,7 @@ internal sealed class LineTracer : IBlockTracer
         double across = (east * _across.X) + (north * _across.Y) - plane.RadarAcross;
         double range = Math.Sqrt((up * up) + (across * across));
         double cosine = Math.Abs(Vector3.Dot(_mesh.NormalOf(hit.PrimitiveId), ray.Direction));
-        double echo = SurfaceBrightness.PerArea(_mesh.ClassOf(hit.PrimitiveId, east, north), cosine);
+        double echo = _brightness.PerArea(_mesh.ClassOf(hit.PrimitiveId, east, north), cosine);
         return new Sample(_angles[slot], range, _frame.Column(plane, range), hit.PrimitiveId, (float)echo);
     }
 
@@ -390,7 +395,7 @@ internal sealed class LineTracer : IBlockTracer
 
         (double sine, double cosine) = Math.SinCos(from.Angle);
         Vector3 place = Place(plane.RadarAcross + (from.Range * sine), plane.Along, plane.RadarUp - (from.Range * cosine));
-        double kept = SurfaceBrightness.Mirrored(_mesh.ClassOf(from.Primitive, place.X, place.Y));
+        double kept = _brightness.Mirrored(_mesh.ClassOf(from.Primitive, place.X, place.Y));
         if (kept > 0)
         {
             Vector3 direction = ((float)sine * _across) - ((float)cosine * Vector3.UnitZ);
@@ -469,7 +474,7 @@ internal sealed class LineTracer : IBlockTracer
         }
 
         Vector3 place = ray.Origin + (hit.Distance * ray.Direction);
-        double kept = SurfaceBrightness.Mirrored(_mesh.ClassOf(hit.PrimitiveId, place.X, place.Y));
+        double kept = _brightness.Mirrored(_mesh.ClassOf(hit.PrimitiveId, place.X, place.Y));
         Vector3 side = Vector3.Dot(ray.Direction, normal) > 0 ? -normal : normal;
         Vector3 start = place + (Off * side);
         double across = Vector3.Dot(place, _across);

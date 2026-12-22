@@ -253,7 +253,7 @@ public sealed class SinkDeliveryTests
         ImageFrame frame = placement.ToFrame(mesh.LowestMetres, mesh.HighestMetres);
         (RowSums expected, _) = await LineTracerTests.Render(mesh, frame);
         await using IRayScene scene = await new ProcessorRayTracer().PrepareAsync(mesh.Geometry, Token);
-        var renderer = new BlockRenderer(() => new LineTracer(mesh, scene, frame, 32768), 4);
+        var renderer = new BlockRenderer(() => new LineTracer(mesh, scene, frame, LineTracerTests.Brightness, 32768), 4);
         var collector = new ImageCollector();
         var delivery = new SinkDelivery(
             collector, header, (row, mask) => placement.MarkOutside(polygon, row, mask.Span, (byte)SarPixelState.Outside));

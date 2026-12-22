@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Reflection;
 using Xpleria.Xraypro.Core;
+using Xpleria.Xraypro.Sar.Appearance;
 using Xpleria.Xraypro.Sar.Imaging;
 using Xpleria.Xraypro.Sar.Tracing;
 
@@ -22,6 +23,9 @@ public sealed record SarRequest
 /// <summary>Settings for all images of a <see cref="SarImager"/>.</summary>
 public sealed record SarOptions
 {
+    // One for all, so that two default settings are equal.
+    private static readonly VisualBrightness Visual = new();
+
     /// <summary>Cores for one image; null means all but one.</summary>
     public int? MaxDegreeOfParallelism { get; init; }
 
@@ -39,6 +43,9 @@ public sealed record SarOptions
     /// out (start value).
     /// </summary>
     public double MaxReflectionMetres { get; init; } = 100;
+
+    /// <summary>How bright surfaces are.</summary>
+    public IBrightnessProfile Brightness { get; init; } = Visual;
 
     /// <summary>Gives the time of a request that names none.</summary>
     public TimeProvider Clock { get; init; } = TimeProvider.System;
@@ -62,6 +69,8 @@ public sealed class SarImager
     private readonly long _mostPixels;
     private readonly long _mostBytes;
     private readonly double _reflection;
+    private readonly string _profile;
+    private readonly SurfaceBrightness _brightness;
 
     /// <summary>Creates the service.</summary>
     /// <param name="scenes">Gives terrain and scenes.</param>
@@ -101,6 +110,11 @@ public sealed class SarImager
         {
             throw new InvalidRequestException(nameof(SarOptions.MaxReflectionMetres), "a value from 0 to 1000 is expected.");
         }
+
+        IBrightnessProfile profile = options.Brightness
+            ?? throw new InvalidRequestException(nameof(SarOptions.Brightness), "a value is expected.");
+        _brightness = new SurfaceBrightness(profile);
+        _profile = profile.Name;
     }
 
     // The variants differ in a parameter that is not optional, so no call can mean two of them.
@@ -205,7 +219,7 @@ public sealed class SarImager
             VerticalDatum = scene.Terrain.Datum.Name,
             BuildingHeights = scene.Report.BuildingHeights,
             Credits = scene.Credits,
-            Profiles = [.. area.Series.Scene.Profiles, SurfaceBrightness.Profile, _tracer.Name],
+            Profiles = [.. area.Series.Scene.Profiles, _profile, _tracer.Name],
             Notices = known,
         };
         var header = new SarImageHeader
@@ -231,7 +245,7 @@ public sealed class SarImager
                 limits.Check(size);
                 (int threads, long left) = limits.Share(size, _threads);
                 var renderer = new BlockRenderer(
-                    () => new LineTracer(mesh, prepared, frame, Batch), threads, reach: frame.BorderRows, mostDistantBytes: left);
+                    () => new LineTracer(mesh, prepared, frame, _brightness, Batch), threads, reach: frame.BorderRows, mostDistantBytes: left);
                 await renderer.RenderAsync(frame.Rows, frame.Columns, deliver, stop).ConfigureAwait(false);
             }
             catch (Exception)

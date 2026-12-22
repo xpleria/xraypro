@@ -186,7 +186,7 @@ public sealed class DoubleReflectionTests
         {
             int skipped = image == part ? 24 : 0;
             var renderer = new BlockRenderer(
-                () => new LineTracer(mesh, scene, image, batch), threads, blockRows, image.BorderRows);
+                () => new LineTracer(mesh, scene, image, LineTracerTests.Brightness, batch), threads, blockRows, image.BorderRows);
             long rays = await renderer.RenderAsync(
                 image.Rows, image.Columns,
                 (sums, first, rows, _) =>
@@ -217,7 +217,7 @@ public sealed class DoubleReflectionTests
         await using IRayScene scene = await new ProcessorRayTracer().PrepareAsync(mesh.Geometry, CancellationToken.None);
         var alone = new RowSums(0, part.Rows, part.Columns);
         var elsewhere = new DistantContributions(part.Rows, long.MaxValue);
-        await new LineTracer(mesh, scene, part, 32768).TraceAsync(
+        await new LineTracer(mesh, scene, part, LineTracerTests.Brightness, 32768).TraceAsync(
             alone, elsewhere, 0, part.Rows, TestContext.Current.CancellationToken);
         Assert.True(Total(alone) < Total(whole));
 
