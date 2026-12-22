@@ -49,9 +49,9 @@ Three notes in this folder, each delivered as soon as it is ready, in this order
 - the module map: each module's job, public API and allowed dependencies, and how each one is used on its own;
 - shared types: coordinate frames, units, sectors, polygons, spokes, plots and tracks, and image results with their metadata;
 - data sources as replaceable parts: map, elevation and building heights, with caching, licence and attribution carried along with the data, and each height marked as tagged or estimated. Estimates use the floor count first, then building type and footprint. The first version takes buildings from OSM only, with room for a further height source. Elevation: LGL DGM1 for the test place and Copernicus GLO-30 worldwide, once both licences are confirmed;
-- the request inputs: slant range, swath width, sector angle and scan sector beam width. Working reading, isolated in one place so it is easy to change: SAR uses slant range and swath width, with the four-point polygon still accepted; MTI, weather and PPI use the sector angle as the direction of the sector's centre and the scan sector beam width as its angular opening, with range limits where given;
+- the request inputs, interpreted in one place. SAR uses slant range (to the centre of the swath) and swath width (on the ground), with the four-point polygon still accepted. MTI, weather and PPI use the sector's centre direction with its stated reference, the sector angle as the opening of the whole sector, and the sector beam width as the width of the single beam, with range limits where given;
 - the simulation: a radius per aircraft, overlapping radii, time steps, repeatable results from a seed, and use by concurrent requests;
-- SAR: the chain from polygon to image, the ray-tracing interface shaped for a processor version first and a graphics-card version later, the reflection model, speckle, output formats and cost estimates;
+- SAR: the chain from polygon to image, the ray-tracing interface shaped for a processor version first and a graphics-card version later, the reflection model, speckle, output formats and cost estimates, with the hook for moving vehicles (step 5): target velocities and the aircraft's motion during the exposure;
 - weather, MTI and PPI: the models, sampling a sector, and the exact result types;
 - use from a C# backend: registration, cancellation, streaming of large results and errors;
 - target framework, package layout, third-party packages with licences, and support for Windows and Linux;
@@ -73,3 +73,9 @@ One real city block in Friedrichshafen, processor only, from map data to image. 
 World, Weather, Mti and Ppi, plus the demo program, in the slices set by the approved design.
 
 **Done when** each module works on its own, its tests pass on Windows and Linux, and the demo program shows its output.
+
+## Step 5: moving vehicles in SAR images
+
+Required before the project counts as finished. The simulated vehicles that MTI reports also appear in SAR images, displaced or smeared by their motion. This step needs the first SAR image (step 3) and the ground vehicles of World (step 4).
+
+**Done when** a vehicle with known speed and direction appears at the calculated displacement and with the calculated smear, a standing vehicle appears in its true place, and a SAR image and an MTI scan of the same moment use the same vehicles.

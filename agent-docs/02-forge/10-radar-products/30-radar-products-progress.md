@@ -34,7 +34,7 @@ This file is the single source of status for the topic.
 - **Accepted:** none yet
 - **Implemented, awaiting owner check:** none yet
 - **Blocked on an owner answer:** none yet
-- **Queued:** steps 3 and 4 of the plan
+- **Queued:** steps 3 to 5 of the plan
 
 ## To verify
 
