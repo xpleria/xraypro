@@ -98,6 +98,7 @@ public sealed class RequestConvention
             (target, placedBy) = (AtSlantRange(radar, groundHeightMetres, range, along), nameof(inputs.SlantRangeMetres));
         }
 
+        CheckAbove(radar, groundHeightMetres);
         GeoQuad.CheckLatitude(target, placedBy);
         GroundPath toTarget = Geodesy.Between(radar.Below, target);
         if (toTarget.DistanceMetres <= 0)
@@ -105,18 +106,18 @@ public sealed class RequestConvention
             throw new InvalidRequestException(placedBy, "an area beside the point below the aircraft is expected.");
         }
 
-        // With a slant range the look direction is the given one, not one found again from the result.
-        double look = inputs.Polygon is null && inputs.CentrePoint is null ? direction!.Value : toTarget.StartAzimuthDegrees;
+        // The anchor is the given point, or the polygon's own centre: known before the ground height.
+        LocalFrame atAnchor = GeoQuad.Flat(target);
+        LocalPoint nadir = Nadir(atAnchor, radar);
+        double look = Angles.NormalizeAzimuth(Wgs84.ToDegrees(Math.Atan2(-nadir.EastMetres, -nadir.NorthMetres)));
         double orientation = Angles.NormalizeAzimuth(inputs.OrientationDegrees ?? look - 90);
         (GeoPoint centre, double width, double length, GeoQuad corners) =
             Rectangle(inputs, target, groundHeightMetres, orientation);
 
-        CheckNearEdge(radar, corners, look, placedBy);
+        CheckNearEdge(atAnchor, nadir, corners, look, placedBy);
         CheckRegion(radar, corners, placedBy);
-        CheckAnchor(corners, inputs.Polygon is null ? centre : target, placedBy);
+        CheckAnchor(corners, target, placedBy);
 
-        // The anchor of a polygon is the polygon's own centre, known before the ground height.
-        var geometry = Path(radar, look, inputs.Polygon is null ? centre : target, groundHeightMetres);
         bool bySlantRange = inputs.Polygon is null && inputs.CentrePoint is null;
         var area = new SarArea
         {
@@ -128,10 +129,16 @@ public sealed class RequestConvention
             LookDirectionDegrees = look,
             SlantRangeMetres = SlantRange(radar, centre, groundHeightMetres),
             RequestedSlantRangeMetres = inputs.SlantRangeMetres,
-            DirectionDifferenceDegrees = bySlantRange || direction is null ? null : Angles.Difference(direction.Value, look),
+            DirectionDifferenceDegrees = bySlantRange || direction is null
+                ? null
+                : Angles.Difference(direction.Value, toTarget.StartAzimuthDegrees),
             LengthMetres = length,
             WidthMetres = width,
-            Series = new SarSeries { Geometry = geometry, Scene = new SceneSettings() },
+            Series = new SarSeries
+            {
+                Geometry = Path(radar, atAnchor, look, target, groundHeightMetres),
+                Scene = new SceneSettings(),
+            },
         };
         return new Resolved<SarArea>(area);
     }
@@ -178,25 +185,32 @@ public sealed class RequestConvention
         }
 
         GeoQuad.CheckLatitude(target, placedBy);
+        CheckAbove(radar, ground);
+        LocalFrame atAnchor = GeoQuad.Flat(geometry.Anchor);
         double path = geometry.PathDirectionDegrees;
         double look = Angles.NormalizeAzimuth(geometry.LooksRight ? path + 90 : path - 90);
         double orientation = Angles.NormalizeAzimuth(inputs.OrientationDegrees ?? look - 90);
         (GeoPoint centre, double width, double length, GeoQuad corners) =
-            Rectangle(inputs, target, ground, orientation);
+            Rectangle(inputs, target, ground, AtPlace(atAnchor, target, orientation));
 
-        CheckNearEdge(radar, corners, look, placedBy);
-        CheckRegion(radar, corners, placedBy);
-        CheckAnchor(corners, geometry.Anchor, placedBy);
-
-        // The radar of this image stands on the path, abeam of the centre.
-        GroundPath toCentre = Geodesy.Between(radar.Below, centre);
-        double along = toCentre.DistanceMetres * Math.Cos(Wgs84.ToRadians(toCentre.StartAzimuthDegrees - path));
-        GeoPoint abeam = Geodesy.From(radar.Below, along < 0 ? path + 180 : path, Math.Abs(along)).Point;
+        // The radar of this image stands on the straight path, abeam of the centre.
+        LocalPoint nadir = Nadir(atAnchor, radar);
+        LocalPoint middle = atAnchor.ToLocal(new GeoPosition(
+            centre.LatitudeDegrees, centre.LongitudeDegrees, 0, VerticalReference.MeanSeaLevel));
+        (double sin, double cos) = Math.SinCos(Wgs84.ToRadians(path));
+        double along = ((middle.EastMetres - nadir.EastMetres) * sin) + ((middle.NorthMetres - nadir.NorthMetres) * cos);
+        var station = new LocalPoint(
+            nadir.EastMetres + (along * sin), nadir.NorthMetres + (along * cos), nadir.UpMetres);
+        GeoPosition abeam = atAnchor.ToGeographic(station);
         var there = radar with
         {
             Position = new GeoPosition(
                 abeam.LatitudeDegrees, abeam.LongitudeDegrees, radar.Position.HeightMetres, radar.Position.Reference),
         };
+
+        CheckNearEdge(atAnchor, station, corners, look, placedBy);
+        CheckRegion(radar, corners, placedBy);
+        CheckAnchor(corners, geometry.Anchor, placedBy);
 
         return new Resolved<SarArea>(new SarArea
         {
@@ -245,6 +259,11 @@ public sealed class RequestConvention
         Require.Finite(geometry.PathDirectionDegrees, Field);
         Require.Finite(geometry.ReferenceHeightMetres, Field);
         Require.Finite(geometry.PathSpeedMetresPerSecond, Field);
+        if (geometry.PathSpeedMetresPerSecond < 0)
+        {
+            throw new InvalidRequestException(Field, "a path speed of 0 or more is expected.");
+        }
+
         return geometry;
     }
 
@@ -262,7 +281,7 @@ public sealed class RequestConvention
     {
         DirectionReference.TrueNorth => Angles.NormalizeAzimuth(direction),
         DirectionReference.AircraftNose when radar.HeadingDegrees is double heading =>
-            Angles.NormalizeAzimuth(direction + heading),
+            Angles.NormalizeAzimuth(Angles.NormalizeAzimuth(direction) + heading),
         DirectionReference.AircraftNose => throw new InvalidRequestException(
             nameof(DirectionReference), "the heading is not known; state the direction from true north."),
         _ => throw new InvalidRequestException(nameof(DirectionReference), "state true north or aircraft nose."),
@@ -372,16 +391,39 @@ public sealed class RequestConvention
         return (At(right, up), width, length, corners);
     }
 
-    // The near edge must lie beyond the point below the aircraft, seen along the look direction.
-    private static void CheckNearEdge(PlatformState radar, GeoQuad corners, double look, string field)
+    // The point below the radar, in the anchor's frame.
+    private static LocalPoint Nadir(LocalFrame atAnchor, PlatformState radar) => atAnchor.ToLocal(new GeoPosition(
+        radar.Position.LatitudeDegrees, radar.Position.LongitudeDegrees, 0, VerticalReference.MeanSeaLevel));
+
+    // A direction counted at the anchor, counted at another place: north turns between them.
+    private static double AtPlace(LocalFrame atAnchor, GeoPoint place, double azimuth)
     {
+        (double sin, double cos) = Math.SinCos(Wgs84.ToRadians(azimuth));
+        LocalVector there = atAnchor.ToGeographicDirection(place, new LocalVector(sin, cos, 0));
+        return Angles.NormalizeAzimuth(Wgs84.ToDegrees(Math.Atan2(there.East, there.North)));
+    }
+
+    // The near edge must lie beyond the point below the aircraft, seen along the look direction.
+    private static void CheckNearEdge(
+        LocalFrame atAnchor, LocalPoint nadir, GeoQuad corners, double look, string field)
+    {
+        (double sin, double cos) = Math.SinCos(Wgs84.ToRadians(look));
         foreach (GeoPoint corner in corners.Corners)
         {
-            GroundPath path = Geodesy.Between(radar.Below, corner);
-            if (path.DistanceMetres * Math.Cos(Wgs84.ToRadians(path.StartAzimuthDegrees - look)) <= 0)
+            LocalPoint local = atAnchor.ToLocal(new GeoPosition(
+                corner.LatitudeDegrees, corner.LongitudeDegrees, 0, VerticalReference.MeanSeaLevel));
+            if (((local.EastMetres - nadir.EastMetres) * sin) + ((local.NorthMetres - nadir.NorthMetres) * cos) <= 0)
             {
                 throw new InvalidRequestException(field, "a near edge beyond the point below the aircraft is expected.");
             }
+        }
+    }
+
+    private static void CheckAbove(PlatformState radar, double ground)
+    {
+        if (!(radar.Position.HeightMetres > ground))
+        {
+            throw new InvalidRequestException(nameof(radar), "a radar above the ground is expected.");
         }
     }
 
@@ -400,14 +442,16 @@ public sealed class RequestConvention
 
     // Design pages "SAR pipeline" and "Moving vehicles": the path lies at a right angle to the look
     // direction, in the sense closer to the course; if both are equally close, the radar looks right.
-    private static SarGeometry Path(PlatformState radar, double look, GeoPoint anchor, double ground)
+    private static SarGeometry Path(
+        PlatformState radar, LocalFrame atAnchor, double look, GeoPoint anchor, double ground)
     {
-        double? speed = null;
+        double? speed = radar.GroundSpeedMetresPerSecond;
         bool looksRight = true;
         if (radar.Velocity is Velocity velocity)
         {
-            speed = Math.Sqrt(Square(velocity.EastMetresPerSecond) + Square(velocity.NorthMetresPerSecond));
-            double course = Wgs84.ToDegrees(Math.Atan2(velocity.EastMetresPerSecond, velocity.NorthMetresPerSecond));
+            // The course counts from north at the anchor, like the look direction.
+            LocalVector local = atAnchor.ToLocalDirection(radar.Below, velocity.Vector);
+            double course = Wgs84.ToDegrees(Math.Atan2(local.East, local.North));
             looksRight = speed == 0 || Math.Abs(Angles.Difference(course, look - 90)) <= 90 + 1e-9;
         }
 

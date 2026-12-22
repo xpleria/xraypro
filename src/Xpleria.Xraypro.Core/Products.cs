@@ -57,7 +57,7 @@ public enum BlockState : byte
 public enum SpokeQuantity
 {
     /// <summary>Weather.</summary>
-    PrecipitationIntensity,
+    PrecipitationIntensity = 1,
 
     /// <summary>PPI.</summary>
     EchoIntensity,

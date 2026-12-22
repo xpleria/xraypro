@@ -6,7 +6,7 @@ namespace Xpleria.Xraypro.Core;
 public enum ValueOrigin
 {
     /// <summary>Stated in the map.</summary>
-    Tagged,
+    Tagged = 1,
 
     /// <summary>Measured by a survey.</summary>
     Surveyed,
@@ -96,7 +96,7 @@ public enum SurfaceClass : byte
 public enum RoofShape
 {
     /// <summary>Flat.</summary>
-    Flat,
+    Flat = 1,
 
     /// <summary>Two slopes and two gables.</summary>
     Gabled,
@@ -136,58 +136,104 @@ public readonly record struct PlanePoint(float EastMetres, float NorthMetres);
 /// <param name="Value">The text; ordered by ordinal comparison.</param>
 public readonly record struct FeatureId(string Value);
 
-/// <summary>A building or a part of one. Heights are above mean sea level.</summary>
-/// <param name="Id">Identity, unique within a scene.</param>
-/// <param name="Outline">Footprint, counter-clockwise, the first point not repeated at the end.</param>
-/// <param name="Holes">Courtyards, clockwise.</param>
-/// <param name="BaseHeightMetres">Ground height it stands on.</param>
-/// <param name="UndersideHeightMetres">Where the walls begin; the base unless the part is raised.</param>
-/// <param name="TopHeightMetres">Highest point, roof included, with its origin.</param>
-/// <param name="Roof">Form of the roof, with its origin.</param>
-/// <param name="RoofHeightMetres">Part of the height that is roof.</param>
-public sealed record Solid(
-    FeatureId Id,
-    ImmutableArray<PlanePoint> Outline,
-    ImmutableArray<ImmutableArray<PlanePoint>> Holes,
-    float BaseHeightMetres,
-    float UndersideHeightMetres,
-    Sourced<float> TopHeightMetres,
-    Sourced<RoofShape> Roof,
-    float RoofHeightMetres);
+/// <summary>
+/// A building or a part of one. Heights are up in the scene's frame, not above sea level.
+/// </summary>
+public sealed record Solid
+{
+    /// <summary>Identity of the map object; may be missing in a hand-built scene.</summary>
+    public FeatureId? Id { get; init; }
 
-/// <summary>The deck of a bridge.</summary>
-/// <param name="Outline">Outline of the deck.</param>
-/// <param name="DeckHeights">Height of the deck's top at each point of the outline.</param>
-/// <param name="ThicknessMetres">Thickness, with its origin.</param>
-/// <param name="DeckHeightOrigin">Where the deck heights come from.</param>
-public sealed record BridgeDeck(
-    ImmutableArray<PlanePoint> Outline,
-    ImmutableArray<float> DeckHeights,
-    Sourced<float> ThicknessMetres,
-    ValueOrigin DeckHeightOrigin);
+    /// <summary>Footprint, counter-clockwise, the first point not repeated at the end.</summary>
+    public required ImmutableArray<PlanePoint> Outline { get; init; }
+
+    /// <summary>Courtyards, clockwise.</summary>
+    public ImmutableArray<ImmutableArray<PlanePoint>> Holes { get; init; } = [];
+
+    /// <summary>Lowest ground under the building.</summary>
+    public required float BaseUpMetres { get; init; }
+
+    /// <summary>Where the walls of a raised part begin; null means at the base.</summary>
+    public Sourced<float>? UndersideUpMetres { get; init; }
+
+    /// <summary>Highest point, roof included.</summary>
+    public required Sourced<float> TopUpMetres { get; init; }
+
+    /// <summary>Form of the roof.</summary>
+    public required Sourced<RoofShape> Roof { get; init; }
+
+    /// <summary>Part of the height that is roof.</summary>
+    public required Sourced<float> RoofHeightMetres { get; init; }
+
+    /// <summary>Which way the roof falls or runs; null means by rule.</summary>
+    public double? RoofDirectionDegrees { get; init; }
+}
+
+/// <summary>One cross-section of a bridge deck.</summary>
+/// <param name="Left">Left edge, seen along the course.</param>
+/// <param name="Right">Right edge.</param>
+/// <param name="UpMetres">Height of the deck's top, up in the scene's frame.</param>
+public readonly record struct DeckSection(PlanePoint Left, PlanePoint Right, float UpMetres);
+
+/// <summary>The deck of a bridge, as a row of cross-sections.</summary>
+public sealed record BridgeDeck
+{
+    /// <summary>Identity of the map object; may be missing in a hand-built scene.</summary>
+    public FeatureId? Id { get; init; }
+
+    /// <summary>At least two sections along the course.</summary>
+    public required Sourced<ImmutableArray<DeckSection>> Sections { get; init; }
+
+    /// <summary>Thickness of the deck.</summary>
+    public required Sourced<float> ThicknessMetres { get; init; }
+}
 
 /// <summary>An area of one material on the terrain. Later patches of the scene win.</summary>
-/// <param name="Class">Material.</param>
-/// <param name="Outline">Outline.</param>
-/// <param name="Holes">Parts left out.</param>
-/// <param name="MeanObjectHeightMetres">Mean height above ground of a merged built-up area.</param>
-public sealed record SurfacePatch(
-    SurfaceClass Class,
-    ImmutableArray<PlanePoint> Outline,
-    ImmutableArray<ImmutableArray<PlanePoint>> Holes,
-    float? MeanObjectHeightMetres = null);
+public sealed record SurfacePatch
+{
+    /// <summary>Identity of the map object; may be missing in a hand-built scene.</summary>
+    public FeatureId? Id { get; init; }
+
+    /// <summary>Material.</summary>
+    public required SurfaceClass Class { get; init; }
+
+    /// <summary>Outline, counter-clockwise, the first point not repeated at the end.</summary>
+    public required ImmutableArray<PlanePoint> Outline { get; init; }
+
+    /// <summary>Parts left out, clockwise.</summary>
+    public ImmutableArray<ImmutableArray<PlanePoint>> Holes { get; init; } = [];
+
+    /// <summary>Where the outline comes from; estimated if a width was assumed.</summary>
+    public required ValueOrigin OutlineOrigin { get; init; }
+
+    /// <summary>Mean height of the objects of a built-up area, and of no other class.</summary>
+    public float? MeanObjectHeightMetres { get; init; }
+}
 
 /// <summary>A standing object. A prop source gives no base height; the scene source sets it.</summary>
-/// <param name="Kind">Kind.</param>
-/// <param name="Position">Place on the ground.</param>
-/// <param name="HeightMetres">Height above the ground.</param>
-/// <param name="WidthMetres">Width.</param>
-/// <param name="OrientationDegrees">Direction from true north.</param>
-/// <param name="BaseHeightMetres">Ground height above mean sea level.</param>
-public sealed record Prop(
-    PropKind Kind,
-    GeoPoint Position,
-    double HeightMetres,
-    double WidthMetres,
-    double OrientationDegrees,
-    double? BaseHeightMetres = null);
+public sealed record Prop
+{
+    /// <summary>Kind.</summary>
+    public required PropKind Kind { get; init; }
+
+    /// <summary>Place on the ground.</summary>
+    public required GeoPoint Position { get; init; }
+
+    /// <summary>Size along the orientation.</summary>
+    public required double LengthMetres { get; init; }
+
+    /// <summary>Size across it.</summary>
+    public required double WidthMetres { get; init; }
+
+    /// <summary>Height above the ground.</summary>
+    public required double HeightMetres { get; init; }
+
+    /// <summary>Where the sizes come from; estimated if any of the three is.</summary>
+    public required ValueOrigin SizeOrigin { get; init; }
+
+    /// <summary>Direction from true north.</summary>
+    public required double OrientationDegrees { get; init; }
+
+    /// <summary>Ground height above mean sea level.</summary>
+    public double? BaseHeightMetres { get; init; }
+}

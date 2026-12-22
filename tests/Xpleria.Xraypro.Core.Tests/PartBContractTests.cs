@@ -265,7 +265,11 @@ public sealed class PartBContractTests
         Assert.Throws<InvalidOperationException>(() => builder.ToGround());
         Assert.Equal(7, built.Heights.Span[0]);
         var parts = new SceneParts { Frame = new LocalFrame(Radar.Position), Terrain = grid, Credits = CreditSet.None };
-        parts.Props.Add(new Prop(PropKind.Tree, East, 2, 1, 0));
+        parts.Props.Add(new Prop
+        {
+            Kind = PropKind.Tree, Position = East, LengthMetres = 1, WidthMetres = 1, HeightMetres = 2,
+            SizeOrigin = ValueOrigin.Estimated, OrientationDegrees = 0, BaseHeightMetres = 0,
+        });
         var scene = Scene.Create(parts);
         parts.Props.Clear();
         Assert.Single(scene.Props);

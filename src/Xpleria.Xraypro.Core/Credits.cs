@@ -73,7 +73,7 @@ public sealed class CreditSet : IReadOnlyCollection<DataCredit>
         foreach (DataCredit credit in credits)
         {
             ArgumentNullException.ThrowIfNull(credit, nameof(credits));
-            (string, string, string) key = (credit.SourceId, credit.DatasetVersion, credit.LicenceName);
+            (string, string, string) key = (credit.SourceId, credit.DatasetVersion, credit.LicenceUrl?.ToString() ?? credit.LicenceName);
             if (!bySource.TryGetValue(key, out DataCredit? held)
                 || string.CompareOrdinal(credit.ChangeNote, held.ChangeNote) > 0)
             {

@@ -103,78 +103,14 @@ public sealed class Scene
         TerrainGrid terrain = parts.Terrain ?? throw Missing(nameof(parts.Terrain));
         CreditSet credits = parts.Credits ?? throw Missing(nameof(parts.Credits));
 
-        if (parts.Solids.Any(solid => solid is null || string.IsNullOrEmpty(solid.Id.Value)))
-        {
-            throw new InvalidRequestException(nameof(parts.Solids), "solids with an identity are expected.");
-        }
-
-        // Ties between surfaces depend on the order.
-        ImmutableArray<Solid> solids = [.. parts.Solids.OrderBy(solid => solid.Id.Value, StringComparer.Ordinal)];
-        for (int i = 1; i < solids.Length; i++)
-        {
-            if (solids[i].Id == solids[i - 1].Id)
-            {
-                throw new InvalidRequestException(nameof(parts.Solids), $"an identity is used twice: {solids[i].Id.Value}.");
-            }
-        }
-        ImmutableArray<BridgeDeck> bridges = [.. parts.Bridges];
-        ImmutableArray<SurfacePatch> surfaces = [.. parts.Surfaces];
-        ImmutableArray<Prop> props = [.. parts.Props];
+        ImmutableArray<Solid> solids = [.. parts.Solids.Select(Copy)];
+        ImmutableArray<BridgeDeck> bridges = [.. parts.Bridges.Select(Copy)];
+        ImmutableArray<SurfacePatch> surfaces = [.. parts.Surfaces.Select(patch => Copy(patch, terrain))];
+        ImmutableArray<Prop> props = [.. parts.Props.Select(Checked)];
 
         if (terrain is SurfaceGrid && solids.Length > 0)
         {
             throw new InvalidRequestException(nameof(parts.Terrain), "buildings need a ground grid, not a surface model.");
-        }
-
-        foreach (Solid solid in solids)
-        {
-            const string Field = nameof(parts.Solids);
-            Outline(solid.Outline, Field);
-            Holes(solid.Holes, Field);
-            Winding(solid.Outline, counterClockwise: true, Field);
-            foreach (ImmutableArray<PlanePoint> hole in solid.Holes)
-            {
-                Winding(hole, counterClockwise: false, Field);
-            }
-
-            Finite(Field, solid.BaseHeightMetres, solid.UndersideHeightMetres,
-                solid.TopHeightMetres.Value, solid.RoofHeightMetres);
-            Origin(solid.TopHeightMetres, Field);
-            Origin(solid.Roof, Field);
-        }
-
-        foreach (BridgeDeck bridge in bridges)
-        {
-            const string Field = nameof(parts.Bridges);
-            ArgumentNullException.ThrowIfNull(bridge, Field);
-            Outline(bridge.Outline, Field);
-            if (bridge.DeckHeights.IsDefault || bridge.DeckHeights.Length != bridge.Outline.Length)
-            {
-                throw new InvalidRequestException(Field, "one deck height for each point of the outline is expected.");
-            }
-
-            Finite(Field, [.. bridge.DeckHeights, bridge.ThicknessMetres.Value]);
-            Origin(bridge.ThicknessMetres, Field);
-        }
-
-        foreach (SurfacePatch patch in surfaces)
-        {
-            const string Field = nameof(parts.Surfaces);
-            ArgumentNullException.ThrowIfNull(patch, Field);
-            Outline(patch.Outline, Field);
-            Holes(patch.Holes, Field);
-            Finite(Field, patch.MeanObjectHeightMetres ?? 0);
-        }
-
-        foreach (Prop prop in props)
-        {
-            const string Field = nameof(parts.Props);
-            ArgumentNullException.ThrowIfNull(prop, Field);
-            prop.Position.Check(Field);
-            Require.Finite(prop.HeightMetres, Field);
-            Require.Finite(prop.WidthMetres, Field);
-            Require.Finite(prop.OrientationDegrees, Field);
-            Require.Finite(prop.BaseHeightMetres, Field);
         }
 
         SceneReport report = parts.Report ?? new SceneReport
@@ -201,33 +137,160 @@ public sealed class Scene
             Surfaces = surfaces,
             Props = props,
             Credits = credits,
-            Report = report,
+            Report = report with { Seeds = Copy(report.Seeds), Notices = Copy(report.Notices) },
         };
     }
 
-    private static void Winding(ImmutableArray<PlanePoint> ring, bool counterClockwise, string field)
+    private static Solid Copy(Solid solid)
     {
-        if (ring[0] == ring[^1])
+        const string Field = nameof(SceneParts.Solids);
+        if (solid is null)
         {
-            throw new InvalidRequestException(field, "an outline that does not repeat its first point is expected.");
+            throw Missing(Field);
         }
 
-        double twiceArea = 0;
-        for (int i = 0; i < ring.Length; i++)
+        Identity(solid.Id, Field);
+        ImmutableArray<PlanePoint> outline = Ring(solid.Outline, counterClockwise: true, Field);
+        ImmutableArray<ImmutableArray<PlanePoint>> holes = Holes(solid.Holes, Field);
+
+        Require.Finite(solid.BaseUpMetres, Field);
+        Number(solid.TopUpMetres, Field);
+        Number(solid.RoofHeightMetres, Field);
+        Origin(solid.Roof, Field);
+        Defined(solid.Roof.Value, Field);
+        Require.Finite(solid.RoofDirectionDegrees, Field);
+        if (solid.UndersideUpMetres is Sourced<float> underside)
         {
-            PlanePoint a = ring[i];
-            PlanePoint b = ring[(i + 1) % ring.Length];
-            twiceArea += ((double)a.EastMetres * b.NorthMetres) - ((double)b.EastMetres * a.NorthMetres);
+            Number(underside, Field);
+            if (underside.Value < solid.BaseUpMetres)
+            {
+                throw new InvalidRequestException(Field, "an underside at or above the base is expected.");
+            }
         }
 
-        if (counterClockwise ? !(twiceArea > 0) : !(twiceArea < 0))
+        float top = solid.TopUpMetres.Value;
+        float walls = solid.UndersideUpMetres?.Value ?? solid.BaseUpMetres;
+        float roof = solid.RoofHeightMetres.Value;
+        if (!(top > walls && top > solid.BaseUpMetres))
         {
-            throw new InvalidRequestException(field, "a counter-clockwise outline with clockwise holes is expected.");
+            throw new InvalidRequestException(Field, "a top above the underside and the base is expected.");
         }
+
+        if (!(roof >= 0 && roof <= top - walls) || (solid.Roof.Value == RoofShape.Flat && roof > 0))
+        {
+            throw new InvalidRequestException(Field, "a roof height from 0 to the body's height, 0 for a flat roof, is expected.");
+        }
+
+        return solid with { Outline = outline, Holes = holes };
+    }
+
+    private static BridgeDeck Copy(BridgeDeck bridge)
+    {
+        const string Field = nameof(SceneParts.Bridges);
+        if (bridge is null)
+        {
+            throw Missing(Field);
+        }
+
+        Identity(bridge.Id, Field);
+        Origin(bridge.Sections, Field);
+        Number(bridge.ThicknessMetres, Field);
+        if (!(bridge.ThicknessMetres.Value > 0))
+        {
+            throw new InvalidRequestException(Field, "a thickness above 0 is expected.");
+        }
+
+        ImmutableArray<DeckSection> sections = bridge.Sections.Value;
+        if (sections.IsDefault || sections.Length < 2)
+        {
+            throw new InvalidRequestException(Field, "at least two cross-sections are expected.");
+        }
+
+        foreach (DeckSection section in sections)
+        {
+            Finite(Field, section.Left.EastMetres, section.Left.NorthMetres,
+                section.Right.EastMetres, section.Right.NorthMetres, section.UpMetres);
+        }
+
+        return bridge with { Sections = bridge.Sections with { Value = Copy(sections) } };
+    }
+
+    private static SurfacePatch Copy(SurfacePatch patch, TerrainGrid terrain)
+    {
+        const string Field = nameof(SceneParts.Surfaces);
+        if (patch is null)
+        {
+            throw Missing(Field);
+        }
+
+        Identity(patch.Id, Field);
+        Defined(patch.Class, Field);
+        Defined(patch.OutlineOrigin, Field);
+        ImmutableArray<PlanePoint> outline = Ring(patch.Outline, counterClockwise: true, Field);
+        ImmutableArray<ImmutableArray<PlanePoint>> holes = Holes(patch.Holes, Field);
+
+        Require.Finite(patch.MeanObjectHeightMetres, Field);
+        if (patch.MeanObjectHeightMetres.HasValue != (patch.Class == SurfaceClass.BuiltUp)
+            || patch.MeanObjectHeightMetres < 0)
+        {
+            throw new InvalidRequestException(Field, "a mean object height is expected for a built-up area and for no other.");
+        }
+
+        if (patch.MeanObjectHeightMetres.HasValue && terrain is SurfaceGrid)
+        {
+            throw new InvalidRequestException(Field, "a surface model holds the objects already; no mean object height.");
+        }
+
+        return patch with { Outline = outline, Holes = holes };
+    }
+
+    private static Prop Checked(Prop prop)
+    {
+        const string Field = nameof(SceneParts.Props);
+        if (prop is null)
+        {
+            throw Missing(Field);
+        }
+
+        Defined(prop.Kind, Field);
+        Defined(prop.SizeOrigin, Field);
+        prop.Position.Check(Field);
+        Require.Positive(prop.LengthMetres, Field);
+        Require.Positive(prop.WidthMetres, Field);
+        Require.Positive(prop.HeightMetres, Field);
+        Require.Finite(prop.OrientationDegrees, Field);
+        Require.Finite(Require.Given(prop.BaseHeightMetres, Field), Field);
+        return prop;
+    }
+
+    private static ImmutableArray<T> Copy<T>(ImmutableArray<T> items) => ImmutableArray.Create(items.AsSpan());
+
+    private static void Identity(FeatureId? id, string field)
+    {
+        if (id is FeatureId given && string.IsNullOrEmpty(given.Value))
+        {
+            throw new InvalidRequestException(field, "an identity with a text, or none, is expected.");
+        }
+    }
+
+    private static void Defined<T>(T value, string field)
+        where T : struct, Enum
+    {
+        if (!Enum.IsDefined(value))
+        {
+            throw new InvalidRequestException(field, $"a defined {typeof(T).Name} is expected.");
+        }
+    }
+
+    private static void Number(Sourced<float> value, string field)
+    {
+        Origin(value, field);
+        Require.Finite(value.Value, field);
     }
 
     private static void Origin<T>(Sourced<T> value, string field)
     {
+        Defined(value.Origin, field);
         if (value.Method is null || value.SourceId is null)
         {
             throw new InvalidRequestException(field, "a method and a source are expected for a value with an origin.");
@@ -238,7 +301,7 @@ public sealed class Scene
 
     private static InvalidRequestException Missing(string field) => new(field, "a value is expected.");
 
-    private static void Outline(ImmutableArray<PlanePoint> outline, string field)
+    private static ImmutableArray<PlanePoint> Ring(ImmutableArray<PlanePoint> outline, bool counterClockwise, string field)
     {
         if (outline.IsDefault || outline.Length < 3)
         {
@@ -249,19 +312,37 @@ public sealed class Scene
         {
             Finite(field, point.EastMetres, point.NorthMetres);
         }
+
+        if (outline[0] == outline[^1])
+        {
+            throw new InvalidRequestException(field, "an outline that does not repeat its first point is expected.");
+        }
+
+        double twiceArea = 0;
+        for (int i = 0; i < outline.Length; i++)
+        {
+            PlanePoint a = outline[i];
+            PlanePoint b = outline[(i + 1) % outline.Length];
+            twiceArea += ((double)a.EastMetres * b.NorthMetres) - ((double)b.EastMetres * a.NorthMetres);
+        }
+
+        if (counterClockwise ? !(twiceArea > 0) : !(twiceArea < 0))
+        {
+            throw new InvalidRequestException(field, "a counter-clockwise outline with clockwise holes is expected.");
+        }
+
+        return Copy(outline);
     }
 
-    private static void Holes(ImmutableArray<ImmutableArray<PlanePoint>> holes, string field)
+    private static ImmutableArray<ImmutableArray<PlanePoint>> Holes(
+        ImmutableArray<ImmutableArray<PlanePoint>> holes, string field)
     {
         if (holes.IsDefault)
         {
             throw new InvalidRequestException(field, "a list of holes is expected, which may be empty.");
         }
 
-        foreach (ImmutableArray<PlanePoint> hole in holes)
-        {
-            Outline(hole, field);
-        }
+        return [.. holes.Select(hole => Ring(hole, counterClockwise: false, field))];
     }
 
     private static void Finite(string field, params ReadOnlySpan<float> values)

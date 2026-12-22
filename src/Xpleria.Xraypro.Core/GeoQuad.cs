@@ -24,7 +24,8 @@ public sealed class GeoQuad
         _plane = [.. Corners.Select(Project)];
         for (int i = 0; i < 4; i++)
         {
-            if (_plane[i] == _plane[(i + 1) % 4])
+            if (Math.Abs(_plane[i].East - _plane[(i + 1) % 4].East) < 1e-3
+                && Math.Abs(_plane[i].North - _plane[(i + 1) % 4].North) < 1e-3)
             {
                 throw new InvalidRequestException(nameof(Corners), "four different corners are expected.");
             }
@@ -71,6 +72,12 @@ public sealed class GeoQuad
     public bool Contains(GeoPoint point)
     {
         point.Check(nameof(point));
+        // The projection alone would fold the far side of the Earth onto the area.
+        if (Local(point).UpMetres < -Wgs84.SemiMajorAxisMetres)
+        {
+            return false;
+        }
+
         (double east, double north) = Project(point);
         bool inside = false;
         for (int i = 0, j = 3; i < 4; j = i++)
@@ -98,10 +105,12 @@ public sealed class GeoQuad
     internal static LocalFrame Flat(GeoPoint origin, double heightMetres = 0) => new(new GeoPosition(
         origin.LatitudeDegrees, origin.LongitudeDegrees, heightMetres, VerticalReference.MeanSeaLevel));
 
+    private LocalPoint Local(GeoPoint point) => _frame.ToLocal(new GeoPosition(
+        point.LatitudeDegrees, point.LongitudeDegrees, 0, VerticalReference.MeanSeaLevel));
+
     private (double East, double North) Project(GeoPoint point)
     {
-        LocalPoint local = _frame.ToLocal(new GeoPosition(
-            point.LatitudeDegrees, point.LongitudeDegrees, 0, VerticalReference.MeanSeaLevel));
+        LocalPoint local = Local(point);
         return (local.EastMetres, local.NorthMetres);
     }
 

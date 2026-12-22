@@ -49,10 +49,15 @@ public readonly record struct GeoBounds(
     /// <summary>True if the point lies inside, edges included.</summary>
     public bool Contains(GeoPoint point)
     {
-        double longitude = Wgs84.NormalizeLongitude(point.LongitudeDegrees);
-        bool inLongitude = WestDegrees <= EastDegrees
-            ? longitude >= WestDegrees && longitude <= EastDegrees
-            : longitude >= WestDegrees || longitude <= EastDegrees;
+        double west = WestDegrees;
+        double east = EastDegrees;
+        bool Covers(double longitude) => west <= east
+            ? longitude >= west && longitude <= east
+            : longitude >= west || longitude <= east;
+
+        // The 180 degree meridian has two names; an edge may be given with either.
+        double normalized = Wgs84.NormalizeLongitude(point.LongitudeDegrees);
+        bool inLongitude = Covers(normalized) || (normalized == -180 && Covers(180));
         return inLongitude && point.LatitudeDegrees >= SouthDegrees && point.LatitudeDegrees <= NorthDegrees;
     }
 }
@@ -95,6 +100,9 @@ public sealed class SceneFootprint
 /// <summary>What a scene source is asked for.</summary>
 public sealed class SceneRequest
 {
+    /// <summary>Frame of the scene and of the terrain grid; the source uses exactly this one.</summary>
+    public required LocalFrame Frame { get; init; }
+
     /// <summary>The area the source must cover.</summary>
     public required SceneFootprint RequestedArea { get; init; }
 
