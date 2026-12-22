@@ -10,17 +10,21 @@ internal sealed class SinkDelivery
     private readonly ISarImageSink _sink;
     private readonly SarImageHeader _header;
     private readonly Action<int, Memory<byte>>? _markOutside;
+    private readonly ImageFinish? _finish;
     private float[] _intensity = [];
     private byte[] _mask = [];
 
     /// <param name="sink">Takes the image.</param>
     /// <param name="header">Given with the first row.</param>
     /// <param name="markOutside">Sets the pixels of a row that lie outside the polygon to <see cref="SarPixelState.Outside"/>.</param>
-    public SinkDelivery(ISarImageSink sink, SarImageHeader header, Action<int, Memory<byte>>? markOutside = null)
+    /// <param name="finish">Makes the image from the rows of a wider picture; null if they are the image.</param>
+    public SinkDelivery(
+        ISarImageSink sink, SarImageHeader header, Action<int, Memory<byte>>? markOutside = null, ImageFinish? finish = null)
     {
         _sink = sink;
         _header = header;
         _markOutside = markOutside;
+        _finish = finish;
     }
 
     /// <summary>Whether the sink was called. From then on the image cannot start again.</summary>
@@ -81,6 +85,16 @@ internal sealed class SinkDelivery
 
     private async ValueTask WriteAsync(IPixelRows sums, int firstRow, int rows, CancellationToken ct)
     {
+        if (_finish is not null)
+        {
+            (firstRow, rows) = await _finish.TakeAsync(sums, firstRow, rows, ct).ConfigureAwait(false);
+            sums = _finish;
+            if (rows == 0)
+            {
+                return;
+            }
+        }
+
         if (!HasBegun)
         {
             HasBegun = true;

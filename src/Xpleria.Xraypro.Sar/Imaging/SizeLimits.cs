@@ -23,7 +23,10 @@ internal sealed class SizeLimits
     private readonly double _spacing;
     private readonly long _rows;
     private readonly long _columns;
-    private readonly int _copies;
+    private readonly bool _collected;
+    private readonly double? _resolution;
+    private readonly bool _speckle;
+    private readonly int _looks;
     private readonly bool _turned;
     private readonly double _reflection;
     private readonly int _batch;
@@ -32,25 +35,28 @@ internal sealed class SizeLimits
 
     /// <param name="placement">The image.</param>
     /// <param name="collected">Whether the image is returned in memory.</param>
+    /// <param name="resolution">Resolution in metres; null means a fixed number of pixels.</param>
+    /// <param name="speckle">Whether the image has speckle.</param>
+    /// <param name="looks">Number of looks.</param>
     /// <param name="batch">Greatest number of rays in one call of the tracer.</param>
     /// <param name="reflection">Greatest distance over which a reflection is followed.</param>
     /// <param name="mostPixels">Limit for the pixels.</param>
     /// <param name="mostBytes">Limit for the memory.</param>
-    public SizeLimits(ImagePlacement placement, bool collected, int batch, double reflection, long mostPixels, long mostBytes)
+    public SizeLimits(
+        ImagePlacement placement, bool collected, double? resolution, bool speckle, int looks, int batch, double reflection,
+        long mostPixels, long mostBytes)
     {
         (_rows, _columns, _spacing) = (placement.Grid.Rows, placement.Grid.Columns, placement.Grid.PixelSpacingMetres);
         (_width, _height) = (_columns * _spacing, _rows * _spacing);
         _turned = placement.IsTurned;
-
-        // A turned picture is made as a whole and then copied into the result.
-        _copies = (_turned ? 1 : 0) + (collected ? 1 : 0);
+        (_collected, _resolution, _speckle, _looks) = (collected, resolution, speckle, looks);
         _batch = batch;
         _reflection = reflection;
         _mostPixels = mostPixels;
         _mostBytes = mostBytes;
     }
 
-    private long MostPixels => _copies > 0 ? Math.Min(_mostPixels, Array.MaxLength) : _mostPixels;
+    private long MostPixels => _collected || _turned ? Math.Min(_mostPixels, Array.MaxLength) : _mostPixels;
 
     /// <summary>Refuses an image above a limit. One block at a time is enough to be accepted.</summary>
     /// <param name="scene">Memory of the scene, 0 as long as it is not loaded.</param>
@@ -82,7 +88,10 @@ internal sealed class SizeLimits
     public (int Threads, long BytesLeft) Share(long scene, int most)
     {
         long left = _mostBytes - Bytes(_rows, _columns, _spacing, scene);
-        long each = LineTracer.GreatestBytes(_batch) + BlockBytes(RadarColumns(_rows, _columns));
+        double pixels = ResolutionPixels(_spacing);
+        long around = 2L * ImageFinish.Border(pixels);
+        long each = LineTracer.GreatestBytes(_batch) + BlockBytes(RadarColumns(_rows + around, _columns + around))
+            + ImageFinish.ThreadBytes(_columns, pixels, _speckle, _looks);
         int more = (int)Math.Min(most - 1, left / each);
         return (1 + more, left - (more * each));
     }
@@ -93,14 +102,26 @@ internal sealed class SizeLimits
     private long RadarColumns(long rows, long columns) =>
         _turned ? (long)Math.Sqrt(((double)rows * rows) + ((double)columns * columns)) + 6 : columns;
 
-    // With one block at a time.
+    // An image coarser than its resolution would be refused, so a coarser pixel makes the resolution coarser as well.
+    private double ResolutionPixels(double spacing) => _resolution switch
+    {
+        null => ImageFinish.UsualResolution,
+        0 => 0,
+        double metres => Math.Max(1, metres / spacing),
+    };
+
+    // With one block at a time. The filter needs a wider picture than the image; a turned one is made as a whole first.
     private long Bytes(long rows, long columns, double spacing, long scene)
     {
-        long radarColumns = RadarColumns(rows, columns);
+        double pixels = ResolutionPixels(spacing);
+        long around = 2L * ImageFinish.Border(pixels);
+        long radarColumns = RadarColumns(rows + around, columns + around);
+        long whole = (_collected ? rows * columns : 0) + (_turned ? (rows + around) * (columns + around) : 0);
         long held = BlockRenderer.Held(Math.Ceiling(_reflection / 2 / spacing));
         long delivered = BlockRenderer.UsualRows * columns * PixelBytes;
         long turning = _turned ? (BlockRenderer.UsualRows + 1) * radarColumns * PixelBytes : 0;
-        return scene + (_copies * rows * columns * PixelBytes) + delivered + turning
+        return scene + (whole * PixelBytes) + delivered + turning
+            + ImageFinish.HeldBytes(columns, pixels, _speckle, _looks) + ImageFinish.ThreadBytes(columns, pixels, _speckle, _looks)
             + ((1 + MoreBlocks + held) * BlockBytes(radarColumns)) + LineTracer.GreatestBytes(_batch);
     }
 
@@ -127,8 +148,9 @@ internal sealed class SizeLimits
 
         // The message shows six decimals, and that number must fit as well.
         double fitting = Math.Ceiling(high * 1e6) / 1e6;
+        string coarser = _resolution > 0 && fitting > _resolution ? ", with a resolution no finer than that" : "";
         return new RequestTooLargeException(string.Create(
-            CultureInfo.InvariantCulture, $"{reason}; pixels of {fitting:0.######} m or more fit."))
+            CultureInfo.InvariantCulture, $"{reason}; pixels of {fitting:0.######} m or more fit{coarser}."))
         {
             FittingPixelSpacingMetres = fitting,
         };

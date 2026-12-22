@@ -142,8 +142,10 @@ Per look and pixel, with *I* the sum from above and *N₀* the noise floor:
 One step thus gives resolution, speckle and noise together. The mean of the result is the sum *I + N₀*, blurred to the resolution.
 
 - **Statistics:** on an even area the relative spread is *1 / √L* for *L* looks, as in note 42. Neighbouring pixels correlate with *(Σ h(k) · h(k+1))²*: 0.199 at *r* = 1, 0.539 at 1.5 and 0.707 at 2. The tests use this sum, not the formula *2^(−2/r²)* for a continuous curve, which gives 0.25 at *r* = 1. A trial with 160,000 pixels, value 0.2 and 4 looks gave a mean of 0.199 and a spread of 0.501 (expected 0.2 and 0.5), and a correlation of 0.536 (expected 0.539) at *r* = 1.5.
-- **Defaults:** resolution 1.5 times the pixel spacing, 4 looks, noise floor −25 dB. A resolution finer than the pixel spacing is refused, because the grid could not show it.
-- Speckle and noise can be turned off. The geometry tests use that.
+- **Defaults:** resolution 1.5 times the pixel spacing, 4 looks, noise floor −25 dB. A resolution finer than the pixel spacing is refused, because the grid could not show it. The coarsest is 16 pixels, because the filter's border and time grow with it.
+- **The image is traced with a border of ⌈2r⌉ pixels on every side**, 3 at the default, so the filter never lacks neighbours. If that border reaches the point below the radar or the horizon, the image is refused.
+- **Lit, shadow and outside are not filtered.** They say what was traced at the pixel, whatever the resolution.
+- Speckle and noise can be turned off. The geometry tests use that. Without speckle the filter uses the weights *h²* on the mean, which gives the same mean image, and a resolution of 0 leaves it out.
 - Speckle also breaks up bright lines from double reflections, which a real strong reflector would not show to that degree. Accepted for the first version.
 
 ## Values and display

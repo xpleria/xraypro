@@ -76,7 +76,7 @@ public sealed class BrightnessProfileTests
                 Terrain = GroundGrid.Create(new TerrainLayout(-500, -500, 500, 3, 3), new float[9], new VerticalDatum("test")),
             });
             var imager = new SarImager(
-                new FixedSceneSource(scene), options: new SarOptions { Brightness = new Own((_, _) => value) });
+                new FixedSceneSource(scene), options: SarImagerTests.Plain with { Brightness = new Own((_, _) => value) });
             return await imager.RenderAsync(
                 new SarRequest { Area = area, PixelSpacingMetres = 0.5 }, TestContext.Current.CancellationToken);
         }

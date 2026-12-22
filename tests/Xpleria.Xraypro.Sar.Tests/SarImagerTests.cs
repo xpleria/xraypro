@@ -30,6 +30,9 @@ public sealed class SarImagerTests
             Projection = projection,
         };
 
+    /// <summary>Neither speckle nor noise. With a resolution of 0 the image shows what was traced and nothing else.</summary>
+    internal static SarOptions Plain => new() { Speckle = false, NoiseFloorDecibels = null };
+
     /// <summary>
     /// A hilly country with towers, of which every request gets only the part it asks for. Its bounds are made wider by
     /// the given heights.
@@ -147,7 +150,7 @@ public sealed class SarImagerTests
         // The first question reaches from the point below the radar to where a top at its height appears at the far edge:
         // that lies sqrt(3030^2 + 3000^2) - 3030 = 1,234 m behind it.
         var steady = new Country();
-        await new SarImager(steady).RenderAsync(Request(), Token);
+        await new SarImager(steady, options: Plain).RenderAsync(Request() with { ResolutionMetres = 0 }, Token);
         Assert.Equal(2, steady.Asked.Count);
         Assert.Equal(steady.Asked[1], steady.Given);
         Assert.True(steady.Asked[0].Contains(Geodesy.From(Target, 270, 2999).Point));
@@ -156,13 +159,13 @@ public sealed class SarImagerTests
 
         // A high mast that leaves the area with the second question.
         var shrinking = new Country { Change = (round, extent) => round == 1 ? extent with { HighestTopMetres = 2000 } : extent };
-        await new SarImager(shrinking).RenderAsync(Request(), Token);
+        await new SarImager(shrinking, options: Plain).RenderAsync(Request() with { ResolutionMetres = 0 }, Token);
         Assert.Equal(3, shrinking.Asked.Count);
         Assert.Equal(steady.Given, shrinking.Given);
 
         // Bounds that fall slowly. Every area on the way is right, so the last one is taken.
         var slow = new Country { Change = (round, extent) => extent with { HighestTopMetres = 2900 * Math.Pow(0.7, round) } };
-        SarImage image = await new SarImager(slow).RenderAsync(Request(), Token);
+        SarImage image = await new SarImager(slow, options: Plain).RenderAsync(Request() with { ResolutionMetres = 0 }, Token);
         Assert.Equal(SceneLoader.MostRounds, slow.Asked.Count);
         for (int i = 1; i < slow.Asked.Count; i++)
         {
@@ -238,7 +241,7 @@ public sealed class SarImagerTests
         // The whole picture is accepted. It would have two thousand million pixels, so a small part of it is made, on
         // terrain that is ten times as wide as the whole.
         ImagePlacement whole = ImagePlacement.Create(area, spacing, RangeProjection.Ground);
-        new SizeLimits(whole, true, 32768, 100, long.MaxValue, long.MaxValue).Check(0);
+        new SizeLimits(whole, true, null, true, 4, 32768, 100, long.MaxValue, long.MaxValue).Check(0);
         var parts = new SceneParts
         {
             Frame = Frame, Credits = CreditSet.None,
@@ -249,7 +252,7 @@ public sealed class SarImagerTests
             Class = SurfaceClass.Water, OutlineOrigin = ValueOrigin.Tagged,
             Outline = [new(-5000, -5000), new(0, -5000), new(0, 5000), new(-5000, 5000)],
         });
-        SarImage image = await new SarImager(new FixedSceneSource(Scene.Create(parts)))
+        SarImage image = await new SarImager(new FixedSceneSource(Scene.Create(parts)), options: Plain)
             .RenderAsync(Request(4) with { PixelSpacingMetres = spacing }, Token);
         Assert.InRange(image.Grid.Columns, 180, 190);
         int middle = image.Grid.Rows / 2 * image.Grid.Columns;
@@ -410,7 +413,7 @@ public sealed class SarImagerTests
     public void ManyCoresGetFewerBlocksInsteadOfARefusal()
     {
         ImagePlacement placement = ImagePlacement.Create(Request().Area, 0.5, RangeProjection.Ground);
-        var limits = new SizeLimits(placement, true, 32768, 100, 110_000_000, 2_000_000_000);
+        var limits = new SizeLimits(placement, true, null, true, 4, 32768, 100, 110_000_000, 2_000_000_000);
         limits.Check(0);
         Assert.Equal(8, limits.Share(0, 8).Threads);
         (int threads, long left) = limits.Share(0, 1000);
@@ -659,7 +662,8 @@ public sealed class SarImagerTests
                 parts.Solids.Add(tower);
             }
 
-            return new SarImager(new FixedSceneSource(Scene.Create(parts))).RenderAsync(Request(), Token);
+            return new SarImager(new FixedSceneSource(Scene.Create(parts)), options: Plain)
+                .RenderAsync(Request() with { ResolutionMetres = 0 }, Token);
         }
     }
 

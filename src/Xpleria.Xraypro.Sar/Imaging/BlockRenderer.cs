@@ -36,6 +36,7 @@ internal sealed class BlockRenderer
     private readonly int _reach;
     private readonly Func<DistantContributions, CancellationToken, Task<long>>? _distant;
     private readonly long _mostDistantBytes;
+    private readonly SemaphoreSlim? _cores;
 
     /// <param name="tracer">Makes a tracer; called at most once for each thread.</param>
     /// <param name="threads">Blocks traced at the same time.</param>
@@ -47,9 +48,11 @@ internal sealed class BlockRenderer
     /// Traces what may land farther away, before the first block, and returns the number of its rays.
     /// </param>
     /// <param name="mostDistantBytes">Memory that contributions to other blocks may take.</param>
+    /// <param name="cores">Taken by each block while it is traced, if other work shares the cores.</param>
     public BlockRenderer(
         Func<IBlockTracer> tracer, int threads, int blockRows = UsualRows, int reach = 0,
-        Func<DistantContributions, CancellationToken, Task<long>>? distant = null, long mostDistantBytes = long.MaxValue)
+        Func<DistantContributions, CancellationToken, Task<long>>? distant = null, long mostDistantBytes = long.MaxValue,
+        SemaphoreSlim? cores = null)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(threads, 1);
         ArgumentOutOfRangeException.ThrowIfLessThan(blockRows, 1);
@@ -60,6 +63,7 @@ internal sealed class BlockRenderer
         _reach = reach;
         _distant = distant;
         _mostDistantBytes = mostDistantBytes;
+        _cores = cores;
     }
 
     /// <summary>Blocks that are traced but wait for others that may still add to them.</summary>
@@ -83,7 +87,8 @@ internal sealed class BlockRenderer
         int blocks = rows == 0 ? 0 : (int)(((long)rows + _blockRows - 1) / _blockRows) + (2 * held);
         int threads = Math.Clamp(blocks, 1, _threads);
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        using var free = new SemaphoreSlim(threads);
+        using var own = new SemaphoreSlim(threads);
+        SemaphoreSlim free = _cores ?? own;
         var tracers = new ConcurrentBag<IBlockTracer>();
         var unused = new ConcurrentBag<RowSums>();
         var waiting = new ConcurrentQueue<(int Block, TaskCompletionSource<RowSums> Result)>();

@@ -57,7 +57,7 @@ This file is the single source of status for the topic.
 - **Double reflections are in the code** (`LineTracer`), also for rows beside the image (`ImageFrame.BorderRows`). Open: 5 x 5 km has not been measured with them, `KeepLayers` is missing. **The brightness profile can be exchanged** (`SarOptions.Brightness`, default `VisualBrightness`, `visual/1`).
 - **Up to three refusals for memory in a row** are possible, each with a coarser pixel: before loading, with the scene, and with the ray tree. The size of the tree is known only when it is built.
 - **A turned picture is held twice when it is returned in memory:** once while it is made and once in the result. `Estimate` has to count both.
-- The resolution filter widens the border around a turned picture, which is 2 pixels now (`ImagePlacement.BorderMetres`).
+- **Noise, resolution and speckle are in the code** (`ImageFinish`). It takes the rows of a wider picture (`ImagePlacement.Widened`) and shares the cores with the tracing. Its time and memory for 5 x 5 km are not measured yet.
 
 ## Notes for S8
 

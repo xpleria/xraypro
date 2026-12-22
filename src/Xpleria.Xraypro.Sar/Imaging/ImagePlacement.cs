@@ -91,12 +91,10 @@ internal sealed class ImagePlacement
         int columns;
         if (slant)
         {
-            // On a curved Earth the same place across has a slightly different distance on every line.
             LinePlane[] planes = [.. Lines(top, bottom).Select(view.Plane)];
             (firstColumn, columns) = Whole(
                 planes.Min(plane => plane.RangeTo(left)), planes.Max(plane => plane.RangeTo(right)), spacing, "Columns");
-            left = planes.Min(plane => plane.AcrossAt(firstColumn * spacing));
-            right = planes.Max(plane => plane.AcrossAt((firstColumn + columns) * spacing));
+            (left, right) = Across(view, top, bottom, firstColumn * spacing, (firstColumn + columns) * spacing);
         }
         else
         {
@@ -113,6 +111,44 @@ internal sealed class ImagePlacement
             grid, view, (left, right, top, bottom), Math.Sqrt((shiftDown * shiftDown) + (shiftRight * shiftRight)));
         placement.CheckAngles();
         return placement;
+    }
+
+    /// <summary>
+    /// The same picture with more pixels on every side, for a filter that reads beyond the edge. The angles are checked
+    /// less strictly there, because nobody sees these pixels.
+    /// </summary>
+    /// <exception cref="InvalidRequestException">The border reaches the point below the radar or the horizon.</exception>
+    public ImagePlacement Widened(int pixels)
+    {
+        if (pixels == 0)
+        {
+            return this;
+        }
+
+        double spacing = Grid.PixelSpacingMetres;
+        (double firstRow, double firstColumn) = (Grid.FirstRow - pixels, Grid.FirstColumn - pixels);
+        (int rows, int columns) = (Grid.Rows + (2 * pixels), Grid.Columns + (2 * pixels));
+        (double top, double bottom) = (firstRow * spacing, (firstRow + rows) * spacing);
+        (double left, double right) = (firstColumn * spacing, (firstColumn + columns) * spacing);
+        if (Grid.Projection == RangeProjection.Slant)
+        {
+            (left, right) = Across(_view, top, bottom, left, right);
+        }
+
+        var wide = new ImagePlacement(
+            Grid.With(firstRow, firstColumn, rows, columns), _view, (left, right, top, bottom), CentreShiftMetres);
+        (double near, double far, double from, double to) = wide.Seen(wide.BorderMetres);
+        foreach (LinePlane plane in Lines(from, to).Select(_view.Plane))
+        {
+            if (!(plane.FromVerticalDegrees(near) >= SteepestDegrees / 2 && far <= plane.HorizonAcross(0.95)))
+            {
+                throw new InvalidRequestException(nameof(SarRequest.ResolutionMetres), string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"the filter needs {pixels * spacing:0.###} m around the image, which reaches the point below the radar or the horizon; a finer resolution is expected."));
+            }
+        }
+
+        return wide;
     }
 
     /// <summary>What the result says about its place.</summary>
@@ -378,6 +414,14 @@ internal sealed class ImagePlacement
         {
             FittingPixelSpacingMetres = fitting,
         };
+    }
+
+    // The part of the ground between two distances from the radar. On a curved Earth the same place across has a slightly
+    // different distance on every line.
+    private static (double Left, double Right) Across(ImageFrame view, double top, double bottom, double near, double far)
+    {
+        LinePlane[] planes = [.. Lines(top, bottom).Select(view.Plane)];
+        return (planes.Min(plane => plane.AcrossAt(near)), planes.Max(plane => plane.AcrossAt(far)));
     }
 
     // Both edges and, where it lies between them, the line through the anchor: there the surface is highest.
