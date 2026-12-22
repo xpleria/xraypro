@@ -69,7 +69,14 @@ public sealed partial class PbfMapSource
             }
             finally
             {
-                File.Delete(mark);
+                try
+                {
+                    File.Delete(mark);
+                }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+                {
+                    // Removed by the next sort.
+                }
             }
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
@@ -82,17 +89,29 @@ public sealed partial class PbfMapSource
         }
     }
 
-    // What a sort that crashed has left behind. A running sort holds its lock and is left alone.
+    // What a sort that crashed has left behind: its folder, its lock or both. A running sort holds its
+    // lock and is left alone. Where files cannot be locked, nobody can tell, and nothing is removed.
     private static void RemoveLeftovers(string cacheFolder)
     {
-        foreach (string folder in Directory.GetDirectories(cacheFolder, "map-*.tmp-*"))
+        if (!LocksWork(cacheFolder))
         {
-            string mark = folder + ".lock";
+            return;
+        }
+
+        IEnumerable<string> marks = Directory.GetDirectories(cacheFolder, "map-*.tmp-*").Select(f => f + ".lock")
+            .Concat(Directory.GetFiles(cacheFolder, "map-*.lock"))
+            .Distinct(StringComparer.Ordinal).ToArray();
+        foreach (string mark in marks)
+        {
+            string folder = mark[..^".lock".Length];
             try
             {
                 using (new FileStream(mark, FileMode.OpenOrCreate, FileAccess.Write, FileShare.None))
                 {
-                    Directory.Delete(folder, true);
+                    if (Directory.Exists(folder))
+                    {
+                        Directory.Delete(folder, true);
+                    }
                 }
 
                 File.Delete(mark);
@@ -101,6 +120,23 @@ public sealed partial class PbfMapSource
             {
                 // In use, or removed by another process in this moment.
             }
+        }
+    }
+
+    // Whether a second exclusive opening of a file is refused. Some file systems and settings allow it.
+    private static bool LocksWork(string cacheFolder)
+    {
+        string probe = Path.Combine(cacheFolder, "probe-" + Guid.NewGuid().ToString("N"));
+        using var held = new FileStream(
+            probe, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1, FileOptions.DeleteOnClose);
+        try
+        {
+            using var again = new FileStream(probe, FileMode.Open, FileAccess.Write, FileShare.None);
+            return false;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            return true;
         }
     }
 
@@ -165,7 +201,7 @@ public sealed partial class PbfMapSource
                 (byte[] chunk, Box? box) = Chunk(way, id, nodes, index, tags);
                 if (relevant && box is Box own)
                 {
-                    foreach (string key in TileKeys(own))
+                    foreach (string key in TileKeys(own, IsWater(way.Tags)))
                     {
                         spool.Add(key, chunk);
                     }
@@ -230,7 +266,7 @@ public sealed partial class PbfMapSource
                 index.Write(tags.BaseStream.Position);
                 WriteTags(tags, node.Tags);
                 byte[] record = NodeBytes(PointRecord, id, latitude, longitude, node.Tags);
-                foreach (string key in TileKeys(Box.Add(null, Degrees(latitude), Degrees(longitude))))
+                foreach (string key in TileKeys(Box.Add(null, Degrees(latitude), Degrees(longitude)), false))
                 {
                     spool.Add(key, record);
                 }
@@ -302,7 +338,7 @@ public sealed partial class PbfMapSource
             }
 
             byte[] record = RelationBytes(id, relation);
-            foreach (string key in TileKeys(whole))
+            foreach (string key in TileKeys(whole, IsWater(relation.Tags)))
             {
                 spool.Add(key, record);
                 foreach (long way in ways)
@@ -318,7 +354,8 @@ public sealed partial class PbfMapSource
         }
 
         using var members = new BinaryReader(File.OpenRead(memberFile), Encoding.UTF8);
-        while (members.BaseStream.Position < members.BaseStream.Length)
+        long end = members.BaseStream.Length;
+        while (members.BaseStream.Position < end)
         {
             ct.ThrowIfCancellationRequested();
             long way = members.ReadInt64();
@@ -342,7 +379,8 @@ public sealed partial class PbfMapSource
         var points = new Dictionary<long, TagsCollectionBase>();
         using (var spool = new BinaryReader(new BufferedStream(File.OpenRead(spoolFile), 1 << 16), Encoding.UTF8))
         {
-            while (spool.BaseStream.Position < spool.BaseStream.Length)
+            long end = spool.BaseStream.Length;
+            while (spool.BaseStream.Position < end)
             {
                 byte kind = spool.ReadByte();
                 long id = spool.ReadInt64();
@@ -389,10 +427,11 @@ public sealed partial class PbfMapSource
         return Tile(members, relations, ways, nodes, points);
     }
 
-    private static IEnumerable<string> TileKeys(Box box)
+    private static IEnumerable<string> TileKeys(Box box, bool water)
     {
         (long south, long west, long north, long east) = box.Tiles();
-        return (north - south + 1) * (east - west + 1) > LargeTiles ? [Large] : Keys(box);
+        IEnumerable<string> keys = (north - south + 1) * (east - west + 1) > LargeTiles ? [Large] : Keys(box);
+        return water ? keys.SelectMany(key => new[] { key, WaterTiles + key }) : keys;
     }
 
     // The same arithmetic as the PBF reader uses, so that the tiles get the same numbers.

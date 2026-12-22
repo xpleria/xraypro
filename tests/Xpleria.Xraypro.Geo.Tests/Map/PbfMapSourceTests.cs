@@ -171,6 +171,92 @@ public sealed class PbfMapSourceTests : IDisposable
         }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task WaterIsAnsweredTheSameFromItsOwnTiles(bool cached)
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        string file = WaterExtract();
+        string? cache = cached ? Path.Combine(_folder, "cache") : null;
+        var own = new PbfMapSource(file, Source(), cache);
+        var full = new PbfMapSource(file, Source(), cache) { FullTilesOnly = true };
+
+        foreach (GeoBounds bounds in new[]
+        {
+            new GeoBounds(48.001, 9.001, 48.009, 9.009),
+            new GeoBounds(48.04, 9.09, 48.06, 9.11),
+            new GeoBounds(47.9, 8.9, 48.5, 10.0),
+        })
+        {
+            MapData a = await own.GetFeaturesAsync(bounds, MapLayers.Water, ct);
+            MapData b = await full.GetFeaturesAsync(bounds, MapLayers.Water, ct);
+
+            Assert.NotEmpty(a.Water);
+            Assert.Equal(Text(b), Text(a));
+        }
+
+        // The pond, the lake with its island from two ways, the river line.
+        MapData all = await own.GetFeaturesAsync(new GeoBounds(47.9, 8.9, 48.5, 10.0), MapLayers.Water, ct);
+        Assert.Equal(2, all.Water.Length);
+        Assert.Single(all.Ways);
+        if (cache is not null)
+        {
+            Dictionary<string, string> tiles = Tiles(cache);
+            Assert.Contains("w-large.pbf", tiles.Keys);
+            Assert.True(tiles["w-large.pbf"].Length < tiles["large.pbf"].Length);
+        }
+
+        static string Text(MapData data) => System.Text.Json.JsonSerializer.Serialize(
+            new { data.Water, data.Ways, data.Coastlines, data.Buildings, data.Notices });
+    }
+
+    // A lake over more than 16 tiles, outer from two ways and with an island; a long road over as many; a
+    // pond, a river line and a house.
+    private string WaterExtract()
+    {
+        string path = Path.Combine(_folder, "water.osm.pbf");
+        using FileStream stream = File.Create(path);
+        var target = new PBFOsmStreamTarget(stream);
+        target.Initialize();
+        (double North, double East)[] places =
+        [
+            (48.00, 9.10), (48.00, 9.60), (48.20, 9.60), (48.20, 9.10),
+            (48.08, 9.30), (48.08, 9.32), (48.10, 9.32), (48.10, 9.30),
+            (48.002, 9.002), (48.002, 9.004), (48.004, 9.004),
+            (48.005, 9.005), (48.006, 9.008), (48.30, 9.90),
+            (48.007, 9.001), (48.007, 9.002), (48.008, 9.002),
+        ];
+        for (int i = 0; i < places.Length; i++)
+        {
+            target.AddNode(new Node { Id = i + 1, Latitude = places[i].North, Longitude = places[i].East });
+        }
+
+        void Way(long id, long[] nodes, params Tag[] tags) =>
+            target.AddWay(new Way { Id = id, Nodes = nodes, Tags = new TagsCollection(tags) });
+        Way(1, [1, 2, 3]);
+        Way(2, [3, 4, 1]);
+        Way(3, [5, 6, 7, 8, 5]);
+        Way(4, [9, 10, 11, 9], new Tag("natural", "water"));
+        Way(5, [12, 13], new Tag("waterway", "river"));
+        Way(6, [12, 14], new Tag("highway", "primary"));
+        Way(7, [15, 16, 17, 15], new Tag("building", "house"));
+        target.AddRelation(new Relation
+        {
+            Id = 1,
+            Members =
+            [
+                new RelationMember { Type = OsmGeoType.Way, Id = 1, Role = "outer" },
+                new RelationMember { Type = OsmGeoType.Way, Id = 2, Role = "outer" },
+                new RelationMember { Type = OsmGeoType.Way, Id = 3, Role = "inner" },
+            ],
+            Tags = new TagsCollection(new Tag("type", "multipolygon"), new Tag("natural", "water")),
+        });
+        target.Flush();
+        target.Close();
+        return path;
+    }
+
     [Fact]
     public async Task UnsortedNodesAreRefusedAndNothingIsLeft()
     {
