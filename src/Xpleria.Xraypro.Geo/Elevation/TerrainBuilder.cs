@@ -30,6 +30,10 @@ public sealed class TerrainBuilder
     // A water level is found once per body and source; a changed outline is a new body.
     private readonly ConcurrentDictionary<(IElevationSource Source, FeatureId Water, string Shapes), double?> _levels = new();
 
+    // Where finished levels are kept from one run to the next; only for sources that can say what their
+    // heights depend on.
+    internal string? LevelFolder { get; init; }
+
     /// <summary>Creates a builder; the sources are tried in their order.</summary>
     public TerrainBuilder(
         IEnumerable<IElevationSource> sources, SurfaceModelPolicy defaultPolicy = SurfaceModelPolicy.EstimateGround)
@@ -137,7 +141,18 @@ public sealed class TerrainBuilder
         var key = (source, host.Body.Id, string.Concat(neighbours.Prepend(host).Select(s => Fingerprint(s.Body))));
         if (!_levels.TryGetValue(key, out double? level))
         {
-            level = await WaterLevel.FindAsync(source, plane, host, neighbours, ct).ConfigureAwait(false);
+            string? stored = LevelFolder is not null && source is ElevationTileSource files
+                ? LevelStore.PathFor(LevelFolder, await files.StampAsync(ct).ConfigureAwait(false), key.Item3)
+                : null;
+            if (stored is null || !LevelStore.TryRead(stored, out level))
+            {
+                level = await WaterLevel.FindAsync(source, plane, host, neighbours, ct).ConfigureAwait(false);
+                if (stored is not null)
+                {
+                    LevelStore.Write(stored, level);
+                }
+            }
+
             _levels[key] = level;
         }
 

@@ -407,6 +407,38 @@ public sealed class TerrainBuilderTests : IDisposable
         IElevationSource source, SceneRequest request, params WaterBody[] water) =>
         new TerrainBuilder([source]).BuildAsync(request, water, TestContext.Current.CancellationToken).AsTask();
 
+    [Fact]
+    public async Task AStoredWaterLevelIsUsedUntilAnElevationFileChanges()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        ElevationTileSource first = Source("a", (x, y) => 400);
+        string store = Path.Combine(_folder, "store");
+        WaterBody[] lake = [Water("lake", WaterKind.Standing, 100, 100, 300, 300)];
+        GeoBounds area = GeoBounds.From(Ring(100, 100, 300, 300));
+
+        async Task<double> Level() => Assert.Single(await new TerrainBuilder(
+            [new ElevationTileSource(Path.Combine(_folder, "a"), first.Descriptor)]) { LevelFolder = store }
+            .WaterLevelsAsync(
+                new ElevationTileSource(Path.Combine(_folder, "a"), first.Descriptor), lake, area, ct));
+
+        Assert.Equal(400, await Level(), 1e-3);
+        string stored = Assert.Single(Directory.GetFiles(store, "*.txt", SearchOption.AllDirectories));
+        File.WriteAllText(stored, "123.5");
+        Assert.Equal(123.5, await Level());
+
+        string tile = Assert.Single(Directory.GetFiles(Path.Combine(_folder, "a")));
+        File.SetLastWriteTimeUtc(tile, File.GetLastWriteTimeUtc(tile).AddSeconds(5));
+        Assert.Equal(400, await Level(), 1e-3);
+
+        // A damaged file is found again and replaced.
+        foreach (string file in Directory.GetFiles(store, "*.txt", SearchOption.AllDirectories))
+        {
+            File.WriteAllText(file, "half");
+        }
+
+        Assert.Equal(400, await Level(), 1e-3);
+    }
+
     // Blocks of 30 m start 10 m east of the tile's corner: the one from 190 m has data in a third
     // of its cells only, and lies between the last land block and the lake.
     [Fact]

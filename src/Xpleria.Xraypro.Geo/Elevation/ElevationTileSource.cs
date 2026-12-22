@@ -357,6 +357,23 @@ public sealed class ElevationTileSource : IElevationSource
         return false;
     }
 
+    // Everything its heights depend on: the source, the way of reading and every file with its size and
+    // time. Missing tiles count too: a new one changes the stamp.
+    internal async Task<string> StampAsync(CancellationToken ct)
+    {
+        Index index = await IndexAsync(ct).ConfigureAwait(false);
+        var text = new System.Text.StringBuilder();
+        text.Append(System.Globalization.CultureInfo.InvariantCulture,
+            $"{FormatVersion}|{Descriptor.Source.Id}|{Descriptor.Source.Credit.DatasetVersion}|{Descriptor.Kind}|{Descriptor.Crs}|{Descriptor.NativeSpacingMetres:R}|{Descriptor.Datum}");
+        foreach (Tile tile in index.Tiles.OrderBy(t => t.Path, StringComparer.Ordinal))
+        {
+            text.Append(System.Globalization.CultureInfo.InvariantCulture,
+                $"|{Path.GetFileName(tile.Path)}:{tile.Length}:{tile.Changed.Ticks}");
+        }
+
+        return text.ToString();
+    }
+
     // Next to the decoded tiles; the folder, the source and the way of reading the files name it.
     private string? IndexPath()
     {

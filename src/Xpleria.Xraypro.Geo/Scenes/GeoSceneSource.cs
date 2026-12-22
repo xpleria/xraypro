@@ -22,10 +22,14 @@ public sealed class GeoSceneSource : ISceneSource
     private readonly IPropSource? _props;
     private readonly TerrainBuilder _terrain;
 
-    /// <summary>Creates a scene source; the elevation sources are tried in their order.</summary>
+    /// <summary>
+    /// Creates a scene source; the elevation sources are tried in their order. With a cache folder the
+    /// levels of standing water found from elevation tiles are kept there for later runs.
+    /// </summary>
     public GeoSceneSource(
         IMapSource map, IEnumerable<IElevationSource> sources,
-        SurfaceModelPolicy defaultPolicy = SurfaceModelPolicy.EstimateGround, IPropSource? props = null)
+        SurfaceModelPolicy defaultPolicy = SurfaceModelPolicy.EstimateGround, IPropSource? props = null,
+        string? cacheFolder = null)
     {
         ArgumentNullException.ThrowIfNull(map);
         ArgumentNullException.ThrowIfNull(sources);
@@ -33,7 +37,7 @@ public sealed class GeoSceneSource : ISceneSource
         _sources = [.. sources];
         _policy = defaultPolicy;
         _props = props;
-        _terrain = new TerrainBuilder(_sources, defaultPolicy);
+        _terrain = new TerrainBuilder(_sources, defaultPolicy) { LevelFolder = cacheFolder };
     }
 
     /// <inheritdoc/>
