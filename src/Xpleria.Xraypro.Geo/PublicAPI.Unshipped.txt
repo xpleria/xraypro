@@ -104,3 +104,4 @@ Xpleria.Xraypro.Geo.Elevation.WaterKind.River = 2 -> Xpleria.Xraypro.Geo.Elevati
 Xpleria.Xraypro.Geo.Elevation.WaterKind.Standing = 1 -> Xpleria.Xraypro.Geo.Elevation.WaterKind
 ~override Xpleria.Xraypro.Geo.Elevation.ElevationCrs.Equals(object obj) -> bool
 ~override Xpleria.Xraypro.Geo.Elevation.ElevationCrs.ToString() -> string
+Xpleria.Xraypro.Geo.Elevation.ElevationTileSource.PrepareAsync(System.Threading.CancellationToken ct) -> System.Threading.Tasks.Task!

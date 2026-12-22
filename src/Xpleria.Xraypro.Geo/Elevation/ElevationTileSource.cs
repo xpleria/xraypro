@@ -12,6 +12,12 @@ public sealed record ElevationCacheOptions(string? Folder = null, long MemoryLim
 /// A folder of GeoTIFF or XYZ tiles. All tiles lie on one lattice. A point or a whole tile that is
 /// missing has no data. The folder is listed on first use; a new instance is the way to take up new data.
 /// </summary>
+/// <remarks>
+/// Listing needs the extent of every file: a GeoTIFF states it in its header, an XYZ file must be
+/// read whole. With a cache folder this is kept in an index there, and only new or changed files are
+/// read again; without one the index is in memory only. <see cref="PrepareAsync"/> lists the folder
+/// ahead of the first request.
+/// </remarks>
 public sealed class ElevationTileSource : IElevationSource
 {
     private const int FormatVersion = 1;
@@ -22,7 +28,8 @@ public sealed class ElevationTileSource : IElevationSource
     private readonly Dictionary<string, Load> _loading = new(StringComparer.Ordinal);
     private readonly Dictionary<string, LinkedListNode<(string Path, ElevationRaster Raster)>> _held = new(StringComparer.Ordinal);
     private readonly LinkedList<(string Path, ElevationRaster Raster)> _recent = new();
-    private Task<Index>? _index;
+    private readonly TileIndex _known;
+    private Listing? _listing;
     private long _heldBytes;
 
     /// <summary>Creates a source.</summary>
@@ -43,6 +50,7 @@ public sealed class ElevationTileSource : IElevationSource
         _folder = folder;
         Descriptor = descriptor;
         _cache = cache ?? new ElevationCacheOptions();
+        _known = new TileIndex(IndexPath());
     }
 
     /// <inheritdoc/>
@@ -50,6 +58,13 @@ public sealed class ElevationTileSource : IElevationSource
 
     /// <summary>Threads for one request; -1 is as many as there are processors. The result is the same.</summary>
     internal int Threads { get; init; } = -1;
+
+    /// <summary>
+    /// Lists the folder and fills the index, reading files in parallel, so that the first request
+    /// does not have to. A cancelled or failed run keeps what it has finished.
+    /// </summary>
+    /// <exception cref="DataUnavailableException">The folder or one of its files cannot be used.</exception>
+    public Task PrepareAsync(CancellationToken ct) => IndexAsync(ct);
 
     /// <inheritdoc/>
     public async ValueTask<ElevationGrid> GetElevationAsync(GeoBounds bounds, double spacingMetres, CancellationToken ct)
@@ -167,6 +182,7 @@ public sealed class ElevationTileSource : IElevationSource
             heights[k] = counts![k] * 2 >= block * block && counts[k] > 0 ? (float)(sums![k] / counts[k]) : float.NaN;
         }
 
+        _known.Save();
         double offset = (block - 1) / 2.0;
         return ElevationGrid.Take(
             Descriptor,
@@ -176,62 +192,168 @@ public sealed class ElevationTileSource : IElevationSource
 
     private static long FloorDivide(long value, long by) => (value / by) - (value % by < 0 ? 1 : 0);
 
-    // The list is made once and runs to its end; a cancelled request only stops waiting for it.
+    // The list is made once; it stops when nobody waits for it any more.
     private async Task<Index> IndexAsync(CancellationToken ct)
     {
-        Task<Index> index;
+        ct.ThrowIfCancellationRequested();
+        Listing listing;
         lock (_gate)
         {
-            if (_index is null || _index.IsFaulted || _index.IsCanceled)
+            if (_listing is null || _listing.Task.IsFaulted || _listing.Task.IsCanceled)
             {
-                _index = Task.Run(ListAsync, CancellationToken.None);
+                var cancel = new CancellationTokenSource();
+                _listing = new Listing(cancel) { Task = Task.Run(() => ListAsync(cancel.Token), CancellationToken.None) };
             }
 
-            index = _index;
+            listing = _listing;
+            listing.Waiting++;
         }
 
-        return await index.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            return await listing.Task.WaitAsync(ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            bool abandoned;
+            lock (_gate)
+            {
+                abandoned = --listing.Waiting == 0 && !listing.Task.IsCompleted;
+                if (abandoned)
+                {
+                    _listing = null;
+                    listing.Cancel.Cancel();
+                }
+            }
+
+            // What was finished is saved when the caller hears of the cancellation.
+            if (abandoned)
+            {
+                await ((Task)listing.Task).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            }
+        }
     }
 
-    // Extent and lattice of each file; each file is read once for this.
-    private async Task<Index> ListAsync()
+    // Extent and lattice of each file, from the index or else from the file.
+    private async Task<Index> ListAsync(CancellationToken ct)
     {
         if (!Directory.Exists(_folder))
         {
             throw Unavailable("The elevation folder does not exist.");
         }
 
-        var tiles = new List<Tile>();
-        bool overlap = false;
-        foreach (string path in Directory.EnumerateFiles(_folder)
+        FileInfo[] files = [.. Directory.EnumerateFiles(_folder)
             .Where(path => Extension(path) is ".tif" or ".tiff" or ".xyz")
-            .Order(StringComparer.Ordinal))
+            .Order(StringComparer.Ordinal)
+            .Select(path => new FileInfo(path))];
+        var saved = System.Diagnostics.Stopwatch.StartNew();
+        try
         {
-            var file = new FileInfo(path);
-            var found = new Tile(path, file.Length, file.LastWriteTimeUtc, 0, 0, 0, 0, 0, 0);
-            ElevationRaster raster = await RasterAsync(found, CancellationToken.None).ConfigureAwait(false);
-            Tile tile = found with
+            // Decoding an XYZ file takes much memory, so not one per processor on large machines.
+            var parallel = new ParallelOptions
             {
-                West = raster.SouthWestX,
-                South = raster.SouthWestY,
-                SpacingX = raster.SpacingX,
-                SpacingY = raster.SpacingY,
-                Columns = raster.Columns,
-                Rows = raster.Rows,
+                CancellationToken = ct,
+                MaxDegreeOfParallelism = Threads > 0 ? Threads : Math.Min(Environment.ProcessorCount, 8),
             };
-            if (tiles.Count > 0 && !SameLattice(tiles[0], tile))
+            await Parallel.ForEachAsync(
+                files.Where(file => _known.Find(file.Name, file.Length, file.LastWriteTimeUtc.Ticks) is null),
+                parallel,
+                async (file, token) =>
+                {
+                    _known.Set(await EntryAsync(file, token).ConfigureAwait(false));
+                    if (saved.Elapsed.TotalSeconds > 5)
+                    {
+                        saved.Restart();
+                        _known.Save();
+                    }
+                }).ConfigureAwait(false);
+        }
+        finally
+        {
+            _known.Save();
+        }
+
+        _known.Keep(files.Select(file => file.Name).ToHashSet(StringComparer.Ordinal));
+        _known.Save();
+        var tiles = new Tile[files.Length];
+        for (int i = 0; i < files.Length; i++)
+        {
+            FileInfo file = files[i];
+            TileEntry entry = _known.Find(file.Name, file.Length, file.LastWriteTimeUtc.Ticks)
+                ?? throw Unavailable("A tile changed while the folder was listed.");
+
+            // The index is checked like the files; another descriptor may have written it.
+            CheckSystem(entry.Epsg);
+            CheckDatum(entry.VerticalEpsg);
+            tiles[i] = new Tile(
+                file.FullName, entry.Length, file.LastWriteTimeUtc, entry.West, entry.South,
+                entry.SpacingX, entry.SpacingY, entry.Columns, entry.Rows);
+            if (!SameLattice(tiles[0], tiles[i]))
             {
                 throw Unavailable("The tiles of the folder do not lie on one grid.");
             }
-
-            overlap |= tiles.Exists(other => Overlaps(other, tile)
-                || (Descriptor.Crs.UtmZone == 0
-                    && (Overlaps(other, tile with { West = tile.West + 360 })
-                        || Overlaps(other, tile with { West = tile.West - 360 }))));
-            tiles.Add(tile);
         }
 
-        return new Index([.. tiles], overlap);
+        return new Index(tiles, AnyOverlap(tiles));
+    }
+
+    private async ValueTask<TileEntry> EntryAsync(FileInfo file, CancellationToken ct)
+    {
+        long ticks = file.LastWriteTimeUtc.Ticks;
+        if (Extension(file.Name) != ".xyz")
+        {
+            ElevationRaster header = GeoTiffTileReader.ReadHeader(file.FullName);
+            return new TileEntry(
+                file.Name, file.Length, ticks, header.SouthWestX, header.SouthWestY, header.SpacingX, header.SpacingY,
+                header.Columns, header.Rows, header.EpsgCode, header.VerticalEpsgCode);
+        }
+
+        var tile = new Tile(file.FullName, file.Length, file.LastWriteTimeUtc, 0, 0, 0, 0, 0, 0);
+        return TileEntry.Of(file.Name, file.Length, ticks, await RasterAsync(tile, ct).ConfigureAwait(false));
+    }
+
+    // Tiles sorted by their west edge need only be compared with those that start before they end.
+    private bool AnyOverlap(Tile[] tiles)
+    {
+        IEnumerable<Tile> all = tiles;
+        if (Descriptor.Crs.UtmZone == 0)
+        {
+            // Also across the 180 degree meridian.
+            all = tiles.Concat(tiles.Select(t => t with { West = t.West + 360 }));
+        }
+
+        Tile[] sorted = [.. all.OrderBy(t => t.West)];
+        for (int i = 0; i < sorted.Length; i++)
+        {
+            Tile a = sorted[i];
+            double end = a.West + ((a.Columns - 0.5) * a.SpacingX);
+            for (int j = i + 1; j < sorted.Length && sorted[j].West < end; j++)
+            {
+                if (Overlaps(a, sorted[j]))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    // Next to the decoded tiles; the folder, the source and the way of reading the files name it.
+    private string? IndexPath()
+    {
+        if (_cache.Folder is null)
+        {
+            return null;
+        }
+
+        string key = string.Join(
+            '|', Path.GetFullPath(_folder), Descriptor.Source.Id, Descriptor.Source.Credit.DatasetVersion,
+            Descriptor.Crs.UtmZone.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            Descriptor.Crs.IsNorth ? "N" : "S",
+            Descriptor.NativeSpacingMetres.ToString("R", System.Globalization.CultureInfo.InvariantCulture));
+        byte[] hash = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(key));
+        return Path.Combine(_cache.Folder, $"elevation-{FormatVersion}", Convert.ToHexString(hash) + ".index.json");
     }
 
     private static bool Overlaps(Tile a, Tile b)
@@ -359,6 +481,12 @@ public sealed class ElevationTileSource : IElevationSource
             TileFile.Write(cached, raster);
         }
 
+        // A GeoTIFF was listed by its header; its lowest and highest height are known from now on.
+        if (_known.Find(file.Name, tile.Length, tile.Changed.Ticks) is { Decoded: false } entry)
+        {
+            _known.Set(entry.With(raster.Heights));
+        }
+
         return raster;
     }
 
@@ -429,6 +557,15 @@ public sealed class ElevationTileSource : IElevationSource
         int Columns, int Rows);
 
     private sealed record Index(Tile[] Tiles, bool Overlap);
+
+    private sealed class Listing(CancellationTokenSource cancel)
+    {
+        public CancellationTokenSource Cancel { get; } = cancel;
+
+        public Task<Index> Task { get; set; } = null!;
+
+        public int Waiting { get; set; }
+    }
 
     private sealed class Load(CancellationTokenSource cancel)
     {
