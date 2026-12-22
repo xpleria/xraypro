@@ -38,6 +38,7 @@ A counter-based generator, Philox 4x32-10 ([Salmon et al. 2011](https://www.thes
 2. The seed gives the key `(seed low, seed high)`.
 3. The first two words of Philox 4x32-10 for this counter and key are the new key.
 4. Where a key contains more than seed and purpose, such as the radar's position and the time of a measurement, each further block of four words is the counter of one more such step, with the previous key. Numbers of type `double` enter with their 64 bits, low word first, and negative zero as zero; times as UTC ticks.
+5. The key of a measurement takes two such blocks: first latitude and longitude, then height and time. The longitude is first brought into the range from -180 up to but not including 180, so that one place has one key.
 
 A key is used either to make further keys or to draw numbers, never for both. A plain exclusive-or of seed and hash was rejected: for any two purposes there are pairs of seeds that give the same key.
 
