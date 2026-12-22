@@ -234,21 +234,42 @@ public abstract class RayTracerContract
         Ray[] rays = [.. Enumerable.Repeat(few, 500).SelectMany(part => part)];
         await using IRayScene scene = await Tracer.PrepareAsync(geometry, TestScenes.Token);
         var hits = new RayHit[rays.Length];
-        using var source = new CancellationTokenSource();
-        Task call = Task.Run(async () => await scene.TraceAsync(rays, hits, RayQuery.Nearest, source.Token), TestScenes.Token);
 
-        // The first hit shows that the call is running. It is far from its end then.
-        while (Volatile.Read(ref System.Runtime.CompilerServices.Unsafe.As<RayHit, int>(ref hits[0])) == 0)
+        // On a busy machine a call may end before it is cancelled. That shows nothing, so another one is started.
+        bool cancelled = false;
+        for (int attempt = 0; attempt < 50 && !cancelled; attempt++)
         {
-            await Task.Yield();
+            Array.Clear(hits);
+            using var source = new CancellationTokenSource();
+            Task call = Task.Run(async () => await scene.TraceAsync(rays, hits, RayQuery.Nearest, source.Token), TestScenes.Token);
+            CancelOnceRunning(call, hits, source);
+            try
+            {
+                await call;
+            }
+            catch (OperationCanceledException)
+            {
+                cancelled = true;
+            }
         }
 
-        await source.CancelAsync();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => call);
-
+        Assert.True(cancelled, "No call was cancelled while it was running.");
         Array.Fill(hits, Untouched);
         await Task.Delay(50, TestScenes.Token);
         Assert.All(hits, hit => Assert.Equal(Untouched, hit));
+    }
+
+    // Waits on this thread: one from the pool might not be free before the call has ended.
+    private static void CancelOnceRunning(Task call, RayHit[] hits, CancellationTokenSource source)
+    {
+        var wait = default(SpinWait);
+        while (!call.IsCompleted
+            && Volatile.Read(ref System.Runtime.CompilerServices.Unsafe.As<RayHit, int>(ref hits[0])) == 0)
+        {
+            wait.SpinOnce(sleep1Threshold: -1);
+        }
+
+        source.Cancel();
     }
 
     [Fact]
