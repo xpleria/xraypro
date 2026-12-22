@@ -162,6 +162,10 @@ A `CreditSet` is an immutable set without duplicates. Loading data creates a cre
 - MTI tracks on OSM roads and PPI spokes carry the OSM credit like an image does. Dense tracks or raw spokes could still reveal map geometry; their licence class is open.
 - **The height rule is published and repeatable.** ODbL section 4.6(b) accepts the method of the alterations in place of the altered database. A documented rule with a version may therefore meet the duty for public images with estimated heights. This is a reading, not settled.
 
+## Height bounds before loading
+
+`ISceneSource.GetHeightExtentAsync` needs the lowest and highest height of an area before its terrain is built. An elevation source that knows them, for example from the index of its tiles, states them through the optional interface `IElevationExtentSource`. For any other source the grid is loaded, with the same spacing as the terrain: a coarser one is averaged and would hide peaks. The bounds include the 1 km from which missing ground is filled, and the whole shore of every water body that touches this area. If several sources could answer the request, the bounds cover all of them.
+
 ## Cache
 
 - An application-supplied folder; nothing is written elsewhere. Without a folder the cache is in memory only.

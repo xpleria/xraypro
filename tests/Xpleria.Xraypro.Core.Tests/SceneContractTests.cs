@@ -32,6 +32,7 @@ public sealed class SceneContractTests
 
     private static BridgeDeck Deck() => new()
     {
+        Class = SurfaceClass.Asphalt,
         Sections = From(ImmutableArray.Create(
             new DeckSection(new(0, 1), new(0, 0), 3), new DeckSection(new(9, 1), new(9, 0), 4))),
         ThicknessMetres = From(1f),
@@ -134,6 +135,7 @@ public sealed class SceneContractTests
     {
         RefusedPart("Bridges", parts => parts.Bridges,
             Deck() with { ThicknessMetres = From(0f) },
+            Deck() with { Class = (SurfaceClass)200 },
             Deck() with { Sections = From(ImmutableArray.Create(Deck().Sections.Value[0])) },
             Deck() with { Sections = From(default(ImmutableArray<DeckSection>)) });
         RefusedPart("Surfaces", parts => parts.Surfaces,

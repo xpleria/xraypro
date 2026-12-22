@@ -241,11 +241,11 @@ Planning figures: 4 first rays per pixel, on flat ground 2.5 rays in total per f
 | 5 x 5 km, 857,682 triangles | One | 2.87 | 2.45 | 3.50 |
 | | All | 22.5 | 19.9 | 27.7 |
 
-- All cores together give about 8 times one core, not 12 or 20 times. For another machine, do not multiply the figure for one core by the number of cores.
+- **The rows "All" are withdrawn** and will be measured again in slice S4. The tracer had a fault that made it about 45 times slower on this processor's efficiency cores (10.6 µs instead of 0.23 µs for a ray against the houses); its performance cores were not affected. So the figures for all cores are probably too low, by an unknown amount. The hits were right. Until the new measurement, nothing follows from them about how the speed grows with the number of cores.
 - Preparing the scene takes 0.04 s for 1 x 1 km and about 1 s for 5 x 5 km.
 - Speed on Linux was not measured. The design had assumed 1 million rays per second and core.
 
-The times below are **calculated** from the slowest kind of ray on all cores: 23.0 million per second for 1 x 1 km, 19.9 million for 5 x 5 km. They cover tracing only, not loading data or forming the image. Slice S4 measures a whole image; the size limits stay as they are until then.
+The times below are **calculated** from the withdrawn figures for all cores, so they are provisional and probably too long. They use the slowest kind of ray: 23.0 million per second for 1 x 1 km, 19.9 million for 5 x 5 km. They cover tracing only, not loading data or forming the image. Slice S4 measures a whole image; the size limits stay as they are until then.
 
 Sloping ground adds rays by halving. The factor below is the mean over slopes with a normal distribution around level ground, measured in the viewing direction. Reflections are assumed to grow with it, which is on the high side.
 

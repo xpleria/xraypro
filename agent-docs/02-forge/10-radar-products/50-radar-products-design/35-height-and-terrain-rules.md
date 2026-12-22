@@ -175,7 +175,13 @@ An application that must not fall back names the source with `RequiredElevationS
 
 **The caller of `TerrainBuilder` passes all water bodies** that reach the loaded area or 1 km around it, and every body beside those, each with its whole outline. If it cut the list or an outline to the loaded area, a lake's level could change with the area.
 
-A water body may be cut off at the edge of a map extract. Its outline is then closed along the extract's edge. Whether the extract for the test place contains the lake completely is checked in the first map slice.
+A water body may be cut off at the edge of a map extract. If both open ends lie at the edge of the box that the extract states, its outline is closed along that edge. If an end lies inside the box, the body is left out with a notice that names it; a shore is never guessed. The extract for the test place contains Lake Constance completely (checked on 2026-12-22: no way of its outline is missing, and every ring closes).
+
+**Water bodies that overlap:** the map may hold a lake and a part of it as two bodies, as with Lake Constance and its part "Obersee". A body that lies wholly inside another one of standing water takes the level of the outer one, so that there is no step in the water.
+
+**The sea** is mapped as coastlines, not as areas. Until slice C1 of [85-build-order.md](85-build-order.md) there is no sea; a scene with a coastline in it says so with a notice.
+
+**Heights under buildings and at the ends of bridges** may be needed outside the loaded area. They come from the same source, spacing and corner heights as the terrain of the scene, so that walls and ground fit together, and they do not depend on the loaded area. A footprint without any ground is left out and counted in a notice.
 
 ### From the source's grid to the scene's grid
 
