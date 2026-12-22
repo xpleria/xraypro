@@ -205,7 +205,7 @@ public sealed class SceneRequest {
     public required LocalFrame Frame { get; init; }                 // of the scene and its terrain grid
     public required SceneFootprint RequestedArea { get; init; }     // must be covered by the source
     public required GeoBounds LoadedArea { get; init; }             // with margins; contains the requested area
-    public required double SmallestDetailMetres { get; init; }
+    public required double SmallestDetailMetres { get; init; }      // also the finest useful terrain spacing
     public required DateTimeOffset Time { get; init; }
     public SurfaceModelPolicy? SurfacePolicy { get; init; }
     public string? RequiredElevationSource { get; init; }           // chosen by the application
