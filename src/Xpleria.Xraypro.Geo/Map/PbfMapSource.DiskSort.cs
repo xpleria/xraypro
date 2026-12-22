@@ -38,34 +38,39 @@ public sealed partial class PbfMapSource
             // is taken before the folder exists and tells other processes that this sort is running.
             string work = done + ".tmp-" + Guid.NewGuid().ToString("N");
             string mark = work + ".lock";
-            using (new FileStream(mark, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            try
             {
-                try
+                using (new FileStream(mark, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                 {
-                    Directory.CreateDirectory(work);
-                    GeoBounds? box = SortInside(work, ct);
-                    File.WriteAllText(Path.Combine(work, "box.json"), JsonSerializer.Serialize(box));
-                    File.WriteAllText(Path.Combine(work, "credit.json"), JsonSerializer.Serialize(credit));
-                    ct.ThrowIfCancellationRequested();
                     try
                     {
-                        Directory.Move(work, done);
+                        Directory.CreateDirectory(work);
+                        GeoBounds? box = SortInside(work, ct);
+                        File.WriteAllText(Path.Combine(work, "box.json"), JsonSerializer.Serialize(box));
+                        File.WriteAllText(Path.Combine(work, "credit.json"), JsonSerializer.Serialize(credit));
+                        ct.ThrowIfCancellationRequested();
+                        try
+                        {
+                            Directory.Move(work, done);
+                        }
+                        catch (IOException) when (Directory.Exists(done))
+                        {
+                            // Another process was faster; its tiles are the same.
+                        }
                     }
-                    catch (IOException) when (Directory.Exists(done))
+                    finally
                     {
-                        // Another process was faster; its tiles are the same.
-                    }
-                }
-                finally
-                {
-                    if (Directory.Exists(work))
-                    {
-                        Directory.Delete(work, true);
+                        if (Directory.Exists(work))
+                        {
+                            Directory.Delete(work, true);
+                        }
                     }
                 }
             }
-
-            File.Delete(mark);
+            finally
+            {
+                File.Delete(mark);
+            }
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {

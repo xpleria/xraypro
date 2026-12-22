@@ -107,7 +107,7 @@ public sealed class PbfMapSourceTests : IDisposable
         var places = new Dictionary<long, (double North, double East)>
         {
             [1] = (48.00, 9.00), [2] = (48.00, 9.10), [3] = (48.05, 9.10), [4] = (48.05, 9.00),
-            [5] = (48.10, 9.00), [6] = (48.10, 9.40),
+            [5] = (48.10, 9.00), [6] = (48.10, 9.60),
         };
         foreach (long id in order.Length > 0 ? order : [1, 2, 3, 4, 5, 6])
         {
