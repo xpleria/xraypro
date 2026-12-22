@@ -63,6 +63,13 @@ internal sealed class TerrainMask
         return true;
     }
 
+    // The height of the ground above sea level at a place; NaN where the grid has none.
+    public double HeightAt(GeoPosition place)
+    {
+        (double east, double north) = Place(place);
+        return Ground(east, north);
+    }
+
     private (double East, double North) Place(GeoPosition position)
     {
         LocalPoint point = _frame.ToLocal(

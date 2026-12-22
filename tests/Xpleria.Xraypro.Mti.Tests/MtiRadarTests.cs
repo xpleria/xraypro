@@ -249,6 +249,65 @@ public sealed class MtiRadarTests
         Assert.Equal(seen ? 1 : 0, scan.Plots.Count);
     }
 
+    // Ground that rises northwards by 20 m in each km: 800 m at 40 km.
+    private static double Slope(double east, double north) => north * 0.02;
+
+    private static Target Vehicle() => Target(1, 0, 40_000, 30, 180) with { StandsOnGround = true };
+
+    private static MtiOptions Exact() => Certain() with { Ground = new MtiProfile(1, 0, 0, 2) };
+
+    [Fact]
+    public async Task AVehicleStandsOnTheGroundOfTheTerrain()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        Target unflagged = Target(1, 0, 40_000, 30, 180);
+        var radar = new MtiRadar(new Source([Vehicle()]), terrain: new Terrain(Slope), options: Exact());
+        var below = new MtiRadar(new Source([unflagged]), terrain: new Terrain(Slope), options: Exact());
+
+        MtiScan scan = await radar.ScanAsync(Request(), ct);
+
+        // At a height of 0 the same target is under the ground.
+        Assert.Empty((await below.ScanAsync(Request(), ct)).Tracks);
+        Assert.Equal(800, Assert.Single(scan.Tracks).Position.HeightMetres, 1.0);
+        // Two points at 5,000 m and 800 m, 40 km apart on a sphere of 6,371 km:
+        // range^2 = 4,200^2 + 40,000^2 x (1 + 5,000 / R) x (1 + 800 / R), so 40,238 m.
+        Assert.Equal(40_238, Assert.Single(scan.Plots).SlantRangeMetres, 3.0);
+        Assert.DoesNotContain(scan.Info.Notices, n => n.Code == "mti.ground-height-assumed");
+    }
+
+    [Fact]
+    public async Task ARidgeStillHidesAVehicle()
+    {
+        var ridge = new Terrain((east, north) => Math.Abs(north - 20_000) < 500 ? 3_500 : Slope(east, north));
+
+        MtiScan scan = await Scanned(ridge, Radar(), Vehicle());
+
+        Assert.Empty(scan.Tracks);
+        Assert.Empty(scan.Plots);
+    }
+
+    [Fact]
+    public async Task AVehicleWhereTheTerrainHasNoHeightStaysVisible()
+    {
+        var gap = new Terrain((east, north) => Math.Abs(north - 40_000) < 1_000 ? double.NaN : Slope(east, north));
+
+        MtiScan scan = await Scanned(gap, Radar(), Vehicle());
+
+        Assert.Equal(0, Assert.Single(scan.Tracks).Position.HeightMetres);
+        Assert.Contains(scan.Info.Notices, n => n.Code == "mti.terrain-gaps");
+    }
+
+    [Fact]
+    public async Task WithoutTerrainTheAssumedHeightIsNamed()
+    {
+        MtiScan vehicle = await Run(Request(), Certain(), Vehicle());
+        MtiScan other = await Run(Request(), Certain(), Target(1, 0, 40_000, 30, 180));
+
+        Assert.Equal(0, Assert.Single(vehicle.Tracks).Position.HeightMetres);
+        Assert.Contains(vehicle.Info.Notices, n => n.Code == "mti.ground-height-assumed");
+        Assert.DoesNotContain(other.Info.Notices, n => n.Code == "mti.ground-height-assumed");
+    }
+
     [Fact]
     public async Task ATargetInsideAMountainIsHidden()
     {
