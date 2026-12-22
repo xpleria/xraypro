@@ -22,7 +22,10 @@ This file is the single source of status for the topic.
 - Slice S2, ray tracer, merged on 2026-12-22. The Orchestrator reviewed the code and compared it with a separate search in double precision: 51,840 triangles 7.5 km from the origin, 15,000 rays, no difference on the 14,601 rays clear of edges; none of 1,000,000 rays aimed at corners and lines of the terrain passed through. Speed, measured by the lead engineer in two runs on an otherwise idle machine: 2.5 to 4.2 million rays per second on one core, 22 to 39 million on all cores of a Core i7-12700K (measured again in S4, after a fault on efficiency cores was fixed); details on [page 50](50-radar-products-design/50-sar-pipeline.md).
 - Slice S3 (`Core`), merged on 2026-12-22 at `0551369`: 143 tests, build green on Windows and Linux. Reviewed by the lead engineer. The Orchestrator compared 20,000 random placements at `22e274c` with a separate calculation: centre at most 1.8 cm off the requested slant range up to 200 km away, sizes within 4 mm, directions and neighbours right. Polygons were not part of that comparison.
 - Slice S6 (terrain data), merged on 2026-12-22 at `673ed01`: 194 tests, build green on Windows and Linux. The Orchestrator compared it with a separate calculation from the raw tiles. DGM1: 8.0 million corners on 1 m grids across four files, difference below 1 mm, also at the seams; 106,530 corners shared by two requests had the same bits. GLO-30: 7,998 corners, difference 0.02 mm. **Not checked on real data:** lake outlines and water levels.
-- **Speed of the terrain grid at `673ed01`,** one thread, machine not idle, so only a rough figure: 3.1 s for 1 km² at 1 m, 24 to 34 s for 7 km², about 1 GB allocated for the latter. The first request reads every file of the folder (10 s for 19 DGM1 files). Both are to be improved before S7.
+- **Faster terrain grid** (follow-up to S6), merged on 2026-12-22 at `fe6b127`: 213 tests, build green on Windows and Linux. Checked by the Orchestrator on the real tiles, three runs on a Core i7-12700K with nothing else of the crew running:
+  - 1 km² at 1 m: 0.23 to 0.92 s (before 3.1 s). The goal of 0.5 s is met in half of the runs. 7 km²: 1.6 to 1.9 s with 5 s of processor time and 300 MB allocated (before 24 to 34 s and 977 MB).
+  - Listing 19 DGM1 files takes 5 s, but took 18 s in the very first run, probably because the files were not in memory yet; with the index 0.2 s.
+  - Heights differ from the merged code before by at most 0.21 mm, and from the separate calculation by less than 1 mm (8.0 million corners). No corner changed between data and no data; 106,530 shared corners have the same bits.
 
 ## Built but unverified
 
@@ -43,8 +46,8 @@ This file is the single source of status for the topic.
 - **Accepted:** the design, 2026-12-22, with conditions on [the build order page](50-radar-products-design/85-build-order.md); slice S1 (skeleton), checked and merged by the Orchestrator on 2026-12-22: seven empty modules with test projects, the build workflow, the module rule and the public API files
 - **Implemented, awaiting owner check:** none yet
 - **Blocked on an owner answer:** none yet
-- **In work:** S4 (geometry of the image), steps 7 to 9; speed of the terrain grid (follow-up to S6), then S7 (map data)
-- **Queued:** S4, and beside it S6, E1, W1 and M1; the rest of steps 3 to 6
+- **In work:** S4 (geometry of the image), steps 8 and 9; S7 (map data)
+- **Queued:** S5, and beside S4 and S7 the free slices E1, W1 and M1; the rest of steps 3 to 6
 
 ## To verify
 
@@ -53,7 +56,6 @@ This file is the single source of status for the topic.
 
 ## Findings that shape the design
 
-- **Terrain grid after the speed work** (branch `slice/s6-speed`, tiles in memory, 20 logical processors, machine load not measured): 1 km² at 1 m in 0.23 to 0.82 s, 7 km² in 1.6 s with 5.5 s of processor time (before: 22 to 30 s, one thread). Heights differ from the exact conversion of every corner by at most 0.2 mm on the test data. Listing 19 XYZ files takes 3.5 s once and 0.01 s from the index.
 
 - **Copernicus GLO-30 is a surface model** that already includes buildings and trees. Placing full-height buildings on it counts part of their height twice. LGL DGM1 is bare ground and avoids this at the test place.
 - **No usable table of reflection values per material was found.** Published figures belong to their scene, band and angle. The first images therefore use a synthetic, versioned brightness profile and claim no calibration.
