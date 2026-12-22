@@ -129,6 +129,11 @@ public sealed class MtiRadar
             }
 
             heightAssumed |= target.StandsOnGround && mask is null;
+            if (mask is not null && !onTerrain)
+            {
+                mask.HasGaps = true;
+            }
+
             bool visible = mask is not null && onTerrain
                 ? mask.Sees(radar.Position, state.Position, target.Size.HeightMetres)
                 : AboveHorizon(radar.Position, state.Position);

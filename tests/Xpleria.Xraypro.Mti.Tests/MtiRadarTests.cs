@@ -298,6 +298,21 @@ public sealed class MtiRadarTests
     }
 
     [Fact]
+    public async Task AVehicleOutsideTheSectorReportsNoGap()
+    {
+        // As a grid of a narrow sector towards north: nothing behind the radar.
+        var terrain = new Terrain((east, north) => north < -1_000 ? double.NaN : Slope(east, north));
+        Target behind = Target(2, 0, -40_000, 30, 180) with { StandsOnGround = true };
+        var radar = new MtiRadar(new Source([Vehicle(), behind]), terrain: terrain, options: Exact());
+
+        MtiScan scan = await radar.ScanAsync(
+            Request(scan: Core.Scan.Create(new Sector(0, 40, 0, 180, 0, 55_000), 2)), TestContext.Current.CancellationToken);
+
+        Assert.Single(scan.Tracks);
+        Assert.DoesNotContain(scan.Info.Notices, n => n.Code == "mti.terrain-gaps");
+    }
+
+    [Fact]
     public async Task WithoutTerrainTheAssumedHeightIsNamed()
     {
         MtiScan vehicle = await Run(Request(), Certain(), Vehicle());
