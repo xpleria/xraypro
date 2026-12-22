@@ -234,6 +234,109 @@ public sealed class MtiRadarTests
         Assert.Contains(largest, JsonSerializer.Serialize(scan.Plots), StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(540, true)]
+    [InlineData(556, false)]
+    public async Task ARidgeHidesWhatLiesBehindIt(double ridge, bool seen)
+    {
+        // Radar at 1,000 m, the top of the target at 202 m, 60 km apart. Half way the straight line is at
+        // 601 m; over an Earth of 4/3 x 6,371 km it is lower by 30 km x 30 km / (2 x 8,495 km) = 53 m: 548 m.
+        var terrain = new Terrain((_, north) => Math.Abs(north - 30_000) < 500 ? ridge : 0);
+
+        MtiScan scan = await Scanned(terrain, Radar(height: 1_000), Target(1, 0, 60_000, 30, 0, height: 200));
+
+        Assert.Equal(seen ? 1 : 0, scan.Tracks.Count);
+        Assert.Equal(seen ? 1 : 0, scan.Plots.Count);
+    }
+
+    [Fact]
+    public async Task ATargetInsideAMountainIsHidden()
+    {
+        Target inside = Target(1, 0, 40_000, 100, 180, height: 2_000, type: TargetType.Air);
+        Target above = Target(2, 90, 40_000, 100, 270, height: 2_000, type: TargetType.Air);
+        var mountain = new Terrain((_, north) => north > 38_000 ? 3_000 : 0);
+
+        MtiScan scan = await new MtiRadar(new Source([inside, above]), terrain: mountain, options: Certain())
+            .ScanAsync(Request(TargetType.Air), TestContext.Current.CancellationToken);
+        MtiScan without = await Run(Request(TargetType.Air), Certain(), inside, above);
+
+        Assert.Equal(2UL, Assert.Single(scan.Tracks).Number);
+        Assert.DoesNotContain(scan.Plots, p => p.TargetId == 1);
+        Assert.Equal(2, without.Tracks.Count);
+    }
+
+    [Fact]
+    public async Task TheProductNamesTheTerrainAndTheRequestDoesNotDependOnTheTargets()
+    {
+        var terrain = new Terrain((_, _) => 0);
+
+        MtiScan empty = await Scanned(terrain, Radar());
+        SceneRequest first = terrain.Asked!;
+        MtiScan full = await Scanned(terrain, Radar(), Target(1, 0, 20_000, 30, 0));
+        SceneRequest second = terrain.Asked!;
+
+        Assert.Equal(first.LoadedArea, second.LoadedArea);
+        Assert.Equal(90, second.SmallestDetailMetres);
+        Assert.Equal(SurfaceModelPolicy.UseWithoutObjects, second.SurfacePolicy);
+        Assert.True(second.LoadedArea.Contains(Geodesy.From(Below, 0, 100_000).Point));
+        Assert.True(second.LoadedArea.Contains(Geodesy.From(Below, 180, 100_000).Point));
+        Assert.Equal("test", full.Info.VerticalDatum);
+        Assert.Contains(full.Info.Credits, c => c.SourceId == "hills");
+        Assert.Contains(full.Info.Notices, n => n.Code == "mti.terrain");
+        Assert.Contains(full.Info.Notices, n => n.Code == "hills.coarse");
+        Assert.DoesNotContain(empty.Info.Notices, n => n.Code == "mti.no-terrain");
+    }
+
+    [Fact]
+    public async Task ANarrowSectorLoadsItsOwnSideOnly()
+    {
+        var terrain = new Terrain((_, _) => 0);
+
+        await new MtiRadar(new Source([]), terrain: terrain).ScanAsync(
+            Request(scan: Scan(maximum: 50_000, centre: 90, opening: 40)), TestContext.Current.CancellationToken);
+
+        GeoBounds area = terrain.Asked!.LoadedArea;
+        Assert.True(area.Contains(Below));
+        Assert.True(area.Contains(Geodesy.From(Below, 70, 50_000).Point));
+        Assert.True(area.Contains(Geodesy.From(Below, 110, 50_000).Point));
+        Assert.False(area.Contains(Geodesy.From(Below, 270, 10_000).Point));
+    }
+
+    private static async Task<MtiScan> Scanned(Terrain terrain, PlatformState radar, params Target[] targets) =>
+        await new MtiRadar(new Source(targets), terrain: terrain, options: Certain())
+            .ScanAsync(Request(radar: radar), TestContext.Current.CancellationToken);
+
+    // Heights by a function of the place, on corners 500 m apart out to 70 km.
+    private sealed class Terrain(Func<double, double, double> height) : ISceneSource
+    {
+        public SceneRequest? Asked { get; private set; }
+
+        public ValueTask<TerrainResult> GetTerrainAsync(SceneRequest request, CancellationToken ct)
+        {
+            Asked = request;
+            var builder = new TerrainGridBuilder(
+                new TerrainLayout(-70_000, -70_000, 500, 281, 281), new VerticalDatum("test"));
+            for (int row = 0; row < 281; row++)
+            {
+                for (int column = 0; column < 281; column++)
+                {
+                    builder.Set(column, row, (float)height((column * 500) - 70_000, (row * 500) - 70_000));
+                }
+            }
+
+            return ValueTask.FromResult(new TerrainResult(
+                request.Frame, builder.ToGround(), new TerrainOrigin("hills", "1", null),
+                new CreditSet([new DataCredit { SourceId = "hills", AttributionText = "made up", LicenceName = "none", LicenceUrl = new Uri("https://example.org/"), DatasetVersion = "1", Duties = default }]),
+                [new Notice("hills.coarse", "made up")]));
+        }
+
+        public ValueTask<Scene> GetSceneAsync(SceneRequest request, CancellationToken ct) =>
+            throw new NotSupportedException();
+
+        public ValueTask<HeightExtent> GetHeightExtentAsync(SceneRequest request, CancellationToken ct) =>
+            throw new NotSupportedException();
+    }
+
     private sealed class Platforms : IPlatformSource
     {
         public PlatformState GetState(string platformId, DateTimeOffset time) => Radar() with { Time = time };

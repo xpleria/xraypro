@@ -65,6 +65,11 @@ public sealed record MtiOptions
     public double MaximumRangeMetres { get; init; } = 1_000_000;
 
     /// <summary>
+    /// The smallest detail asked of the terrain. A scan beyond 2,000 times this asks for a 2,000th of its range.
+    /// </summary>
+    public double TerrainDetailMetres { get; init; } = 90;
+
+    /// <summary>
     /// Where tracks come from. A tracker with memory belongs to one radar and one kind of target.
     /// </summary>
     public ITrackSource TrackSource { get; init; } = new SimulationTracks();

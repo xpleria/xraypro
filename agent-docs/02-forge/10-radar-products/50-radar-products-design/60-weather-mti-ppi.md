@@ -109,6 +109,14 @@ The beam width supplied by the caller thus sets how well a target is located acr
 - Profiles other than `mti/1` need another `ProfileName`.
 - The azimuth of a plot has no error in elevation: the elevation angle is the true one.
 
+**Terrain masking** (start values of slice M1):
+
+- The line from the radar to the top of the target (position height plus target height) is compared with the ground above sea level, over an Earth of 4/3 x 6,371 km, in steps of the grid spacing. A target whose top is below the ground is hidden.
+- Ground within one spacing of the target hides nothing: the grid cannot tell it from the ground under the target.
+- The detail asked is 90 m (`TerrainDetailMetres`), and a 2,000th of the range beyond 180 km. A grid then has about 5 million corners at 100 km, and 16 million at most, well below the 64 million of the terrain builder.
+- The terrain is asked for the area of the sector, not of the targets: a source may choose its data by the area, and the result must not depend on the targets.
+- A surface model is asked for without objects. Credits, notices and vertical datum of the terrain go into the product; its origin is named in the notice `mti.terrain`. Where the grid has no height, nothing is hidden and `mti.terrain-gaps` says so.
+
 **The place for a tracker:**
 
 ```csharp

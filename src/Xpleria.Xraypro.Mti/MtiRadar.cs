@@ -18,19 +18,25 @@ public sealed class MtiRadar
 
     private readonly ITargetSource _targets;
     private readonly IPlatformSource? _platforms;
+    private readonly ISceneSource? _terrain;
     private readonly MtiOptions _options;
 
     /// <summary>Creates the radar.</summary>
     /// <param name="targets">What there is to detect.</param>
     /// <param name="platforms">Where the radar aircraft are, for requests that name one.</param>
+    /// <param name="terrain">
+    /// The terrain that hides targets. Without it only the horizon of a smooth Earth does, and a notice says so.
+    /// </param>
     /// <param name="options">Profiles and limits.</param>
     /// <exception cref="ArgumentException">An option is not in its range.</exception>
     public MtiRadar(
-        ITargetSource targets, IPlatformSource? platforms = null, MtiOptions? options = null)
+        ITargetSource targets, IPlatformSource? platforms = null, ISceneSource? terrain = null,
+        MtiOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(targets);
         _targets = targets;
         _platforms = platforms;
+        _terrain = terrain;
         _options = options ?? new MtiOptions();
         Check(_options);
     }
@@ -82,8 +88,25 @@ public sealed class MtiRadar
             new TargetQuery(Around(radar.Position.Point, farthest), request.Type, [time], radar), ct)
             .ConfigureAwait(false);
         notices.AddRange(found.Notices);
-        notices.Add(new Notice(
-            "mti.no-terrain", "no terrain is known; only the horizon of a smooth Earth hides targets"));
+        CreditSet credits = found.Credits;
+        TerrainMask? mask = null;
+        string? datum = null;
+        if (_terrain is null)
+        {
+            notices.Add(new Notice(
+                "mti.no-terrain", "no terrain is known; only the horizon of a smooth Earth hides targets"));
+        }
+        else
+        {
+            TerrainResult terrain = await _terrain.GetTerrainAsync(
+                TerrainRequest(radar.Position.Point, sector, farthest, time), ct).ConfigureAwait(false);
+            mask = new TerrainMask(terrain);
+            datum = terrain.Terrain.Datum.Name;
+            credits = new CreditSet([.. found.Credits, .. terrain.Credits]);
+            notices.AddRange(terrain.Notices);
+            notices.Add(new Notice("mti.terrain", FormattableString.Invariant(
+                $"the terrain comes from {terrain.Origin.SourceId}, {terrain.Origin.DatasetVersion}")));
+        }
 
         PhiloxKey key = RandomKeys.ForMeasurement(request.MeasurementSeed, Purpose, radar.Position, time);
         var plots = ImmutableArray.CreateBuilder<Plot>();
@@ -99,7 +122,8 @@ public sealed class MtiRadar
                     > (sector.AzimuthOpeningDegrees / 2) + 1e-9
                 || Math.Abs(polar.ElevationDegrees - sector.CentreElevationDegrees) > sector.ElevationOpeningDegrees / 2
                 || !radar.IsInRegion(state.Position.Point)
-                || !AboveHorizon(radar.Position, state.Position))
+                || !(mask?.Sees(radar.Position, state.Position, target.Size.HeightMetres)
+                    ?? AboveHorizon(radar.Position, state.Position)))
             {
                 continue;
             }
@@ -135,6 +159,11 @@ public sealed class MtiRadar
         IReadOnlyList<Track> tracks = await _options.TrackSource.GetTracksAsync(
             new TrackContext(plots.ToImmutable(), scan, radar, time, seen.ToImmutable()), ct).ConfigureAwait(false);
 
+        if (mask?.HasGaps == true)
+        {
+            notices.Add(new Notice("mti.terrain-gaps", "the terrain has no height in places; nothing is hidden there"));
+        }
+
         return new MtiScan
         {
             Type = request.Type,
@@ -146,7 +175,8 @@ public sealed class MtiRadar
                 Seeds = [.. _targets.Seeds, new SeedUse(Purpose, request.MeasurementSeed)],
                 LibraryVersion = Version,
                 Radar = radar,
-                Credits = found.Credits,
+                Credits = credits,
+                VerticalDatum = datum,
                 Profiles = [_options.ProfileName],
                 Notices = [.. notices.Distinct()],
             },
@@ -175,6 +205,39 @@ public sealed class MtiRadar
 
         DateTimeOffset time = request.Time ?? _options.Clock.GetUtcNow();
         return (_platforms.GetState(request.PlatformId!, time), time);
+    }
+
+    // What the sector covers, whatever targets there are: a scene source may pick its data by the area.
+    private SceneRequest TerrainRequest(GeoPoint below, Sector sector, double farthest, DateTimeOffset time)
+    {
+        GeoBounds area;
+        if (sector.AzimuthOpeningDegrees > 180)
+        {
+            area = Around(below, farthest);
+        }
+        else
+        {
+            int parts = Math.Max(1, (int)Math.Ceiling(sector.AzimuthOpeningDegrees / 5));
+            var points = new List<GeoPoint> { below };
+            for (int i = 0; i <= parts; i++)
+            {
+                double azimuth = sector.CentreAzimuthDegrees + (sector.AzimuthOpeningDegrees * ((double)i / parts - 0.5));
+                points.Add(Geodesy.From(below, azimuth, farthest * 1.01).Point);
+            }
+
+            area = GeoBounds.From(points);
+        }
+
+        return new SceneRequest
+        {
+            Frame = new LocalFrame(
+                new GeoPosition(below.LatitudeDegrees, below.LongitudeDegrees, 0, VerticalReference.MeanSeaLevel)),
+            RequestedArea = SceneFootprint.FromSector(below, sector, farthest),
+            LoadedArea = area,
+            SmallestDetailMetres = Math.Max(_options.TerrainDetailMetres, farthest / 2_000),
+            Time = time,
+            SurfacePolicy = SurfaceModelPolicy.UseWithoutObjects,
+        };
     }
 
     // Bounds around every point within a ground distance of the centre, with 1 % to spare.
@@ -264,10 +327,11 @@ public sealed class MtiRadar
             }
         }
 
-        if (!(options.FalseAlarmsPerScan is >= 0 and <= 10_000) || !(options.MaximumRangeMetres > 0))
+        if (!(options.FalseAlarmsPerScan is >= 0 and <= 10_000) || !(options.MaximumRangeMetres > 0)
+            || !(options.TerrainDetailMetres > 0 && double.IsFinite(options.TerrainDetailMetres)))
         {
             throw new ArgumentException(
-                "0 to 10,000 false alarms and a greatest range above 0 are expected.", nameof(options));
+                "0 to 10,000 false alarms, and a greatest range and a terrain detail above 0, are expected.", nameof(options));
         }
 
         ArgumentException.ThrowIfNullOrEmpty(options.ProfileName);

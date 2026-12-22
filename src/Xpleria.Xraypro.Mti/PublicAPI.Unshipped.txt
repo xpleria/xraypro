@@ -21,6 +21,8 @@ Xpleria.Xraypro.Mti.MtiOptions.MaximumRangeMetres.init -> void
 Xpleria.Xraypro.Mti.MtiOptions.MtiOptions() -> void
 Xpleria.Xraypro.Mti.MtiOptions.ProfileName.get -> string!
 Xpleria.Xraypro.Mti.MtiOptions.ProfileName.init -> void
+Xpleria.Xraypro.Mti.MtiOptions.TerrainDetailMetres.get -> double
+Xpleria.Xraypro.Mti.MtiOptions.TerrainDetailMetres.init -> void
 Xpleria.Xraypro.Mti.MtiOptions.TrackSource.get -> Xpleria.Xraypro.Mti.ITrackSource!
 Xpleria.Xraypro.Mti.MtiOptions.TrackSource.init -> void
 Xpleria.Xraypro.Mti.MtiProfile
@@ -37,7 +39,7 @@ Xpleria.Xraypro.Mti.MtiProfile.MtiProfile(double DetectionProbability, double Ra
 Xpleria.Xraypro.Mti.MtiProfile.RangeErrorMetres.get -> double
 Xpleria.Xraypro.Mti.MtiProfile.RangeErrorMetres.init -> void
 Xpleria.Xraypro.Mti.MtiRadar
-Xpleria.Xraypro.Mti.MtiRadar.MtiRadar(Xpleria.Xraypro.Core.ITargetSource! targets, Xpleria.Xraypro.Core.IPlatformSource? platforms = null, Xpleria.Xraypro.Mti.MtiOptions? options = null) -> void
+Xpleria.Xraypro.Mti.MtiRadar.MtiRadar(Xpleria.Xraypro.Core.ITargetSource! targets, Xpleria.Xraypro.Core.IPlatformSource? platforms = null, Xpleria.Xraypro.Core.ISceneSource? terrain = null, Xpleria.Xraypro.Mti.MtiOptions? options = null) -> void
 Xpleria.Xraypro.Mti.MtiRadar.ScanAsync(Xpleria.Xraypro.Mti.MtiRequest! request, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<Xpleria.Xraypro.Mti.MtiScan!>
 Xpleria.Xraypro.Mti.MtiRequest
 Xpleria.Xraypro.Mti.MtiRequest.<Clone>$() -> Xpleria.Xraypro.Mti.MtiRequest!

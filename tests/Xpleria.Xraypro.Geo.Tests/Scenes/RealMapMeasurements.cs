@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO.Compression;
 using Xpleria.Xraypro.Core;
+using Xpleria.Xraypro.Mti;
 using Xpleria.Xraypro.Geo.Elevation;
 using Xpleria.Xraypro.Geo.Map;
 using Xpleria.Xraypro.Geo.Rules;
@@ -268,6 +269,8 @@ public sealed class RealMapMeasurements
             say(F($"bounds of 100 x 100 km, {time} time: {clock.Elapsed.TotalSeconds:F2} s; ground {all.LowestGroundMetres:F1} to {all.HighestGroundMetres:F1} m, top {all.HighestTopMetres:F1} m"));
         }
 
+        await WideSector(map, sources, say, ct);
+
         // How much of the area the terrain files cover: the share of places that have a height.
         ElevationGrid grid = await sources[0].GetElevationAsync(bounds, 250, ct);
         int with = 0;
@@ -277,6 +280,50 @@ public sealed class RealMapMeasurements
         }
 
         say(F($"  terrain files cover {100.0 * with / grid.Heights.Length:F1} % of that area"));
+    }
+
+    // One wide MTI sector over real terrain: 120 degrees out to 50 km, around the middle of the 100 x 100 km.
+    private static async Task WideSector(
+        PbfMapSource map, IReadOnlyList<IElevationSource> sources, Action<string> say, CancellationToken ct)
+    {
+        var below = new GeoPoint(47.6, 9.48);
+        Target[] targets =
+        [
+            .. Enumerable.Range(0, 200).Select(i =>
+            {
+                GeoPoint at = Geodesy.From(below, i * 0.6 - 60, 2_000 + (i * 239)).Point;
+                return new Target((ulong)i + 1, TargetType.Air, new TargetSize(20, 20, 5),
+                [
+                    new TargetState(
+                        new GeoPosition(at.LatitudeDegrees, at.LongitudeDegrees, 1_500, VerticalReference.MeanSeaLevel),
+                        new Velocity(0, 100, 0), default, 0),
+                ]);
+            }),
+        ];
+        var radar = new PlatformState(
+            new GeoPosition(below.LatitudeDegrees, below.LongitudeDegrees, 3_000, VerticalReference.MeanSeaLevel),
+            new Velocity(0, 0, 0), 0, new DateTimeOffset(2026, 6, 1, 12, 0, 0, TimeSpan.Zero));
+        var mti = new MtiRadar(new FixedTargets(targets), terrain: new GeoSceneSource(map, sources));
+        var request = new MtiRequest
+        {
+            Type = TargetType.Air,
+            Radar = radar,
+            Scan = Scan.Create(new Sector(0, 120, 0, 180, 0, 50_000), 2),
+        };
+        foreach (string time in new[] { "first", "second" })
+        {
+            var clock = Stopwatch.StartNew();
+            MtiScan scan = await mti.ScanAsync(request, ct);
+            say(F($"MTI, 120 degrees to 50 km, {time} scan: {clock.Elapsed.TotalSeconds:F2} s; {scan.Tracks.Count} of {targets.Length} targets seen"));
+        }
+    }
+
+    private sealed class FixedTargets(Target[] targets) : ITargetSource
+    {
+        public IReadOnlyList<SeedUse> Seeds => [];
+
+        public ValueTask<SourceResult<Target>> GetTargetsAsync(TargetQuery query, CancellationToken ct) =>
+            ValueTask.FromResult(new SourceResult<Target>([.. targets], new CreditSet([]), []));
     }
 
     // The largest water request of the run, from the water tiles and from the tiles that hold everything,
