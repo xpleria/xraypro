@@ -50,7 +50,8 @@ W0 belongs to `World` but is built here, because the first image needs trees and
 | --- | --- | --- | --- | --- |
 | W1 Aircraft and air targets | `RadarWorld`, regions, trajectories, flight loops | `World/` | S3 | Overlap, moving and removing tests; position, heading and speed continuous |
 | W2 Ground targets | Road network, routes, trips | `World/Ground/` | W1, S7 | No jumps at period borders in either query order; every trip fits its period; the time limit works and a second attempt continues; the same rule for decisions at a threshold on both systems; too short a period is refused; **first and repeated target query (`GetTargetsAsync`) measured in a region of 100 km radius** |
-| W3 Maritime targets | Water routes | `World/Maritime/` | W2 | Vessels never on land; every trip fits its period |
+| C1 Sea | Water areas from OSM coastlines, also where the extract cuts them | `Geo/Map/` | S7 | Land and sea on the correct sides, with islands; a coastline cut by the extract; the level of the sea |
+| W3 Maritime targets | Water routes | `World/Maritime/` | W2, C1 | Vessels never on land; every trip fits its period |
 | E1 Weather | Field, spokes | `Weather/` | S3 | Uniform cell; a cell drifts with the wind; values 0 to 1023; blocks with some invalid samples; limit on blocks in total, states included, refused before memory is taken, with advice on beam or block length |
 | M1 MTI | Detection, errors, visibility, `ITrackSource` | `Mti/` | W1 | One type per scan; crossing targets without a plot but with a track, hidden ones without either; approaching and receding alike, in ground mode with certain detection; statistics. Ground and maritime targets come from a hand-made source until W2 and W3 are merged |
 | P1 PPI | Line-of-sight walk, blocks | `Ppi/` | S7, G1 | Wall on flat ground; hidden stretch empty; step length does not change the brightness; a partly valid block judged by area; the limit on blocks as in E1; wide picture on the surface model |
