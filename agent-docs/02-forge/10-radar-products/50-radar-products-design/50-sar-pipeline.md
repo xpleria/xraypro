@@ -223,7 +223,12 @@ Device handles, buffer types and a fixed memory layout are deliberately not part
 | Terrain | Height field with a pyramid of maximum heights ([Tevs, Ihrke, Seidel 2008](https://doi.org/10.1145/1342250.1342279)) | 25 million cells take about 0.17 GB (heights plus a pyramid of minima and maxima). As triangles they would take several GB |
 | Speed | Vector instructions from .NET, wider tree nodes | Second step, only if the measured speed calls for it |
 
-- **Precision:** rays start where they enter the scene's bounds, computed in `double`, not at a radar 100 km away. The range of a hit is computed in `double` from the hit point and the radar position.
+- **Precision:** first rays do not start at a radar 100 km away, where a `float` is too coarse, but above the ground, computed in `double`.
+- **First rays run through fixed layers.** The layers are 500 m high (start value) and counted from the reference height; the lowest one reaches down to the lowest ground. In each layer the ray starts anew at the layer's upper limit, or at the radar if that is lower, and ends 0.1 m below the layer's lower limit, so that no gap opens. The first layer from above with a hit counts. Layers above the scene's highest place are left out.
+  - Why: the start is rounded to `float`. If it depended on the scene's highest place, a mast or mountain outside the image would move the rays, and at edges some would hit another surface. In a test with two start heights, 1 % of the pixels differed by more than a series allows.
+  - The 0.1 m must stay below the 1 m that is added to the highest place when layers are left out. Then whatever a layer can hit is also found when another scene has more layers.
+  - A scene that rises less than 500 m above the reference height has one layer and costs nothing extra.
+- **Range:** the range of a hit is computed in `double` from the hit point and the radar position.
 - **Ties** between two surfaces at exactly the same distance go to the lower primitive number, so the answer does not depend on the shape of the tree. The caller lists triangles in the order of object identities, so which of two objects wins does not depend on the loaded area either.
 
 ## Large areas
