@@ -241,14 +241,14 @@ public sealed class MapReviewTests
         Assert.Equal(15, result.TopUpMetres.Value);
     }
 
-    private static HeightResult Roofed(double? height, double? levels)
+    private static HeightResult Roofed(double? height, double? levels, int floors = 2)
     {
         var building = new MapBuilding
         {
             Id = new FeatureId("osm:way/1"),
             Area = new MapPolygon { Outer = [At(0, 0), At(1, 0), At(1, 1), At(0, 1)] },
             Type = "house",
-            Levels = 2,
+            Levels = floors,
             Roof = RoofShape.Gabled,
             RoofHeightMetres = height,
             RoofAngleDegrees = height.HasValue ? 45 : null,
@@ -295,6 +295,57 @@ public sealed class MapReviewTests
         // 3 m for a whole level.
         Assert.Equal(expected * 3, Roofed(null, expected).RoofHeightMetres.Value, 0.001);
     }
+
+    // A house of 1 x 1 degree corners at sea, 10 m wide in the roof rule: half of it at 35 degrees is 3.501 m.
+    [Fact]
+    public void NoFloorAboveGroundWithARoofPutsTheRoofOnTheGround()
+    {
+        HeightResult result = Roofed(null, null, 0);
+
+        Assert.Equal(result.RoofHeightMetres.Value, result.TopUpMetres.Value);
+        Assert.Equal(3.501, result.TopUpMetres.Value, 0.001);
+        Assert.Equal(3, Roofed(null, 1, 0).TopUpMetres.Value, 0.001);
+
+        // A tagged roof height is the whole height then.
+        Assert.Equal(2, Roofed(2, null, 0).TopUpMetres.Value, 0.001);
+    }
+
+    [Fact]
+    public void ABuildingInTheGroundWithoutARoofIsLeftOut()
+    {
+        var counts = new NoticeCounts();
+        MapBuilding building = Assert.Single(Read(
+            Tags("building", "house", "building:levels", "0", "building:levels:underground", "1"), counts).Buildings);
+
+        Assert.True(HeightRule.Underground(building));
+        Assert.False(HeightRule.Underground(Copy(building, building.Levels, height: 3)));
+        Assert.False(HeightRule.Underground(Copy(building, building.Levels, roof: RoofShape.Gabled)));
+        Assert.Equal(0, counts.Count("map.tag.invalid"));
+    }
+
+    [Fact]
+    public void NoFloorAboveGroundAloneIsAsIfUntagged()
+    {
+        var counts = new NoticeCounts();
+        MapBuilding building = Assert.Single(Read(Tags("building", "house", "building:levels", "0"), counts).Buildings);
+
+        Assert.False(HeightRule.Underground(building));
+        Assert.Equal(0, counts.Count("map.tag.invalid"));
+        ImmutableArray<PlanePoint> outline = [new(0, 0), new(10, 0), new(10, 10), new(0, 10)];
+        float Top(MapBuilding b) => HeightRule.Apply(b, b.Type, outline, 0, "osm", new NoticeCounts()).TopUpMetres.Value;
+        Assert.Equal(Top(Copy(building, null)), Top(building));
+    }
+
+    private static MapBuilding Copy(MapBuilding b, int? levels, double? height = null, RoofShape? roof = null) => new()
+    {
+        Id = b.Id,
+        Area = b.Area,
+        Type = b.Type,
+        Levels = levels,
+        UndergroundLevels = b.UndergroundLevels,
+        HeightMetres = height,
+        Roof = roof,
+    };
 
     private static TagsCollection Tags(params string[] values)
     {

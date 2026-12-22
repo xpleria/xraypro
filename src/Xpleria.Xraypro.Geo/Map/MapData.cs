@@ -111,6 +111,9 @@ public sealed class MapBuilding
     /// <summary>Floors above ground without the roof.</summary>
     public int? Levels { get; init; }
 
+    /// <summary>Floors below ground.</summary>
+    public int? UndergroundLevels { get; init; }
+
     /// <summary>Floors below the underside.</summary>
     public int? MinLevel { get; init; }
 

@@ -289,7 +289,7 @@ public sealed class GeoSceneSource : ISceneSource
                     return new PlanePoint((float)local.EastMetres, (float)local.NorthMetres);
                 }),
             ];
-            if (outline.Length >= 3)
+            if (outline.Length >= 3 && !HeightRule.Underground(building))
             {
                 HeightResult result = HeightRule.Apply(building, building.Type, outline, 0, "extent", ignored);
                 highest = Math.Max(highest, result.TopUpMetres.Value);
@@ -501,6 +501,12 @@ public sealed class GeoSceneSource : ISceneSource
             if (Footprint.CrossesItself(outline) || holes.Any(h => Footprint.CrossesItself(h)))
             {
                 counts.Add("building.self-crossing", "buildings whose outline crosses itself were left out");
+                continue;
+            }
+
+            if (HeightRule.Underground(part))
+            {
+                counts.Add("building.underground", "buildings tagged as lying in the ground were left out");
                 continue;
             }
 

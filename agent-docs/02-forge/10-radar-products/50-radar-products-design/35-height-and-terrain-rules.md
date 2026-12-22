@@ -56,6 +56,8 @@ If a building has `building:part` areas, the parts are drawn and the outline is 
 | Everything else, and `yes` | over 30, up to and including 400 m² | 2 floors |
 | Everything else, and `yes` | over 400 m² | 3 floors |
 
+**No floor above ground.** `building:levels` counts floors above ground without the roof ([OSM wiki](https://wiki.openstreetmap.org/wiki/Key:building:levels)), so 0 is a value. A tagged `height` comes first. Otherwise: with a tagged roof (a pitched `roof:shape`, or without a shape `roof:height`, `roof:angle` or `roof:levels` above 0) the walls are 0 m and the roof starts at the ground; else with `building:levels:underground` above 0 the building lies in the ground, is left out and counted in a notice; else the tag counts as not set.
+
 **Raised parts.** `min_height`, or else `building:min_level` times the floor height, is the underside of a part above the base of its building. The part ends there; its walls do not continue to the ground, and rays pass below it. If step 2 or 3 gives a top that is not above the underside, the top is the underside plus one floor, with origin `Estimated`.
 
 ### Roof

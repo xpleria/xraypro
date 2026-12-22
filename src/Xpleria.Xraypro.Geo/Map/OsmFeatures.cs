@@ -168,7 +168,8 @@ internal static class OsmFeatures
                 Id = id, Area = polygon,
                 Type = Tag(item, "man_made") == "windmill" ? "windmill" : Tag(item, "building") ?? (Tag(item, "building:part") is string part && part != "yes" ? part : "yes"),
                 HeightMetres = height, MinHeightMetres = minHeight,
-                Levels = Levels(item, "building:levels"), MinLevel = Levels(item, "building:min_level", true),
+                Levels = Levels(item, "building:levels", true),
+                UndergroundLevels = Levels(item, "building:levels:underground", true), MinLevel = Levels(item, "building:min_level", true),
                 Roof = roof, RoofIsApproximated = approximated, RoofHeightMetres = Height(item, "roof:height", true),
                 RoofAngleDegrees = Number(item, "roof:angle", 0, 80, false),
                 RoofDirectionDegrees = Number(item, "roof:direction", 0, 360, true),
@@ -179,7 +180,7 @@ internal static class OsmFeatures
         private static MapBuilding CopyBuilding(MapBuilding b, string type, ImmutableArray<MapBuilding> children) => new()
         {
             Id = b.Id, Area = b.Area, Type = type, HeightMetres = b.HeightMetres, MinHeightMetres = b.MinHeightMetres,
-            Levels = b.Levels, MinLevel = b.MinLevel, Roof = b.Roof, RoofIsApproximated = b.RoofIsApproximated,
+            Levels = b.Levels, UndergroundLevels = b.UndergroundLevels, MinLevel = b.MinLevel, Roof = b.Roof, RoofIsApproximated = b.RoofIsApproximated,
             RoofHeightMetres = b.RoofHeightMetres, RoofAngleDegrees = b.RoofAngleDegrees,
             RoofDirectionDegrees = b.RoofDirectionDegrees, RoofLevels = b.RoofLevels, Parts = children,
         };

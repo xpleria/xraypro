@@ -159,6 +159,8 @@ Xpleria.Xraypro.Geo.Map.MapBuilding.MinHeightMetres.get -> double?
 Xpleria.Xraypro.Geo.Map.MapBuilding.MinHeightMetres.init -> void
 Xpleria.Xraypro.Geo.Map.MapBuilding.Levels.get -> int?
 Xpleria.Xraypro.Geo.Map.MapBuilding.Levels.init -> void
+Xpleria.Xraypro.Geo.Map.MapBuilding.UndergroundLevels.get -> int?
+Xpleria.Xraypro.Geo.Map.MapBuilding.UndergroundLevels.init -> void
 Xpleria.Xraypro.Geo.Map.MapBuilding.MinLevel.get -> int?
 Xpleria.Xraypro.Geo.Map.MapBuilding.MinLevel.init -> void
 Xpleria.Xraypro.Geo.Map.MapBuilding.Roof.get -> Xpleria.Xraypro.Core.RoofShape?
