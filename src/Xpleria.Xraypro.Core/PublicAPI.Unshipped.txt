@@ -1280,3 +1280,5 @@ Xpleria.Xraypro.Core.SourceDescriptor.Deconstruct(out Xpleria.Xraypro.Core.DataC
 Xpleria.Xraypro.Core.SourceDescriptor.Equals(Xpleria.Xraypro.Core.SourceDescriptor? other) -> bool
 Xpleria.Xraypro.Core.SourceDescriptor.Id.get -> string!
 Xpleria.Xraypro.Core.SourceDescriptor.SourceDescriptor(Xpleria.Xraypro.Core.DataCredit! Credit) -> void
+Xpleria.Xraypro.Core.Target.StandsOnGround.get -> bool
+Xpleria.Xraypro.Core.Target.StandsOnGround.init -> void
