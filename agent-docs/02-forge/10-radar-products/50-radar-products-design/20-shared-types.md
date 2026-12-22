@@ -127,7 +127,7 @@ The inputs say nothing about elevation, so each product brings its own `ScanDefa
 | PPI | −40 degrees | 100 degrees | From straight down to 10 degrees above the horizontal: one tall beam |
 
 - `Resolved<T>` carries the result and a list of notices. `SarInputs` and `ScanInputs` are separate, so an input that a product does not use cannot be given.
-- For SAR the centre direction points to the centre of the area.
+- For SAR the centre direction points to the centre of the area. It counts at the radar, from north there; the look direction of the result counts at the area (page 53).
 - A SAR area comes from a point, a slant range or a polygon. Placement, orientation and what makes neighbouring images match are on [53-sar-area-and-neighbours.md](53-sar-area-and-neighbours.md).
 - The four-point polygon needs none of these inputs; an orientation may be added. `GeoQuad` accepts any four-sided polygon that does not cross itself and refuses others with the reason.
 - `PlatformState` holds time, position, velocity and heading. If it comes from an `IPlatformSource`, it also holds the aircraft's identity and region. Velocity and heading may be unknown (null). An unknown heading is never replaced by the course over ground.
@@ -161,7 +161,7 @@ public sealed record Spoke {
 
 public enum BlockState : byte { Valid, NotObserved, OutsideCoverage }
 
-public enum SpokeQuantity { PrecipitationIntensity, EchoIntensity }
+public enum SpokeQuantity { PrecipitationIntensity = 1, EchoIntensity = 2 }
 ```
 
 - A sector is a centre and an opening, not a start and an end. That avoids the question of which way round a sector across north runs.
@@ -180,7 +180,7 @@ public sealed class Scene {
     public LocalFrame Frame { get; }
     public TerrainGrid Terrain { get; }                    // GroundGrid or SurfaceGrid, see page 30
     public ImmutableArray<Solid> Solids { get; }           // footprint, base, underside, top, roof
-    public ImmutableArray<BridgeDeck> Bridges { get; }     // outline, height along the deck, thickness
+    public ImmutableArray<BridgeDeck> Bridges { get; }     // cross-sections with height, thickness
     public ImmutableArray<SurfacePatch> Surfaces { get; }  // roads, water, land cover
     public ImmutableArray<Prop> Props { get; }             // trees, cars, wind turbines, windmills
     public CreditSet Credits { get; }
@@ -201,6 +201,7 @@ public sealed record TerrainResult(
     TerrainGrid Terrain, TerrainOrigin Origin, CreditSet Credits, ImmutableArray<Notice> Notices);
 
 public sealed class SceneRequest {
+    public required LocalFrame Frame { get; init; }                 // of the scene and its terrain grid
     public required SceneFootprint RequestedArea { get; init; }     // must be covered by the source
     public required GeoBounds LoadedArea { get; init; }             // with margins; contains the requested area
     public required double SmallestDetailMetres { get; init; }
@@ -224,16 +225,71 @@ public interface ISceneSource {
 
 **Requested and loaded area are two things.** Whether a source covers the scene is decided on `RequestedArea` alone; gaps in the rest are filled or left open (see [35-height-and-terrain-rules.md](35-height-and-terrain-rules.md)). For a SAR image the requested area is its rectangle **plus the border that finished pixels need**: the reach of the resolution filter, and 2 pixels more if the image is turned. Margins for shadows, layover, reflections and vehicles belong to the loaded area only.
 
+**The request names the frame.** `Scene.Frame` and the grid of a `TerrainResult` use exactly this frame, and the corners of the grid lie at whole multiples of the spacing from its origin. If the source chose the frame, two images of a series would get differently placed grids. `Sar` passes the frame at the series' anchor, `Ppi` the one at the point below the radar, both with their origin at height 0 above mean sea level. While `ResolveAsync` still looks for the ground height, there is no anchor yet; it uses a frame at the expected centre, and the series keeps the results as numbers.
+
 **The same terrain from resolving to rendering.** `ResolveAsync` puts the `TerrainOrigin` of its answer into the `SarArea`, and its credits and notices into the `Resolved` result. `RenderAsync` passes it back as `RequiredTerrain`. If that source or version is no longer available, the request fails with `DataUnavailableException`; it never changes to another source silently.
 
 **From the scene into the product.** The scene source takes `Seeds`, credits and notices of the `IPropSource` into `Report` and `Credits`. `Sar` and `Ppi` copy the report's seeds, notices and height shares into their `ProductInfo`.
+
+### The parts of a scene
+
+```csharp
+public readonly record struct FeatureId(string Value);                       // "osm:way/123"
+public readonly record struct PlanePoint(float EastMetres, float NorthMetres);
+
+public sealed record Solid {                                                 // a building or a part of one
+    public FeatureId? Id { get; init; }
+    public required ImmutableArray<PlanePoint> Outline { get; init; }
+    public ImmutableArray<ImmutableArray<PlanePoint>> Holes { get; init; } = [];
+    public required float BaseUpMetres { get; init; }                        // lowest ground under the building
+    public Sourced<float>? UndersideUpMetres { get; init; }                  // raised parts only; null: walls start at the base
+    public required Sourced<float> TopUpMetres { get; init; }                // roof included
+    public required Sourced<RoofShape> Roof { get; init; }
+    public required Sourced<float> RoofHeightMetres { get; init; }           // part of the height that is roof
+    public double? RoofDirectionDegrees { get; init; }                       // see page 35; null: by rule
+}
+
+public readonly record struct DeckSection(PlanePoint Left, PlanePoint Right, float UpMetres);
+
+public sealed record BridgeDeck {
+    public FeatureId? Id { get; init; }
+    public required Sourced<ImmutableArray<DeckSection>> Sections { get; init; }   // at least 2, along the course
+    public required Sourced<float> ThicknessMetres { get; init; }
+}
+
+public sealed record SurfacePatch {
+    public FeatureId? Id { get; init; }
+    public required SurfaceClass Class { get; init; }
+    public required ImmutableArray<PlanePoint> Outline { get; init; }
+    public ImmutableArray<ImmutableArray<PlanePoint>> Holes { get; init; } = [];
+    public required ValueOrigin OutlineOrigin { get; init; }                 // Estimated if a width was assumed
+    public float? MeanObjectHeightMetres { get; init; }                      // exactly for BuiltUp
+}
+
+public sealed record Prop {
+    public required PropKind Kind { get; init; }
+    public required GeoPoint Position { get; init; }
+    public required double LengthMetres { get; init; }                       // along the orientation
+    public required double WidthMetres { get; init; }
+    public required double HeightMetres { get; init; }
+    public required ValueOrigin SizeOrigin { get; init; }                    // Estimated if any of the three is
+    public required double OrientationDegrees { get; init; }
+    public double? BaseHeightMetres { get; init; }                           // above mean sea level; set by the scene source
+}
+```
+
+- **`UpMetres` is the height in the scene's frame, not above sea level.** That holds for the terrain grid, solids and bridge decks. 5 km from the origin the two differ by 2 m, at 50 km by 196 m. The scene source converts once, while it resamples; the ray tracer then uses the numbers as they are, and a flat hand-built scene stays exactly flat. Sizes such as a roof height or a thickness are plain lengths. A prop has a geographic position, so its base height is above mean sea level.
+- **Identity decides the order.** A scene source lists solids, bridges and, within one step of the order on page 35, surfaces by `FeatureId` (ordinal comparison), and props by kind, latitude and longitude. So the order does not depend on the loaded area. `Scene.Create` keeps the order it is given. In a hand-built scene the identity may be missing.
+- **A deck is a row of cross-sections.** Between two sections lie two triangles, split from the left point of the first to the right point of the second. A list of heights around an outline would leave open where the deck bends. The width follows the sections; a wider part gets its own.
+- `Scene.Create` also refuses: an underside below the base; a top that is not above underside or base; a roof height below 0 or greater than the body; a flat roof with a height; a thickness, or a size of a prop, that is not above 0; a prop without a base height; a mean object height that is missing for `BuiltUp`, present for another class, or placed on a `SurfaceGrid`, where it would count twice; enum values that are not defined.
+- **Enums start at 1** and 0 is refused, unless 0 has a safe meaning: `SurfaceClass.UnknownGround`, `BlockState.Valid` and `LicenceDuties.None`.
 
 ### Checked once, then unchangeable
 
 `Scene`, `Scan` and `SarArea` are **classes without a public constructor**. The only way to get one is a `Create` method that checks everything, or `RequestConvention` for the last two. A public record would not do: `with` could put a surface model under existing buildings, and a list handed in could be changed afterwards from outside.
 
-- `SceneParts` is the open, changeable form for building by hand. `Scene.Create` copies its lists into immutable arrays, **at every level**: outlines, holes, deck heights and the lists in the report as well. `Solid`, `BridgeDeck`, `SurfacePatch`, `Prop` and `SceneReport` hold only immutable values. It refuses buildings on a `SurfaceGrid`, a missing `CreditSet`, and values that are not finite.
-- `GroundGrid.Create` and `SurfaceGrid.Create` take origin and spacing in the local frame, the exact datum, and heights at the cell corners, row by row from south to north. `NaN` means no data and is the only value allowed that is not finite.
+- `SceneParts` is the open, changeable form for building by hand. `Scene.Create` copies its lists into immutable arrays, **at every level**: outlines, holes, deck sections and the lists in the report as well. `Solid`, `BridgeDeck`, `SurfacePatch`, `Prop` and `SceneReport` hold only immutable values. It refuses buildings on a `SurfaceGrid`, a missing `CreditSet`, and values that are not finite.
+- `GroundGrid.Create` and `SurfaceGrid.Create` take origin and spacing in the local frame, the exact datum, and heights (`UpMetres`, see above) at the cell corners, row by row from south to north. `NaN` means no data and is the only value allowed that is not finite.
 - A grid copies the array it is given. The library's own readers fill a builder that hands its memory over without a copy and cannot be used afterwards.
 - `Scan.Create` checks the sector as well, including its elevation edges. `Sector` alone is a plain value without a promise.
 - `SarSeries` stays a record, because applications store it. It is checked each time it is used.

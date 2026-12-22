@@ -32,6 +32,7 @@ With a point, the aircraft's position already fixes range and direction. If the 
 - **The length along the path is the side in the direction "up", the swath width the side to the right.** For images along a road, the orientation is the bearing of the road segment.
 - **Default:** look direction minus 90 degrees. Then "up" lies along the flight path and columns run from near to far. This is the radar's own grid.
 - Orientation 0 gives a picture with north at the top.
+- **Directions at the radar and at the area differ, because north turns.** Looking east over 100 km at 50 degrees north, the same line runs at 90.00 degrees at the radar and 91.07 degrees at the area. With the value of the wrong end the area would lie 1.9 km off abeam. So the requested centre direction, the aircraft's nose and `DirectionDifferenceDegrees` count at the radar. `LookDirectionDegrees`, `OrientationDegrees` and the direction of the path count at the area, from north at the anchor, for all images of a series.
 - It is accepted with all three ways. With a polygon, the image is the smallest rectangle in that orientation around the four corners.
 - It always counts from true north, because it describes the ground and not the aircraft.
 
@@ -64,11 +65,11 @@ public sealed record SarPlacement {
     public required GeoQuad Corners { get; init; }              // outer edges of the corner pixels
     public required GeoPoint Centre { get; init; }
     public required double OrientationDegrees { get; init; }
-    public required double LookDirectionDegrees { get; init; }
+    public required double LookDirectionDegrees { get; init; }    // at the area
     public required double SlantRangeMetres { get; init; }      // calculated, to the centre
     public double? RequestedSlantRangeMetres { get; init; }
     public double? SlantRangeDifferenceMetres { get; init; }    // requested minus calculated
-    public double? DirectionDifferenceDegrees { get; init; }
+    public double? DirectionDifferenceDegrees { get; init; }     // at the radar
     public double CentreShiftMetres { get; init; }              // 0 without a series
     public required SarSeries Series { get; init; }             // see below
 }
