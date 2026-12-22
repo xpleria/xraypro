@@ -17,6 +17,7 @@ This file is the single source of status for the topic.
 - [Note 42](42-radar-products-sar-geometry.md), SAR image geometry. The Orchestrator recalculated its worked examples and they agree, except the wall-ground reflection, which was checked by reasoning only. The published backscatter figures were not checked a second time; the note itself marks them as scene observations, not material constants.
 - [Note 43](43-radar-products-radar-formats.md), radar data and exchange formats. The Orchestrator compared the main encoding values and the reuse notice with the five EUROCONTROL documents: they match. The NOAA document, the performance figures and the other sources were not checked a second time.
 - [Note 44](44-radar-products-graphics-card.md), graphics-card technologies. The Orchestrator checked the versions, dates and target frameworks of the four main packages, the licences of Silk.NET, ILGPU and the Vulkan loader, and the OptiX notification duty with the publishers: they match. Nothing was run on a graphics card, and the other sources were not checked a second time. The choice of technology is proposed, not decided.
+- [Note 45](45-radar-products-test-references.md), published reference values for tests. The Orchestrator recalculated all fourteen from standard formulas: they agree within their printed digits, the geodesic lines within 0.02 mm, and the three Philox vectors exactly. No second published pair for EPSG:25832 was found, and none near the test place.
 
 ## Built but unverified
 
