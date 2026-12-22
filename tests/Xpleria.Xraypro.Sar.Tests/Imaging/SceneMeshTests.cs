@@ -119,7 +119,15 @@ public sealed class SceneMeshTests
 
     private static Sourced<T> From<T>(T value) => new(value, ValueOrigin.Estimated, "test", "test", null);
 
-    private static Scene Town(params Solid[] solids)
+    private static Scene Town(params Solid[] solids) => Town(parts =>
+    {
+        foreach (Solid solid in solids)
+        {
+            parts.Solids.Add(solid);
+        }
+    });
+
+    private static Scene Town(Action<SceneParts> fill)
     {
         float[] ground = new float[21 * 21];
         var parts = new SceneParts
@@ -128,11 +136,7 @@ public sealed class SceneMeshTests
             Terrain = GroundGrid.Create(new TerrainLayout(-50, -50, 5, 21, 21), ground, new VerticalDatum("test")),
             Credits = CreditSet.None,
         };
-        foreach (Solid solid in solids)
-        {
-            parts.Solids.Add(solid);
-        }
-
+        fill(parts);
         return Scene.Create(parts);
     }
 
@@ -224,9 +228,50 @@ public sealed class SceneMeshTests
         PlanePoint[] inNotch = [new(4.9f, 0.01f), new(5, 0.05f), new(5.1f, 0.01f)];
         Assert.Throws<InvalidRequestException>(() => Divide(shallow, inNotch));
 
+        // Holes with two corners exactly on a side: half of each lies beyond it.
+        PlanePoint[] Across(float east) =>
+            [new(east, 4), new(east - 0.05f, 4.05f), new(east, 4.1f), new(east + 0.05f, 4.05f)];
+        Assert.NotEmpty(Divide(Square, Across(5)));
+        Assert.Throws<InvalidRequestException>(() => Divide(Square, Across(0)));
+        Assert.Throws<InvalidRequestException>(() => Divide(Square, Across(10)));
+        Assert.Throws<InvalidRequestException>(() => Divide(Square, Yard, Across(3)));
+        Assert.Throws<InvalidRequestException>(() => Divide(Square, Yard, Across(7)));
+
+        // All corners on the outline or inside, but one side runs across a notch.
+        PlanePoint[] nick = [new(0, 0), new(5, 0), new(5.05f, 0.05f), new(5.1f, 0), new(10, 0), new(10, 10), new(0, 10)];
+        Assert.Throws<InvalidRequestException>(() => Divide(nick, [new(5, 0), new(5.05f, 1), new(5.1f, 0)]));
+
         // A hole that only touches its outline is good.
         PlanePoint[] touching = [new(0, 4), new(0, 6), new(2, 5)];
         Assert.NotEmpty(Divide(Square, touching));
+    }
+
+    [Fact]
+    public void BridgesAndObjectsBeyondAnySceneAreRefusedByName()
+    {
+        foreach (float far in new[] { 3e6f, 1e38f })
+        {
+            Sourced<T> From<T>(T value) => new(value, ValueOrigin.Estimated, "test", "test", null);
+            Scene bridge = Town(parts => parts.Bridges.Add(new BridgeDeck
+            {
+                Sections = From<System.Collections.Immutable.ImmutableArray<DeckSection>>(
+                    [new(new(-4, 0), new(4, 0), 5), new(new(-4, far), new(4, far), 7)]),
+                ThicknessMetres = From(1f),
+                Class = SurfaceClass.Asphalt,
+            }));
+            Scene thing = Town(parts => parts.Props.Add(new Prop
+            {
+                Kind = PropKind.Car, Position = new GeoPoint(50, 9), BaseHeightMetres = 0, LengthMetres = far,
+                WidthMetres = 2, HeightMetres = 2, SizeOrigin = ValueOrigin.Estimated, OrientationDegrees = 0,
+            }));
+            foreach (Scene scene in new[] { bridge, thing })
+            {
+                var refusal = Assert.Throws<InvalidRequestException>(
+                    () => SceneMesh.Create(scene, 1, TestContext.Current.CancellationToken));
+                Assert.Contains("entry 0 of the list", refusal.Message, StringComparison.Ordinal);
+                Assert.Contains("1000 km", refusal.Message, StringComparison.Ordinal);
+            }
+        }
     }
 
     [Fact]

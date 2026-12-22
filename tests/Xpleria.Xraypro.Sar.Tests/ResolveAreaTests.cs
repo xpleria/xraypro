@@ -155,6 +155,23 @@ public sealed class ResolveAreaTests
         Assert.All(valley.Asked, request => Assert.Equal(1, request.SmallestDetailMetres));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ACoarseSearchIsReported(bool exact)
+    {
+        // From 20 km up, bounds from -3,000 to 19,500 m leave a stretch from 6.9 to 24.0 km, read in 1,000 steps.
+        PlatformState high = Radar() with
+        {
+            Position = new GeoPosition(Below.LatitudeDegrees, Below.LongitudeDegrees, 20000, VerticalReference.MeanSeaLevel),
+        };
+        var ground = new Ground(_ => 0) { Extent = new(-3000, 19500, 19500), Exact = exact };
+        Resolved<SarArea> resolved = await new SarImager(ground).ResolveAsync(At(24000, Azimuth), high, Token);
+        Assert.Equal(0, resolved.Value.Series.Geometry.ReferenceHeightMetres, 0.01);
+        Assert.Equal(exact ? [] : ["sar.range-coarse"], resolved.Notices.Select(notice => notice.Code));
+        Assert.All(resolved.Notices, notice => Assert.Contains("17 m", notice.Text, StringComparison.Ordinal));
+    }
+
     [Fact]
     public async Task ADirectionFromTheNoseFindsTheSameGround()
     {

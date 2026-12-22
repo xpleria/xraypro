@@ -225,6 +225,56 @@ public sealed class SarImagerTests
         Assert.Empty(country.Asked);
     }
 
+    [Fact]
+    public async Task ThePixelSizeOfARefusalGivesAnImage()
+    {
+        SarArea area = RequestConvention.Default.ToSarArea(
+            new SarInputs { CentrePoint = Target, SwathWidthMetres = 1000 }, Radar(3000, 3000), 0).Value;
+        var refused = new SarRequest { Area = area, PixelSpacingMetres = 0.02 };
+        var refusal = await Assert.ThrowsAsync<RequestTooLargeException>(
+            () => new SarImager(new Country()).RenderAsync(refused, Token));
+        double spacing = refusal.FittingPixelSpacingMetres!.Value;
+
+        // The whole picture is accepted. It would have two thousand million pixels, so a small part of it is made, on
+        // terrain that is ten times as wide as the whole.
+        ImagePlacement.Create(area, spacing, RangeProjection.Ground).CheckFitsInArray();
+        var parts = new SceneParts
+        {
+            Frame = Frame, Credits = CreditSet.None,
+            Terrain = GroundGrid.Create(new TerrainLayout(-5000, -5000, 10000, 2, 2), [0, 0, 0, 0], new VerticalDatum("test")),
+        };
+        parts.Surfaces.Add(new SurfacePatch
+        {
+            Class = SurfaceClass.Water, OutlineOrigin = ValueOrigin.Tagged,
+            Outline = [new(-5000, -5000), new(0, -5000), new(0, 5000), new(-5000, 5000)],
+        });
+        SarImage image = await new SarImager(new FixedSceneSource(Scene.Create(parts)))
+            .RenderAsync(Request(4) with { PixelSpacingMetres = spacing }, Token);
+        Assert.InRange(image.Grid.Columns, 180, 190);
+        int middle = image.Grid.Rows / 2 * image.Grid.Columns;
+        float water = image.Intensity.Span[middle + 10];
+        float ground = image.Intensity.Span[middle + image.Grid.Columns - 10];
+        Assert.True(water > 0 && ground > 1.5 * water, $"{water} on water, {ground} on the ground");
+    }
+
+    [Theory]
+    [InlineData(9)]
+    [InlineData(180)]
+    [InlineData(-179.99)]
+    public async Task TheAreaShrinksAlsoAcrossTheDateLine(double longitude)
+    {
+        var target = new GeoPoint(50, longitude);
+        GeoPoint below = Geodesy.From(target, 270, 3000).Point;
+        var radar = new PlatformState(
+            new GeoPosition(below.LatitudeDegrees, below.LongitudeDegrees, 3000, VerticalReference.MeanSeaLevel),
+            null, null, DateTimeOffset.UnixEpoch);
+        SarArea area = RequestConvention.Default.ToSarArea(
+            new SarInputs { CentrePoint = target, SwathWidthMetres = 60 }, radar, 0).Value;
+        var country = new Country();
+        await new SarImager(country).RenderAsync(new SarRequest { Area = area, PixelSpacingMetres = 0.5 }, Token);
+        Assert.Equal(2, country.Asked.Count);
+    }
+
     /// <summary>Notes the calls, and may fail or do something in the first one.</summary>
     private sealed class Listener(Action<SarImageHeader>? begin = null, bool failsWithRows = false) : ISarImageSink
     {
@@ -336,6 +386,9 @@ public sealed class SarImagerTests
         SarImage image = await new SarImager(new FixedSceneSource(Scene.Create(parts)))
             .RenderAsync(Request(10, Radar(300, 300)), Token);
         Assert.Equal(reported ? ["sar.high-top"] : [], image.Info.Notices.Select(notice => notice.Code));
+
+        // Heights in the scene are not above sea level, so none is given.
+        Assert.All(image.Info.Notices, notice => Assert.DoesNotContain(notice.Text, char.IsDigit));
     }
 
     /// <summary>Level ground at height 0 with one building. Its bounds are exact for the area asked for.</summary>
