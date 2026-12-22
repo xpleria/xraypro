@@ -1,0 +1,245 @@
+using System.Collections.Immutable;
+using Xpleria.Xraypro.Core;
+using Xpleria.Xraypro.Sar.Imaging;
+using Xpleria.Xraypro.Sar.Tracing;
+
+namespace Xpleria.Xraypro.Sar.Tests.Imaging;
+
+public sealed class LineTracerTests
+{
+    // The known answers: radar 3,000 m high, far edge of a 20 m high box 10,000 m away.
+    private const double ShadowEnd = 10000.0 * 3000 / 2980;
+    private static readonly double RoofEnd = Math.Sqrt((10000.0 * 10000) + (2980.0 * 2980) - (3000.0 * 3000));
+
+    // Rows of 0.5 m from -30 to 30 m along, columns from 60 m before the box's far edge to 140 m behind it.
+    private static readonly ImageFrame Frame = new()
+    {
+        LookDirectionDegrees = 90,
+        RadarAcrossMetres = -10000,
+        RadarHeightMetres = 3000,
+        ReferenceHeightMetres = 0,
+        StartAcrossMetres = -60,
+        StartAlongMetres = -30,
+        Columns = 400,
+        Rows = 120,
+        SpacingMetres = 0.5,
+        NearMarginMetres = 10,
+        FarMarginMetres = 10,
+    };
+
+    private static Sourced<T> From<T>(T value) => new(value, ValueOrigin.Estimated, "test", "test", null);
+
+    private static Solid Box(float west, float east, float south, float north, float top) => new()
+    {
+        Outline = [new(west, south), new(east, south), new(east, north), new(west, north)],
+        Holes = [],
+        BaseUpMetres = -1,
+        TopUpMetres = From(top),
+        Roof = From(RoofShape.Flat),
+        RoofHeightMetres = From(0f),
+    };
+
+    private static SceneMesh Mesh(Func<double, double, double> height, params Solid[] solids)
+    {
+        var layout = new TerrainLayout(-400, -400, 4, 201, 201);
+        var builder = new TerrainGridBuilder(layout, new VerticalDatum("test"));
+        for (int row = 0; row < layout.Rows; row++)
+        {
+            for (int column = 0; column < layout.Columns; column++)
+            {
+                builder.Set(column, row, (float)height(
+                    layout.WestMetres + (column * layout.SpacingMetres), layout.SouthMetres + (row * layout.SpacingMetres)));
+            }
+        }
+
+        var parts = new SceneParts
+        {
+            Frame = new LocalFrame(new GeoPosition(50, 9, 0, VerticalReference.MeanSeaLevel)),
+            Terrain = builder.ToGround(),
+            Credits = CreditSet.None,
+        };
+        foreach (Solid solid in solids)
+        {
+            parts.Solids.Add(solid);
+        }
+
+        return SceneMesh.Create(Scene.Create(parts));
+    }
+
+    private static async Task<(RowSums Sums, LineTracer Tracer)> Render(SceneMesh mesh, ImageFrame frame, int batch = 32768)
+    {
+        await using IRayScene scene = await new ProcessorRayTracer().PrepareAsync(mesh.Geometry, CancellationToken.None);
+        var sums = new RowSums(0, frame.Rows, frame.Columns);
+        var tracer = new LineTracer(mesh, scene, frame, batch);
+        await tracer.TraceAsync(sums, CancellationToken.None);
+        return (sums, tracer);
+    }
+
+    [Theory]
+    [InlineData(double.PositiveInfinity)]
+    [InlineData(6371000)]
+    public void ADistanceLeadsBackToItsPlace(double earth)
+    {
+        ImageFrame frame = Frame with { EarthRadiusMetres = earth, ReferenceHeightMetres = 400 };
+        foreach (int line in new[] { -40000, 0, 40000 })
+        {
+            LinePlane plane = frame.Line(line);
+            foreach (double across in new[] { -8000.0, -1, 0, 5000, 14000 })
+            {
+                double up = plane.SurfaceUp(across);
+                double range = Math.Sqrt(Math.Pow(across - plane.RadarAcross, 2) + Math.Pow(plane.RadarUp - up, 2));
+                Assert.Equal(across, plane.AcrossAt(range), 5);
+                Assert.Equal(across, plane.RadarAcross + (range * Math.Sin(plane.AngleTo(across))), 5);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task LevelGroundHasTheValueOfItsClassInEveryPixel()
+    {
+        (RowSums sums, LineTracer tracer) = await Render(Mesh((_, _) => 0), Frame);
+        for (int row = 0; row < sums.Rows; row++)
+        {
+            for (int column = 0; column < sums.Columns; column++)
+            {
+                double distance = 10000 - 60 + ((column + 0.5) * 0.5);
+                double cosine = 3000 / Math.Sqrt((distance * distance) + (3000.0 * 3000));
+                double expected = cosine * SurfaceBrightness.PerArea(SurfaceClass.UnknownGround, cosine);
+                Assert.InRange(sums.Value(row, column) / expected, 0.98, 1.02);
+            }
+        }
+
+        // Nothing had to be halved.
+        Assert.Equal((long)Frame.Lines * Frame.RaysPerLine, tracer.Rays);
+    }
+
+    [Fact]
+    public async Task ABoxHidesTheKnownLengthOfGround()
+    {
+        // The hidden ground itself, found with single rays from the radar's plane.
+        SceneMesh mesh = Mesh((_, _) => 0, Box(-20, 0, -10, 10, 20));
+        await using IRayScene scene = await new ProcessorRayTracer().PrepareAsync(mesh.Geometry, CancellationToken.None);
+        var rays = new Ray[20000];
+        var hits = new RayHit[rays.Length];
+        for (int i = 0; i < rays.Length; i++)
+        {
+            // From the ground every 5 mm towards the radar.
+            var from = new System.Numerics.Vector3(0.0025f + (i * 0.005f), 0, 0.001f);
+            var to = System.Numerics.Vector3.Normalize(new System.Numerics.Vector3(-10000, 0, 3000) - from);
+            rays[i] = new Ray(from, 0, to, 1000);
+        }
+
+        await scene.TraceAsync(rays, hits, RayQuery.AnyHit, CancellationToken.None);
+        Assert.Equal(ShadowEnd - 10000, hits.Count(hit => !hit.IsMiss) * 0.005, 1);
+    }
+
+    [Fact]
+    public async Task TheDarkStripInTheImageHasTheKnownLength()
+    {
+        (RowSums sums, _) = await Render(Mesh((_, _) => 0, Box(-20, 0, -10, 10, 20)), Frame);
+        Assert.Equal(73.10, ShadowEnd - RoofEnd, 2);
+        for (int row = 42; row < 78; row++)
+        {
+            int[] dark = [.. Enumerable.Range(0, sums.Columns).Where(column => !sums.IsLit(row, column))];
+            Assert.Equal(dark.Length - 1, dark[^1] - dark[0]);
+            double begin = -60 + (dark[0] * 0.5);
+            double end = -60 + ((dark[^1] + 1) * 0.5);
+
+            // Lit pixels are dark in part at most, so the strip loses less than a pixel at each end.
+            Assert.InRange(begin - (RoofEnd - 10000), -0.02, 0.52);
+            Assert.InRange((ShadowEnd - 10000) - end, -0.02, 0.52);
+        }
+
+        // Beside the box there is no shadow.
+        Assert.All(Enumerable.Range(0, sums.Columns), column => Assert.True(sums.IsLit(35, column) && sums.IsLit(85, column)));
+    }
+
+    [Theory]
+    [InlineData(8, false)]
+    [InlineData(14, true)]
+    [InlineData(16, true)]
+    public async Task GroundFallingAwayHasNoDarkPixels(double degrees, bool halved)
+    {
+        double slope = Math.Tan(degrees * Math.PI / 180);
+        (RowSums sums, LineTracer tracer) = await Render(Mesh((east, _) => -slope * east), Frame);
+        for (int row = 0; row < sums.Rows; row++)
+        {
+            for (int column = 0; column < sums.Columns; column++)
+            {
+                Assert.True(sums.IsLit(row, column), $"row {row}, column {column}");
+            }
+        }
+
+        Assert.Equal(halved, tracer.Rays > (long)Frame.Lines * Frame.RaysPerLine);
+    }
+
+    [Fact]
+    public async Task TwoSurfacesInOnePlaneLeaveNoGapAndCostLittle()
+    {
+        // Two overlapping boxes of equal height, and one that ends level with the ground, which lies in its plane.
+        Solid[] boxes = [Box(-20, 0, -10, 10, 20), Box(-15, 5, -8, 12, 20), Box(-40, 60, -25, -14, 0)];
+        SceneMesh mesh = Mesh((_, _) => 0, boxes);
+        (RowSums sums, LineTracer tracer) = await Render(mesh, Frame);
+        // The front wall's echo lies over the roof's as far as the wall's foot, 20 m before the origin.
+        double roofTo = Math.Sqrt((10005.0 * 10005) + (2980.0 * 2980) - (3000.0 * 3000)) - 10000;
+        double cosine = 2980 / Math.Sqrt((10000.0 * 10000) + (2980.0 * 2980));
+        double roof = cosine * SurfaceBrightness.PerArea(SurfaceClass.Roof, cosine);
+        for (int row = 46; row < 75; row++)
+        {
+            for (int column = (int)Frame.Column(-20) + 2; column < (int)Frame.Column(roofTo) - 1; column++)
+            {
+                Assert.InRange(sums.Value(row, column) / roof, 0.95, 1.05);
+            }
+        }
+
+        for (int row = 12; row < 30; row++)
+        {
+            for (int column = 0; column < sums.Columns; column++)
+            {
+                Assert.True(sums.IsLit(row, column));
+            }
+        }
+
+        // Three edges at most on a line, at 6 halvings each side of the edge.
+        Assert.True(tracer.Rays < Frame.Lines * (Frame.RaysPerLine + 60L), $"{tracer.Rays} rays");
+    }
+
+    [Fact]
+    public async Task TheBatchSizeChangesNothingAndLimitsWhatWaits()
+    {
+        // Uneven ground that falls away, so that much is halved.
+        SceneMesh mesh = Mesh((e, n) => (-0.2 * e) + (0.5 * Math.Sin(e / 9) * Math.Cos(n / 13)), Box(-20, 0, -10, 10, 20));
+        (RowSums whole, LineTracer tracer) = await Render(mesh, Frame);
+        Assert.True(tracer.Rays > (long)Frame.Lines * Frame.RaysPerLine * 11 / 10, $"{tracer.Rays} rays");
+        foreach (int batch in new[] { 2, 7, 500 })
+        {
+            (RowSums other, LineTracer small) = await Render(mesh, Frame, batch);
+            Assert.Equal(tracer.Rays, small.Rays);
+            Assert.True(small.MostWaiting <= 3.5 * batch, $"{small.MostWaiting} pairs waited, batch {batch}");
+            for (int row = 0; row < whole.Rows; row++)
+            {
+                for (int column = 0; column < whole.Columns; column++)
+                {
+                    Assert.Equal(whole.Raw(row, column), other.Raw(row, column));
+                }
+            }
+        }
+    }
+
+    [Fact]
+    public void EnergyIsSharedByOverlapAndNoneIsLost()
+    {
+        var sums = new RowSums(3, 2, 4);
+        sums.Add(4, 0.5, 2.5, 8);
+        Assert.Equal([2.0, 4, 2, 0], Enumerable.Range(0, 4).Select(column => sums.Value(4, column)));
+        Assert.False(sums.IsLit(4, 3));
+        Assert.False(sums.IsLit(3, 1));
+
+        sums.Add(3, 3, 3, 5);
+        sums.Add(3, 5, 3, 2);
+        sums.Add(3, -4, 0, 9);
+        sums.Add(3, 4, 4, 9);
+        sums.Add(3, 0, 0, 1);
+        Assert.Equal([1.0, 0, 0, 6], Enumerable.Range(0, 4).Select(column => sums.Value(3, column)));
+    }
+}

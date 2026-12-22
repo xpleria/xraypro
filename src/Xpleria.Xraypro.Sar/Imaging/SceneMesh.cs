@@ -24,7 +24,43 @@ internal sealed class SceneMesh
         Geometry = geometry;
         _faces = faces;
         _faceOfTriangle = faceOfTriangle;
+        LowestMetres = double.PositiveInfinity;
+        HighestMetres = double.NegativeInfinity;
+        foreach (Vector3 vertex in geometry.Vertices.Span)
+        {
+            Include(vertex.Z);
+        }
+
+        foreach (float height in geometry.Terrain!.Heights.Span)
+        {
+            Include(height);
+        }
+
+        if (LowestMetres > HighestMetres)
+        {
+            throw new InvalidRequestException(nameof(Scene.Terrain), "at least one height is expected.");
+        }
+
+        // Comparisons with NaN, a height without data, are false.
+        void Include(float height)
+        {
+            if (height < LowestMetres)
+            {
+                LowestMetres = height;
+            }
+
+            if (height > HighestMetres)
+            {
+                HighestMetres = height;
+            }
+        }
     }
+
+    /// <summary>Lowest height in the scene.</summary>
+    public double LowestMetres { get; private set; }
+
+    /// <summary>Greatest height in the scene.</summary>
+    public double HighestMetres { get; private set; }
 
     /// <summary>What the rays hit.</summary>
     public RayGeometry Geometry { get; }
@@ -34,6 +70,34 @@ internal sealed class SceneMesh
 
     /// <summary>Position in <see cref="Faces"/> of a primitive that was hit, or -1 for the terrain.</summary>
     public int FaceOf(uint primitive) => primitive < (uint)_faceOfTriangle.Length ? _faceOfTriangle[primitive] : -1;
+
+    /// <summary>Material of a primitive. The terrain has one class until surface patches are converted.</summary>
+    public SurfaceClass ClassOf(uint primitive)
+    {
+        int face = FaceOf(primitive);
+        return face < 0 ? SurfaceClass.UnknownGround : _faces[face].Class;
+    }
+
+    /// <summary>Normal of a primitive, length 1.</summary>
+    public Vector3 NormalOf(uint primitive)
+    {
+        int face = FaceOf(primitive);
+        if (face >= 0)
+        {
+            return _faces[face].Normal;
+        }
+
+        HeightField terrain = Geometry.Terrain!;
+        (uint cell, uint half) = Math.DivRem(primitive - (uint)_faceOfTriangle.Length, 2);
+        (int row, int column) = Math.DivRem((int)cell, terrain.Columns);
+        ReadOnlySpan<float> heights = terrain.Heights.Span;
+        int southWest = (row * (terrain.Columns + 1)) + column;
+        int northWest = southWest + terrain.Columns + 1;
+        (float east, float north) = half == 0
+            ? (heights[southWest + 1] - heights[southWest], heights[northWest + 1] - heights[southWest + 1])
+            : (heights[northWest + 1] - heights[northWest], heights[northWest] - heights[southWest]);
+        return Vector3.Normalize(new Vector3(-east, -north, terrain.Spacing));
+    }
 
     /// <summary>Converts a scene.</summary>
     /// <exception cref="InvalidRequestException">An outline cannot be divided into triangles.</exception>

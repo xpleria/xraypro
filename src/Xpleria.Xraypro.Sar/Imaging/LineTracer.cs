@@ -1,0 +1,263 @@
+using System.Numerics;
+using System.Runtime.InteropServices;
+using Xpleria.Xraypro.Core;
+using Xpleria.Xraypro.Sar.Tracing;
+
+namespace Xpleria.Xraypro.Sar.Imaging;
+
+/// <summary>
+/// Traces image lines. It does not work with single rays but with the interval between two neighbouring rays of a
+/// line: the interval is lit as a whole, is halved, or is an edge. So a slope never gets dark pixels only because its
+/// rays lie far apart. One instance works for one thread.
+/// </summary>
+internal sealed class LineTracer
+{
+    /// <summary>How often the interval between two first rays is halved at most.</summary>
+    public const int MostHalvings = 6;
+
+    // Two hits this close to each other's plane lie on one surface; float rounding is about 1 mm at 14 km.
+    private const double PlaneTolerance = 0.005;
+    private const double ParallelCosine = 0.9999;
+
+    private readonly SceneMesh _mesh;
+    private readonly IRayScene _scene;
+    private readonly ImageFrame _frame;
+    private readonly Vector3 _across;
+    private readonly Vector3 _along;
+    private readonly double _ceiling;
+    private readonly double _floor;
+    private readonly double _pixelArea;
+
+    private readonly Ray[] _rays;
+    private readonly RayHit[] _hits;
+    private readonly double[] _angles;
+    private readonly bool[] _starts;
+    private readonly int[] _lineOfRay;
+    private readonly List<Pair>[] _waiting;
+
+    /// <param name="mesh">The scene.</param>
+    /// <param name="scene">The same scene, prepared for rays.</param>
+    /// <param name="frame">Where the image lies.</param>
+    /// <param name="batch">Most rays of one call; at least 2.</param>
+    public LineTracer(SceneMesh mesh, IRayScene scene, ImageFrame frame, int batch)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(batch, 2);
+        _mesh = mesh;
+        _scene = scene;
+        _frame = frame;
+        (double sine, double cosine) = Math.SinCos(frame.LookDirectionDegrees * Math.PI / 180);
+        _across = new Vector3((float)sine, (float)cosine, 0);
+        _along = new Vector3((float)cosine, (float)-sine, 0);
+        _ceiling = mesh.HighestMetres + 1;
+        _floor = mesh.LowestMetres - 1;
+        _pixelArea = frame.SpacingMetres * frame.SpacingMetres;
+        _rays = new Ray[batch];
+        _hits = new RayHit[batch];
+        _angles = new double[batch];
+        _starts = new bool[batch];
+        _lineOfRay = new int[batch];
+        _waiting = [.. Enumerable.Range(0, MostHalvings).Select(_ => new List<Pair>())];
+    }
+
+    /// <summary>Rays traced so far.</summary>
+    public long Rays { get; private set; }
+
+    /// <summary>Most pairs that ever waited at once.</summary>
+    public int MostWaiting { get; private set; }
+
+    /// <summary>Traces whole rows into their sums.</summary>
+    public async Task TraceAsync(RowSums sums, CancellationToken ct)
+    {
+        foreach (List<Pair> list in _waiting)
+        {
+            list.Clear();
+        }
+
+        int firstLine = sums.FirstRow * ImageFrame.Density;
+        var planes = new LinePlane[sums.Rows * ImageFrame.Density];
+        for (int i = 0; i < planes.Length; i++)
+        {
+            planes[i] = _frame.Line(firstLine + i);
+        }
+
+        int line = 0;
+        int ray = 0;
+        int perLine = _frame.RaysPerLine;
+        Sample previous = default;
+        while (true)
+        {
+            // The pairs halved most often come first. Their children find an empty list, so no list outgrows a batch.
+            int level = MostHalvings - 1;
+            while (level >= 0 && _waiting[level].Count == 0)
+            {
+                level--;
+            }
+
+            int count = 0;
+            if (level < 0)
+            {
+                for (; count < _rays.Length && line < planes.Length; count++)
+                {
+                    Aim(count, line, planes[line], planes[line].AngleTo(_frame.TargetAcross(ray)));
+                    _starts[count] = ray == 0;
+                    if (++ray == perLine)
+                    {
+                        ray = 0;
+                        line++;
+                    }
+                }
+
+                if (count == 0)
+                {
+                    return;
+                }
+
+                await TraceBatchAsync(count, ct).ConfigureAwait(false);
+                for (int i = 0; i < count; i++)
+                {
+                    int of = _lineOfRay[i];
+                    Sample sample = Read(i, planes[of]);
+                    if (!_starts[i])
+                    {
+                        Decide(sums, planes[of], new Pair(of, previous, sample), 0);
+                    }
+
+                    previous = sample;
+                }
+            }
+            else
+            {
+                List<Pair> list = _waiting[level];
+                count = Math.Min(list.Count, _rays.Length / 2);
+                int start = list.Count - count;
+                for (int i = 0; i < count; i++)
+                {
+                    Pair pair = list[start + i];
+                    Aim(i, pair.Line, planes[pair.Line], (pair.Near.Angle + pair.Far.Angle) / 2);
+                }
+
+                await TraceBatchAsync(count, ct).ConfigureAwait(false);
+                for (int i = 0; i < count; i++)
+                {
+                    Pair pair = list[start + i];
+                    Sample middle = Read(i, planes[pair.Line]);
+                    Decide(sums, planes[pair.Line], pair with { Far = middle }, level + 1);
+                    Decide(sums, planes[pair.Line], pair with { Near = middle }, level + 1);
+                }
+
+                list.RemoveRange(start, count);
+            }
+
+            MostWaiting = Math.Max(MostWaiting, _waiting.Sum(list => list.Count));
+        }
+    }
+
+    // The ray starts just above the scene, not at the radar, where a float would be too coarse.
+    private void Aim(int slot, int line, in LinePlane plane, double angle)
+    {
+        (double sine, double cosine) = Math.SinCos(angle);
+        double skipped = Math.Max(0, (plane.RadarUp - _ceiling) / cosine);
+        double up = plane.RadarUp - (skipped * cosine);
+        Vector3 origin = Place(plane.RadarAcross + (skipped * sine), plane.Along, up);
+        Vector3 direction = ((float)sine * _across) - ((float)cosine * Vector3.UnitZ);
+        _rays[slot] = new Ray(origin, 0, direction, (float)((up - _floor) / cosine));
+        _angles[slot] = angle;
+        _lineOfRay[slot] = line;
+    }
+
+    private Vector3 Place(double across, double along, double up) => new(
+        (float)((across * _across.X) + (along * _along.X)),
+        (float)((across * _across.Y) + (along * _along.Y)),
+        (float)up);
+
+    private async ValueTask TraceBatchAsync(int count, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        await _scene.TraceAsync(_rays.AsMemory(0, count), _hits.AsMemory(0, count), RayQuery.Nearest, ct)
+            .ConfigureAwait(false);
+        Rays += count;
+    }
+
+    private Sample Read(int slot, in LinePlane plane)
+    {
+        RayHit hit = _hits[slot];
+        if (hit.IsMiss)
+        {
+            return new Sample(_angles[slot], double.PositiveInfinity, 0, RayHit.None, 0);
+        }
+
+        Ray ray = _rays[slot];
+        double up = ray.Origin.Z + ((double)ray.Direction.Z * hit.Distance) - plane.RadarUp;
+        double across = ((double)ray.Origin.X * _across.X) + ((double)ray.Origin.Y * _across.Y)
+            + ((((double)ray.Direction.X * _across.X) + ((double)ray.Direction.Y * _across.Y)) * hit.Distance)
+            - plane.RadarAcross;
+        double range = Math.Sqrt((up * up) + (across * across));
+        double cosine = Math.Abs(Vector3.Dot(_mesh.NormalOf(hit.PrimitiveId), ray.Direction));
+        double echo = SurfaceBrightness.PerArea(_mesh.ClassOf(hit.PrimitiveId), cosine);
+        return new Sample(_angles[slot], range, _frame.Column(plane.AcrossAt(range)), hit.PrimitiveId, (float)echo);
+    }
+
+    private void Decide(RowSums sums, in LinePlane plane, in Pair pair, int halvings)
+    {
+        (_, Sample a, Sample b) = pair;
+        if (a.Primitive == RayHit.None && b.Primitive == RayHit.None)
+        {
+            return;
+        }
+
+        if (a.Primitive != RayHit.None && b.Primitive != RayHit.None && OnOneSurface(plane, a, b))
+        {
+            double area = _frame.LineSpacingMetres * (a.Range + b.Range) / 2 * Math.Abs(b.Angle - a.Angle);
+            double energy = (a.Echo + b.Echo) / 2 * area / _pixelArea;
+            sums.Add(sums.FirstRow + (pair.Line / ImageFrame.Density), a.Column, b.Column, energy);
+        }
+        else if (halvings < MostHalvings)
+        {
+            _waiting[halvings].Add(pair);
+        }
+
+        // Otherwise it is an edge: nothing lies between the two.
+    }
+
+    private bool OnOneSurface(in LinePlane plane, in Sample a, in Sample b)
+    {
+        if (a.Primitive == b.Primitive)
+        {
+            return true;
+        }
+
+        int faceA = _mesh.FaceOf(a.Primitive);
+        int faceB = _mesh.FaceOf(b.Primitive);
+        if (faceA == faceB && (faceA >= 0 || Math.Abs(a.Column - b.Column) <= 1))
+        {
+            return true;
+        }
+
+        // Of two surfaces in one plane a ray may report either. Taken as different they would leave gaps everywhere.
+        Vector3 normalA = _mesh.NormalOf(a.Primitive);
+        Vector3 normalB = _mesh.NormalOf(b.Primitive);
+        if (Math.Abs(Vector3.Dot(normalA, normalB)) < ParallelCosine)
+        {
+            return false;
+        }
+
+        (double sineA, double cosineA) = Math.SinCos(a.Angle);
+        (double sineB, double cosineB) = Math.SinCos(b.Angle);
+        double across = (b.Range * sineB) - (a.Range * sineA);
+        double up = (a.Range * cosineA) - (b.Range * cosineB);
+        return Math.Abs(Off(normalA)) <= PlaneTolerance && Math.Abs(Off(normalB)) <= PlaneTolerance;
+
+        double Off(Vector3 normal) => (Vector3.Dot(normal, _across) * across) + (normal.Z * up);
+    }
+
+    /// <summary>A ray with its hit.</summary>
+    /// <param name="Angle">Angle from straight down.</param>
+    /// <param name="Range">Distance of the hit from the radar.</param>
+    /// <param name="Column">Column coordinate of the hit.</param>
+    /// <param name="Primitive">What was hit, or <see cref="RayHit.None"/>.</param>
+    /// <param name="Echo">See <see cref="SurfaceBrightness.PerArea"/>.</param>
+    [StructLayout(LayoutKind.Auto)]
+    private readonly record struct Sample(double Angle, double Range, double Column, uint Primitive, float Echo);
+
+    private readonly record struct Pair(int Line, Sample Near, Sample Far);
+}
