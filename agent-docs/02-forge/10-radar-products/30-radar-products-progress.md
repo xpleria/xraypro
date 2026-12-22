@@ -46,8 +46,8 @@ This file is the single source of status for the topic.
 - **Accepted:** the design, 2026-12-22, with conditions on [the build order page](50-radar-products-design/85-build-order.md); slice S1 (skeleton), checked and merged by the Orchestrator on 2026-12-22: seven empty modules with test projects, the build workflow, the module rule and the public API files
 - **Implemented, awaiting owner check:** none yet
 - **Blocked on an owner answer:** none yet
-- **In work:** S4 (geometry of the image), steps 8 and 9; S7 (map data)
-- **Queued:** S5, and beside S4 and S7 the free slices E1, W1 and M1; the rest of steps 3 to 6
+- **In work:** S4 (geometry of the image), step 9 (independent review); W0 (trees and parked cars)
+- **Queued:** S5, and beside S4 and W0 the free slices E1, W1 and M1; the rest of steps 3 to 6
 
 ## To verify
 
@@ -79,11 +79,12 @@ This file is the single source of status for the topic.
 
 ## Slice S7, map data
 
-Built on `slice/s7-map`: PBF map source with tiles, tag reading, `height/1`, `bridge/1`, surfaces, `GeoSceneSource`
+Merged into `main` from `slice/s7-map` at `0d8ff9e`: PBF map source with tiles, tag reading, `height/1`, `bridge/1`, surfaces, `GeoSceneSource`
 with `GetHeightExtentAsync`, `IElevationExtentSource`, and nested water taking the outer level.
 
 Open:
 
+- `roof:height=0` must give a flat roof; the code still treats it as missing.
 - With the real data, not run yet: whether "Obersee" lies wholly inside Lake Constance, heights by origin for the
   test block, the error of step 3 of the height rule, speed of the first sort of the extract.
 - The check for outlines that cross themselves is in `Geo/Rules/Footprint.cs`. The move to `Core` waits for slice S4.

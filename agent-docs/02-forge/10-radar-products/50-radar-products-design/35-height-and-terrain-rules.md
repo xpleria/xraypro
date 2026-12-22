@@ -62,7 +62,7 @@ If a building has `building:part` areas, the parts are drawn and the outline is 
 
 | Case | Shape | Roof height |
 | --- | --- | --- |
-| `roof:shape` tagged | As tagged, if supported: flat, gabled, hipped, pyramidal, skillion; others become the nearest of these, with origin `Estimated` | `roof:height`; else from `roof:angle`; else `roof:levels` x 3.0 m; else from 35 degrees (start value). Flat: 0 |
+| `roof:shape` tagged | As tagged, if supported: flat, gabled, hipped, pyramidal, skillion; others become the nearest of these, with origin `Estimated` | `roof:height`; else from `roof:angle`; else `roof:levels` above 0 x 3.0 m; else from 35 degrees (start value). Flat: 0. `roof:height=0` is a value: the roof is flat, whatever its shape tag says. `roof:levels=0` only says that nobody can stand under the roof, so it gives no height and the next rule applies |
 | No shape, but `roof:height`, `roof:angle` or `roof:levels` above 0 | Gabled, ridge along the longer side, origin `Estimated` | From that tag, in the same order |
 | Not tagged; living type or last group of the table, over 30 to 400 m² | Gabled, ridge along the longer side | From 35 degrees |
 | Not tagged, all others | Flat | 0 |
