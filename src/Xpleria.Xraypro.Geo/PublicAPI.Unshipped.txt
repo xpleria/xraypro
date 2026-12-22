@@ -169,7 +169,7 @@ Xpleria.Xraypro.Geo.Map.MapBuilding.RoofHeightMetres.get -> double?
 Xpleria.Xraypro.Geo.Map.MapBuilding.RoofHeightMetres.init -> void
 Xpleria.Xraypro.Geo.Map.MapBuilding.RoofAngleDegrees.get -> double?
 Xpleria.Xraypro.Geo.Map.MapBuilding.RoofAngleDegrees.init -> void
-Xpleria.Xraypro.Geo.Map.MapBuilding.RoofLevels.get -> int?
+Xpleria.Xraypro.Geo.Map.MapBuilding.RoofLevels.get -> double?
 Xpleria.Xraypro.Geo.Map.MapBuilding.RoofLevels.init -> void
 Xpleria.Xraypro.Geo.Map.MapBuilding.RoofDirectionDegrees.get -> double?
 Xpleria.Xraypro.Geo.Map.MapBuilding.RoofDirectionDegrees.init -> void
