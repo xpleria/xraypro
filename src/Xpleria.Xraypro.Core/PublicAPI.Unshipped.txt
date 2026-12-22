@@ -1117,3 +1117,153 @@ override Xpleria.Xraypro.Core.PropExtent.ToString() -> string!
 static Xpleria.Xraypro.Core.PropExtent.operator ==(Xpleria.Xraypro.Core.PropExtent? left, Xpleria.Xraypro.Core.PropExtent? right) -> bool
 static Xpleria.Xraypro.Core.PropExtent.operator !=(Xpleria.Xraypro.Core.PropExtent? left, Xpleria.Xraypro.Core.PropExtent? right) -> bool
 Xpleria.Xraypro.Core.PropExtent.<Clone>$() -> Xpleria.Xraypro.Core.PropExtent!
+Xpleria.Xraypro.Core.WaterBody
+Xpleria.Xraypro.Core.WaterBody.Id.get -> Xpleria.Xraypro.Core.FeatureId
+Xpleria.Xraypro.Core.WaterBody.Islands.get -> System.Collections.Immutable.ImmutableArray<System.Collections.Immutable.ImmutableArray<Xpleria.Xraypro.Core.GeoPoint>>
+Xpleria.Xraypro.Core.WaterBody.Kind.get -> Xpleria.Xraypro.Core.WaterKind
+Xpleria.Xraypro.Core.WaterBody.Outline.get -> System.Collections.Immutable.ImmutableArray<Xpleria.Xraypro.Core.GeoPoint>
+Xpleria.Xraypro.Core.WaterBody.WaterBody(Xpleria.Xraypro.Core.FeatureId id, Xpleria.Xraypro.Core.WaterKind kind, System.Collections.Generic.IEnumerable<Xpleria.Xraypro.Core.GeoPoint>! outline, System.Collections.Generic.IEnumerable<System.Collections.Generic.IEnumerable<Xpleria.Xraypro.Core.GeoPoint>!>? islands = null) -> void
+Xpleria.Xraypro.Core.WaterKind
+Xpleria.Xraypro.Core.WaterKind.River = 2 -> Xpleria.Xraypro.Core.WaterKind
+Xpleria.Xraypro.Core.WaterKind.Standing = 1 -> Xpleria.Xraypro.Core.WaterKind
+Xpleria.Xraypro.Core.MapLayers
+Xpleria.Xraypro.Core.MapLayers.None = 0 -> Xpleria.Xraypro.Core.MapLayers
+Xpleria.Xraypro.Core.MapLayers.Buildings = 1 -> Xpleria.Xraypro.Core.MapLayers
+Xpleria.Xraypro.Core.MapLayers.Roads = 2 -> Xpleria.Xraypro.Core.MapLayers
+Xpleria.Xraypro.Core.MapLayers.Bridges = 4 -> Xpleria.Xraypro.Core.MapLayers
+Xpleria.Xraypro.Core.MapLayers.Water = 8 -> Xpleria.Xraypro.Core.MapLayers
+Xpleria.Xraypro.Core.MapLayers.LandCover = 16 -> Xpleria.Xraypro.Core.MapLayers
+Xpleria.Xraypro.Core.MapLayers.Parking = 32 -> Xpleria.Xraypro.Core.MapLayers
+Xpleria.Xraypro.Core.MapLayers.Trees = 64 -> Xpleria.Xraypro.Core.MapLayers
+Xpleria.Xraypro.Core.MapLayers.WindPower = 128 -> Xpleria.Xraypro.Core.MapLayers
+Xpleria.Xraypro.Core.MapLayers.All = Xpleria.Xraypro.Core.MapLayers.Buildings | Xpleria.Xraypro.Core.MapLayers.Roads | Xpleria.Xraypro.Core.MapLayers.Bridges | Xpleria.Xraypro.Core.MapLayers.Water | Xpleria.Xraypro.Core.MapLayers.LandCover | Xpleria.Xraypro.Core.MapLayers.Parking | Xpleria.Xraypro.Core.MapLayers.Trees | Xpleria.Xraypro.Core.MapLayers.WindPower -> Xpleria.Xraypro.Core.MapLayers
+Xpleria.Xraypro.Core.IMapSource
+Xpleria.Xraypro.Core.IMapSource.Descriptor.get -> Xpleria.Xraypro.Geo.Elevation.SourceDescriptor!
+Xpleria.Xraypro.Core.IMapSource.GetFeaturesAsync(Xpleria.Xraypro.Core.GeoBounds bounds, Xpleria.Xraypro.Core.MapLayers layers, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<Xpleria.Xraypro.Core.MapData!>
+Xpleria.Xraypro.Core.MapData
+Xpleria.Xraypro.Core.MapData.MapData() -> void
+Xpleria.Xraypro.Core.MapData.Buildings.get -> System.Collections.Immutable.ImmutableArray<Xpleria.Xraypro.Core.MapBuilding!>
+Xpleria.Xraypro.Core.MapData.Buildings.init -> void
+Xpleria.Xraypro.Core.MapData.Ways.get -> System.Collections.Immutable.ImmutableArray<Xpleria.Xraypro.Core.MapWay!>
+Xpleria.Xraypro.Core.MapData.Ways.init -> void
+Xpleria.Xraypro.Core.MapData.BridgeOutlines.get -> System.Collections.Immutable.ImmutableArray<Xpleria.Xraypro.Core.MapBridgeOutline!>
+Xpleria.Xraypro.Core.MapData.BridgeOutlines.init -> void
+Xpleria.Xraypro.Core.MapData.Areas.get -> System.Collections.Immutable.ImmutableArray<Xpleria.Xraypro.Core.MapArea!>
+Xpleria.Xraypro.Core.MapData.Areas.init -> void
+Xpleria.Xraypro.Core.MapData.Water.get -> System.Collections.Immutable.ImmutableArray<Xpleria.Xraypro.Core.WaterBody!>
+Xpleria.Xraypro.Core.MapData.Water.init -> void
+Xpleria.Xraypro.Core.MapData.Points.get -> System.Collections.Immutable.ImmutableArray<Xpleria.Xraypro.Core.MapPoint!>
+Xpleria.Xraypro.Core.MapData.Points.init -> void
+Xpleria.Xraypro.Core.MapData.Coastlines.get -> System.Collections.Immutable.ImmutableArray<System.Collections.Immutable.ImmutableArray<Xpleria.Xraypro.Core.GeoPoint>>
+Xpleria.Xraypro.Core.MapData.Coastlines.init -> void
+Xpleria.Xraypro.Core.MapData.Credits.get -> Xpleria.Xraypro.Core.CreditSet!
+Xpleria.Xraypro.Core.MapData.Credits.init -> void
+Xpleria.Xraypro.Core.MapData.Notices.get -> System.Collections.Immutable.ImmutableArray<Xpleria.Xraypro.Core.Notice!>
+Xpleria.Xraypro.Core.MapData.Notices.init -> void
+Xpleria.Xraypro.Core.MapPolygon
+Xpleria.Xraypro.Core.MapPolygon.MapPolygon() -> void
+Xpleria.Xraypro.Core.MapPolygon.Outer.get -> System.Collections.Immutable.ImmutableArray<Xpleria.Xraypro.Core.GeoPoint>
+Xpleria.Xraypro.Core.MapPolygon.Outer.init -> void
+Xpleria.Xraypro.Core.MapPolygon.Holes.get -> System.Collections.Immutable.ImmutableArray<System.Collections.Immutable.ImmutableArray<Xpleria.Xraypro.Core.GeoPoint>>
+Xpleria.Xraypro.Core.MapPolygon.Holes.init -> void
+Xpleria.Xraypro.Core.MapBuilding
+Xpleria.Xraypro.Core.MapBuilding.MapBuilding() -> void
+Xpleria.Xraypro.Core.MapBuilding.Id.get -> Xpleria.Xraypro.Core.FeatureId
+Xpleria.Xraypro.Core.MapBuilding.Id.init -> void
+Xpleria.Xraypro.Core.MapBuilding.Area.get -> Xpleria.Xraypro.Core.MapPolygon!
+Xpleria.Xraypro.Core.MapBuilding.Area.init -> void
+Xpleria.Xraypro.Core.MapBuilding.Type.get -> string!
+Xpleria.Xraypro.Core.MapBuilding.Type.init -> void
+Xpleria.Xraypro.Core.MapBuilding.HeightMetres.get -> double?
+Xpleria.Xraypro.Core.MapBuilding.HeightMetres.init -> void
+Xpleria.Xraypro.Core.MapBuilding.MinHeightMetres.get -> double?
+Xpleria.Xraypro.Core.MapBuilding.MinHeightMetres.init -> void
+Xpleria.Xraypro.Core.MapBuilding.Levels.get -> int?
+Xpleria.Xraypro.Core.MapBuilding.Levels.init -> void
+Xpleria.Xraypro.Core.MapBuilding.UndergroundLevels.get -> int?
+Xpleria.Xraypro.Core.MapBuilding.UndergroundLevels.init -> void
+Xpleria.Xraypro.Core.MapBuilding.MinLevel.get -> int?
+Xpleria.Xraypro.Core.MapBuilding.MinLevel.init -> void
+Xpleria.Xraypro.Core.MapBuilding.Roof.get -> Xpleria.Xraypro.Core.RoofShape?
+Xpleria.Xraypro.Core.MapBuilding.Roof.init -> void
+Xpleria.Xraypro.Core.MapBuilding.RoofIsApproximated.get -> bool
+Xpleria.Xraypro.Core.MapBuilding.RoofIsApproximated.init -> void
+Xpleria.Xraypro.Core.MapBuilding.RoofHeightMetres.get -> double?
+Xpleria.Xraypro.Core.MapBuilding.RoofHeightMetres.init -> void
+Xpleria.Xraypro.Core.MapBuilding.RoofAngleDegrees.get -> double?
+Xpleria.Xraypro.Core.MapBuilding.RoofAngleDegrees.init -> void
+Xpleria.Xraypro.Core.MapBuilding.RoofLevels.get -> double?
+Xpleria.Xraypro.Core.MapBuilding.RoofLevels.init -> void
+Xpleria.Xraypro.Core.MapBuilding.RoofDirectionDegrees.get -> double?
+Xpleria.Xraypro.Core.MapBuilding.RoofDirectionDegrees.init -> void
+Xpleria.Xraypro.Core.MapBuilding.Parts.get -> System.Collections.Immutable.ImmutableArray<Xpleria.Xraypro.Core.MapBuilding!>
+Xpleria.Xraypro.Core.MapBuilding.Parts.init -> void
+Xpleria.Xraypro.Core.MapWayKind
+Xpleria.Xraypro.Core.MapWayKind.Road = 1 -> Xpleria.Xraypro.Core.MapWayKind
+Xpleria.Xraypro.Core.MapWayKind.Railway = 2 -> Xpleria.Xraypro.Core.MapWayKind
+Xpleria.Xraypro.Core.MapWayKind.Tram = 3 -> Xpleria.Xraypro.Core.MapWayKind
+Xpleria.Xraypro.Core.MapWayKind.Waterway = 4 -> Xpleria.Xraypro.Core.MapWayKind
+Xpleria.Xraypro.Core.MapWay
+Xpleria.Xraypro.Core.MapWay.MapWay() -> void
+Xpleria.Xraypro.Core.MapWay.Id.get -> Xpleria.Xraypro.Core.FeatureId
+Xpleria.Xraypro.Core.MapWay.Id.init -> void
+Xpleria.Xraypro.Core.MapWay.Kind.get -> Xpleria.Xraypro.Core.MapWayKind
+Xpleria.Xraypro.Core.MapWay.Kind.init -> void
+Xpleria.Xraypro.Core.MapWay.Class.get -> string!
+Xpleria.Xraypro.Core.MapWay.Class.init -> void
+Xpleria.Xraypro.Core.MapWay.Line.get -> System.Collections.Immutable.ImmutableArray<Xpleria.Xraypro.Core.GeoPoint>
+Xpleria.Xraypro.Core.MapWay.Line.init -> void
+Xpleria.Xraypro.Core.MapWay.WidthMetres.get -> double?
+Xpleria.Xraypro.Core.MapWay.WidthMetres.init -> void
+Xpleria.Xraypro.Core.MapWay.Lanes.get -> int?
+Xpleria.Xraypro.Core.MapWay.Lanes.init -> void
+Xpleria.Xraypro.Core.MapWay.Bridge.get -> bool
+Xpleria.Xraypro.Core.MapWay.Bridge.init -> void
+Xpleria.Xraypro.Core.MapWay.Tunnel.get -> bool
+Xpleria.Xraypro.Core.MapWay.Tunnel.init -> void
+Xpleria.Xraypro.Core.MapWay.Layer.get -> int
+Xpleria.Xraypro.Core.MapWay.Layer.init -> void
+Xpleria.Xraypro.Core.MapWay.MaxPhysicalHeightMetres.get -> double?
+Xpleria.Xraypro.Core.MapWay.MaxPhysicalHeightMetres.init -> void
+Xpleria.Xraypro.Core.MapBridgeOutline
+Xpleria.Xraypro.Core.MapBridgeOutline.MapBridgeOutline() -> void
+Xpleria.Xraypro.Core.MapBridgeOutline.Id.get -> Xpleria.Xraypro.Core.FeatureId
+Xpleria.Xraypro.Core.MapBridgeOutline.Id.init -> void
+Xpleria.Xraypro.Core.MapBridgeOutline.Area.get -> Xpleria.Xraypro.Core.MapPolygon!
+Xpleria.Xraypro.Core.MapBridgeOutline.Area.init -> void
+Xpleria.Xraypro.Core.MapBridgeOutline.HeightMetres.get -> double?
+Xpleria.Xraypro.Core.MapBridgeOutline.HeightMetres.init -> void
+Xpleria.Xraypro.Core.MapBridgeOutline.Layer.get -> int?
+Xpleria.Xraypro.Core.MapBridgeOutline.Layer.init -> void
+Xpleria.Xraypro.Core.MapAreaKind
+Xpleria.Xraypro.Core.MapAreaKind.LandCover = 1 -> Xpleria.Xraypro.Core.MapAreaKind
+Xpleria.Xraypro.Core.MapAreaKind.Square = 2 -> Xpleria.Xraypro.Core.MapAreaKind
+Xpleria.Xraypro.Core.MapAreaKind.Parking = 3 -> Xpleria.Xraypro.Core.MapAreaKind
+Xpleria.Xraypro.Core.MapArea
+Xpleria.Xraypro.Core.MapArea.MapArea() -> void
+Xpleria.Xraypro.Core.MapArea.Id.get -> Xpleria.Xraypro.Core.FeatureId
+Xpleria.Xraypro.Core.MapArea.Id.init -> void
+Xpleria.Xraypro.Core.MapArea.Kind.get -> Xpleria.Xraypro.Core.MapAreaKind
+Xpleria.Xraypro.Core.MapArea.Kind.init -> void
+Xpleria.Xraypro.Core.MapArea.Class.get -> Xpleria.Xraypro.Core.SurfaceClass
+Xpleria.Xraypro.Core.MapArea.Class.init -> void
+Xpleria.Xraypro.Core.MapArea.Area.get -> Xpleria.Xraypro.Core.MapPolygon!
+Xpleria.Xraypro.Core.MapArea.Area.init -> void
+Xpleria.Xraypro.Core.MapPointKind
+Xpleria.Xraypro.Core.MapPointKind.Tree = 1 -> Xpleria.Xraypro.Core.MapPointKind
+Xpleria.Xraypro.Core.MapPointKind.WindTurbine = 2 -> Xpleria.Xraypro.Core.MapPointKind
+Xpleria.Xraypro.Core.MapPointKind.Windmill = 3 -> Xpleria.Xraypro.Core.MapPointKind
+Xpleria.Xraypro.Core.MapPoint
+Xpleria.Xraypro.Core.MapPoint.MapPoint() -> void
+Xpleria.Xraypro.Core.MapPoint.Id.get -> Xpleria.Xraypro.Core.FeatureId
+Xpleria.Xraypro.Core.MapPoint.Id.init -> void
+Xpleria.Xraypro.Core.MapPoint.Kind.get -> Xpleria.Xraypro.Core.MapPointKind
+Xpleria.Xraypro.Core.MapPoint.Kind.init -> void
+Xpleria.Xraypro.Core.MapPoint.Position.get -> Xpleria.Xraypro.Core.GeoPoint
+Xpleria.Xraypro.Core.MapPoint.Position.init -> void
+Xpleria.Xraypro.Core.MapPoint.HeightMetres.get -> double?
+Xpleria.Xraypro.Core.MapPoint.HeightMetres.init -> void
+Xpleria.Xraypro.Core.MapPoint.HubHeightMetres.get -> double?
+Xpleria.Xraypro.Core.MapPoint.HubHeightMetres.init -> void
+Xpleria.Xraypro.Core.MapPoint.RotorDiameterMetres.get -> double?
+Xpleria.Xraypro.Core.MapPoint.RotorDiameterMetres.init -> void

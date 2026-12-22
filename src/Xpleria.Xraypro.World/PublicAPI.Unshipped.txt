@@ -1,1 +1,8 @@
 #nullable enable
+Xpleria.Xraypro.World.Props.PropSource
+Xpleria.Xraypro.World.Props.PropSource.GetExtentAsync(Xpleria.Xraypro.Core.GeoBounds area, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<Xpleria.Xraypro.Core.PropExtent!>
+Xpleria.Xraypro.World.Props.PropSource.GetPropsAsync(Xpleria.Xraypro.Core.GeoBounds area, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<Xpleria.Xraypro.Core.SourceResult<Xpleria.Xraypro.Core.Prop!>!>
+Xpleria.Xraypro.World.Props.PropSource.MaxProps.get -> int
+Xpleria.Xraypro.World.Props.PropSource.MaxProps.init -> void
+Xpleria.Xraypro.World.Props.PropSource.PropSource(ulong worldSeed, Xpleria.Xraypro.Core.IMapSource! map) -> void
+Xpleria.Xraypro.World.Props.PropSource.Seeds.get -> System.Collections.Generic.IReadOnlyList<Xpleria.Xraypro.Core.SeedUse!>!

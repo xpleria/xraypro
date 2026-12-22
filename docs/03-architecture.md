@@ -6,7 +6,7 @@ classification: [ATTN-PUBLIC]
 - **Keywords:** map, OpenStreetMap, PBF, layers, features, tags, cache, notices
 - **Status:** current
 - **Updated:** 2026-12-22
-- **Sources:** `src/Xpleria.Xraypro.Geo/Map/MapData.cs` (`IMapSource`, `MapLayers`, `MapData` and feature types); `src/Xpleria.Xraypro.Geo/Map/PbfMapSource.cs` (`PbfMapSource`); `src/Xpleria.Xraypro.Geo/Map/OsmFeatures.cs` (`OsmFeatures`); `src/Xpleria.Xraypro.Geo/Map/MapTagValues.cs` (`MapTagValues`); `src/Xpleria.Xraypro.Geo/Map/PbfHeader.cs` (`PbfHeader`)
+- **Sources:** `src/Xpleria.Xraypro.Core/MapData.cs` (`IMapSource`, `MapLayers`, `MapData` and feature types); `src/Xpleria.Xraypro.Geo/Map/PbfMapSource.cs` (`PbfMapSource`); `src/Xpleria.Xraypro.Geo/Map/OsmFeatures.cs` (`OsmFeatures`); `src/Xpleria.Xraypro.Geo/Map/MapTagValues.cs` (`MapTagValues`); `src/Xpleria.Xraypro.Geo/Map/PbfHeader.cs` (`PbfHeader`)
 
 ## Data model
 

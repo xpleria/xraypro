@@ -1,8 +1,6 @@
 using System.Collections.Immutable;
-using Xpleria.Xraypro.Core;
-using Xpleria.Xraypro.Geo.Elevation;
 
-namespace Xpleria.Xraypro.Geo.Map;
+namespace Xpleria.Xraypro.Core;
 
 /// <summary>The kinds of map features a request can ask for.</summary>
 [Flags]
@@ -267,4 +265,52 @@ public sealed class MapPoint
 
     /// <summary>Mapped rotor diameter.</summary>
     public double? RotorDiameterMetres { get; init; }
+}
+
+/// <summary>Kind of a water body.</summary>
+public enum WaterKind
+{
+    /// <summary>Lake, pond, basin, harbour or sea: one level.</summary>
+    Standing = 1,
+
+    /// <summary>River: the level follows the banks.</summary>
+    River = 2,
+}
+
+/// <summary>A water area of the map.</summary>
+public sealed class WaterBody
+{
+    /// <summary>Creates a water body; the outlines are copied and not closed by repeating a point.</summary>
+    public WaterBody(
+        FeatureId id, WaterKind kind, IEnumerable<GeoPoint> outline, IEnumerable<IEnumerable<GeoPoint>>? islands = null)
+    {
+        ArgumentNullException.ThrowIfNull(outline);
+        if (kind is not (WaterKind.Standing or WaterKind.River))
+        {
+            throw new InvalidRequestException(nameof(kind), "standing water or a river is expected.");
+        }
+
+        Id = id;
+        Kind = kind;
+        Outline = Ring(outline, nameof(outline));
+        Islands = [.. (islands ?? []).Select(ring => Ring(ring, nameof(islands)))];
+    }
+
+    /// <summary>Identity in the map.</summary>
+    public FeatureId Id { get; }
+
+    /// <summary>Kind of the water.</summary>
+    public WaterKind Kind { get; }
+
+    /// <summary>Outline.</summary>
+    public ImmutableArray<GeoPoint> Outline { get; }
+
+    /// <summary>Outlines of the islands.</summary>
+    public ImmutableArray<ImmutableArray<GeoPoint>> Islands { get; }
+
+    private static ImmutableArray<GeoPoint> Ring(IEnumerable<GeoPoint> points, string field)
+    {
+        ImmutableArray<GeoPoint> ring = [.. points];
+        return ring.Length >= 3 ? ring : throw new InvalidRequestException(field, "at least three points are expected.");
+    }
 }

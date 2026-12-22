@@ -243,6 +243,10 @@ public sealed class RealMapMeasurements
             .Append(highest).Max();
         say(F($"bounds of the test block: ground {small.LowestGroundMetres:F1} to {small.HighestGroundMetres:F1} m, top {small.HighestTopMetres:F1} m; of its loaded scene {lowest:F1} to {highest:F1} m, top {top:F1} m"));
 
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        SourceResult<Prop> props = await new Xpleria.Xraypro.World.Props.PropSource(1, map).GetPropsAsync(block.LoadedArea, ct);
+        say(F($"props of the test block: {props.Items.Count(p => p.Kind == PropKind.Tree)} trees, {props.Items.Count(p => p.Kind == PropKind.Car)} cars in {clock.Elapsed.TotalSeconds:F1} s (map read before)"));
+
         var bounds = new GeoBounds(47.6 - 0.45, 9.48 - 0.666, 47.6 + 0.45, 9.48 + 0.666);
         SceneRequest wide = Request(bounds, 1);
         foreach (string time in new[] { "first", "stored" })
