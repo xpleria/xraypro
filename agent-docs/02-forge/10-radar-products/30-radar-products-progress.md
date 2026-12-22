@@ -22,7 +22,10 @@ This file is the single source of status for the topic.
 - Slice S2, ray tracer, merged on 2026-12-22. The Orchestrator reviewed the code and compared it with a separate search in double precision: 51,840 triangles 7.5 km from the origin, 15,000 rays, no difference on the 14,601 rays clear of edges; none of 1,000,000 rays aimed at corners and lines of the terrain passed through. Speed, measured by the lead engineer in two runs on an otherwise idle machine: 2.5 to 4.2 million rays per second on one core, 22 to 39 million on all cores of a Core i7-12700K (measured again in S4, after a fault on efficiency cores was fixed); details on [page 50](50-radar-products-design/50-sar-pipeline.md).
 - Slice S3 (`Core`), merged on 2026-12-22 at `0551369`: 143 tests, build green on Windows and Linux. Reviewed by the lead engineer. The Orchestrator compared 20,000 random placements at `22e274c` with a separate calculation: centre at most 1.8 cm off the requested slant range up to 200 km away, sizes within 4 mm, directions and neighbours right. Polygons were not part of that comparison.
 - Slice S6 (terrain data), merged on 2026-12-22 at `673ed01`: 194 tests, build green on Windows and Linux. The Orchestrator compared it with a separate calculation from the raw tiles. DGM1: 8.0 million corners on 1 m grids across four files, difference below 1 mm, also at the seams; 106,530 corners shared by two requests had the same bits. GLO-30: 7,998 corners, difference 0.02 mm. **Not checked on real data:** lake outlines and water levels.
-- **Speed of the terrain grid at `673ed01`,** one thread, machine not idle, so only a rough figure: 3.1 s for 1 km² at 1 m, 24 to 34 s for 7 km², about 1 GB allocated for the latter. The first request reads every file of the folder (10 s for 19 DGM1 files). Both are to be improved before S7.
+- **Faster terrain grid** (follow-up to S6), merged on 2026-12-22 at `fe6b127`: 213 tests, build green on Windows and Linux. Checked by the Orchestrator on the real tiles, three runs on a Core i7-12700K with nothing else of the crew running:
+  - 1 km² at 1 m: 0.23 to 0.92 s (before 3.1 s). The goal of 0.5 s is met in half of the runs. 7 km²: 1.6 to 1.9 s with 5 s of processor time and 300 MB allocated (before 24 to 34 s and 977 MB).
+  - Listing 19 DGM1 files takes 5 s, but took 18 s in the very first run, probably because the files were not in memory yet; with the index 0.2 s.
+  - Heights differ from the merged code before by at most 0.21 mm, and from the separate calculation by less than 1 mm (8.0 million corners). No corner changed between data and no data; 106,530 shared corners have the same bits.
 
 ## Built but unverified
 
@@ -43,8 +46,8 @@ This file is the single source of status for the topic.
 - **Accepted:** the design, 2026-12-22, with conditions on [the build order page](50-radar-products-design/85-build-order.md); slice S1 (skeleton), checked and merged by the Orchestrator on 2026-12-22: seven empty modules with test projects, the build workflow, the module rule and the public API files
 - **Implemented, awaiting owner check:** none yet
 - **Blocked on an owner answer:** none yet
-- **In work:** S4 (geometry of the image): steps 1 to 8 are written; the independent review (step 9) asks for changes, and three of its findings need a decision on the design pages first: [61-radar-products-s4-code-review.md](61-radar-products-s4-code-review.md); speed of the terrain grid (follow-up to S6), then S7 (map data)
-- **Queued:** S4, and beside it S6, E1, W1 and M1; the rest of steps 3 to 6
+- **In work:** S4 (geometry of the image), step 9: the [independent review](61-radar-products-s4-code-review.md) asks for changes, which are being made; W0 (trees and parked cars)
+- **Queued:** S5, and beside S4 and W0 the free slices E1, W1 and M1; the rest of steps 3 to 6
 
 ## Notes for S5
 
@@ -66,6 +69,7 @@ Two tests of [page 53](50-radar-products-design/53-sar-area-and-neighbours.md) n
 
 ## Findings that shape the design
 
+
 - **Copernicus GLO-30 is a surface model** that already includes buildings and trees. Placing full-height buildings on it counts part of their height twice. LGL DGM1 is bare ground and avoids this at the test place.
 - **No usable table of reflection values per material was found.** Published figures belong to their scene, band and angle. The first images therefore use a synthetic, versioned brightness profile and claim no calibration.
 - **"Slant range" alone is ambiguous.** Note 42 proposes the distance to the centre of the swath, with the swath width measured on the ground.
@@ -78,8 +82,30 @@ Two tests of [page 53](50-radar-products-design/53-sar-area-and-neighbours.md) n
 
 - `docs/`: elevation sources (GeoTIFF and XYZ tiles, one horizontal and one vertical system per source, the cache folder) and `TerrainBuilder` (coverage, gaps, water level, margins, fallback). ETRS89 is treated as WGS 84, a limit of less than about 1 m.
 
+- `docs/`, and the cache section of the data sources design page: `ElevationTileSource` keeps an index of its folder (extent, lowest and highest height of each file) in the cache folder, and `PrepareAsync` fills it ahead of the first request; without a cache folder it is in memory only.
+
 ## Next actions
 
 1. Research (step 1) is complete.
 2. S1 to S3 and S6 are merged. Next: S4 and S7 side by side, then S5. E1 (weather) and W1 (aircraft) are free to start as soon as somebody is.
 3. Test block, approved 2026-12-22: the lakefront block around the town hall and the K42 media centre, near 47.651 north, 9.481 east. Report the share of tagged, level-based and otherwise estimated building heights with the first image.
+
+## Slice S7, map data
+
+Merged into `main` from `slice/s7-map` at `0d8ff9e`: PBF map source with tiles, tag reading, `height/1`, `bridge/1`, surfaces, `GeoSceneSource`
+with `GetHeightExtentAsync`, `IElevationExtentSource`, and nested water taking the outer level.
+
+Open:
+
+- `roof:height=0` must give a flat roof; the code still treats it as missing.
+- With the real data, not run yet: whether "Obersee" lies wholly inside Lake Constance, heights by origin for the
+  test block, the error of step 3 of the height rule, speed of the first sort of the extract.
+- The check for outlines that cross themselves is in `Geo/Rules/Footprint.cs`. The move to `Core` waits for slice S4.
+- Known limits: features across the 180 degree meridian; the parts of one multipolygon share one id; a cancelled
+  first sort is repeated by the next caller (to be fixed before 0.1.0); a self-crossing water outline still sets a level; two overlapping
+  decks whose centre lines do not cross do not lift each other; built-up land areas are left out with a notice.
+
+Pending docs update: the reading rules above and the public types of the map data.
+
+Real-data figures: the measuring run `RealMapMeasurements` (only with `XRAYPRO_DATA` and `XRAYPRO_MEASURE`, run it
+alone) is ready and has not run.

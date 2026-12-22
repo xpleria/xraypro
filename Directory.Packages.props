@@ -11,6 +11,11 @@
     <PackageVersion Include="LibTessDotNet" Version="1.1.15" />
   </ItemGroup>
 
+  <!-- OsmSharp: MIT; brings protobuf-net (Apache-2.0). -->
+  <ItemGroup>
+    <PackageVersion Include="OsmSharp" Version="6.2.0" />
+  </ItemGroup>
+
   <!-- Build and test only, not shipped. Licences: BenchmarkDotNet and PublicApiAnalyzers MIT, xunit.v3 Apache-2.0. -->
   <ItemGroup>
     <PackageVersion Include="BenchmarkDotNet" Version="0.15.8" />

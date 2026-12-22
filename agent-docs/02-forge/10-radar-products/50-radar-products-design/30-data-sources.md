@@ -164,7 +164,16 @@ A `CreditSet` is an immutable set without duplicates. Loading data creates a cre
 
 ## Height bounds before loading
 
-`ISceneSource.GetHeightExtentAsync` needs the lowest and highest height of an area before its terrain is built. An elevation source that knows them, for example from the index of its tiles, states them through the optional interface `IElevationExtentSource`. For any other source the grid is loaded, with the same spacing as the terrain: a coarser one is averaged and would hide peaks. The bounds include the 1 km from which missing ground is filled, and the whole shore of every water body that touches this area. If several sources could answer the request, the bounds cover all of them.
+`ISceneSource.GetHeightExtentAsync` needs the lowest and highest height of an area before its terrain is built. An elevation source that knows them, for example from the index of its tiles, states them through the optional interface `IElevationExtentSource`. For any other source the grid is loaded, with the same spacing as the terrain: a coarser one is averaged and would hide peaks. It is loaded piece by piece, and only the extremes are kept.
+
+**The question can cover 100 km** (see [50-sar-pipeline.md](50-sar-pipeline.md)), so the library's own sources answer it from stored extremes:
+
+- **`ElevationTileSource`** implements `IElevationExtentSource`. It keeps the lowest and the highest cell for fixed blocks of each file (start value: 1 km), found once and stored in the cache folder.
+- **`PbfMapSource`** keeps, for each of its tiles, the greatest height above ground that any object in it can reach, and the ground range of its water bodies' levels is taken from the ground's extremes. No objects are read for the answer.
+- **Props** state one greatest height for all their kinds.
+- **Goal (start value):** below 1 s for 100 x 100 km once the extremes are stored.
+
+ The bounds include the 1 km from which missing ground is filled, and the whole shore of every water body that touches this area. If several sources could answer the request, the bounds cover all of them.
 
 ## Cache
 

@@ -94,9 +94,9 @@ Two images show the same buildings with the same heights and roofs, the same bri
 | Trees and cars generated from a clipped area | They are generated per fixed cell of 100 m on the Earth, from the world seed, the cell and the `FeatureId` of the complete area, and kept if they lie inside that area. The request then only selects |
 | Objects cut at the scene's edge | Never cut. An object that touches the enlarged scene is loaded whole |
 | Different level of detail | `Sar` always asks for single objects and never for merged built-up areas |
-| Height of a building's base | From the source's own cells under the whole footprint, not from the scene's resampled grid |
+| Height of a building's base | From the ground under the whole footprint, also outside the scene, with the source, spacing and corner heights of the scene's terrain (see [35-height-and-terrain-rules.md](35-height-and-terrain-rules.md)). Scenes with different frames or spacings can therefore differ slightly in the base |
 | Water level | From the whole water body's shore, as far as the source has data, not from the visible part. Calculated once per water body and source |
-| Bridges | From both ends of the whole bridge, also outside the scene |
+| Bridges | From both ends of the whole bridge and from everything it crosses, also outside the scene |
 | Ground estimated from a surface model | In fixed tiles of the source's own grid, each with a margin as wide as the normal search; wider searches read whole neighbouring tiles |
 | Parked cars depending on time | They do not. Time affects targets and weather only |
 | Data refreshed between two requests | Only by an explicit refresh; every result names its data versions |

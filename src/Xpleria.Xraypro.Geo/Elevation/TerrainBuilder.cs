@@ -46,6 +46,9 @@ public sealed class TerrainBuilder
         }
     }
 
+    /// <summary>Threads for one build; -1 is as many as there are processors. The result is the same.</summary>
+    internal int Threads { get; init; } = -1;
+
     /// <summary>Builds the terrain.</summary>
     /// <exception cref="DataUnavailableException">No source covers the requested area.</exception>
     public async ValueTask<TerrainBuildResult> BuildAsync(
@@ -91,6 +94,51 @@ public sealed class TerrainBuilder
             false);
     }
 
+    // The levels of the standing water at the area, as a build would give them.
+    internal async ValueTask<IReadOnlyList<double>> WaterLevelsAsync(
+        IElevationSource source, IReadOnlyList<WaterBody> water, GeoBounds area, CancellationToken ct)
+    {
+        var plane = new SourcePlane(source.Descriptor.Crs);
+        WaterShape[] all = [.. water.OrderBy(body => body.Id.Value, StringComparer.Ordinal)
+            .Select(body => new WaterShape(body, plane))];
+        var levels = new List<double>();
+        foreach (WaterShape shape in all)
+        {
+            if (shape.Body.Kind == WaterKind.Standing
+                && Touches(shape, plane.Envelope(area), plane, CellFiller.MarginReachMetres)
+                && await LevelAsync(source, plane, shape, all, ct).ConfigureAwait(false) is double level)
+            {
+                levels.Add(level);
+            }
+        }
+
+        return levels;
+    }
+
+    private async ValueTask<double?> LevelAsync(
+        IElevationSource source, SourcePlane plane, WaterShape shape, WaterShape[] all, CancellationToken ct)
+    {
+        // A body wholly inside another of standing water takes the outer one's level: no step between them.
+        // The largest comes first, then the smallest id, so that two equal outlines agree.
+        WaterShape host = all
+            .Where(other => other.Body.Kind == WaterKind.Standing && (other == shape || other.Holds(shape)))
+            .OrderByDescending(other => (other.East - other.West) * (other.North - other.South))
+            .ThenBy(other => other.Body.Id.Value, StringComparer.Ordinal)
+            .First();
+
+        // Other water beside the shore is not land, so it belongs to what the level depends on.
+        WaterShape[] neighbours = [.. all.Where(other => other != host
+            && Touches(other, (host.West, host.South, host.East, host.North), plane, WaterReachMetres))];
+        var key = (source, host.Body.Id, string.Concat(neighbours.Prepend(host).Select(s => Fingerprint(s.Body))));
+        if (!_levels.TryGetValue(key, out double? level))
+        {
+            level = await WaterLevel.FindAsync(source, plane, host, neighbours, ct).ConfigureAwait(false);
+            _levels[key] = level;
+        }
+
+        return level;
+    }
+
     private static TerrainBuildResult Fallback(TerrainBuildResult result, string id) => result with
     {
         Terrain = result.Terrain with
@@ -131,15 +179,7 @@ public sealed class TerrainBuilder
             double? level = null;
             if (body.Kind == WaterKind.Standing)
             {
-                // Other water beside the shore is not land, so it belongs to what the level depends on.
-                WaterShape[] neighbours = [.. all.Where(other => other != shape
-                    && Touches(other, (shape.West, shape.South, shape.East, shape.North), plane, WaterReachMetres))];
-                var key = (source, body.Id, string.Concat(neighbours.Prepend(shape).Select(s => Fingerprint(s.Body))));
-                if (!_levels.TryGetValue(key, out level))
-                {
-                    level = await WaterLevel.FindAsync(source, plane, shape, neighbours, ct).ConfigureAwait(false);
-                    _levels[key] = level;
-                }
+                level = await LevelAsync(source, plane, shape, all, ct).ConfigureAwait(false);
             }
 
             shapes.Add((shape, level));
@@ -155,40 +195,67 @@ public sealed class TerrainBuilder
 
         var filler = new CellFiller(grid, plane, shapes);
         var lattice = Lattice.Of(grid);
+
+        // The error of the conversion, 0.5 mm, as a share of the smaller side of a cell. Taken at the
+        // frame's origin, so that it does not change with the loaded area.
+        (double metresX, double metresY) = plane.MetresPerUnit(plane.ToSource(request.Frame.Origin.Point).Y);
+        double slack = 0.5e-3 / Math.Min(grid.SpacingX * metresX, grid.SpacingY * metresY);
         var builder = new TerrainGridBuilder(layout, descriptor.Datum);
         if (!Covers(request, plane, grid, lattice, filler, shapes, ct))
         {
             return null;
         }
 
-        long margin = 0, filled = 0, empty = 0, valid = 0;
-        bool gaps = false, levelled = false, river = false;
-        for (int row = 0; row < rows; row++)
+        // Rows are independent of each other; the counts are sums and do not depend on their order.
+        var parallel = new ParallelOptions { CancellationToken = ct, MaxDegreeOfParallelism = Threads };
+        var total = new Tally();
+        var nodes = new NodeGrid(request.Frame, plane);
+        bool covered = Parallel.For(0, rows, parallel, () => new Tally(), (row, loop, tally) =>
         {
-            ct.ThrowIfCancellationRequested();
-            for (int column = 0; column < columns; column++)
+            NodeGrid.Block? last = null;
+            for (int column = 0; column < columns && !loop.IsStopped; column++)
             {
-                (float up, CellState worst, GeoPoint place) = Corner(
-                    request.Frame, plane, grid, lattice, filler, (west + column) * spacing, (south + row) * spacing);
+                double east = (west + column) * spacing, north = (south + row) * spacing;
+                (float up, CellState worst, double top) = Corner(nodes, grid, lattice, filler, slack, east, north, ref last);
                 builder.Set(column, row, up);
-                gaps |= worst == CellState.Gap;
-                levelled |= worst == CellState.WaterLevel;
-                river |= worst == CellState.River;
+                tally.Gaps |= worst == CellState.Gap;
+                tally.Levelled |= worst == CellState.WaterLevel;
+                tally.River |= worst == CellState.River;
+
+                // Where the corner lies is converted exactly: the areas have sharp edges.
+                GeoPoint place = request.Frame.ToGeographic(new LocalPoint(east, north, top)).Point;
                 bool requested = request.RequestedArea.Contains(place);
                 if (requested && (worst == CellState.None || (worst == CellState.Margin && !OnWater(shapes, plane, place))))
                 {
-                    return null;
+                    loop.Stop();
+                    return tally;
                 }
 
-                valid += worst == CellState.None ? 0 : 1;
+                tally.Valid += worst == CellState.None ? 0 : 1;
                 if (!requested && request.LoadedArea.Contains(place))
                 {
-                    margin++;
-                    filled += worst == CellState.Margin ? 1 : 0;
-                    empty += worst == CellState.None ? 1 : 0;
+                    tally.Margin++;
+                    tally.Filled += worst == CellState.Margin ? 1 : 0;
+                    tally.Empty += worst == CellState.None ? 1 : 0;
                 }
             }
+
+            return tally;
+        }, tally =>
+        {
+            lock (total)
+            {
+                total.Add(tally);
+            }
+        }).IsCompleted;
+
+        if (!covered)
+        {
+            return null;
         }
+
+        (long margin, long filled, long empty, long valid) = (total.Margin, total.Filled, total.Empty, total.Valid);
+        (bool gaps, bool levelled, bool river) = (total.Gaps, total.Levelled, total.River);
 
         if (valid == 0)
         {
@@ -198,9 +265,26 @@ public sealed class TerrainBuilder
         return Result(request, descriptor, builder, shapes, levelled, gaps || river, margin, filled, empty);
     }
 
+    private sealed class Tally
+    {
+        public long Margin, Filled, Empty, Valid;
+        public bool Gaps, Levelled, River;
+
+        public void Add(Tally other)
+        {
+            Margin += other.Margin;
+            Filled += other.Filled;
+            Empty += other.Empty;
+            Valid += other.Valid;
+            Gaps |= other.Gaps;
+            Levelled |= other.Levelled;
+            River |= other.River;
+        }
+    }
+
     // Page 35: every cell of the source in the requested area that is not water has a height after
     // the gaps are filled. Only cells without data, or on water without a level, can fail this.
-    private static bool Covers(
+    private bool Covers(
         SceneRequest request, SourcePlane plane, ElevationGrid grid, Lattice lattice, CellFiller filler,
         List<(WaterShape Shape, double? Level)> water, CancellationToken ct)
     {
@@ -210,10 +294,12 @@ public sealed class TerrainBuilder
         (double west, double south, double east, double north) = plane.Envelope(request.LoadedArea);
         (int firstColumn, int firstRow, _, _) = lattice.Locate(west, south);
         (int lastColumn, int lastRow, _, _) = lattice.Locate(east, north);
-        for (int row = Math.Max(0, firstRow); row <= Math.Min(grid.Rows - 1, lastRow + 1); row++)
+        var parallel = new ParallelOptions { CancellationToken = ct, MaxDegreeOfParallelism = Threads };
+        int bottom = Math.Max(0, firstRow), top = Math.Min(grid.Rows - 1, lastRow + 1);
+        return Parallel.For(bottom, Math.Max(bottom, top + 1), parallel, (row, loop) =>
         {
-            ct.ThrowIfCancellationRequested();
-            for (int column = Math.Max(0, firstColumn); column <= Math.Min(grid.Columns - 1, lastColumn + 1); column++)
+            for (int column = Math.Max(0, firstColumn);
+                column <= Math.Min(grid.Columns - 1, lastColumn + 1) && !loop.IsStopped; column++)
             {
                 if (!waterWithoutLevel && float.IsFinite(grid.At(column, row)))
                 {
@@ -230,12 +316,10 @@ public sealed class TerrainBuilder
                 if (state == CellState.None
                     || (state == CellState.Margin && !water.Exists(entry => entry.Shape.Contains(x, y))))
                 {
-                    return false;
+                    loop.Stop();
                 }
             }
-        }
-
-        return true;
+        }).IsCompleted;
     }
 
     private static TerrainBuildResult Result(
@@ -276,41 +360,38 @@ public sealed class TerrainBuilder
     }
 
     // The place of a corner depends a little on its height, because verticals lean away from the
-    // frame's up axis; two corrections bring it within millimetres.
-    private static (float Up, CellState State, GeoPoint Place) Corner(
-        LocalFrame frame, SourcePlane plane, ElevationGrid grid, Lattice lattice, CellFiller filler,
-        double east, double north)
+    // frame's up axis: the up is looked for whose height the source has at that place. Three rounds
+    // bring it far within a millimetre. Top is the last up tried, or where the data ended.
+    private static (float Up, CellState State, double Top) Corner(
+        NodeGrid nodes, ElevationGrid grid, Lattice lattice, CellFiller filler, double near,
+        double east, double north, ref NodeGrid.Block? last)
     {
-        double guessEast = east, guessNorth = north;
-        GeoPoint place = default;
-        double up = double.NaN;
+        NodeGrid.Column column = nodes.Above(east, north, ref last);
+        double up = 0;
         CellState state = CellState.None;
         for (int turn = 0; turn < 3; turn++)
         {
-            place = frame.ToGeographic(new LocalPoint(guessEast, guessNorth, 0)).Point;
-            (double height, state) = Sample(plane, grid, lattice, filler, place);
+            (double x, double y, double level) = column.At(up);
+            (double height, state) = Sample(grid, lattice, filler, x, y, near);
             if (double.IsNaN(height))
             {
-                return (float.NaN, CellState.None, place);
+                return (float.NaN, CellState.None, up);
             }
 
-            LocalPoint at = frame.ToLocal(new GeoPosition(
-                place.LatitudeDegrees, place.LongitudeDegrees, height, VerticalReference.MeanSeaLevel));
-            up = at.UpMetres;
-            guessEast += east - at.EastMetres;
-            guessNorth += north - at.NorthMetres;
+            up += height - level;
         }
 
-        return ((float)up, state, place);
+        return ((float)up, state, up);
     }
 
     // Bilinear between the four surrounding centres; a centre with weight and no data spoils the value.
-    private static (double Height, CellState State) Sample(
-        SourcePlane plane, ElevationGrid grid, Lattice lattice, CellFiller filler, GeoPoint place)
+    // A centre that weighs no more than near is one the place may not reach at all: it neither spoils
+    // the value nor marks it.
+    internal static (double Height, CellState State) Sample(
+        ElevationGrid grid, Lattice lattice, CellFiller filler, double x, double y, double near)
     {
-        (double x, double y) = plane.ToSource(place);
         (int c, int r, double fx, double fy) = lattice.Locate(x, y);
-        double sum = 0;
+        double sum = 0, used = 0;
         CellState state = CellState.Source;
         foreach ((int dc, int dr, double weight) in (ReadOnlySpan<(int, int, double)>)
             [(0, 0, (1 - fx) * (1 - fy)), (1, 0, fx * (1 - fy)), (0, 1, (1 - fx) * fy), (1, 1, fx * fy)])
@@ -321,22 +402,26 @@ public sealed class TerrainBuilder
                 continue;
             }
 
-            if ((uint)(c + dc) >= (uint)grid.Columns || (uint)(r + dr) >= (uint)grid.Rows)
-            {
-                return (double.NaN, CellState.None);
-            }
-
-            (float height, CellState cell) = filler.At(c + dc, r + dr);
+            (float height, CellState cell) = (uint)(c + dc) < (uint)grid.Columns && (uint)(r + dr) < (uint)grid.Rows
+                ? filler.At(c + dc, r + dr)
+                : (float.NaN, CellState.None);
             if (cell == CellState.None)
             {
-                return (double.NaN, CellState.None);
+                if (weight > near)
+                {
+                    return (double.NaN, CellState.None);
+                }
+
+                continue;
             }
 
             sum += weight * height;
-            state = cell > state ? cell : state;
+            used += weight;
+            state = cell > state && weight > near ? cell : state;
         }
 
-        return (sum, state);
+        // Only a centre that was left out changes the sum of the weights.
+        return used > 1 - (2 * near) ? (used < 1 - 1e-6 ? sum / used : sum, state) : (double.NaN, CellState.None);
     }
 
     private static string Fingerprint(WaterBody body)

@@ -27,7 +27,12 @@ internal static class GeoTiffTileReader
     }
 
     /// <summary>Reads the first image, placing its southernmost row first.</summary>
-    internal static ElevationRaster Read(string path)
+    internal static ElevationRaster Read(string path) => Read(path, heightsToo: true);
+
+    /// <summary>Extent, lattice and systems as the header states them; the heights are left out.</summary>
+    internal static ElevationRaster ReadHeader(string path) => Read(path, heightsToo: false);
+
+    private static ElevationRaster Read(string path, bool heightsToo)
     {
         try
         {
@@ -66,6 +71,11 @@ internal static class GeoTiffTileReader
             float? noData = null;
             string? noDataText = tiff.GetField((TiffTag)42113)?[0].ToString();
             if (noDataText is not null && float.TryParse(noDataText.TrimEnd('\0'), NumberStyles.Float, CultureInfo.InvariantCulture, out float parsed)) noData = parsed;
+            double shift = area ? 0.5 : 0;
+            double west = tie[3] + ((shift - tie[0]) * scale[0]);
+            double south = tie[4] - (((height - 1 + shift) - tie[1]) * scale[1]);
+            if (!heightsToo)
+                return new ElevationRaster(width, height, west, south, scale[0], scale[1], [], epsg, vertical);
             int bytes = bits / 8;
             float[] heights = new float[checked(width * height)];
             void Copy(byte[] buffer, int offset, int x, int y)
@@ -96,9 +106,6 @@ internal static class GeoTiffTileReader
                     for (int x = 0; x < width; x++) Copy(buffer, x * bytes, x, y);
                 }
             }
-            double shift = area ? 0.5 : 0;
-            double west = tie[3] + ((shift - tie[0]) * scale[0]);
-            double south = tie[4] - (((height - 1 + shift) - tie[1]) * scale[1]);
             return new ElevationRaster(width, height, west, south, scale[0], scale[1], heights, epsg, vertical);
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or OverflowException or IndexOutOfRangeException)
