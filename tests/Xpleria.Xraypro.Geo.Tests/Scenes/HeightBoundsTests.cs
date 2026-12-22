@@ -271,7 +271,7 @@ public sealed class HeightBoundsTests : IDisposable
 
         public ValueTask<ElevationGrid> GetElevationAsync(GeoBounds bounds, double spacingMetres, CancellationToken ct)
         {
-            if (bounds.WestDegrees > 9 + (60 * Step) && bounds.EastDegrees < 9 + (80 * Step))
+            if (bounds.WestDegrees > 9 + (60 * Step) && bounds.EastDegrees < 9 + (90 * Step))
             {
                 Refused++;
                 throw new DataUnavailableException("ground", "no data here.", false);
