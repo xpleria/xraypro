@@ -7,7 +7,7 @@ classification: [ATTN-PUBLIC]
 - **Status:** forge: active
 - **Updated:** 2026-12-22
 - **Sources:** the plan and progress files in this folder
-- **Sign-off:** commenced by the owner on 2026-12-22; reference: owner decision of that date; the design needs separate owner approval before module code is written
+- **Sign-off:** commenced by the owner on 2026-12-22; reference: owner decision of that date; design approval is delegated to the owner's representative and is needed before module code is written
 
 ## Goal
 
