@@ -112,8 +112,8 @@ public sealed class BlockRendererTests
     [InlineData(3, 1, 1)]
     public async Task AContributionToADistantRowArrivesOnce(int threads, int blockRows, int reach)
     {
-        // Every row gets 1 from its own block and 1/4 from the row 500 before it, in the same pixel. Several threads
-        // add them, and some fall outside the image.
+        // Every row gets 1 from its own block and two times 1/8 from the row 500 before it, in the same pixel. Several
+        // threads add them, and some fall outside the image.
         const int Rows = 1003;
         const int Away = 500;
         bool collected = false;
@@ -134,7 +134,8 @@ public sealed class BlockRendererTests
                 await Parallel.ForAsync(0, Rows, ct, async (row, _) =>
                 {
                     await Task.Yield();
-                    distant.Add(row + Away, 0, 1, 0.25);
+                    distant.Add(row + Away, 0, 1, 0.125);
+                    distant.Add(row + Away, 0, 1, 0.125);
                     distant.Add(row - Rows, 0, 1, 0.25);
                 });
                 Volatile.Write(ref collected, true);
@@ -157,6 +158,19 @@ public sealed class BlockRendererTests
             Token);
         Assert.Equal(Rows, next);
         Assert.Equal(Rows + 7, rays);
+    }
+
+    [Fact]
+    public void DistantContributionsAreHandedOverOnce()
+    {
+        var distant = new DistantContributions(3);
+        distant.Add(0, 0, 1, 0.5);
+        distant.Add(2, 0, 1, 0.25);
+        var sums = new RowSums(0, 3, 1);
+        distant.MoveTo(sums, 0, 2);
+        Assert.Equal((0.5, 0.0, 0.0), (sums.Value(0, 0), sums.Value(1, 0), sums.Value(2, 0)));
+        distant.MoveTo(sums, 0, 3);
+        Assert.Equal((0.5, 0.0, 0.25), (sums.Value(0, 0), sums.Value(1, 0), sums.Value(2, 0)));
     }
 
     [Fact]

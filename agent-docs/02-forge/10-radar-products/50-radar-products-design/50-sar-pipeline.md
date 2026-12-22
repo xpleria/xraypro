@@ -263,7 +263,7 @@ Planning figures: 4 first rays per pixel, on flat ground 2.5 rays in total per f
 | 2 x 2 km | 0.5 m | Chosen by Windows | 19.8 to 19.9 s | 4.8 | 326 MB |
 | 5 x 5 km | 0.5 m | Chosen by Windows | 131 to 149 s | 4.5 | 1,118 MB |
 
-- **Where Windows chose the cores, the images ran only as fast as on the 4 efficiency cores alone,** about 4 times slower than possible. The cause is not proven; probably Windows treats such a process as background work. See [70-backend-use.md](70-backend-use.md).
+- **Where Windows chose the cores, the images ran only as fast as on the 4 efficiency cores alone,** about 4 times slower than possible. The cause is Windows' power throttling of a process without a visible window (measured on 2026-12-22, 1 x 1 km at 0.5 m, 19 threads). Without a window or with a minimised one: 3.9 to 7.4 s, also at normal priority. With a visible window, or without one but with throttling switched off for the process or a priority above normal: 0.83 to 0.93 s. With a visible window and throttling switched on: 5.2 to 5.6 s. A real Windows service was not tested. See [70-backend-use.md](70-backend-use.md).
 - The first image of a process took 1.64 s instead of about 1 s.
 
 The times below are **calculated** from the slowest kind of ray on all cores: 25.6 million per second for 1 x 1 km, 22.5 million for 5 x 5 km. They cover tracing only, for the planned number of rays with reflections:

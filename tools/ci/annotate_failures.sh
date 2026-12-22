@@ -7,6 +7,9 @@ log="${1:?log file}"
 clean=$(sed -e 's/\x1b\[[0-9;]*m//g' -e 's/\r$//' "$log")
 found=$(grep -A 14 -E '^ *failed [A-Za-z_]+\.' <<<"$clean" | grep -vE '^ *at (Xunit|System)\.')
 [ -n "$found" ] || found=$(tail -n 30 <<<"$clean")
+# All names first, because the text is cut below.
+names=$(grep -E '^ *failed [A-Za-z_]+\.' <<<"$clean" | sed -E 's/^ *failed ([A-Za-z_]+\.)*([A-Za-z_]+\.[A-Za-z_]+)/\2/')
+found="$names"$'\n'"$found"
 found=${found:0:3500}
 found=${found//'%'/%25}
 found=${found//$'\n'/%0A}

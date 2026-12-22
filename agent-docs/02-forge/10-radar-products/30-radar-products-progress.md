@@ -52,6 +52,13 @@ This file is the single source of status for the topic.
 - **A turned picture is held twice when it is returned in memory:** once while it is made and once in the result. `Estimate` has to count both.
 - The resolution filter widens the border around a turned picture, which is 2 pixels now (`ImagePlacement.BorderMetres`).
 
+## Notes for S8
+
+Two tests of [page 53](50-radar-products-design/53-sar-area-and-neighbours.md) need real map data and terrain, so they belong to S8 and not to S4:
+
+- a building and a wood that lie across the edge between two images
+- two images across the border of the detailed terrain
+
 ## To verify
 
 - Licence class of exported MTI plots and tracks, and of raw PPI spokes, under the ODbL.
