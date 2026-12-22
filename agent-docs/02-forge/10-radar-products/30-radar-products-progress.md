@@ -41,7 +41,7 @@ This file is the single source of status for the topic.
 - **Accepted:** the design, 2026-12-22, with conditions on [the build order page](50-radar-products-design/85-build-order.md); slice S1 (skeleton), checked and merged by the Orchestrator on 2026-12-22: seven empty modules with test projects, the build workflow, the module rule and the public API files
 - **Implemented, awaiting owner check:** none yet
 - **Blocked on an owner answer:** none yet
-- **In work:** S4 (geometry of the image) in two parts, first frames, geodesy and random numbers, then requests, areas and scene types
+- **In work:** S4 (geometry of the image), steps 4 to 9; S6 (terrain data)
 - **Queued:** S4, and beside it S6, E1, W1 and M1; the rest of steps 3 to 6
 
 ## To verify
@@ -64,5 +64,5 @@ This file is the single source of status for the topic.
 ## Next actions
 
 1. Research (step 1) is complete.
-2. Slice S1, then S2 and S3. In parallel: published reference values for the tests of S3, and local copies of the terrain and map data for S6 and S7.
+2. S1 to S3 are merged. Next: S4 and S6 side by side, then S5 and S7. E1 (weather) and W1 (aircraft) are free to start as soon as somebody is.
 3. Test block, approved 2026-12-22: the lakefront block around the town hall and the K42 media centre, near 47.651 north, 9.481 east. Report the share of tagged, level-based and otherwise estimated building heights with the first image.
