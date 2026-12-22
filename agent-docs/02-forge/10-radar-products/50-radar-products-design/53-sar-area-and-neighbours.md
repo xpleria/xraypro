@@ -157,7 +157,7 @@ What the series fixes:
 | Path, look direction, altitude | Same shadows and layover |
 | Reference height and anchor | Same position for the same point, same terrain grid |
 | Pixel grid, counted from the anchor | Pixels of two images coincide if spacing and orientation are equal. If the centres are a whole number of pixels apart, squares touch exactly |
-| Lines and ray angles, counted from the path | The same rays hit the same places |
+| Lines and ray angles, counted from the path; the heights where rays start, counted from the reference height (see [50-sar-pipeline.md](50-sar-pipeline.md)) | The same rays hit the same places, whatever stands elsewhere in the two scenes |
 | Numbering of objects by identity | Ties between surfaces are decided the same way |
 | Time and path speed | Moving vehicles and their echoes agree as well. The duration follows from the anchor's distance and the resolution, so it is equal for equal resolution |
 | Terrain source, policy, versions | No change of source. If the source does not cover the next area, or the data were refreshed, the request is refused |
@@ -182,6 +182,7 @@ Imaging a line stays the application's task; the library offers no such function
 | A series taken from a resolved area beforehand; two adjoining squares in it, and one image that covers both | Both halves equal the large image, also with speckle |
 | The same two squares, **with the same series**, requested in the opposite order, and at the same time | The same pixels |
 | Two squares of a series that overlap by 20 m | Equal values in the overlap |
+| The same image, with a mast of 200, 600 and 1,200 m outside it that casts no shadow into it | The same pixels as without the mast |
 | Two adjoining squares without a series, a building and a wood across the shared edge | The same objects, heights, trees and cars in both scenes; pixels are not compared |
 | The same, aircraft moved between the requests | The same content; shadow directions differ by the calculated angle |
 | One square on each side of the border of the detailed terrain | Without a series: notice. With a series: refused |
