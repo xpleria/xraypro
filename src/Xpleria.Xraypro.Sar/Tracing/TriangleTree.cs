@@ -123,12 +123,17 @@ internal sealed class TriangleTree
         public Vector3 High;
         public int Count;
 
-        // The integers become the fourth elements. Read as numbers, integers of this size are finite.
+        // The integers are read as the fourth elements and must be cleared: as numbers they are subnormal, and some
+        // processors need 200 ns for one operation with such a number.
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public readonly bool IsCrossedBy(in TracedRay ray, out float near) => ray.Crosses(
-            Unsafe.As<Vector3, Vector128<float>>(ref Unsafe.AsRef(in Low)),
-            Unsafe.As<Vector3, Vector128<float>>(ref Unsafe.AsRef(in High)),
-            out near);
+        public readonly bool IsCrossedBy(in TracedRay ray, out float near)
+        {
+            Vector128<float> corner = Vector128.Create(-1, -1, -1, 0).AsSingle();
+            return ray.Crosses(
+                Unsafe.As<Vector3, Vector128<float>>(ref Unsafe.AsRef(in Low)) & corner,
+                Unsafe.As<Vector3, Vector128<float>>(ref Unsafe.AsRef(in High)) & corner,
+                out near);
+        }
     }
 
     private struct Box()

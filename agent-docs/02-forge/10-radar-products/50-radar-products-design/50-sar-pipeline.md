@@ -28,7 +28,7 @@ The requirement, correct geometry with simplified reflections, matches this clas
 
 ### Shapes and materials
 
-- **Material cells** are as large as an image pixel and lie at whole multiples of that size from the frame's origin. So two images of a series give the same place the same material.
+- **Material cells** are as large as an image pixel and lie at whole multiples of that size from the frame's origin. So two images of a series give the same place the same material. They are stored as squares: one of a single material is one value whatever its size, any other is divided into four, down to tiles of 16 x 16 cells. The memory therefore follows the length of the outlines, and small pixels on wide terrain are no problem.
 - **Standing objects** reach a little into the ground, so that no gap opens below them on a slope.
 - **Cars are plain boxes,** parked and moving ones alike: a standing vehicle must give the same pixels either way ([80-testing.md](80-testing.md)).
 - **Trees, wind turbines and windmills** have the exact place, direction and size. The proportions within are invented.
@@ -65,7 +65,7 @@ Objects outside the area affect it. Let *z_low* be the lowest ground and *z_top*
 - **Towards the radar, two steps, one after the other:**
   1. **Low ground:** ground below *z₀* is farther from the radar than the reference surface at the same place, so it appears farther away. Ground in front of the area can thus appear inside it. Find the place nearest to the radar where ground at *z_low* appears at the near edge. If *z_low* is not below *z₀*, that is the near edge itself; if there is no such place, the margin reaches to the point below the radar.
   2. **Shadows:** from that place, follow the beam back towards the radar until it is at the height *z_top*. An object there can still put the place into shadow. The margin reaches to that point. If *z_top* is not below the radar, it reaches to the point below the radar.
-- **Away from the radar:** to the place where a top at *z_top* is as far from the radar as the reference surface at the far edge. Tops up to there appear inside, because they are nearer to the radar than the ground below them. For this margin *z_top* counts at most as high as the radar: a top there reaches farthest, a higher one less far.
+- **Away from the radar:** to the place where a top at *z_top* is as far from the radar as the reference surface at the far edge. Tops up to there appear inside, because they are nearer to the radar than the ground below them. For this margin *z_top* counts at most as high as the radar: a top there reaches farthest, a higher one less far. (On the curved Earth the farthest top is a little lower, where the beam runs level.)
 - **Along the path:** the greatest distance over which a reflection between two surfaces is followed.
 
 Moving vehicles can appear far from their true place. They have a larger search area of their own, on page 57.
@@ -270,7 +270,7 @@ Planning figures: 4 first rays per pixel, on flat ground 2.5 rays in total per f
 | 2 x 2 km | 0.5 m | Chosen by Windows | 19.8 to 19.9 s | 4.8 | 326 MB |
 | 5 x 5 km | 0.5 m | Chosen by Windows | 131 to 149 s | 4.5 | 1,118 MB |
 
-- **Where Windows chose the cores, the images ran only as fast as on the 4 efficiency cores alone,** about 4 times slower than possible. The cause is not proven; probably Windows treats such a process as background work. See [70-backend-use.md](70-backend-use.md).
+- **Where Windows chose the cores, the images ran only as fast as on the 4 efficiency cores alone,** about 4 times slower than possible. The cause is Windows' power throttling of a process without a visible window (measured on 2026-12-22, 1 x 1 km at 0.5 m, 19 threads). Without a window or with a minimised one: 3.9 to 7.4 s, also at normal priority. With a visible window, or without one but with throttling switched off for the process or a priority above normal: 0.83 to 0.93 s. With a visible window and throttling switched on: 5.2 to 5.6 s. A real Windows service was not tested. See [70-backend-use.md](70-backend-use.md).
 - The first image of a process took 1.64 s instead of about 1 s.
 
 The times below are **calculated** from the slowest kind of ray on all cores: 25.6 million per second for 1 x 1 km, 22.5 million for 5 x 5 km. They cover tracing only, for the planned number of rays with reflections:
@@ -311,16 +311,16 @@ With margins of 200 m towards the radar and 100 m on the other sides (assumed), 
 | Result, 32 bit | 16 MB | 400 MB | 1,600 MB |
 | Mask | 4 MB | 100 MB | 400 MB |
 | Blocks in progress | 8 MB | 41 MB | 82 MB |
-| Rays, hits and waiting lists | 126 MB | 126 MB | 126 MB |
-| Surface classes, with margins | 6 MB | 110 MB | 441 MB |
+| Rays, hits and waiting lists | 168 MB | 168 MB | 168 MB |
+| Surface classes, with margins, at most | 6 MB | 110 MB | 441 MB |
 | Terrain and its pyramid, with margins | 11 MB | 193 MB | 193 MB |
 | Buildings, with margins | 5 MB | 82 MB | 82 MB |
-| **Total** | **176 MB** | **1,052 MB** | **2,923 MB** |
-| **Total when streamed** (no result, no mask) | **156 MB** | **552 MB** | **923 MB** |
+| **Total** | **218 MB** | **1,094 MB** | **2,965 MB** |
+| **Total when streamed** (no result, no mask) | **198 MB** | **594 MB** | **965 MB** |
 
 What follows from it:
 
-- **Rays, hits and waiting lists** take 480 bytes x *B* for each block in progress, whatever the size of the image: three batches of 48 bytes per ray (first rays, reflections, return paths), and 3.5 *B* waiting pairs of 96 bytes (two rays with their hits). With *B* = 32,768 that is 15.7 MB, for 8 blocks 126 MB. A graphics card that asks for a million rays per batch needs about 500 MB for each block, so fewer blocks run at once; `Estimate` counts it.
+- **Rays, hits and waiting lists** take 641 bytes x *B* for each block in progress, whatever the size of the image. The first rays take 545 of them, calculated from the types in the code: 113 for the batch itself (rays, hits, angles and the part that goes on into lower layers), and six waiting lists that each grow to *B* pairs of 72 bytes and keep that size. Reflections and return paths come with S5 and are counted with 48 bytes each. With *B* = 32,768 the first rays take 17.9 MB, all together 21.0 MB, for 8 blocks 168 MB. A graphics card that asks for a million rays per batch needs about 640 MB for each block, so fewer blocks run at once; `Estimate` counts it.
 - **Blocks:** the image is worked on in blocks of consecutive lines (start value 64). Only blocks in progress hold 64-bit sums: at 20,000 pixels per line, about 10 MB each.
 - **Reflections across block borders:** a double reflection can land some lines away. Such contributions go to the neighbouring block. A line is finished when every block within the greatest possible shift is done, plus the few lines that the resolution filter needs. With integer sums the order does not matter.
 - **Streaming:** finished lines go to an `ISarImageSink` in order, so an image never has to fit in memory as a whole. The exception is a turned image (see [53-sar-area-and-neighbours.md](53-sar-area-and-neighbours.md)).

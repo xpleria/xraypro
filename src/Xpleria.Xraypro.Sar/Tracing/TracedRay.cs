@@ -15,6 +15,10 @@ namespace Xpleria.Xraypro.Sar.Tracing;
 /// beyond the best hit therefore holds no better one, and none at the same distance with a lower number.
 /// </para>
 /// <para>
+/// <b>Nor does it depend on the rest of the scene.</b> The triangle's own box is widened only by its own size and the
+/// ray's origin. The boxes of the tree are widened by the size of the whole scene, which is never less.
+/// </para>
+/// <para>
 /// <b>No ray slips between two adjoining triangles.</b> The test is the watertight one of Woop, Benthin and Wald (2013).
 /// Both triangles compute the same value for a shared edge, except for its sign. If it is exactly 0, that edge alone is
 /// computed again in double precision, by both triangles.
@@ -34,6 +38,7 @@ internal struct TracedRay
     private readonly Vector128<float> _shear;
     private readonly Vector128<float> _backwards;
     private readonly Vector128<float> _nearLimit;
+    private readonly float _originSize;
 
     public TracedRay(in Ray ray, float sceneExtent)
     {
@@ -67,9 +72,8 @@ internal struct TracedRay
         InverseDirection = inverse.AsVector128();
         _backwards = Vector128.LessThan(InverseDirection, Vector128<float>.Zero);
 
-        float widening = Widening * (sceneExtent + Math.Max(Math.Abs(origin.X), Math.Max(Math.Abs(origin.Y), Math.Abs(origin.Z))));
-        Vector128<float> wide = Vector128.Create(widening, widening, widening, 0);
-        Vector128<float> signed = Vector128.ConditionalSelect(_backwards, -wide, wide);
+        _originSize = Math.Max(Math.Abs(origin.X), Math.Max(Math.Abs(origin.Y), Math.Abs(origin.Z)));
+        Vector128<float> signed = Widened(sceneExtent);
         NearOrigin = _origin + signed;
         FarOrigin = _origin - signed;
         _nearLimit = Vector128.Create(0, 0, 0, ray.MinimumDistance);
@@ -101,20 +105,22 @@ internal struct TracedRay
     public readonly RayHit Result => HasHit ? new RayHit(BestDistance, _primitive, _u, _v) : RayHit.Miss;
 
     /// <summary>
-    /// Whether the ray crosses a box at a distance that can still matter. The fourth elements of the corners may hold
-    /// anything finite.
+    /// Whether the ray crosses a box at a distance that can still matter. The fourth elements of the corners must be
+    /// finite, and 0 for speed: subnormal numbers are very slow on some processors.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public readonly bool Crosses(Vector128<float> low, Vector128<float> high, out float near) =>
-        Crosses(low, high, out near, out float far) && near <= BestDistance;
+        Crosses(low, high, NearOrigin, FarOrigin, out near, out float far) && near <= BestDistance;
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private readonly bool Crosses(Vector128<float> low, Vector128<float> high, out float near, out float far)
+    private readonly bool Crosses(
+        Vector128<float> low, Vector128<float> high, Vector128<float> nearOrigin, Vector128<float> farOrigin,
+        out float near, out float far)
     {
         Vector128<float> first = Vector128.ConditionalSelect(_backwards, high, low);
         Vector128<float> last = Vector128.ConditionalSelect(_backwards, low, high);
-        Vector128<float> starts = (first - NearOrigin) * InverseDirection + _nearLimit;
-        Vector128<float> ends = (last - FarOrigin) * InverseDirection + Vector128.Create(0, 0, 0, float.PositiveInfinity);
+        Vector128<float> starts = (first - nearOrigin) * InverseDirection + _nearLimit;
+        Vector128<float> ends = (last - farOrigin) * InverseDirection + Vector128.Create(0, 0, 0, float.PositiveInfinity);
 
         starts = Vector128.MaxNative(starts, Vector128.Shuffle(starts, Vector128.Create(2, 3, 0, 1)));
         ends = Vector128.MinNative(ends, Vector128.Shuffle(ends, Vector128.Create(2, 3, 0, 1)));
@@ -148,7 +154,9 @@ internal struct TracedRay
         float distance = (u * a.GetElement(2) + v * b.GetElement(2) + w * c.GetElement(2)) / sum;
         Vector128<float> low = Vector128.MinNative(Vector128.MinNative(first, second), third);
         Vector128<float> high = Vector128.MaxNative(Vector128.MaxNative(first, second), third);
-        if (!Crosses(low, high, out float near, out float far))
+        Vector128<float> size = Vector128.MaxNative(Vector128.Abs(low), Vector128.Abs(high));
+        Vector128<float> signed = Widened(Math.Max(size.GetElement(0), Math.Max(size.GetElement(1), size.GetElement(2))));
+        if (!Crosses(low, high, _origin + signed, _origin - signed, out float near, out float far))
         {
             return;
         }
@@ -162,6 +170,15 @@ internal struct TracedRay
             _u = v / sum;
             _v = w / sum;
         }
+    }
+
+    // How far a box is widened whose largest coordinate is given, with the signs of the direction.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private readonly Vector128<float> Widened(float extent)
+    {
+        float widening = Widening * (extent + _originSize);
+        Vector128<float> wide = Vector128.Create(widening, widening, widening, 0);
+        return Vector128.ConditionalSelect(_backwards, -wide, wide);
     }
 
     private static float Inverse(float component) =>
