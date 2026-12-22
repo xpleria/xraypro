@@ -291,6 +291,33 @@ public sealed class ImagePlacementTests
         }
     }
 
+    [Theory]
+    [InlineData(90)]
+    [InlineData(90.0375)]
+    [InlineData(89.9625)]
+    [InlineData(269.9625)]
+    [InlineData(0.0375)]
+    public void WhatIsLoadedHoldsTheWholeEdgeOfAWideArea(double azimuth)
+    {
+        // The most northern place of an edge of 28 km lies between its corners. Turned by 0.0375 degrees it lies an eighth
+        // of the edge from the middle, and 1.1 m north of any place at a quarter, half or three quarters of the edge.
+        SarArea area = RequestConvention.Default.ToSarArea(
+            At(Target, 27900, 1000), Radar(60000, 12000, azimuth), 0).Value;
+        ImageGrid grid = ImagePlacement.Create(area, 10, RangeProjection.Ground).Grid;
+        GeoBounds loaded = ImagePlacement.Create(area, 10, RangeProjection.Ground).Loaded(0, 0, 0, 0);
+        const double Centimetre = 1e-7;
+        for (int i = 0; i <= 1000; i++)
+        {
+            (double row, double column) = (i / 1000.0 * grid.Rows, i / 1000.0 * grid.Columns);
+            foreach (PixelPosition place in new PixelPosition[] { new(0, column), new(grid.Rows, column), new(row, 0), new(row, grid.Columns) })
+            {
+                GeoPoint point = grid.ToGeographic(place);
+                Assert.InRange(point.LatitudeDegrees, loaded.SouthDegrees - Centimetre, loaded.NorthDegrees + Centimetre);
+                Assert.InRange(point.LongitudeDegrees, loaded.WestDegrees - Centimetre, loaded.EastDegrees + Centimetre);
+            }
+        }
+    }
+
     [Fact]
     public void TheFrameForTheRaysLiesOnTheGrid()
     {
