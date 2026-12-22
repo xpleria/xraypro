@@ -1,0 +1,24 @@
+<Project>
+
+  <ItemGroup Condition="'$(IsXrayproModule)' == 'true'">
+    <!-- Every public type must be listed in PublicAPI.Unshipped.txt, so API changes show up in review. -->
+    <PackageReference Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" PrivateAssets="all" />
+    <InternalsVisibleTo Include="$(MSBuildProjectName).Tests" />
+  </ItemGroup>
+
+  <!-- A module may refer to Core and to no other module; Core refers to none. -->
+  <Target Name="CheckModuleReferences"
+          BeforeTargets="BeforeBuild;ResolveProjectReferences"
+          Condition="'$(IsXrayproModule)' == 'true'">
+    <ItemGroup>
+      <_ModuleReference Include="@(ProjectReference->'%(Filename)');@(PackageReference);@(Reference->'%(Filename)')" />
+      <_ForbiddenReference Include="@(_ModuleReference)"
+                           Condition="$([System.String]::Copy('%(Identity)').StartsWith('Xpleria.Xraypro', System.StringComparison.OrdinalIgnoreCase))" />
+      <_ForbiddenReference Remove="Xpleria.Xraypro.Core" Condition="'$(MSBuildProjectName)' != 'Xpleria.Xraypro.Core'" />
+    </ItemGroup>
+    <Error Code="XRP0001"
+           Condition="'@(_ForbiddenReference)' != ''"
+           Text="$(MSBuildProjectName) must not refer to @(_ForbiddenReference, ', '). A module may refer to Xpleria.Xraypro.Core only, and Core to no module." />
+  </Target>
+
+</Project>

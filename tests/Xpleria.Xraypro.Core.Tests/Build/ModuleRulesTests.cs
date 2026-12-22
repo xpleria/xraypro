@@ -1,0 +1,116 @@
+using System.Diagnostics;
+
+namespace Xpleria.Xraypro.Core.Tests.Build;
+
+/// <summary>Builds small throwaway projects under the repository's own build settings.</summary>
+public sealed class ModuleRulesTests
+{
+#if DEBUG
+    private const string Configuration = "Debug";
+#else
+    private const string Configuration = "Release";
+#endif
+
+    private static readonly string Root = FindRoot();
+
+    [Fact]
+    public async Task Module_that_refers_to_Core_builds()
+    {
+        (int exitCode, string output) = await BuildAsync("Xpleria.Xraypro.Weather", ProjectReference("Core"), "");
+
+        Assert.True(exitCode == 0, output);
+    }
+
+    [Theory]
+    [InlineData("Xpleria.Xraypro.Weather", "Mti")]
+    [InlineData("Xpleria.Xraypro.NewModule", "World")]
+    public async Task Project_reference_to_another_module_breaks_the_build(string project, string target)
+    {
+        (int exitCode, string output) = await BuildAsync(project, ProjectReference(target), "");
+
+        Assert.NotEqual(0, exitCode);
+        Assert.Contains($"error XRP0001: {project} must not refer to Xpleria.Xraypro.{target}.", output, StringComparison.Ordinal);
+    }
+
+    // Core is tested this way because NuGet already refuses the cycle that a project reference would make.
+    [Theory]
+    [InlineData("Xpleria.Xraypro.Weather", "Mti")]
+    [InlineData("Xpleria.Xraypro.Core", "Geo")]
+    public async Task Assembly_reference_to_another_module_breaks_the_build(string project, string target)
+    {
+        (int exitCode, string output) = await BuildAsync(
+            project, $"""<Reference Include="libs/Xpleria.Xraypro.{target}.dll" />""", "");
+
+        Assert.NotEqual(0, exitCode);
+        Assert.Contains($"error XRP0001: {project} must not refer to Xpleria.Xraypro.{target}.", output, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Public_type_missing_from_the_API_file_breaks_the_build()
+    {
+        (int exitCode, string output) = await BuildAsync(
+            "Xpleria.Xraypro.Weather", "", "/// <summary>Not listed.</summary>\npublic static class Unlisted;\n");
+
+        Assert.NotEqual(0, exitCode);
+        Assert.Contains("error RS0016", output, StringComparison.Ordinal);
+    }
+
+    private static string ProjectReference(string module) =>
+        $"""<ProjectReference Include="{Root}/src/Xpleria.Xraypro.{module}/Xpleria.Xraypro.{module}.csproj" />""";
+
+    private static async Task<(int ExitCode, string Output)> BuildAsync(string project, string references, string source)
+    {
+        // Inside the repository, so that Directory.Build.* applies; artifacts/ is ignored by Git.
+        string folder = Path.Combine(Root, "artifacts", "module-rules", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        try
+        {
+            CancellationToken ct = TestContext.Current.CancellationToken;
+            string file = Path.Combine(folder, project + ".csproj");
+            await File.WriteAllTextAsync(
+                file, $"""<Project Sdk="Microsoft.NET.Sdk"><ItemGroup>{references}</ItemGroup></Project>""", ct);
+            await File.WriteAllTextAsync(Path.Combine(folder, "Source.cs"), source, ct);
+            await File.WriteAllTextAsync(Path.Combine(folder, "PublicAPI.Shipped.txt"), "#nullable enable\n", ct);
+            await File.WriteAllTextAsync(Path.Combine(folder, "PublicAPI.Unshipped.txt"), "#nullable enable\n", ct);
+
+            // Without reused nodes and compiler server nothing keeps the output streams open.
+            var start = new ProcessStartInfo("dotnet")
+            {
+                WorkingDirectory = folder,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                ArgumentList = { "build", file, "-c", Configuration, "-nodeReuse:false", "-p:UseSharedCompilation=false", "-tl:off" },
+            };
+            foreach (string name in start.Environment.Keys.Where(IsBuildVariable).ToList())
+            {
+                start.Environment.Remove(name);
+            }
+
+            start.Environment["DOTNET_CLI_UI_LANGUAGE"] = "en";
+
+            using Process process = Process.Start(start)!;
+            Task<string> output = process.StandardOutput.ReadToEndAsync(ct);
+            Task<string> error = process.StandardError.ReadToEndAsync(ct);
+            await process.WaitForExitAsync(ct);
+            return (process.ExitCode, await output + await error);
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    // Set by an outer "dotnet test" and wrong for a build of its own.
+    private static bool IsBuildVariable(string name) => name.StartsWith("MSBUILD", StringComparison.OrdinalIgnoreCase);
+
+    private static string FindRoot()
+    {
+        DirectoryInfo? folder = new(AppContext.BaseDirectory);
+        while (folder is not null && !File.Exists(Path.Combine(folder.FullName, "Xpleria.Xraypro.slnx")))
+        {
+            folder = folder.Parent;
+        }
+
+        return folder?.FullName ?? throw new InvalidOperationException("The tests must run inside the repository.");
+    }
+}

@@ -34,7 +34,7 @@ Every module depends on `Core` and on no other module. The one exception comes a
 | `Ppi` | PPI spokes from terrain, map and props | - | `ISceneSource`; `IPlatformSource` (optional) |
 | `Sar` | SAR images, ray tracer, image writers | - | `ISceneSource`; `ITargetSource` (optional, for moving vehicles); `IPlatformSource` (optional) |
 
-A build test reads the project files and fails on any other reference between modules.
+The build itself checks this: any other reference between modules is error `XRP0001`. A test builds small projects with forbidden references and expects that error.
 
 ### Using one module on its own
 
@@ -83,6 +83,7 @@ The rule: permissive licence, commercial use free of charge, managed code where 
 | Read OSM extracts, PBF format (`Geo`) | [OsmSharp](https://www.nuget.org/packages/OsmSharp) 6.2.0 | [MIT](https://github.com/OsmSharp/core/blob/develop/LICENSE.md); depends on protobuf-net (Apache-2.0) | managed | [note 41](../41-radar-products-data-sources.md) recommends regional PBF extracts |
 | Read GeoTIFF elevation (`Geo`) | [BitMiracle.LibTiff.NET](https://www.nuget.org/packages/BitMiracle.LibTiff.NET) 2.4.660 | [BSD 3-clause style](https://github.com/BitMiracle/libtiff.net/blob/master/license.txt) | managed | DGM1 and GLO-30 are both offered as GeoTIFF ([note 41](../41-radar-products-data-sources.md)). Reading a real tile of each is still to be tried |
 | Tests | [xunit.v3](https://www.nuget.org/packages/xunit.v3) 4.0.4, [CsCheck](https://www.nuget.org/packages/CsCheck) 5.0.2 | Apache-2.0 | managed | Not shipped |
+| Public API file (all modules) | [Microsoft.CodeAnalysis.PublicApiAnalyzers](https://www.nuget.org/packages/Microsoft.CodeAnalysis.PublicApiAnalyzers) 5.6.0 | MIT | yes | Build only, not shipped. Added in slice S1: a public type missing from `PublicAPI.Unshipped.txt` breaks the build |
 | Benchmarks | [BenchmarkDotNet](https://www.nuget.org/packages/BenchmarkDotNet) 0.15.8 | MIT | yes | Not shipped |
 
 Written in the library instead of taken from a package:

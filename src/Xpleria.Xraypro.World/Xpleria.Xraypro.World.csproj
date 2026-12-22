@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <Description>Simulated radar aircraft and targets for Xraypro.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Xpleria.Xraypro.Core/Xpleria.Xraypro.Core.csproj" />
+  </ItemGroup>
+
+</Project>

@@ -33,10 +33,10 @@ This file is the single source of status for the topic.
 ## Standing list
 
 - **Accepted:** the design, 2026-12-22, with conditions on [the build order page](50-radar-products-design/85-build-order.md)
-- **Implemented, awaiting owner check:** none yet
+- **Implemented, awaiting owner check:** S1 (skeleton): seven empty modules with test projects, the build workflow, the module rule and the public API files
 - **Blocked on an owner answer:** none yet
-- **In work:** S1 (skeleton)
-- **Queued:** S2 (ray tracer) and S3 (`Core`) side by side after S1; then S4, and beside it S6, E1, W1 and M1; the rest of steps 3 to 6
+- **In work:** S2 (ray tracer)
+- **Queued:** S3 (`Core`), beside S2 as soon as S1 is merged; then S4, and beside it S6, E1, W1 and M1; the rest of steps 3 to 6
 
 ## To verify
 
@@ -54,7 +54,7 @@ This file is the single source of status for the topic.
 
 ## Pending docs update
 
-None.
+- `docs/04-development`: how to build and test (`dotnet build`, `dotnet test --solution Xpleria.Xraypro.slnx`), the module rule `XRP0001` and the public API files. The settled place for the target framework is `Directory.Build.props`.
 
 ## Next actions
 

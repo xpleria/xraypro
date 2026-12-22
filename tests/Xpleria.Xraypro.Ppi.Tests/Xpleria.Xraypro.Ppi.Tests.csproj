@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="../../src/Xpleria.Xraypro.Ppi/Xpleria.Xraypro.Ppi.csproj" />
+  </ItemGroup>
+
+</Project>
