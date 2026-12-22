@@ -108,12 +108,12 @@ public sealed class TerrainBuilder
         IElevationSource source, IReadOnlyList<WaterBody> water, GeoBounds area, CancellationToken ct)
     {
         var plane = new SourcePlane(source.Descriptor.Crs);
-        WaterShape[] all = [.. water.OrderBy(body => body.Id.Value, StringComparer.Ordinal)
+        WaterShape[] all = [.. water.OrderBy(body => body.Kind == WaterKind.Sea).ThenBy(body => body.Id.Value, StringComparer.Ordinal)
             .Select(body => new WaterShape(body, plane))];
         var levels = new List<double>();
         foreach (WaterShape shape in all)
         {
-            if (shape.Body.Kind == WaterKind.Standing
+            if (shape.Body.Kind != WaterKind.River
                 && Touches(shape, plane.Envelope(area), plane, CellFiller.MarginReachMetres)
                 && await LevelAsync(source, plane, shape, all, ct).ConfigureAwait(false) is double level)
             {
@@ -127,6 +127,12 @@ public sealed class TerrainBuilder
     private async ValueTask<double?> LevelAsync(
         IElevationSource source, SourcePlane plane, WaterShape shape, WaterShape[] all, CancellationToken ct)
     {
+        // The sea has no shore to read: it lies at 0 of the source's datum, the same everywhere.
+        if (shape.Body.Kind == WaterKind.Sea)
+        {
+            return 0;
+        }
+
         // A body wholly inside another of standing water takes the outer one's level: no step between them.
         // The largest comes first, then the smallest id, so that two equal outlines agree.
         WaterShape host = all
@@ -187,7 +193,7 @@ public sealed class TerrainBuilder
         GeoBounds near = Around(request.Frame, west, south, columns, rows, spacing, 2 * spacing + 10);
         (double, double, double, double) envelope = plane.Envelope(near);
         var shapes = new List<(WaterShape, double?)>();
-        WaterShape[] all = [.. water.OrderBy(body => body.Id.Value, StringComparer.Ordinal)
+        WaterShape[] all = [.. water.OrderBy(body => body.Kind == WaterKind.Sea).ThenBy(body => body.Id.Value, StringComparer.Ordinal)
             .Select(body => new WaterShape(body, plane))];
 
         // Before the levels, which cost many requests, and the grid, which may be refused for its size.
@@ -206,7 +212,7 @@ public sealed class TerrainBuilder
             }
 
             double? level = null;
-            if (body.Kind == WaterKind.Standing)
+            if (body.Kind != WaterKind.River)
             {
                 level = await LevelAsync(source, plane, shape, all, ct).ConfigureAwait(false);
             }
@@ -345,7 +351,7 @@ public sealed class TerrainBuilder
         // Flowing water only as far as it covers the place itself; standing water by its box.
         static bool Near(WaterShape shape, SourcePlane plane, double x, double y, double reachX, double reachY)
         {
-            if (shape.Body.Kind != WaterKind.Standing)
+            if (shape.Body.Kind == WaterKind.River)
             {
                 return shape.Contains(x, y);
             }
@@ -379,7 +385,7 @@ public sealed class TerrainBuilder
         SceneRequest request, SourcePlane plane, ElevationGrid grid, Lattice lattice, CellFiller filler,
         List<(WaterShape Shape, double? Level)> water, CancellationToken ct)
     {
-        bool waterWithoutLevel = water.Exists(entry => entry.Shape.Body.Kind == WaterKind.Standing && entry.Level is null);
+        bool waterWithoutLevel = water.Exists(entry => entry.Shape.Body.Kind != WaterKind.River && entry.Level is null);
 
         // The requested area lies in the loaded one; the far reach around it need not be looked at.
         (double west, double south, double east, double north) = plane.Envelope(request.LoadedArea);
@@ -420,7 +426,11 @@ public sealed class TerrainBuilder
         var notices = ImmutableArray.CreateBuilder<Notice>();
         if (levelled)
         {
-            notices.Add(new Notice("water.level-estimated", "The level of standing water is estimated from its shore."));
+            const string Shore = "The level of standing water is estimated from its shore.";
+            const string Sea = "The sea lies at height 0 of the elevation source's datum.";
+            bool sea = water.Exists(entry => entry.Shape.Body.Kind == WaterKind.Sea);
+            bool lakes = water.Exists(entry => entry.Shape.Body.Kind == WaterKind.Standing);
+            notices.Add(new Notice("water.level-estimated", !sea ? Shore : lakes ? $"{Shore} {Sea}" : Sea));
         }
 
         double share = margin == 0 ? 0 : (double)filled / margin;
