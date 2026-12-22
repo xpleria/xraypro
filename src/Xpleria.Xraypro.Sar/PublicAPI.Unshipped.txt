@@ -95,6 +95,8 @@ Xpleria.Xraypro.Sar.SarOptions.MaxMemoryBytes.get -> long
 Xpleria.Xraypro.Sar.SarOptions.MaxMemoryBytes.init -> void
 Xpleria.Xraypro.Sar.SarOptions.MaxPixels.get -> long
 Xpleria.Xraypro.Sar.SarOptions.MaxPixels.init -> void
+Xpleria.Xraypro.Sar.SarOptions.MaxReflectionMetres.get -> double
+Xpleria.Xraypro.Sar.SarOptions.MaxReflectionMetres.init -> void
 Xpleria.Xraypro.Sar.SarOptions.SarOptions() -> void
 Xpleria.Xraypro.Sar.SarPixelState
 Xpleria.Xraypro.Sar.SarPixelState.Lit = 0 -> Xpleria.Xraypro.Sar.SarPixelState

@@ -70,6 +70,15 @@ internal sealed record ImageFrame
     /// </summary>
     public bool CutsTops { get; init; }
 
+    /// <summary>Greatest distance between the two surfaces of a double reflection; 0 leaves them out.</summary>
+    public double ReflectionMetres { get; init; }
+
+    /// <summary>
+    /// How many rows away from its own line a double reflection can land. It lands in the middle between its two
+    /// surfaces. As many rows are traced before and after the image.
+    /// </summary>
+    public int BorderRows => (int)Math.Ceiling(ReflectionMetres / 2 / SpacingMetres);
+
     /// <summary>Lines of the whole image.</summary>
     public int Lines => Rows * Density;
 
@@ -90,12 +99,12 @@ internal sealed record ImageFrame
 
     /// <summary>
     /// First ray of every line and the one after its last, if the picture needs only a part of each line; null means
-    /// all rays. A line may have none.
+    /// all rays. A line may have none. The list starts with the lines of the rows before the image.
     /// </summary>
     public (int First, int End)[]? Sections { get; init; }
 
     /// <summary>First ray of a line and the one after its last.</summary>
-    public (int First, int End) RaysOf(int line) => Sections is null ? (0, RaysPerLine) : Sections[line];
+    public (int First, int End) RaysOf(int line) => Sections is null ? (0, RaysPerLine) : Sections[line + (BorderRows * Density)];
 
     /// <summary>Across of the place on the reference surface that a first ray points to.</summary>
     public double TargetAcross(int ray) => (FirstRay + ray) * LineSpacingMetres;

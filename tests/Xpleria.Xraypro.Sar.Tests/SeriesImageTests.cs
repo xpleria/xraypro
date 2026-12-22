@@ -302,7 +302,9 @@ public sealed class SeriesImageTests
                 parts.Solids.Add(LineTracerTests.Box(x - 3, x + 3, y - 3, y + 3, up + 0.2f) with { BaseUpMetres = up - 1 });
             }
 
-            return new SarImager(new FixedSceneSource(Scene.Create(parts))).RenderAsync(request, Token);
+            // Without the corner between the plate and the ground, which would draw the middle towards the radar.
+            return new SarImager(
+                new FixedSceneSource(Scene.Create(parts)), options: new SarOptions { MaxReflectionMetres = 0 }).RenderAsync(request, Token);
         }
     }
 

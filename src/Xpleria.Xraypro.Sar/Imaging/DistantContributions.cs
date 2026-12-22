@@ -4,8 +4,8 @@ using Xpleria.Xraypro.Core;
 namespace Xpleria.Xraypro.Sar.Imaging;
 
 /// <summary>
-/// Contributions that may land in any row of the image, however far from where they were traced. All of them are
-/// collected before the first block, so no row is handed over without them. Several threads may add.
+/// Contributions that land in a row other than those being traced. Several threads may add. A row is taken out once
+/// nothing more can land in it.
 /// </summary>
 internal sealed class DistantContributions
 {
@@ -49,7 +49,7 @@ internal sealed class DistantContributions
             {
                 throw new RequestTooLargeException(string.Create(
                     CultureInfo.InvariantCulture,
-                    $"The reflections that land far away need {_bytes} bytes or more; MaxMemoryBytes leaves {_mostBytes} for them."));
+                    $"The reflections that land in other rows need {_bytes} bytes or more; MaxMemoryBytes leaves {_mostBytes} for them."));
             }
 
             if (kept is null)
@@ -75,6 +75,7 @@ internal sealed class DistantContributions
             {
                 if (_byRow.Remove(row, out List<(double From, double To, double Energy)>? kept))
                 {
+                    _bytes -= RowBytes + ((long)kept.Count * EntryBytes);
                     foreach ((double from, double to, double energy) in kept)
                     {
                         sums.Add(row, from, to, energy);

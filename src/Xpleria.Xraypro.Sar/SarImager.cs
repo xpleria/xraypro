@@ -34,6 +34,12 @@ public sealed record SarOptions
     /// </summary>
     public long MaxMemoryBytes { get; init; } = 2_000_000_000;
 
+    /// <summary>
+    /// Greatest distance between the two surfaces of a double reflection, from 0 to 1,000 m; 0 leaves such reflections
+    /// out (start value).
+    /// </summary>
+    public double MaxReflectionMetres { get; init; } = 100;
+
     /// <summary>Gives the time of a request that names none.</summary>
     public TimeProvider Clock { get; init; } = TimeProvider.System;
 }
@@ -55,6 +61,7 @@ public sealed class SarImager
     private readonly int _threads;
     private readonly long _mostPixels;
     private readonly long _mostBytes;
+    private readonly double _reflection;
 
     /// <summary>Creates the service.</summary>
     /// <param name="scenes">Gives terrain and scenes.</param>
@@ -87,6 +94,12 @@ public sealed class SarImager
         if (_mostBytes < 1)
         {
             throw new InvalidRequestException(nameof(SarOptions.MaxMemoryBytes), "at least 1 is expected.");
+        }
+
+        _reflection = options.MaxReflectionMetres;
+        if (!(_reflection >= 0 && _reflection <= 1000))
+        {
+            throw new InvalidRequestException(nameof(SarOptions.MaxReflectionMetres), "a value from 0 to 1000 is expected.");
         }
     }
 
@@ -148,9 +161,10 @@ public sealed class SarImager
         ArgumentNullException.ThrowIfNull(sink);
         SarArea area = request.Area ?? throw new InvalidRequestException(nameof(request.Area), "a value is expected.");
         ImagePlacement placement = ImagePlacement.Create(area, request.PixelSpacingMetres, request.Projection);
-        var limits = new SizeLimits(placement, sink is ImageCollector, Batch, _mostPixels, _mostBytes);
+        var limits = new SizeLimits(placement, sink is ImageCollector, Batch, _reflection, _mostPixels, _mostBytes);
         limits.Check(0);
-        Scene scene = await SceneLoader.LoadAsync(_scenes, placement, area, 0, placement.BorderMetres, ct).ConfigureAwait(false);
+        Scene scene = await SceneLoader.LoadAsync(
+            _scenes, placement, area, _reflection, placement.BorderMetres, ct).ConfigureAwait(false);
 
         // The rest is calculation, so it leaves the caller's thread.
         return await Task.Run(() => TraceAsync(request, placement, limits, scene, sink, ct), ct).ConfigureAwait(false);
@@ -165,7 +179,7 @@ public sealed class SarImager
         SarGeometry geometry = area.Series.Geometry;
         SceneMesh mesh = SceneMesh.Create(scene, request.PixelSpacingMetres, ct);
         limits.Check(mesh.SizeBytes);
-        ImageFrame frame = placement.ToFrame(mesh.LowestMetres, mesh.HighestMetres);
+        ImageFrame frame = placement.ToFrame(mesh.LowestMetres, mesh.HighestMetres, _reflection);
 
         var notices = new List<Notice>(scene.Report.Notices);
         if (VirtualPath(geometry, scene.Frame) is Notice notice)
@@ -217,7 +231,7 @@ public sealed class SarImager
                 limits.Check(size);
                 (int threads, long left) = limits.Share(size, _threads);
                 var renderer = new BlockRenderer(
-                    () => new LineTracer(mesh, prepared, frame, Batch), threads, mostDistantBytes: left);
+                    () => new LineTracer(mesh, prepared, frame, Batch), threads, reach: frame.BorderRows, mostDistantBytes: left);
                 await renderer.RenderAsync(frame.Rows, frame.Columns, deliver, stop).ConfigureAwait(false);
             }
             catch (Exception)

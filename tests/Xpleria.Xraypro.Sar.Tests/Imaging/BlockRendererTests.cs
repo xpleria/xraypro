@@ -9,14 +9,20 @@ public sealed class BlockRendererTests
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     /// <summary>Does what a test says for each block.</summary>
-    private sealed class Scripted(Func<RowSums, int, int, CancellationToken, Task> work) : IBlockTracer
+    private sealed class Scripted(Func<RowSums, DistantContributions, int, int, CancellationToken, Task> work) : IBlockTracer
     {
+        public Scripted(Func<RowSums, int, int, CancellationToken, Task> work)
+            : this((sums, _, first, rows, ct) => work(sums, first, rows, ct))
+        {
+        }
+
         public long Rays { get; private set; }
 
-        public async Task TraceAsync(RowSums sums, int firstRow, int rows, CancellationToken ct)
+        public async Task TraceAsync(
+            RowSums sums, DistantContributions elsewhere, int firstRow, int rows, CancellationToken ct)
         {
             Rays += rows;
-            await work(sums, firstRow, rows, ct);
+            await work(sums, elsewhere, firstRow, rows, ct);
         }
     }
 
@@ -66,18 +72,22 @@ public sealed class BlockRendererTests
     [InlineData(4, 5, 3)]
     [InlineData(3, 1, 1)]
     [InlineData(6, 64, 10)]
+    [InlineData(5, 3, 11)]
+    [InlineData(2, 2, 30)]
     public async Task AContributionToAnotherRowArrivesOnce(int threads, int blockRows, int reach)
     {
-        // Every row gives to itself and, with other weights, to the rows as far away as allowed, also outside the image.
+        // Every row gives to itself and, with other weights, to the rows as far away as allowed. The rows beside the
+        // image give as well, so in the image nothing is missing.
         const int Rows = 23;
         var renderer = new BlockRenderer(
-            () => new Scripted(async (sums, first, rows, _) =>
+            () => new Scripted(async (sums, elsewhere, first, rows, _) =>
             {
+                Assert.InRange(first, -reach, Rows + reach - rows);
                 for (int row = first; row < first + rows; row++)
                 {
                     sums.Add(row, 0, 1, 1);
-                    sums.Add(row - reach, 1, 2, 0.5 * (row + 1));
-                    sums.Add(row + reach, 2, 3, 0.25 * (row + 1));
+                    elsewhere.Add(row - reach, 1, 2, 0.5 * (row + 100));
+                    elsewhere.Add(row + reach, 2, 3, 0.25 * (row + 100));
                     await Task.Yield();
                 }
             }),
@@ -99,9 +109,7 @@ public sealed class BlockRendererTests
         Assert.Equal(Rows, found.Count);
         for (int row = 0; row < Rows; row++)
         {
-            bool below = row + reach < Rows;
-            bool above = row - reach >= 0;
-            Assert.Equal((1, below ? 0.5 * (row + reach + 1) : 0, above ? 0.25 * (row - reach + 1) : 0, below, above), found[row]);
+            Assert.Equal((1, 0.5 * (row + reach + 100), 0.25 * (row - reach + 100), true, true), found[row]);
         }
     }
 
@@ -157,7 +165,7 @@ public sealed class BlockRendererTests
             },
             Token);
         Assert.Equal(Rows, next);
-        Assert.Equal(Rows + 7, rays);
+        Assert.Equal(Rows + (2 * reach) + 7, rays);
     }
 
     [Fact]
@@ -263,9 +271,9 @@ public sealed class BlockRendererTests
             {
                 Assert.Equal(1, Interlocked.Increment(ref inside));
 
-                // While this one is taken: its neighbour, and as many as there are threads and spare places. All of them
-                // start, and no other does.
-                int expected = Math.Min(60, delivered + 1 + 3 + 2);
+                // While this one is taken: as many as there are threads and spare places. All of them start, and no other
+                // does.
+                int expected = Math.Min(60, delivered + 3 + 2);
                 for (; seen < expected; seen++)
                 {
                     await begun.WaitAsync(ct);
@@ -463,9 +471,8 @@ public sealed class BlockRendererTests
     }
 
     [Fact]
-    public void AReachBeyondTheNeighbourIsRefused()
+    public void ARowOfAnotherBlockIsRefused()
     {
-        Assert.Throws<ArgumentOutOfRangeException>(() => new BlockRenderer(() => null!, 1, 4, 5));
         var sums = new RowSums(10, 2, 3);
         Assert.Throws<ArgumentOutOfRangeException>(() => sums.Add(9, 0, 1, 1));
         Assert.Throws<ArgumentOutOfRangeException>(() => sums.Add(12, 0, 1, 1));

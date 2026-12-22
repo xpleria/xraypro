@@ -66,7 +66,7 @@ Objects outside the area affect it. Let *z_low* be the lowest ground and *z_top*
   1. **Low ground:** ground below *z₀* is farther from the radar than the reference surface at the same place, so it appears farther away. Ground in front of the area can thus appear inside it. Find the place nearest to the radar where ground at *z_low* appears at the near edge. If *z_low* is not below *z₀*, that is the near edge itself; if there is no such place, the margin reaches to the point below the radar.
   2. **Shadows:** from that place, follow the beam back towards the radar until it is at the height *z_top*. An object there can still put the place into shadow. The margin reaches to that point. If *z_top* is not below the radar, it reaches to the point below the radar.
 - **Away from the radar:** to the place where a top at *z_top* is as far from the radar as the reference surface at the far edge. Tops up to there appear inside, because they are nearer to the radar than the ground below them. For this margin *z_top* counts at most as high as the radar: a top there reaches farthest, a higher one less far. (On the curved Earth the farthest top is a little lower, where the beam runs level.)
-- **Along the path:** the greatest distance over which a reflection between two surfaces is followed.
+- **Along the path:** the greatest distance over which a reflection between two surfaces is followed. The same distance is added towards the radar, where the second surface can lie.
 
 Moving vehicles can appear far from their true place. They have a larger search area of their own, on page 57.
 
@@ -277,6 +277,17 @@ Planning figures: 4 first rays per pixel, on flat ground 2.5 rays in total per f
   - **Planned for L1: a greatest height per image line.** A first ray stays in the plane of its line, so only what crosses that plane can be hit. Layers and the reach behind the image then follow from that height. The starting points stay fixed, so no pixel may change. The height must be an upper bound for everything that can cross the plane, terrain included, with the width of the ray fan and the rounding at the line's edge; if in doubt, the neighbouring lines count too. Reflected rays leave the plane and are not covered by it.
 - **The corrections after the first review,** among them the wider test against boxes, cost about 4 % of the tracing time (0.89 instead of 0.86 s; single images spread by 6 to 10 %).
 
+**With double reflections, measured on 2026-12-22** in slice S5 (same machine and settings, 1 x 1 km, no ground patches; the first image of the process left out, both versions one after the other):
+
+| | Without | With |
+| --- | --- | --- |
+| 19 threads | 1.05 to 1.16 s | 1.71 to 1.85 s |
+| 1 thread (one image) | 9.8 s | 16.9 s |
+| Rays | 21.4 million | 30.4 million |
+| Greatest working set, 19 threads | 368 MB | 465 MB |
+
+A tenth more lines are traced beside the image; at 5 x 5 km that share is 2 percent.
+
 **Whole images before that, mostly slowed down by Windows, measured on 2026-12-22** (same machine, artificial town, delivered to a sink, without the first image of a process; no reflections yet, which slice S5 adds; without loading real terrain):
 
 | Area | Pixel | Cores | Time | Rays per pixel | Peak memory of the process |
@@ -343,9 +354,9 @@ With margins of 200 m towards the radar and 100 m on the other sides (assumed), 
 
 What follows from it:
 
-- **Rays, hits and waiting lists** take 641 bytes x *B* for each block in progress, whatever the size of the image. The first rays take 545 of them, calculated from the types in the code: 113 for the batch itself (rays, hits, angles and the part that goes on into lower layers), and six waiting lists that each grow to *B* pairs of 72 bytes and keep that size. Reflections and return paths come with S5 and are counted with 48 bytes each. With *B* = 32,768 the first rays take 17.9 MB, all together 21.0 MB, for 8 blocks 168 MB. A graphics card that asks for a million rays per batch needs about 640 MB for each block, so fewer blocks run at once; `Estimate` counts it.
+- **Rays, hits and waiting lists** take 633 bytes x *B* for each block in progress, whatever the size of the image. The first rays take 545 of them, calculated from the types in the code: 113 for the batch itself (rays, hits, angles and the part that goes on into lower layers), and six waiting lists that each grow to *B* pairs of 72 bytes and keep that size. Reflections and return paths take the other 88. With *B* = 32,768 the first rays take 17.9 MB, all together 20.7 MB, for 8 blocks 166 MB. A graphics card that asks for a million rays per batch needs about 640 MB for each block, so fewer blocks run at once; `Estimate` counts it.
 - **Blocks:** the image is worked on in blocks of consecutive lines (start value 64). Only blocks in progress hold 64-bit sums: at 20,000 pixels per line, about 10 MB each.
-- **Reflections across block borders:** a double reflection can land some lines away. Such contributions go to the neighbouring block. A line is finished when every block within the greatest possible shift is done, plus the few lines that the resolution filter needs. With integer sums the order does not matter.
+- **Reflections across block borders:** a double reflection can land some lines away. It lands in the middle between its two surfaces, so at most half their greatest distance away: 50 m, 100 rows of 0.5 m. Such contributions wait in a list until their row is handed over. As many rows are traced before and after the image, so that nothing is missing at its edges. A line is finished when every block within the greatest possible shift is done, plus the few lines that the resolution filter needs. With integer sums the order does not matter.
 - **Streaming:** finished lines go to an `ISarImageSink` in order, so an image never has to fit in memory as a whole. The exception is a turned image (see [53-sar-area-and-neighbours.md](53-sar-area-and-neighbours.md)).
 - **Larger still:** because a line only sees a strip of the scene, the scene can be loaded strip by strip. The structure allows this; the first version does not include it and refuses such areas through its limits.
 - **Cancellation** is checked between ray batches, also while the scene is loaded and the tree is built. Target: work stops within 250 ms. One batch of 32,768 rays takes at most about 13 ms on one core at the measured speed, so there is ample room for slower machines.

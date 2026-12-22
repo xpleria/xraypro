@@ -45,6 +45,7 @@ One large image can occupy every core for minutes. `SarOptions` therefore has:
 | `MaxConcurrentImages` | Images worked on at once; others wait and can be cancelled while waiting | 1 |
 | `MaxPixels` | Largest image accepted | 110 million, provisional: 5 x 5 km at 0.5 m has 100 million, and a few more rows must not refuse it |
 | `MaxMemoryBytes` | Memory for one image; checked again when the scene is loaded. If it is short, fewer cores are used before the image is refused | 2 GB, provisional: 1.1 GB measured for 5 x 5 km at 0.5 m delivered to a sink, about 1.6 GB calculated for a `SarImage` in memory |
+| `MaxReflectionMetres` | Greatest distance between the two surfaces of a double reflection, 0 to 1,000 m; 0 leaves them out | 100 m, start value |
 | `MaxRays` | Rays one image may use; counted while it is made | 4 times the repeated estimate |
 | `FallBackToProcessor` | Use the processor version if a graphics card fails | Yes |
 

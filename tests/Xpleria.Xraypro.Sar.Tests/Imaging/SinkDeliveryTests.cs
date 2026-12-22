@@ -77,7 +77,8 @@ public sealed class SinkDeliveryTests
     {
         public long Rays => 0;
 
-        public Task TraceAsync(RowSums sums, int firstRow, int rows, CancellationToken ct)
+        public Task TraceAsync(
+            RowSums sums, DistantContributions elsewhere, int firstRow, int rows, CancellationToken ct)
         {
             ct.ThrowIfCancellationRequested();
             trace(firstRow);

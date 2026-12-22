@@ -52,8 +52,10 @@ This file is the single source of status for the topic.
 ## Notes for S5
 
 - **Order of work, proposed:** the limits first, because the list of distant contributions needs `MaxMemoryBytes`; then the profile with double reflections, resolution, speckle, display, PNG.
-- **The limits are in the code** (`SizeLimits`). `IRayScene` got a new member for it, `SizeBytes`. The memory for reflections and return paths, 96 bytes per ray of a batch, must be added to `LineTracer.GreatestBytes` with them.
-- **`DistantContributions` counts towards `MaxMemoryBytes`** and refuses beyond it. Nothing uses the list yet. If images are refused for it, contributions to the same pixels can be added together.
+- **The limits are in the code** (`SizeLimits`). `IRayScene` got a new member for it, `SizeBytes`.
+- **`DistantContributions` counts towards `MaxMemoryBytes`** and refuses beyond it. Double reflections that land in another block use it. If images are refused for it, contributions to the same pixels can be added together.
+- **Double reflections are in the code** (`LineTracer`, `SurfaceBrightness.Mirrored`), also for rows beside the image (`ImageFrame.BorderRows`). Open: 5 x 5 km has not been measured with them, `IBrightnessProfile` and `KeepLayers` are missing.
+- **Up to three refusals for memory in a row** are possible, each with a coarser pixel: before loading, with the scene, and with the ray tree. The size of the tree is known only when it is built.
 - **A turned picture is held twice when it is returned in memory:** once while it is made and once in the result. `Estimate` has to count both.
 - The resolution filter widens the border around a turned picture, which is 2 pixels now (`ImagePlacement.BorderMetres`).
 

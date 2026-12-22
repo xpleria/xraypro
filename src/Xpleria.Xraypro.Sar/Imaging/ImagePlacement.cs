@@ -170,7 +170,8 @@ internal sealed class ImagePlacement
 
         (double sine, double cosine) = Math.SinCos((_view.LookDirectionDegrees - Grid.OrientationDegrees) * Math.PI / 180);
 
-        double first = nearEdge - near;
+        // The second surface of a double reflection can lie in front of the first, and what hides it still further.
+        double first = nearEdge - near - reflection;
         double last = farEdge + far;
         double start = from - reflection;
         double end = to + reflection;
@@ -222,11 +223,12 @@ internal sealed class ImagePlacement
     /// </summary>
     /// <param name="lowest">Lowest height in the scene's frame.</param>
     /// <param name="highest">Greatest height in the scene's frame.</param>
-    public ImageFrame ToFrame(double lowest, double highest)
+    /// <param name="reflection">Greatest distance over which a reflection is followed.</param>
+    public ImageFrame ToFrame(double lowest, double highest, double reflection = 0)
     {
         if (IsTurned)
         {
-            return Around(lowest, highest);
+            return Around(lowest, highest, reflection);
         }
 
         ImageFrame frame = _view with
@@ -237,6 +239,7 @@ internal sealed class ImagePlacement
             StartAlongMetres = _top,
             Columns = Grid.Columns,
             Rows = Grid.Rows,
+            ReflectionMetres = reflection,
         };
         return SceneMargins.Aim(frame, lowest, highest);
 
@@ -275,7 +278,7 @@ internal sealed class ImagePlacement
     }
 
     // The part of the radar's grid around a turned picture. Its pixels too are whole multiples from the anchor.
-    private ImageFrame Around(double lowest, double highest)
+    private ImageFrame Around(double lowest, double highest, double reflection)
     {
         double spacing = Grid.PixelSpacingMetres;
         (double near, double far, double from, double to) = Seen(BorderMetres);
@@ -287,14 +290,27 @@ internal sealed class ImagePlacement
                 StartAlongMetres = firstRow * spacing,
                 Columns = (int)(Math.Ceiling(far / spacing) - firstColumn),
                 Rows = (int)(Math.Ceiling(to / spacing) - firstRow),
+                ReflectionMetres = reflection,
             },
             lowest, highest);
-        var sections = new (int First, int End)[frame.Lines];
-        for (int line = 0; line < sections.Length; line++)
+
+        // A line also needs the rays whose reflections land in the lines around it.
+        int border = frame.BorderRows * ImageFrame.Density;
+        (double Near, double Far)?[] covered = [.. Enumerable.Range(0, frame.Lines).Select(line => Covered(frame.Line(line).Along))];
+        var sections = new (int First, int End)[frame.Lines + (2 * border)];
+        for (int i = 0; i < sections.Length; i++)
         {
-            sections[line] = Covered(frame.Line(line).Along) is (double start, double end)
-                ? SceneMargins.Section(frame, line, start, end, lowest, highest)
-                : (0, 0);
+            int line = i - border;
+            (double start, double end) = (double.PositiveInfinity, double.NegativeInfinity);
+            for (int other = Math.Max(0, line - border); other <= Math.Min(frame.Lines - 1, line + border); other++)
+            {
+                if (covered[other] is (double nearer, double farther))
+                {
+                    (start, end) = (Math.Min(start, nearer), Math.Max(end, farther));
+                }
+            }
+
+            sections[i] = start < end ? SceneMargins.Section(frame, line, start, end, lowest, highest) : (0, 0);
         }
 
         return frame with { Sections = sections };

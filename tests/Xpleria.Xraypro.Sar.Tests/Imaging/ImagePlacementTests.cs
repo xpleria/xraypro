@@ -282,9 +282,10 @@ public sealed class ImagePlacementTests
             GeoBounds loaded = placement.Loaded(-5, 20, 100, 3);
             Assert.All(placement.Outline(3).Corners, corner => Assert.True(loaded.Contains(corner)));
 
-            // The radar looks east. Towards it the shadow of 25 m, away from it the layover of 20 m, 100 m along the path.
+            // The radar looks east. Towards it 100 m for reflections and the shadow of 25 m, away from it the layover of
+            // 20 m, 100 m along the path.
             double half = orientation is null ? 203 : 203 * Math.Sqrt(2);
-            Assert.InRange(Apart(Target, new GeoPoint(50, loaded.WestDegrees)) - half, 79, 84);
+            Assert.InRange(Apart(Target, new GeoPoint(50, loaded.WestDegrees)) - half, 179, 184);
             Assert.InRange(Apart(Target, new GeoPoint(50, loaded.EastDegrees)) - half, 5.7, 6);
             Assert.InRange(Apart(Target, new GeoPoint(loaded.NorthDegrees, 9)) - half, 99.9, 100.2);
             Assert.InRange(Apart(Target, new GeoPoint(loaded.SouthDegrees, 9)) - half, 99.9, 100.2);

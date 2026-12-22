@@ -35,4 +35,17 @@ internal static class SurfaceBrightness
         };
         return Math.Clamp((diffuse * cosine) + (facing * Math.Pow(cosine, sharpness - 1)), 0, Greatest);
     }
+
+    /// <summary>Share that a surface keeps in a double reflection.</summary>
+    public static double Mirrored(SurfaceClass material) => material switch
+    {
+        SurfaceClass.Water => 0.8,
+        SurfaceClass.Asphalt => 0.7,
+        SurfaceClass.Concrete or SurfaceClass.BuiltUp => 0.8,
+        SurfaceClass.Roof => 0.6,
+        SurfaceClass.Metal => 0.9,
+        SurfaceClass.Vegetation => 0.1,
+        SurfaceClass.Tree => 0,
+        _ => 0.3,
+    };
 }

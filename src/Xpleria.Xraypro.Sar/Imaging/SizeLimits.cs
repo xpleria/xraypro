@@ -9,8 +9,8 @@ namespace Xpleria.Xraypro.Sar.Imaging;
 /// </summary>
 internal sealed class SizeLimits
 {
-    // Blocks beside those being traced: two that wait, one that is handed over and its neighbour.
-    private const int MoreBlocks = 4;
+    // Blocks beside those being traced: two that wait and one that is handed over.
+    private const int MoreBlocks = 3;
 
     // A 32-bit value and a state.
     private const int PixelBytes = sizeof(float) + sizeof(byte);
@@ -25,6 +25,7 @@ internal sealed class SizeLimits
     private readonly long _columns;
     private readonly int _copies;
     private readonly bool _turned;
+    private readonly double _reflection;
     private readonly int _batch;
     private readonly long _mostPixels;
     private readonly long _mostBytes;
@@ -32,9 +33,10 @@ internal sealed class SizeLimits
     /// <param name="placement">The image.</param>
     /// <param name="collected">Whether the image is returned in memory.</param>
     /// <param name="batch">Greatest number of rays in one call of the tracer.</param>
+    /// <param name="reflection">Greatest distance over which a reflection is followed.</param>
     /// <param name="mostPixels">Limit for the pixels.</param>
     /// <param name="mostBytes">Limit for the memory.</param>
-    public SizeLimits(ImagePlacement placement, bool collected, int batch, long mostPixels, long mostBytes)
+    public SizeLimits(ImagePlacement placement, bool collected, int batch, double reflection, long mostPixels, long mostBytes)
     {
         (_rows, _columns, _spacing) = (placement.Grid.Rows, placement.Grid.Columns, placement.Grid.PixelSpacingMetres);
         (_width, _height) = (_columns * _spacing, _rows * _spacing);
@@ -43,6 +45,7 @@ internal sealed class SizeLimits
         // A turned picture is made as a whole and then copied into the result.
         _copies = (_turned ? 1 : 0) + (collected ? 1 : 0);
         _batch = batch;
+        _reflection = reflection;
         _mostPixels = mostPixels;
         _mostBytes = mostBytes;
     }
@@ -62,7 +65,7 @@ internal sealed class SizeLimits
                 : string.Create(CultureInfo.InvariantCulture, $"{pixels} pixels; MaxPixels allows {MostPixels}"));
         }
 
-        long bytes = Bytes(_rows, _columns, scene);
+        long bytes = Bytes(_rows, _columns, _spacing, scene);
         if (bytes > _mostBytes)
         {
             throw Refused(scene, string.Create(
@@ -78,7 +81,7 @@ internal sealed class SizeLimits
     /// <param name="most">Number wished for.</param>
     public (int Threads, long BytesLeft) Share(long scene, int most)
     {
-        long left = _mostBytes - Bytes(_rows, _columns, scene);
+        long left = _mostBytes - Bytes(_rows, _columns, _spacing, scene);
         long each = LineTracer.GreatestBytes(_batch) + BlockBytes(RadarColumns(_rows, _columns));
         int more = (int)Math.Min(most - 1, left / each);
         return (1 + more, left - (more * each));
@@ -91,13 +94,14 @@ internal sealed class SizeLimits
         _turned ? (long)Math.Sqrt(((double)rows * rows) + ((double)columns * columns)) + 6 : columns;
 
     // With one block at a time.
-    private long Bytes(long rows, long columns, long scene)
+    private long Bytes(long rows, long columns, double spacing, long scene)
     {
         long radarColumns = RadarColumns(rows, columns);
+        long held = BlockRenderer.Held(Math.Ceiling(_reflection / 2 / spacing));
         long delivered = BlockRenderer.UsualRows * columns * PixelBytes;
         long turning = _turned ? (BlockRenderer.UsualRows + 1) * radarColumns * PixelBytes : 0;
         return scene + (_copies * rows * columns * PixelBytes) + delivered + turning
-            + ((1 + MoreBlocks) * BlockBytes(radarColumns)) + LineTracer.GreatestBytes(_batch);
+            + ((1 + MoreBlocks + held) * BlockBytes(radarColumns)) + LineTracer.GreatestBytes(_batch);
     }
 
     // Names a pixel size that keeps to both limits, so that nobody is refused again with it. A coarser image never
@@ -134,7 +138,7 @@ internal sealed class SizeLimits
         {
             long rows = (long)Math.Ceiling(_height / spacing) + 2;
             long columns = (long)Math.Ceiling(_width / spacing) + 2;
-            return rows * columns <= MostPixels && Bytes(rows, columns, scene) <= _mostBytes;
+            return rows * columns <= MostPixels && Bytes(rows, columns, spacing, scene) <= _mostBytes;
         }
     }
 }

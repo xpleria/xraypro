@@ -238,7 +238,7 @@ public sealed class SarImagerTests
         // The whole picture is accepted. It would have two thousand million pixels, so a small part of it is made, on
         // terrain that is ten times as wide as the whole.
         ImagePlacement whole = ImagePlacement.Create(area, spacing, RangeProjection.Ground);
-        new SizeLimits(whole, true, 32768, long.MaxValue, long.MaxValue).Check(0);
+        new SizeLimits(whole, true, 32768, 100, long.MaxValue, long.MaxValue).Check(0);
         var parts = new SceneParts
         {
             Frame = Frame, Credits = CreditSet.None,
@@ -317,17 +317,21 @@ public sealed class SarImagerTests
         Assert.Contains($"MaxMemoryBytes allows {Most};", refusal.Message, StringComparison.Ordinal);
         Assert.Empty(country.Asked);
 
-        // Once the scene is known, it may need a coarser pixel, but not a third one.
+        // Once the scene is known, it may need a coarser pixel, and once more when the tree is known. Then it fits.
         double fitting = refusal.FittingPixelSpacingMetres!.Value;
-        try
+        SarImage? image = null;
+        for (int refusals = 0; image is null; refusals++)
         {
-            await imager.RenderAsync(request with { PixelSpacingMetres = fitting }, Token);
-        }
-        catch (RequestTooLargeException again)
-        {
-            Assert.NotEmpty(country.Asked);
-            Assert.InRange(again.FittingPixelSpacingMetres!.Value, fitting, 0.5);
-            await imager.RenderAsync(request with { PixelSpacingMetres = again.FittingPixelSpacingMetres.Value }, Token);
+            try
+            {
+                image = await imager.RenderAsync(request with { PixelSpacingMetres = fitting }, Token);
+            }
+            catch (RequestTooLargeException again) when (refusals < 2)
+            {
+                Assert.NotEmpty(country.Asked);
+                Assert.InRange(again.FittingPixelSpacingMetres!.Value, fitting, 0.5);
+                fitting = again.FittingPixelSpacingMetres.Value;
+            }
         }
 
         // The rays of one block alone need 18 MB.
@@ -406,7 +410,7 @@ public sealed class SarImagerTests
     public void ManyCoresGetFewerBlocksInsteadOfARefusal()
     {
         ImagePlacement placement = ImagePlacement.Create(Request().Area, 0.5, RangeProjection.Ground);
-        var limits = new SizeLimits(placement, true, 32768, 110_000_000, 2_000_000_000);
+        var limits = new SizeLimits(placement, true, 32768, 100, 110_000_000, 2_000_000_000);
         limits.Check(0);
         Assert.Equal(8, limits.Share(0, 8).Threads);
         (int threads, long left) = limits.Share(0, 1000);
