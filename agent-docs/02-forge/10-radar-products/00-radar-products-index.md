@@ -19,7 +19,7 @@ In: the research, the design, the modules Core, Geo, World, Weather, Mti, Ppi an
 
 ## Status
 
-Research is complete and the design is written and independently reviewed. The corrections are written and await a second check, then approval. Full state: [30-radar-products-progress.md](30-radar-products-progress.md).
+Research is complete and the design is written and independently reviewed. The corrections of both checks are written; approval is still to come. Full state: [30-radar-products-progress.md](30-radar-products-progress.md).
 
 ## Reading guide
 

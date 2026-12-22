@@ -22,7 +22,7 @@ With a point, the aircraft's position already fixes range and direction. If the 
 
 **Precedence comes before checking.** The way is chosen first: polygon, else point, else slant range. Only the values that this way uses are checked for being possible. So a slant range that would be impossible on its own does not spoil a point request; it is only reported. A number that is not finite is always refused, and so are a point and a polygon together.
 
-**The point is the exact centre.** The image's size is rounded up to whole pixels evenly on both sides, so the centre does not move. The one exception is a series, whose images share a pixel grid: there the centre moves by at most half a pixel in each direction, and the result reports by how much.
+**The point is the exact centre.** The image's size is rounded up to whole pixels evenly on both sides, so the centre does not move. The one exception is a series, whose images share a pixel grid: there the centre moves by at most half a pixel in each direction, and the result reports by how much. In a **slant-range image** the point is not in the middle column, because equal steps on the ground are not equal steps in range: in the example of note 42 the middle column lies at 142.13 m and the point at 141.42 m. `ImageGrid` gives its column.
 
 ## Orientation
 
@@ -42,7 +42,7 @@ With a point, the aircraft's position already fixes range and direction. If the 
 3. The mask is not interpolated. Each picture pixel takes the mask of the nearest pixel in the radar's grid; "outside the polygon" is determined anew from the corners.
 4. Apply noise, resolution and speckle in the picture's grid. The resolution cell is equally large in both directions, so it does not matter that the grid is turned.
 
-The radar's grid is calculated 2 pixels beyond the turned rectangle plus the reach of the resolution filter, so every picture pixel has all its neighbours. **A finished image has no pixels without data:** if the area's ground is incomplete, the request fails or falls back before tracing (see [35-height-and-terrain-rules.md](35-height-and-terrain-rules.md)).
+The radar's grid is calculated 2 pixels beyond the turned rectangle plus the reach of the resolution filter, so every picture pixel has all its neighbours. This border belongs to the **requested** area of the scene request, not to the margins (see [20-shared-types.md](20-shared-types.md)). **A finished image has no pixels without data:** if the area's ground is incomplete, the request fails or falls back before tracing (see [35-height-and-terrain-rules.md](35-height-and-terrain-rules.md)).
 
 **Cost:**
 
@@ -116,7 +116,7 @@ Both images are right, just as two real images would be. An application that wan
 ```csharp
 public sealed record SarSeries {
     public required SarGeometry Geometry { get; init; }
-    public required SceneSettings Scene { get; init; }   // terrain source, policy, rule and data versions
+    public required SceneSettings Scene { get; init; }   // TerrainOrigin, policy, rule and data versions
 }
 
 public sealed record SarGeometry(
@@ -157,7 +157,7 @@ What the series fixes:
 
 **Limits**
 
-- **Every corner of every image lies within 14 km of the anchor.** The limit counts to the farthest corner, not to the centre. With the margins the scene then stays within 16 km, where coordinates in `float` are still exact to 1 mm. The Earth's curvature sets no limit, because the conversion follows it (see [55-sar-image-formation.md](55-sar-image-formation.md)): with a flat plane, ground at the far corner would be up to 4.3 m out of place.
+- **Every corner of every image lies within 14 km of the anchor.** The limit counts to the farthest corner, not to the centre. With the margins the scene stays within about 16 km. Up to there a `float` resolves 1 mm; where wide margins lead beyond it, 2 mm, which does no harm. The Earth's curvature sets no limit, because the conversion follows it (see [55-sar-image-formation.md](55-sar-image-formation.md)): with a flat plane, ground at the far corner would be up to 4.3 m out of place.
 - The limits for geometry and region apply to each image, measured from the series' path and from the aircraft's position at the first image.
 - The aircraft may have flown on meanwhile; the series deliberately ignores that. The result carries the notice `sar.series` with the time of the geometry.
 - A road that winds is no problem, since each image may have its own orientation. But two images turned differently share no pixel grid: they agree in shadows and content, not pixel by pixel.

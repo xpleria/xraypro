@@ -26,6 +26,7 @@ If a building has `building:part` areas, the parts are drawn and the outline is 
 
 - Accepted: a number, a number with `m`, or feet and inches as `12'6"`. Anything else is ignored and counted in a notice, never guessed.
 - Limits: above 0 and at most 1,000 m, and more than `min_height`.
+- **If the underside comes from `building:min_level`** and is not below the tagged height, the height wins: the underside becomes the height minus one floor, at least 0, with origin `Estimated`, and a notice counts it.
 
 **Step 2: floor count.** `building:levels` counts floors above ground without the roof.
 
@@ -66,7 +67,7 @@ If a building has `building:part` areas, the parts are drawn and the outline is 
 | Not tagged, all others | Flat | 0 |
 
 - From an angle: half the shorter side of the smallest enclosing rectangle times the tangent. A tagged angle must lie above 0 and below 80 degrees.
-- **Tagged values win.** A tagged roof height or angle is limited only by the building: with a tagged `height`, the roof can take at most all of it above the underside.
+- **Tagged values win,** also over "flat roof" in the table of step 3: a garage with `roof:shape=gabled` gets a gabled roof. A tagged roof height or angle is limited only by the building: with a tagged `height`, the roof can take at most all of it above the underside.
 - **Assumed roofs are cautious:** between 1 and 6 m, and within a tagged `height` at most half of it.
 - A tag that contradicts another, such as a flat roof with a height, is ignored and counted in a notice. The shape counts.
 
@@ -98,10 +99,10 @@ Position and course come from the map. Heights are hardly ever mapped, and a gro
 
 - **Course:** the mapped line of the road or railway with `bridge=*`, widened to the way's width, or the outline of `man_made=bridge` where mapped. Ways that continue each other on a bridge form one deck.
 - **Ends:** ground height where the bridge begins and ends.
-- **Mapped values first.** `height` on the outline of `man_made=bridge` is the top of the deck at the crossings, or in the middle if nothing is crossed, counted as for a building; origin `Tagged`. `maxheight:physical` on the way below replaces the assumed clearance of that crossing. The legal `maxheight` is not used, because it is lower than the real clearance by an unknown amount. If a mapped deck leaves less room than the clearance, the map wins and a notice counts it.
+- **Mapped values first.** `height` on the outline of `man_made=bridge` is the top of the deck at the crossings, or in the middle if nothing is crossed, counted as for a building; origin `Tagged`. `maxheight:physical` on the way below replaces the assumed clearance of that crossing. The legal `maxheight` is not used, because it is lower than the real clearance by an unknown amount. If a mapped deck leaves less room than the clearance, the map wins and a notice counts it. **The line of a mapped deck:** level at the mapped height from the first crossing to the last, or at the middle point if nothing is crossed, and straight from there to the ground height at both ends.
 - **Deck height, otherwise:** like a **taut line over supports**. Each end is a support at ground height. Each crossing is a support over the full width of what it crosses, at the lowest height that leaves the clearance. The deck is the lowest line over all supports that nowhere sags (their upper convex hull). So every clearance is met, any number of crossings works, and the highest point is at a crossing, never between two of them.
 - **Crossing at an end:** if the crossed way reaches under the end itself, the end is lifted as far as needed. The step to the road is counted in the notice `bridge.step`.
-- **Clearance (start values):** 4.5 m above a road, 6 m above a railway, 3 m above water, 2.5 m above a path. `layer` decides what is above what; it is an order, not a height. Without the tag a bridge has layer 1 and everything else 0. Decks are built from the lowest layer up, and on a further level the clearance counts from the deck below. Ways on the same layer and ways in tunnels need none.
+- **Clearance (start values):** 4.5 m above a road, 6 m above a railway, 3 m above water, 2.5 m above a path. `layer` decides what is above what; it is an order, not a height. Without the tag a bridge has layer 1 and everything else 0. Decks are built from the lowest layer up, and on a further level the clearance counts from the deck below. What counts is always the **highest point** of the lower way or deck within the crossing. Ways on the same layer and ways in tunnels need none.
 - **Thickness (start value):** 1 m. No piers, arches or cables.
 - Calculated deck heights carry the origin `Estimated` and the method `bridge/1`. A notice gives the number of decks with estimated height.
 
@@ -159,7 +160,7 @@ A source rarely covers a rectangle completely. Ground models end at the shore or
 
 > A source covers a scene if every cell of the requested area that is not mapped as water is valid, after filling gaps of at most 5 m width.
 
-The requested area is the image rectangle or the sector. The margins around it do not count. A water body without a level (see 2) counts as not covered. All filling happens in the source's own grid and looks at the **source's data, not at the part that is loaded**. In detail:
+The requested area is `SceneRequest.RequestedArea`: the sector, or the image rectangle with the border for turning and for the resolution filter. The margins around it do not count (see [20-shared-types.md](20-shared-types.md)). A water body without a level (see 2) counts as not covered. All filling happens in the source's own grid and looks at the **source's data, not at the part that is loaded**. In detail:
 
 1. **Water is taken out first.** Water areas come from the map, so missing data on a lake never rejects a source.
 2. **Level of standing water** (lake, pond, basin, harbour, sea): the 10th percentile of the valid ground heights within 10 m of the shoreline (start values). The low percentile avoids quay walls. All of the water body's shore counts as far as the source has data, not only the part in the requested area, so neighbouring images get the same level. It is calculated once per water body and source. The same level applies to the whole water body, also where the source has data for it. Origin: `Estimated`, notice `water.level-estimated`. If no cell within 10 m of the shoreline is valid, 50 m and then 200 m are tried; then the median of the source's own cells on the water. If there are none either, the water body has no level and its cells have no data.
@@ -177,7 +178,7 @@ A water body may be cut off at the edge of a map extract. Its outline is then cl
 For places with only a surface model:
 
 1. Mark cells that buildings or woodland touch, and their direct neighbours.
-2. For each marked cell take the 20th percentile of the unmarked cells within 5 cells; widen the search until at least 8 are found, up to 20 cells (start values). If there are still fewer, take the 20th percentile of all unmarked cells of the fixed tile of 64 x 64 cells that contains the cell, then of the 3 x 3 tiles around it, again with at least 8. If that fails as well, the cell has **no data**. It never keeps the surface height, because a building on it would be counted twice. The notice counts the cells of each kind.
+2. For each marked cell take the 20th percentile of the unmarked cells within 5 cells; widen the search until at least 8 are found, up to 20 cells (start values). If there are still fewer, take the 20th percentile of all unmarked cells of the fixed tile of 64 x 64 cells that contains the cell, then of the 3 x 3 tiles around it, again with at least 8. If that fails as well, the cell has **no data**. A cell without an estimate never keeps the surface height, because a building on it would be counted twice. The notice counts the cells of each kind.
 3. Smooth the seam over 2 cells. Never raise a cell above its original height, and never smooth across cells without data.
 4. Work in fixed tiles of the source's own grid with a margin of 22 cells, the reach of the normal search and the smoothing; the wider search reads the neighbouring tiles. The result then does not depend on the requested area.
 

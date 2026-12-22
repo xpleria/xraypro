@@ -48,13 +48,16 @@ The scene is flat by construction, so Earth curvature plays no part. The box sta
 | SAR | Gentle slope falling away at 5 degrees; at 14 degrees | As many first rays as on flat ground; 4 times as many |
 | SAR | Wall 0.1 m thick and 1 m high; post 0.1 m wide along the path | The wall is found on every line; the post on one line or none, the same each time |
 | SAR | Box in front of the near edge, whose shadow ends 1 m inside the area | The shadow's end is in the image |
+| SAR | Bright strip on ground 20 m below the reference height, in front of the near edge, 30 degrees from the vertical, radar 3,000 m high | Appears inside if it is less than 35 m away; the shadow margin alone (11.5 m) would lose it |
+| SAR | Very rough ground, every pair halved 6 times | The waiting lists never hold more than 3.5 batches; the same image with another batch size |
+| SAR | A sink that throws in each of its methods; cancellation before and after the first row; failure of the tracer before the first row | `AbortAsync` once if `BeginAsync` was called, otherwise no call; the first exception reaches the caller; `BeginAsync` never twice |
 | SAR | Smooth surface turned by 90 and by 180 degrees from the mirror direction | No mirror echo |
 | SAR | Radar 1,000 m high, roof 20 m high at 10 degrees from the vertical (995.74 m away) | No failure; the echo is left out |
-| SAR | Slant range on ground with a step, and on a slope with three solutions | Ends every time; the nearest solution with its notice, or refused |
+| SAR | Slant range on ground with a step, and on a slope with three solutions | Ends every time; the solution with the smallest distance on the ground and its notice, or refused |
 | SAR | Slant-range image over flat ground, speckle off | Same brightness as in ground range |
 | SAR | Custom profile with a value above 1,000 | Refused when the imager is created |
 | SAR | Hand-made contribution of weight 1/4 for a line 500 lines away, streamed | Arrives once; that line is not delivered before |
-| SAR | `MaxRays` set below what the image needs | Stops with the finished share; the sink gets `AbortAsync` once and no `CompleteAsync` |
+| SAR | `MaxRays` set below what the image needs | Stops with the finished share; after the first row the sink gets `AbortAsync` once and no `CompleteAsync`, before it no call |
 | SAR | The same slope at 17 degrees, steeper than the beam (16.7 degrees) | All shadow |
 | SAR | Slope facing the radar steeper than the beam's right angle | Top appears before the foot (layover) |
 | SAR | Radar 100 m high, wall at 100 m | Double reflection at a slant range of 141.421 m at the foot, 141.640 m for a hit 10 m up; its energy counted once |
@@ -68,6 +71,7 @@ The scene is flat by construction, so Earth curvature plays no part. The box sta
 | SAR, moving | The six vehicles of the table in [57-sar-moving-vehicles.md](57-sar-moving-vehicles.md) | Displacement, range shift and smear as listed, within one pixel |
 | SAR, moving | Standing vehicle, once as a target and once as a prop | The same pixels |
 | SAR, moving | Vehicle behind the far edge, moving at 36 m/s | Its echo appears inside the image |
+| SAR, moving | Random vehicles, aircraft at 20 m/s and at 100 m/s | Every one whose echo falls inside was in the search area |
 | SAR, moving | Vehicle outside the area whose echo falls inside, and the reverse | Echo without shadow; shadow without echo |
 | SAR, moving | Car 4.5 m long at 10 m/s along the path, 2 s | Shadow at the true place, ground about 23 percent darker |
 | SAR and MTI | Same world, same moment | SAR draws the vehicles that the target source gives to MTI: same identities and states |
@@ -80,9 +84,12 @@ The scene is flat by construction, so Earth curvature plays no part. The box sta
 | Ray tracer | Height field against the same terrain as triangles | Equal distances within tolerance |
 | Geodesy | Published reference points; there and back | Within 1 mm |
 | Geodesy | Radar at 100 km | 785 m below the tangent plane, within 1 m |
-| Elevation | Building placed on a surface model, also by changing the caller's list after `Scene.Create` | Refused; the scene does not change |
+| Elevation | Building placed on a surface model, also by changing the caller's list after `Scene.Create` | Refused; the scene does not change, nor do its outlines and its report |
+| Elevation | Source without data only in the margin; only in the border for the resolution filter | Used, with the margin filled; the next source is tried |
+| Elevation | Data version changes between resolving and rendering | `DataUnavailableException`, no other source |
+| Scene | Props with a seed, a credit and a notice | All three are in the image's `ProductInfo` |
 | Elevation | Lake without a valid cell within 10 m of the shore; without any | Level from the wider search; no data, and the source does not cover the area |
-| Elevation | Surface model with a tile fully built over | Wider tiles are used, or no data; never the surface height |
+| Elevation | Surface model with a tile fully built over | Wider tiles are used, or no data; a cell without an estimate never keeps the surface height |
 | Elevation | Margin with missing land, loaded through two different areas | The same fill in both |
 | Elevation | Synthetic lakeshore: no data on the lake, valid on land | The first source is used; the lake is flat at the shore's level |
 | Elevation | Gap on land of 4 m; of 40 m | Filled; next source, or failure if the source is required |
@@ -102,7 +109,7 @@ The scene is flat by construction, so Earth curvature plays no part. The box sta
 | MTI | All three target types in one sector | A request returns its own type only |
 | MTI | Target moving across the line of sight | No plot, but a simulation track |
 | MTI | Target behind a hill | Neither plot nor track |
-| MTI | The same target approaching and receding at 5 m/s; radar standing and flying | Plots in all cases |
+| MTI | The same target approaching and receding at 5 m/s; radar standing and flying, ground mode, detection probability 1 | Plots in all cases |
 | MTI | Vehicles on mapped roads; no map | The product carries the OSM credit; an empty list with `roads.unavailable` |
 | Regions | Radius 10 km, aircraft 5 km high, target 9.9 km away on the ground (11.1 km slant) | Seen |
 | Spokes | Elevation centre 0 and opening 180; centre 45 and opening 100 | Accepted; refused |
@@ -117,8 +124,8 @@ The scene is flat by construction, so Earth curvature plays no part. The box sta
 - A hundred mixed requests, one after another, shuffled, and all at once: identical results.
 - Two aircraft with overlapping regions: the same targets, identities and positions in the overlap.
 - Adding, moving and removing a second aircraft: the first one's results stay the same.
-- A target's position over a long period, sampled finely: no jump larger than its speed allows. Separately, 1 ms before and after each period border, asked in both orders and each with an empty cache: the same point. The test network contains one-way streets, a dead end and a part that cannot be reached.
-- Every trip ends before its period does.
+- A target's position over a long period, sampled finely: no jump larger than its speed allows. Separately, 1 ms before and after each period border, asked in both orders and each with an empty cache: the same point within 1 mm. The test network contains one-way streets, a dead end and a part that cannot be reached.
+- Every trip ends before its period does. A period of 60 s for ground targets is refused.
 - For air targets heading and speed are continuous as well, and the turn rate stays within its limit.
 - One of two waiting requests is cancelled: the other still gets its data.
 - Cancelling at random moments: work stops within the target time and memory is released.

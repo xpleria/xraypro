@@ -30,8 +30,8 @@ A distance alone does not say where on the ground something lies. The conversion
 Looking for: the point on the ground in the centre direction whose distance from the radar is *R*. Repeating "read the height, calculate the place" can swing between two places for ever, so the place is **enclosed** instead:
 
 1. From the lowest and highest ground in the tiles along the direction follow two distances on the ground. At the nearer one the ground is at most *R* away, at the farther one at least *R*. So a solution lies between them.
-2. Walk from the nearer to the farther in steps of the terrain's own spacing, and note where the distance passes *R*. Halve that step until the remaining error is below 0.01 m.
-3. **Several solutions** are possible on slopes that face the radar steeply. The nearest to the radar counts, and the notice `sar.range-ambiguous` gives the number.
+2. Walk from the nearer to the farther in steps of the terrain's own spacing, and note where the distance passes *R*. Halve that step until the remaining error is below 0.01 m or the step is below 1 mm. At a jump in the terrain only the second end is ever reached.
+3. **Several solutions** are possible on slopes that face the radar steeply. All of them have the same slant range, so the one with the **smallest distance on the ground** counts, and the notice `sar.range-ambiguous` gives the number.
 4. If the remaining error is above 0.1 m (a step or a gap in the terrain), or the ground there has no data, the request is refused with the distance that was reached.
 
 `ToSarArea` in `Core` calculates with one given ground height and has no such search; `ResolveAsync` has the terrain and does it.
@@ -79,7 +79,7 @@ and it lies on a surface with the angle of incidence *i*. The surface behind it 
 
 > E = s(class, i) · (A / cos i) / (ground area of one pixel)
 
-spread evenly over the columns between its two ranges. Each pixel gets the share that the interval **overlaps** it, so an interval that ends inside a pixel counts there in part.
+spread evenly over the columns between its two ranges. Each pixel gets the share that the interval **overlaps** it, so an interval that ends inside a pixel counts there in part. An interval of width 0, such as a wall that lies at one range, goes wholly into the pixel that contains it.
 
 "Ground area of one pixel" is its area on the reference surface: spacing times spacing for a ground-range image, and *line spacing x range spacing x dy/dR* for a slant-range image, which on flat ground is *R / y* times larger.
 

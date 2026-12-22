@@ -122,7 +122,7 @@ public sealed record DataCredit {
     public string? RedistributionNotice { get; init; }      // needed when the data themselves are passed on
     public required string LicenceName { get; init; }
     public required Uri LicenceUrl { get; init; }
-    public Uri? DatasetUrl { get; init; }                   // where the data can be found
+    public Uri? DatasetUrl { get; init; }                   // where the data can be found; the library's own readers always fill it
     public required string DatasetVersion { get; init; }    // date or edition of the data
     public required LicenceDuties Duties { get; init; }     // flags: Attribution, ShareAlikeData, NoteChanges
 }

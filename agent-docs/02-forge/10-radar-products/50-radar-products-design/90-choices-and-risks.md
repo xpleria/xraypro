@@ -102,7 +102,7 @@ The design follows each recommendation already. None blocks the review.
 | Two free images side by side use different terrain sources | Buildings, heights, trees and cars agree, but the ground below them differs. **Known limit** | A notice says so; a series or a named source prevents it |
 | Things narrower than half a pixel along the path are missed | Posts and masts appear or not | Named in the guide; a finer pixel helps |
 | Steep terrain costs more than the estimate for flat ground | Longer waits | The estimate is repeated with the real slopes; `MaxRays` stops an image |
-| Halving creates many small batches | A graphics card would wait for the processor | At most 7 rounds per block, with a whole block in each batch |
+| Halving creates many small batches | A graphics card would wait for the processor | Batches of a fixed size, filled from waiting lists (page 50); a card names a larger size, at the price of memory. Slice C1 measures it |
 | A licence duty that the design does not foresee | Changes to result types | Credits carry duties as data; sources are never merged in storage |
 | `Core` grows into a store for everything | Modules become coupled again | Rule in [10-modules-and-packages.md](10-modules-and-packages.md), and a public API file under review |
 

@@ -66,7 +66,7 @@ public sealed class RadarWorld : IPlatformSource, ITargetSource, IPropSource {
 
 ### What the region limits
 
-The region's radius is a distance **on the ground** from the point below the aircraft. It is never turned into a slant range: 10 km on the ground are 11.18 km of slant range from 5 km height. Each target, block sample and corner is tested by its own distance on the ground. A sector without a farthest range therefore has spokes up to the slant range of the region's edge, *√(radius² + height²)*, and MTI has no range limit besides the region.
+The region's radius is a distance **on the ground** from the point below the aircraft. It is never turned into a slant range: 10 km on the ground are 11.18 km of slant range from 5 km height. Each target, block sample and corner is tested by its own distance on the ground. A sector without a farthest range therefore has spokes up to the slant range of the region's edge, *√(radius² + height²)*, and MTI has no range limit besides the region. A beam that points far up covers less ground on the same slant range, so it ends before the region's edge.
 
 | Request | Rule |
 | --- | --- |
@@ -113,13 +113,14 @@ Drawing a nearer destination for a route that is too long was the first proposal
 - **Motion:** the target follows the route with the speed of each stretch times a factor that rises evenly from 0 to 1 at the start and falls to 0 at the end, over 20 s on land and 60 s on water (shorter routes: over their whole length). That adds exactly this time to the trip. Then it waits until the period ends. Waiting gives parked vehicles and moored vessels.
 - **Ground:** *q* = 0.4 *P*. A trip takes at most 0.8 x 1,200 s + 20 s = 980 s, so at least 220 s of waiting remain.
 - **Maritime:** *q* = 0.2 *P*, because tight arcs may slow a vessel to half its speed: at most 2 x 0.4 x 3,600 s + 60 s = 2,940 s of 3,600 s. Where half speed is not enough, the arc is made tighter.
+- **The options are checked** when the world is created: twice *q*, twice again for vessels, plus the time for starting and stopping must fit the period. With the start values the shortest period is 20 s / 0.2 = 100 s for ground targets and 60 s / 0.2 = 300 s for vessels. A shorter one is refused with `ArgumentException`, naming the option: at 60 s a trip could take 68 s.
 - **Accepted simplification:** at a junction the heading may jump, and where the road class changes, the speed may. The position never does.
 - Finding all targets in a region means looking at the cells whose centre lies within the region plus the reach.
 
 | Type | Points | Route | Heading |
 | --- | --- | --- | --- |
-| Ground | Nodes of the road network | Shortest path on roads, one-way streets respected, speed by road class | Along the road; it may jump at a junction |
-| Maritime | Water areas | Path that stays on water, corners rounded; down to half speed where the arc is tight | Continuous under way; a new course is taken while stopped |
+| Ground | Nodes of the road network | **Fastest** route by travel time on roads, one-way streets respected, speed by road class | Along the road; it may jump at a junction |
+| Maritime | Water areas | Fastest path that stays on water, corners rounded; down to half speed where the arc is tight | Continuous under way; a new course is taken while stopped |
 
 - A route is a pure function of its inputs. It is cached for speed, and losing the cache changes nothing.
 - Without map data there are no ground or maritime targets. The result then carries a notice such as `roads.unavailable`; an empty answer is never left unexplained.
@@ -143,6 +144,14 @@ Invented for a plausible picture, not taken from statistics. All are options.
 If it is too slow, the fallback is a fixed set of routes per cell that targets share, which keeps the design and reduces variety.
 
 ## Props
+
+```csharp
+public sealed class PropSource : IPropSource {           // usable without RadarWorld
+    public PropSource(ulong worldSeed, IMapSource map);
+}
+```
+
+`RadarWorld` uses this class for its own `IPropSource`.
 
 `World` also places the things that need not be exact: trees in woodland, cars in car parks and at roadsides. Their number and position come from the world seed and the `FeatureId` of the area they stand in, so they do not move between two images. They are generated per fixed cell of 100 m on the Earth and do not depend on the time or on the requested area. So neighbouring images show the same trees and cars (see [53-sar-area-and-neighbours.md](53-sar-area-and-neighbours.md)). **A vehicle is either a target or a prop, never both.** Parked cars are props. A ground target that waits between two trips is still a target: MTI and SAR get it from `ITargetSource` with speed zero, and `IPropSource` never returns it. So that the two do not stand in the same place, targets wait on the carriageway, and parked cars stand beside it or in car parks, at least 10 m from any road node where a target can wait.
 

@@ -20,7 +20,7 @@ This file is the single source of status for the topic.
 
 ## Built but unverified
 
-- The complete design: [50-radar-products-design/](50-radar-products-design/00-radar-products-design-index.md). The Orchestrator accepted the structure of its first part and asked for corrections, which are included. The independent review of the whole design asked for changes. They are written and await a second check; findings, rulings and answers: [60-radar-products-design-review.md](60-radar-products-design-review.md).
+- The complete design: [50-radar-products-design/](50-radar-products-design/00-radar-products-design-index.md). The Orchestrator accepted the structure of its first part and asked for corrections, which are included. The independent review of the whole design asked for changes. They are written, and so are the ten corrections from the second check; findings, rulings and answers: [60-radar-products-design-review.md](60-radar-products-design-review.md).
 
 ## Broken
 
@@ -58,5 +58,5 @@ None.
 ## Next actions
 
 1. Research (step 1) is complete.
-2. Second check of the corrections to F-01 to F-25 and G-01 to G-08 in the [design review](60-radar-products-design-review.md), then approval.
+2. Comparison of H-01 to H-10 and J-01 to J-07 in the [design review](60-radar-products-design-review.md) with the pages, then approval.
 3. Test block, approved 2026-12-22: the lakefront block around the town hall and the K42 media centre, near 47.651 north, 9.481 east. Report the share of tagged, level-based and otherwise estimated building heights with the first image.

@@ -11,7 +11,7 @@ classification: [ATTN-PUBLIC]
 
 ## State
 
-The design is complete. The independent review asked for changes, which are included; what changed where is in the [review page](../60-radar-products-design-review.md). A second check and the approval are still to come. It is **proposed**, except for the points listed as decided in [90-choices-and-risks.md](90-choices-and-risks.md).
+The design is complete. The independent review asked for changes, which are included; what changed where is in the [review page](../60-radar-products-design-review.md). The second check asked for ten more corrections, which are included too. The approval is still to come. It is **proposed**, except for the points listed as decided in [90-choices-and-risks.md](90-choices-and-risks.md).
 
 No code exists. The C# in these pages sketches the shape of the API; names may still change. Performance figures are planning figures from arithmetic, not measurements, unless a source is named.
 

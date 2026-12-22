@@ -20,8 +20,8 @@ Each product is one class with one method. The request names the radar (an aircr
 - A beam wider than the sector gives one spoke with the full beam width.
 - Weather: if the sector's elevation opening is larger than the beam, the same rule gives several rows of spokes, one above the other. That is how a volume of weather is scanned.
 - Order: rows from low to high, in each row clockwise.
-- Limits per request (start values, options): 3,600 spokes, and 10 million blocks in total, which are 20 MB. Spokes alone would not limit a request with very short blocks.
-- **A block with some invalid samples:** if at least half of its samples are valid, it is valid and its value is the mean of those. Otherwise it takes the more frequent invalid state; if equal, `OutsideCoverage`.
+- Limits per request (start values, options): 3,600 spokes, and 10 million blocks in total, which are up to 30 MB with their states. Both are checked before any memory is taken. Spokes alone would not limit a request with very short blocks.
+- **A block with some invalid samples** (weather): if at least half of its samples are valid, it is valid and its value is the mean of those. Otherwise it takes the more frequent invalid state; if equal, `OutsideCoverage`. PPI applies the same rule to the share of the block's **area** instead of the number of samples, because its walks take steps of different length.
 
 These results are small. A full circle of 360 spokes with 1,000 blocks of 2 bytes takes about 0.7 MB. So they are returned whole, and only SAR images are streamed.
 

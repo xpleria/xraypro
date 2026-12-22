@@ -29,7 +29,7 @@ SI units and degrees, as plain `double` values with the unit in the name: `Slant
 | Image | row and column, through `ImageGrid` | SAR images |
 
 - **Curvature is handled by the conversion.** A radar position is converted through the Earth-centred frame into the local frame of the area. The Earth drops 196 m below the tangent plane at 50 km and 785 m at 100 km (distance squared over twice the radius), which a flat-map conversion would miss.
-- **Precision:** a `float` resolves about 1 mm at 16 km from the origin. The scenes of SAR images stay inside that. PPI scenes reach 50 km and more, where the step is 4 mm; that is far below a PPI block, so it does no harm there. The radar can be 100 km away, so its position and all ranges are `double`.
+- **Precision:** a `float` resolves about 1 mm up to 16 km from the origin and 2 mm beyond. The scenes of SAR images stay close to that; wide margins can lead a little beyond, which does no harm. PPI scenes reach 50 km and more, where the step is 4 mm; that is far below a PPI block, so it does no harm there. The radar can be 100 km away, so its position and all ranges are `double`.
 - **Hand-built scenes** may be given directly in a local frame. Known-answer tests then have exact flat geometry with no geodesy in between.
 - Areas that touch latitudes beyond 85 degrees are refused. Areas across the 180 degree meridian work, because computing happens in local frames.
 
@@ -180,27 +180,62 @@ public sealed class Scene {
     public ImmutableArray<SurfacePatch> Surfaces { get; }  // roads, water, land cover
     public ImmutableArray<Prop> Props { get; }             // trees, cars, wind turbines, windmills
     public CreditSet Credits { get; }
-    public SceneReport Report { get; }                     // heights by origin, gaps
+    public SceneReport Report { get; }
+}
+
+public sealed record SceneReport {
+    public required TerrainOrigin Terrain { get; init; }
+    public required HeightShares BuildingHeights { get; init; }     // counts by origin, see page 30
+    public required double FilledMarginShare { get; init; }
+    public required ImmutableArray<SeedUse> Seeds { get; init; }    // for example of the props
+    public required ImmutableArray<Notice> Notices { get; init; }
+}
+
+public sealed record TerrainOrigin(string SourceId, string DatasetVersion, string? Method);  // "ground/1", or null
+
+public sealed record TerrainResult(
+    TerrainGrid Terrain, TerrainOrigin Origin, CreditSet Credits, ImmutableArray<Notice> Notices);
+
+public sealed class SceneRequest {
+    public required SceneFootprint RequestedArea { get; init; }     // must be covered by the source
+    public required GeoBounds LoadedArea { get; init; }             // with margins; contains the requested area
+    public required double SmallestDetailMetres { get; init; }
+    public required DateTimeOffset Time { get; init; }
+    public SurfaceModelPolicy? SurfacePolicy { get; init; }
+    public string? RequiredElevationSource { get; init; }           // chosen by the application
+    public TerrainOrigin? RequiredTerrain { get; init; }            // fixed by an earlier answer
+}
+
+public sealed class SceneFootprint {                                // exact outline, not only its bounds
+    public static SceneFootprint FromQuad(GeoQuad quad);
+    public static SceneFootprint FromSector(GeoPoint radar, Sector sector, double groundRadiusMetres);
+    public bool Contains(GeoPoint point);
 }
 
 public interface ISceneSource {
-    ValueTask<TerrainGrid> GetTerrainAsync(SceneRequest request, CancellationToken ct);
+    ValueTask<TerrainResult> GetTerrainAsync(SceneRequest request, CancellationToken ct);
     ValueTask<Scene> GetSceneAsync(SceneRequest request, CancellationToken ct);
 }
 ```
+
+**Requested and loaded area are two things.** Whether a source covers the scene is decided on `RequestedArea` alone; gaps in the rest are filled or left open (see [35-height-and-terrain-rules.md](35-height-and-terrain-rules.md)). For a SAR image the requested area is its rectangle **plus the border that finished pixels need**: the reach of the resolution filter, and 2 pixels more if the image is turned. Margins for shadows, layover, reflections and vehicles belong to the loaded area only.
+
+**The same terrain from resolving to rendering.** `ResolveAsync` puts the `TerrainOrigin` of its answer into the `SarArea`, and its credits and notices into the `Resolved` result. `RenderAsync` passes it back as `RequiredTerrain`. If that source or version is no longer available, the request fails with `DataUnavailableException`; it never changes to another source silently.
+
+**From the scene into the product.** The scene source takes `Seeds`, credits and notices of the `IPropSource` into `Report` and `Credits`. `Sar` and `Ppi` copy the report's seeds, notices and height shares into their `ProductInfo`.
 
 ### Checked once, then unchangeable
 
 `Scene`, `Scan` and `SarArea` are **classes without a public constructor**. The only way to get one is a `Create` method that checks everything, or `RequestConvention` for the last two. A public record would not do: `with` could put a surface model under existing buildings, and a list handed in could be changed afterwards from outside.
 
-- `SceneParts` is the open, changeable form for building by hand. `Scene.Create` copies its lists into immutable arrays, and refuses buildings on a `SurfaceGrid`, a missing `CreditSet`, and values that are not finite.
+- `SceneParts` is the open, changeable form for building by hand. `Scene.Create` copies its lists into immutable arrays, **at every level**: outlines, holes, deck heights and the lists in the report as well. `Solid`, `BridgeDeck`, `SurfacePatch`, `Prop` and `SceneReport` hold only immutable values. It refuses buildings on a `SurfaceGrid`, a missing `CreditSet`, and values that are not finite.
 - A grid copies the array it is given. The library's own readers fill a builder that hands its memory over without a copy and cannot be used afterwards.
 - `Scan.Create` checks the sector as well, including its elevation edges. `Sector` alone is a plain value without a promise.
 - `SarSeries` stays a record, because applications store it. It is checked each time it is used.
 
 **Roads, water and land cover** change no heights, except for the level of standing water. They give the terrain a surface class; where they overlap, a fixed order decides. **Bridge decks** are bodies above the terrain with their own height and clearance, and their origin is recorded as for buildings. Both rules are in [35-height-and-terrain-rules.md](35-height-and-terrain-rules.md).
 
-`SceneRequest` holds the area, the smallest detail that matters, the time, and optionally the policy for surface models and a required elevation source (see [30-data-sources.md](30-data-sources.md)). A source may merge objects below that size into a built-up `SurfacePatch` with a mean height; without this, a PPI picture with a radius of 50 km would have to load every building in 7,850 square kilometres.
+The policy for surface models is explained in [30-data-sources.md](30-data-sources.md). A source may merge objects below `SmallestDetailMetres` into a built-up `SurfacePatch` with a mean height; without this, a PPI picture with a radius of 50 km would have to load every building in 7,850 square kilometres.
 
 `SurfaceClass` names the material (asphalt, concrete, roof, metal, vegetation, soil, water and so on). It holds no radar values. Those belong to `Sar` and `Ppi`, in replaceable tables.
 
@@ -261,5 +296,5 @@ public sealed record ProductInfo {
 - Products contain no map identities, road names or road geometry, also not in notices. The reason is in [30-data-sources.md](30-data-sources.md), "Keeping licences apart".
 - `Credits` is required and has no default. A product made only from synthetic input says so with `CreditSet.None`.
 - A `Notice` has a stable code and a text, for example `heights.estimated` with the counts, `ground.estimated-from-surface`, `roads.unavailable` or `input.defaulted`. Notices report limits of a valid result; a failure is an exception (see [70-backend-use.md](70-backend-use.md)).
-- **64-bit numbers are text in JSON:** target and track numbers and seeds. JavaScript holds whole numbers exactly only up to 2^53 and would silently change larger ones. The types carry the attribute for it, so every serialiser setting gives the same result.
+- **64-bit numbers are text in JSON:** target and track numbers and seeds. JavaScript holds whole numbers exactly only up to 2^53 and would silently change larger ones. The types carry the attribute for `System.Text.Json`, so any setting of that serialiser gives the same result. Other serialisers ignore the attribute, and nothing is promised for them.
 - Time, seeds, profiles, library version, request and the data versions in the credits are together what is needed to make the product again.

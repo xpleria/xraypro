@@ -49,15 +49,17 @@ A request is refused, with the reason and the nearest valid value, if:
 
 ### Margins around the area
 
-Objects outside the area affect it. Let *z_low* be the lowest ground in the area, *h* the height of the highest top in and around it above *z_low*, and *H* the radar's height above *z_low*. The distances count on the ground from the point below the radar.
+Objects outside the area affect it. Let *z_low* be the lowest ground in and around the area, *h* the height of the highest top in and around it above *z_low*, and *H* the radar's height above *z_low*. *H₀* is the radar's height above the reference height *z₀* of the image, and *e = z₀ − z_low*, at least 0. The distances count on the ground from the point below the radar.
 
-- **Towards the radar:** *h · d_near / H*, with *d_near* the distance of the area's near edge. The angle is thus taken where the shadow ends, not at the object. For the box of [80-testing.md](80-testing.md) and an area that starts at the end of its shadow, this gives 67.11 m, exactly the shadow's length; with the angle at the box it would be 66.67 m, too short.
+- **Towards the radar, the larger of two:**
+  - **Shadows:** *h · d_near / H*, with *d_near* the distance of the area's near edge. The angle is thus taken where the shadow ends, not at the object. For the box of [80-testing.md](80-testing.md) and an area that starts at the end of its shadow, this gives 67.11 m, exactly the shadow's length; with the angle at the box it would be 66.67 m, too short.
+  - **Low ground:** *d_near − √(d_near² − 2 · H₀ · e − e²)*. Ground below *z₀* is farther from the radar than the reference surface at the same place, so it appears farther away. Ground in front of the area can thus appear inside it. With *H₀* = 3,000 m and 20 m of drop: 6 m in the example, 35 m at 30 degrees from the vertical and 130 m at 10 degrees, where the shadow rule gives only 11.5 m and 3.5 m. If the root has no value, the margin reaches to the point below the radar.
 - **Away from the radar:** *h · H / d_far*, with *d_far* the distance of the far edge. Tops up to that far behind the edge appear inside, because they are nearer to the radar than the ground below them. (The box: 6.00 m, needed are 5.98 m.)
 - **Along the path:** the greatest distance over which a reflection between two surfaces is followed.
 
 Moving vehicles can appear far from their true place. They have a larger search area of their own, on page 57.
 
-The greatest height comes from the stored maximum of the map tiles around the area, before the scene is loaded.
+The greatest and the lowest height come from the stored extremes of the map tiles around the area, before the scene is loaded.
 
 *h* includes terrain: a hill is a top like any other.
 
@@ -88,7 +90,7 @@ Two alternatives were rejected. More rays everywhere costs the most where nothin
 Two rays that hit the same ground say nothing about something narrow between them. An object is found for certain if
 
 - along the path it is at least as wide as the line distance, **half a pixel**; and
-- in the viewing direction it is at least half a pixel deep, **or** at least *½ pixel · tan γ* high: 0.075 m in the example, 0.25 m at 45 degrees.
+- it is at least half a pixel deep in the viewing direction **and stands on level ground** (on a slope facing away the hits lie further apart), **or**, on any ground, it is at least *½ pixel · tan γ* high: 0.075 m in the example, 0.25 m at 45 degrees.
 
 So at 0.5 m pixels no building, vehicle or wall of ordinary height is missed because of its height or thickness. Only things narrower than half a pixel **along the path** can be: posts, thin masts, a wall end-on. They appear or not depending on where a line falls, and then with the width of one line. This is repeatable, since the lines are fixed. The guide names it as a limit; a finer pixel is the remedy. Widening such objects artificially was rejected, because their shadow would then be too broad.
 
@@ -124,8 +126,13 @@ public interface IRayScene : IAsyncDisposable {
 
 - **The cut is at batches of rays.** Ray generation, coverage, reflection, accumulation and speckle are written once, in C#, for both versions. The tracer only answers what a ray hits.
 - One call per ray would make a graphics card useless; batches of some ten thousand to a million rays suit it. The processor version completes a batch at once, without a task switch.
-- **Halving fits batches:** each round collects the new rays of a whole block of lines into one batch. A block needs at most 7 rounds of first rays, then one for reflections and one for return paths.
-- A ray and its hit take 48 bytes. The 5 km case below moves 48 GB to and from a graphics card on flat ground and 79 GB on steep ground. At an assumed 10 to 25 GB per second that is 2 to 5 and 3 to 8 seconds. **This is the payload only.** Copying through staging memory, waiting in each round and uploading the scene come on top and are not estimated here; slice C1 measures them.
+- **Batches have a greatest size** *B*: the tracer's `PreferredBatchSize`, 32,768 rays for the processor version. A whole block at once would be 2.56 million first rays at 20,000 pixels per line, 123 MB for each block in progress. Instead, each block works through its lines piece by piece:
+  1. Trace up to *B* first rays. Pairs that need a ray in between go on a waiting list for their number of halvings, 1 to 6.
+  2. Always continue with the list that has the **most** halvings, with at most *B/2* pairs at a time. Start new first rays only when all lists are empty.
+  3. Reflections and return paths of the finished intervals follow at once, in batches of at most *B*, before the next step.
+
+  Halving *B/2* pairs gives at most *B* new ones, and their list was empty. So the lists never hold more than 5 · *B/2* + *B* = **3.5 *B*** pairs, however rough the ground is. The result does not depend on *B*, because each pair is decided on its own.
+- A ray and its hit take 48 bytes. The 5 km case below moves 48 GB to and from a graphics card on flat ground and 79 GB on steep ground. At an assumed 10 to 25 GB per second that is 2 to 5 and 3 to 8 seconds. **This is the payload only.** Copying through staging memory, waiting for each batch and uploading the scene come on top and are not estimated here; slice C1 measures them.
 - **Alternative kept in reserve:** a coarser interface, "render this block", with the whole pipeline on the card. It is faster but doubles the physics in a second language. Revisit it if a measured prototype shows that the transfer dominates.
 
 **The two versions need not agree bit for bit.** They must pass the same reference tests, and their images of the test block must agree within a tolerance:
@@ -139,7 +146,7 @@ These rules bind every implementation of `IRayTracer`. One set of contract tests
 
 **What a hit refers to**
 
-- `PrimitiveId` counts within **one** scene. 0 to *n* − 1 are the triangles in the order given. After them come the terrain cells row by row, two triangles each: *n + 2 · (row · columns + column)*, plus 0 or 1.
+- `PrimitiveId` counts within **one** scene. 0 to *n* − 1 are the triangles in the order given. After them come the terrain cells row by row, two triangles each: *n + 2 · (row · columns + column)*, plus 0 or 1. **The diagonal** runs from corner (row, column) to corner (row + 1, column + 1). The corners in order are, for triangle 0: (row, column), (row, column + 1), (row + 1, column + 1); for triangle 1: (row, column), (row + 1, column + 1), (row + 1, column).
 - The tracer knows no objects and no materials. The caller keeps a table from triangle to object, flat face and surface class. Coverage compares faces through this table, never through numbers of the hardware. The class of a terrain hit comes from the class grid.
 - A number means nothing outside its scene. What is stable across the static scene and the vehicle scenes is the **object** in the caller's table: the `FeatureId` of a building, the `Id` of a target. The vehicle scenes of all time steps list the same vehicles in the same order, so there the numbers agree too.
 
@@ -155,7 +162,7 @@ These rules bind every implementation of `IRayTracer`. One set of contract tests
 
 - `hits[i]` belongs to `rays[i]`. `hits` may be longer than `rays`, and the rest is not touched. If it is shorter, the call throws before it starts.
 - **Miss:** `PrimitiveId` is `RayHit.None`, `Distance` is positive infinity, `U` and `V` are 0.
-- **`Nearest`:** all fields are valid. `U` and `V` are the weights of the second and third corner of the triangle.
+- **`Nearest`:** all fields are valid. `U` and `V` are the weights of the second and third corner, in the order of `Indices` or, for terrain, in the order above.
 - **`AnyHit`:** only `IsMiss` is valid. The other fields may hold anything.
 - **Ties** in `Nearest`: the processor version returns the lower primitive number, so an object wins over the terrain it touches. Graphics-card hardware promises no order. A card version may return either surface, and the effect counts within the tolerance above.
 
@@ -164,7 +171,7 @@ These rules bind every implementation of `IRayTracer`. One set of contract tests
 - From the call until the returned task has completed, `rays` and `hits` belong to the tracer. The caller neither reads, writes nor returns them to a pool, **also after asking for cancellation**.
 - **Once a call has completed, failed or been cancelled, the tracer never touches that memory again.**
 - `PreferredBatchSize` is advice. Any batch size is valid: a tracer with a hard limit of its own splits the batch inside.
-- A cancelled call completes only when no thread and no card can touch the memory any more. It then throws `OperationCanceledException`, and the contents of `hits` are undefined. The same holds for a failed call.
+- A cancelled call completes only when no thread and no card can touch the memory any more. It then throws `OperationCanceledException`, and the contents of `hits` are undefined. A failed call completes under the same condition, but throws `RayTracerException`.
 - Several `TraceAsync` calls may run on one scene at the same time, with separate `hits`. An implementation may work them off one after another.
 - `DisposeAsync` refuses new calls with `ObjectDisposedException`, waits for running ones and then frees the scene. It does not cancel them. A second call does nothing.
 - `RayGeometry` never changes, and a tracer may keep a reference to it instead of a copy.
@@ -173,8 +180,8 @@ These rules bind every implementation of `IRayTracer`. One set of contract tests
 
 - A tracer that cannot start or continue throws `RayTracerException`. A program fault is not wrapped in it.
 - **Before the image:** without a suitable card (one that is only emulated in software does not count), or if preparing fails, the processor version is used, with the notice `sar.tracer-fallback`.
-- **During the image, nothing delivered yet:** the whole image starts again on the processor, with the same notice. That covers every image returned as a whole, and a streamed one before its first row.
-- **During a streamed image, rows already out:** the image ends with `AbortAsync` and the exception. Continuing on the processor would mix two versions in one image, and rows already sent cannot be taken back. The application can request it again, naming the processor version.
+- **During the image, before `BeginAsync`:** the whole image starts again on the processor, with the same notice. That covers every image returned as a whole, and a streamed one whose sink has not been called yet. `BeginAsync` is called only when the first row is ready, so a file header is never written for an image that then restarts.
+- **During a streamed image, after `BeginAsync`:** the image ends with `AbortAsync` and the exception. Continuing on the processor would mix two versions in one image, and rows already sent cannot be taken back. The application can request it again, naming the processor version.
 - `SarOptions.FallBackToProcessor` (default: yes) turns the fall back off.
 - `ProductInfo.Profiles` names the version that made the image. "Identical, bit for bit" holds for the same version of the tracer on the same machine.
 
@@ -228,7 +235,7 @@ Sloping ground adds rays by halving. The factor below is the mean over slopes wi
 
 - `Estimate` gives the **expected** number of rays without reading data, for flat ground. After the scene is loaded, the estimate is repeated with its real slopes, before the first ray. If it is above the limit, the request is refused then.
 - **The greatest possible cost** is far higher: 64 parts per first pair, each with a reflection and a return path. A limit on it would refuse nearly every request. So the number is not predicted but **counted**: when an image has used `MaxRays` (default: 4 times the repeated estimate), it stops with `RequestTooLargeException`, naming the finished share.
-- Memory has no such spread. Blocks have a fixed size, and scene and tree are measured before tracing starts, so `MaxMemoryBytes` is checked against real sizes.
+- Memory has no such spread. Blocks, batches and waiting lists have a fixed greatest size, and scene and tree are measured before tracing starts, so `MaxMemoryBytes` is checked against real sizes.
 
 ### Memory
 
@@ -239,19 +246,21 @@ With margins of 200 m towards the radar and 100 m on the other sides (assumed), 
 | Result, 32 bit | 16 MB | 400 MB | 1,600 MB |
 | Mask | 4 MB | 100 MB | 400 MB |
 | Blocks in progress | 8 MB | 41 MB | 82 MB |
+| Rays, hits and waiting lists | 126 MB | 126 MB | 126 MB |
 | Surface classes, with margins | 6 MB | 110 MB | 441 MB |
 | Terrain and its pyramid, with margins | 11 MB | 193 MB | 193 MB |
 | Buildings, with margins | 5 MB | 82 MB | 82 MB |
-| **Total** | **50 MB** | **926 MB** | **2,797 MB** |
-| **Total when streamed** (no result, no mask) | **30 MB** | **426 MB** | **797 MB** |
+| **Total** | **176 MB** | **1,052 MB** | **2,923 MB** |
+| **Total when streamed** (no result, no mask) | **156 MB** | **552 MB** | **923 MB** |
 
 What follows from it:
 
+- **Rays, hits and waiting lists** take 480 bytes x *B* for each block in progress, whatever the size of the image: three batches of 48 bytes per ray (first rays, reflections, return paths), and 3.5 *B* waiting pairs of 96 bytes (two rays with their hits). With *B* = 32,768 that is 15.7 MB, for 8 blocks 126 MB. A graphics card that asks for a million rays per batch needs about 500 MB for each block, so fewer blocks run at once; `Estimate` counts it.
 - **Blocks:** the image is worked on in blocks of consecutive lines (start value 64). Only blocks in progress hold 64-bit sums: at 20,000 pixels per line, about 10 MB each.
 - **Reflections across block borders:** a double reflection can land some lines away. Such contributions go to the neighbouring block. A line is finished when every block within the greatest possible shift is done, plus the few lines that the resolution filter needs. With integer sums the order does not matter.
 - **Streaming:** finished lines go to an `ISarImageSink` in order, so an image never has to fit in memory as a whole. The exception is a turned image (see [53-sar-area-and-neighbours.md](53-sar-area-and-neighbours.md)).
 - **Larger still:** because a line only sees a strip of the scene, the scene can be loaded strip by strip. The structure allows this; the first version does not include it and refuses such areas through its limits.
-- **Cancellation** is checked between ray batches, also while the scene is loaded and the tree is built. Target: work stops within 250 ms.
+- **Cancellation** is checked between ray batches, also while the scene is loaded and the tree is built. Target: work stops within 250 ms. One batch of 32,768 rays takes about 33 ms on one core at the assumed speed, so there is room for a speed several times lower.
 
 ## Public API
 
@@ -287,12 +296,15 @@ public interface ISarImageSink {
     ValueTask BeginAsync(SarImageHeader header, CancellationToken ct);   // size, placement, grid, credits, notices so far
     ValueTask WriteRowsAsync(int firstRow, ReadOnlyMemory<float> intensity, ReadOnlyMemory<byte> mask, CancellationToken ct);
     ValueTask CompleteAsync(ProductInfo info, CancellationToken ct);     // final counts and notices
-    ValueTask AbortAsync(Exception reason);                              // instead of CompleteAsync, exactly once
+    ValueTask AbortAsync(Exception reason);                              // the image is broken off, see below
 }
 ```
 
 - **Place, time and series live in `SarArea` only.** `SarArea` keeps the `PlatformState` with its time, and the `SarSeries`. The request cannot give a second time or series, so an image never mixes two moments.
 - `ResolveAsync` exists because slant range leads to a place only with the ground height there, and because it chooses the terrain source for the area. It asks `ISceneSource` for terrain only. How it works is on [55-sar-image-formation.md](55-sar-image-formation.md).
+- **Order of the calls to a sink:** `BeginAsync` once, directly before the first row; then the rows; then `CompleteAsync` once. The calls never overlap. If the image ends before `BeginAsync`, the sink gets no call at all, only the caller gets the exception.
+- **If anything goes wrong after `BeginAsync` was called,** `AbortAsync` is called exactly once, after the running call has completed: when the tracer fails, a limit is reached, the request is cancelled, or the sink itself throws, also in `BeginAsync` or `CompleteAsync`. It has no cancellation token, because it must also run after a cancellation. The caller gets the first exception; one thrown by `AbortAsync` is only logged. A failing sink never causes a restart.
+- **Row memory** is valid until the task returned by `WriteRowsAsync` has completed. After that the library uses it again, so a sink copies what it wants to keep.
 - The sink knows size, placement and credits before the first row, so a file can carry its credits from the start. Rows come in order and without gaps.
 - `SarImage` holds the pixels, the `ProductInfo` with credits, a `SarPlacement` with exact corners and orientation, and an `ImageGrid` that converts between pixels and geographic positions.
 - For a polygon, the image is the smallest rectangle around it in the given or default orientation. A mask marks the pixels outside it.
