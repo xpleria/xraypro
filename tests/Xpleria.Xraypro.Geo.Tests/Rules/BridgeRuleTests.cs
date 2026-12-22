@@ -455,6 +455,27 @@ public sealed class BridgeRuleTests
         Assert.Equal(ValueOrigin.Estimated, decks[1].Sections.Origin);
     }
 
+    // The branch falls from 402 m to the ground at 399 m: 10 percent over 30 m, 30 percent over 10 m.
+    [Theory]
+    [InlineData(30, 0)]
+    [InlineData(10, 1)]
+    public void ADeckSteeperThanItsKindAllowsIsCounted(double length, int steep)
+    {
+        var counts = new NoticeCounts();
+        var data = new MapData
+        {
+            Ways =
+            [
+                Way("osm:way/1", 0, 0, 20, 0, bridge: true), Way("osm:way/3", 20, 0, 60, 0, bridge: true),
+                Way("osm:way/5", 20, 0, 20, length, bridge: true), Way("osm:way/2", 30, -20, 30, 20),
+            ],
+        };
+
+        BridgeRule.Build(data, Plane, Ground, "osm", counts);
+
+        Assert.Equal(steep, counts.Count("bridge.steep"));
+    }
+
     [Fact]
     public void AWayOnTheGroundKeepsTwoPiecesApart()
     {
