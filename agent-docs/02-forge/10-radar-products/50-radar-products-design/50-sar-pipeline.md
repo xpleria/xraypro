@@ -31,6 +31,8 @@ The requirement, correct geometry with simplified reflections, matches this clas
 The image is made as if the radar flew a straight, level path past the area, at right angles to the direction of view. The path passes through the aircraft's real position at the time of the request, at its real altitude, and the centre of the area lies exactly abeam of that point. A series of images shares the path of its first image. Each image line belongs to one radar position on the path, and its rays fan out in the vertical plane at right angles to it. A hit's image position is its line and its distance to the radar.
 
 - **The real heading is not used.** Altitude, distance and bearing of the radar fix the shadows, as the requirement asks, and they are exact. If the real course differs from the virtual path by more than 5 degrees, the product carries the notice `sar.virtual-path` with the angle. Refusing instead would reject most requests, since an aircraft is rarely abeam of the area at that moment.
+- **Level means the same height above sea level at every line.** A line that is straight in the anchor's frame would be 13 m higher after 13 km.
+- **The reported slant range counts from the point on the path abeam of the picture's centre,** in the first image as in a series. For an uneven polygon the rectangle's centre is not the anchor, so the aircraft's real position would give a different, wrong value.
 - Images with a slanted view (squint) are outside the first version.
 - Shadow, layover and foreshortening follow from distance and visibility alone. No special code for them exists.
 - Lines are independent, which gives simple parallel work and simple blocks.
