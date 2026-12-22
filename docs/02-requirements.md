@@ -1,0 +1,58 @@
+# Xraypro requirements
+
+classification: [ATTN-PUBLIC]
+
+- **Scope:** What must the library do, and within which constraints?
+- **Keywords:** requirements, SAR, MTI, GMTI, plots, tracks, weather, PPI, spokes, OSM, elevation, licence, platforms, modules, CPU, GPU
+- **Status:** current
+- **Updated:** 2026-12-22
+- **Sources:** owner requirements and decisions of 2026-12-22
+
+This page is normative. It changes only by owner decision.
+
+## Purpose
+
+- The library generates radar products: synthetic aperture radar (SAR) images, moving target indication (MTI) plots and tracks, weather, and plan position indicator (PPI) pictures.
+- The first user is a C# backend with an Angular frontend. The library stays modular, generic and flexible, so other applications can use it.
+
+## World
+
+- One or more aircraft carrying radars are always flying. The simulated world is a radius around each of them.
+- The requesting application sets the region per aircraft.
+
+## SAR images
+
+- An image is made only on request, for an area given as a four-point polygon.
+- OpenStreetMap (OSM) data says what the area contains: buildings, trees, streets, cars and so on.
+- Buildings with their heights, streets, bridges and props such as windmills match the OSM data exactly. Where OSM has no building height, an estimate is allowed.
+- Trees and cars do not have to be exact.
+- The position of the radar relative to the area (altitude, distance, bearing) determines the radar shadows.
+- Realism level: correct geometry with simplified reflections.
+- Rendering is done directly in C#. Versions with and without a graphics card are both built; the one without comes first.
+
+## MTI plots and tracks
+
+- Other aircraft, ground vehicles and vessels are simulated in the radius all the time.
+- A scan request names one data type (air, ground or maritime) and a sector. It returns the plots and tracks of that type in that sector.
+- One request covers one data type, because a radar mode rejects the others as clutter.
+- Tracks come directly from the simulation first. A tracker that derives them from plots follows later.
+
+## Weather
+
+- Volumetric weather is simulated in the radius all the time.
+- A sector request returns spokes. Each spoke has an azimuth and an elevation direction angle, and an azimuth and an elevation opening angle.
+- Each spoke holds blocks with a value from 0 to 1023, the precipitation intensity.
+
+## PPI
+
+- A PPI picture is made on request from elevation data, OSM data and simulated props.
+- It is returned as spokes and blocks, like weather.
+
+## Constraints
+
+- **Language:** the core is C#.
+- **Platforms:** Windows and Linux.
+- **Modules:** Core (shared types and interfaces), Geo (OSM, terrain, height estimates), World (the simulation around each aircraft, and props), Weather, Mti, Ppi and Sar, plus a small demo program. Each module is usable on its own.
+- **SAR ray tracing** sits behind an interface, so a graphics-card version can be added later.
+- **Elevation data** must be free for commercial use.
+- **First test place:** Friedrichshafen, Germany.

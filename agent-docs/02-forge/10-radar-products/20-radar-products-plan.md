@@ -1,0 +1,73 @@
+# Forge plan: radar products
+
+classification: [ATTN-PUBLIC]
+
+- **Scope:** Which steps lead to the first working modules, and when is each one done?
+- **Keywords:** plan, steps, research, design, first SAR image, modules, acceptance checks, deliverables
+- **Status:** forge: active
+- **Updated:** 2026-12-22
+- **Sources:** [requirements](../../../docs/02-requirements.md); owner decision of 2026-12-22 on the four steps
+
+## Order
+
+Steps 1 and 2 overlap: the design starts with what research does not decide. No module code is written before the owner approves the design. After that, steps 3 and 4 may overlap.
+
+## Step 1: research (Researcher)
+
+Three notes in this folder, each delivered as soon as it is ready, in this order. Every fact carries a source: publisher, title and version, link, date read. State what was not found or stays uncertain. Each note ends with recommendations for the design, marked as proposed.
+
+**`41-radar-products-data-sources.md`: which map, elevation and building data can the library use, and what does each licence require?**
+
+- OSM: what the Open Database License requires for each thing the library or its user produces or passes on: a SAR image, a PPI picture, MTI plots and tracks on OSM roads, a cached extract, and an extract merged with another source. Separate produced works from derivative databases, and give the exact attribution.
+- OSM: ways to obtain the data (public query service, regional extracts, own import), with usage limits, sizes and formats. The tags for building height, levels, roof shape, bridges, streets, trees, car parks and wind turbines, and how they are defined.
+- Elevation: Copernicus GLO-30 as a worldwide source, and the 1 m ground model (DGM1) of the Baden-Württemberg survey office (LGL) for the test place. For each: licence, commercial use, attribution, surface or ground model, resolution, vertical and horizontal reference, format, tiling, access. Name other worldwide ground models and whether commercial use is free.
+- Buildings: the LGL 3D building model (LoD2) as an optional height source, on the same points, and whether combining it with OSM triggers a share-alike duty.
+- Height estimates where OSM has none: published methods and their errors.
+
+**`42-radar-products-sar-geometry.md`: which geometry and signal effects must a simulated SAR image show, and by which formulas?**
+
+- Slant and ground range, incidence and grazing angle, foreshortening, layover, shadow length, double bounce at walls, azimuth and range resolution, pixel spacing, and the usual display orientation.
+- The formulas with defined symbols, and one worked example per formula with its numbers, usable as a test.
+- Speckle: the usual statistical model for single-look and multi-look images. Noise floor and the usual display scaling.
+- Simplified reflection: published backscatter values or ranges by surface type (asphalt, concrete, roofs, metal, vegetation, bare soil, water) with band, polarisation and incidence angle.
+- Published approaches to simulating SAR images by ray tracing or rasterisation, compared by effects covered, cost and complexity.
+- Typical values for airborne imaging radars: altitude, range, resolution, swath.
+
+**`43-radar-products-radar-formats.md`: what do realistic radar outputs contain, and which formats should the library be able to feed?**
+
+- Publicly released specifications only: ASTERIX categories for plots, tracks and weather, STANAG 4607 for ground moving targets, and common SAR image formats. For each: publisher, version, terms of use, the fields that matter here, units and value ranges.
+- What a plot and a track carry in practice, and typical accuracy, revisit time, detection probability and minimum detectable speed for air, ground and maritime modes.
+- How the weather requirement (spokes, blocks, values 0 to 1023) relates to usual weather radar data.
+- Recommendation: neutral types in the library with format writers as optional additions, or a different approach, with reasons.
+
+**Done when** the three notes are merged, their licence claims have been checked against the publishers' own pages by the Orchestrator, and open owner choices are listed.
+
+## Step 2: design (Lead Engineer)
+
+**`50-radar-products-design.md`: how is the library built, module by module?** It covers:
+
+- the module map: each module's job, public API and allowed dependencies, and how each one is used on its own;
+- shared types: coordinate frames, units, sectors, polygons, spokes, plots and tracks, and image results with their metadata;
+- data sources as replaceable parts: map, elevation and building heights, with caching, licence and attribution carried along with the data, and each height marked as tagged or estimated;
+- the simulation: a radius per aircraft, overlapping radii, time steps, repeatable results from a seed, and use by concurrent requests;
+- SAR: the chain from polygon to image, the ray-tracing interface shaped for a processor version first and a graphics-card version later, the reflection model, speckle, output formats and cost estimates;
+- weather, MTI and PPI: the models, sampling a sector, and the exact result types;
+- use from a C# backend: registration, cancellation, streaming of large results and errors;
+- target framework, package layout, third-party packages with licences, and support for Windows and Linux;
+- testing: reference cases with known answers, repeatability checks and performance measurement;
+- a build order for steps 3 and 4 in slices, each with files, interfaces and a done-check;
+- rejected alternatives with reasons, risks, and the choices left to the owner, each with options and a recommendation.
+
+**Done when** an independent review has no open blocking findings and the owner has approved the design.
+
+## Step 3: first SAR image (Lead Engineer)
+
+One real city block in Friedrichshafen, processor only, from map data to image. The exact block is proposed to the owner together with the design.
+
+**Done when** the image's geometry matches the worked examples of the research, the speed has been measured on a named configuration, and the owner has accepted the look.
+
+## Step 4: other modules (mostly Senior Developer)
+
+World, Weather, Mti and Ppi, plus the demo program, in the slices set by the approved design.
+
+**Done when** each module works on its own, its tests pass on Windows and Linux, and the demo program shows its output.

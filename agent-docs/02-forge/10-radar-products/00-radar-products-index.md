@@ -1,0 +1,34 @@
+# Forge topic index: radar products
+
+classification: [ATTN-PUBLIC]
+
+- **Scope:** What is this workstream's goal and scope, and which file answers which question?
+- **Keywords:** radar products, SAR, MTI, weather, PPI, forge, index, goal, scope, reading guide, map
+- **Status:** forge: active
+- **Updated:** 2026-12-22
+- **Sources:** the plan and progress files in this folder
+- **Sign-off:** commenced by the owner on 2026-12-22; reference: owner decision of that date; the design needs separate owner approval before module code is written
+
+## Goal
+
+Build the library described in [the requirements](../../../docs/02-requirements.md), from research through an approved design to a first SAR image of a real city block and the other modules.
+
+## Scope
+
+In: the research, the design, the modules Core, Geo, World, Weather, Mti, Ppi and Sar, and the demo program. Out: the graphics-card version of the ray tracer and a tracker that derives tracks from plots; both come later behind their interfaces.
+
+## Status
+
+Research and the first part of the design are under way. Full state: [30-radar-products-progress.md](30-radar-products-progress.md).
+
+## Reading guide
+
+- Read the progress file first for the current state.
+- Read the plan for the steps, their acceptance checks and the shape of each deliverable.
+
+## Map
+
+| File | What question it answers |
+| --- | --- |
+| [20-radar-products-plan.md](20-radar-products-plan.md) | Which steps lead to the first modules, and when is each one done? |
+| [30-radar-products-progress.md](30-radar-products-progress.md) | What is verified, what is broken, and what is next? |
