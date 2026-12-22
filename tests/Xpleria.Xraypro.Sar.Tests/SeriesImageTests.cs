@@ -115,8 +115,8 @@ public sealed class SeriesImageTests
         Assert.True(without.Intensity.Span.SequenceEqual(with.Intensity.Span));
         Assert.True(without.Mask.Span.SequenceEqual(with.Mask.Span));
 
-        // Above 500 m the rays start one step higher, and their rounding differs. That is the known limit of a series:
-        // about one pixel in a hundred then differs by more than promised. Measured: 1554 of 160000, the worst by 12
+        // Above 500 m the rays start one step higher, and their rounding differs. This breaks the promise of a series
+        // and is an open design question: about one pixel in a hundred then differs by more than promised. Measured: 1554 of 160000, the worst by 12
         // percent, and 3 between lit and shadow.
         (int compared, int values, int states, double worst) = Compare(without, await Render(600));
         Assert.True(
