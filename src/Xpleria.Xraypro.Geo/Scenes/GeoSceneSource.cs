@@ -22,10 +22,14 @@ public sealed class GeoSceneSource : ISceneSource
     private readonly IPropSource? _props;
     private readonly TerrainBuilder _terrain;
 
-    /// <summary>Creates a scene source; the elevation sources are tried in their order.</summary>
+    /// <summary>
+    /// Creates a scene source; the elevation sources are tried in their order. With a cache folder the
+    /// levels of standing water found from elevation tiles are kept there for later runs.
+    /// </summary>
     public GeoSceneSource(
         IMapSource map, IEnumerable<IElevationSource> sources,
-        SurfaceModelPolicy defaultPolicy = SurfaceModelPolicy.EstimateGround, IPropSource? props = null)
+        SurfaceModelPolicy defaultPolicy = SurfaceModelPolicy.EstimateGround, IPropSource? props = null,
+        string? cacheFolder = null)
     {
         ArgumentNullException.ThrowIfNull(map);
         ArgumentNullException.ThrowIfNull(sources);
@@ -33,7 +37,7 @@ public sealed class GeoSceneSource : ISceneSource
         _sources = [.. sources];
         _policy = defaultPolicy;
         _props = props;
-        _terrain = new TerrainBuilder(_sources, defaultPolicy);
+        _terrain = new TerrainBuilder(_sources, defaultPolicy) { LevelFolder = cacheFolder };
     }
 
     /// <inheritdoc/>
@@ -50,18 +54,30 @@ public sealed class GeoSceneSource : ISceneSource
         };
     }
 
+    // For a measuring run: stage times and the supports of the bridges.
+    internal Action<string>? Trace
+    {
+        get => _terrain.Trace;
+        set => _terrain.Trace = value;
+    }
+
     /// <inheritdoc/>
     public async ValueTask<Scene> GetSceneAsync(SceneRequest request, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(request);
+        var laps = new Laps(Trace, "scene");
         (MapData map, GeoBounds reach, bool cut) = await ObjectsAsync(request.LoadedArea, ct).ConfigureAwait(false);
+        laps.Done("map objects");
         MapData water = await WaterAsync(reach, ct).ConfigureAwait(false);
+        laps.Done("map water");
         // A way just outside the area still covers ground inside it with its width.
         GeoBounds roads = Grow(request.LoadedArea, RoadReachMetres);
         MapData nearRoads = await _map.GetFeaturesAsync(roads, MapLayers.Roads, ct).ConfigureAwait(false);
+        laps.Done("map roads");
         TerrainBuildResult built = await _terrain.BuildAsync(request, water.Water, ct).ConfigureAwait(false);
         TerrainGrid terrain = built.Terrain.Terrain;
 
+        laps.Done("terrain");
         // Objects that reach beyond the loaded area stand on the same corners, asked for a wider area.
         TerrainGrid wide = terrain;
         if (reach != request.LoadedArea)
@@ -80,6 +96,7 @@ public sealed class GeoSceneSource : ISceneSource
             wide = (await _terrain.BuildAsync(wider, water.Water, ct).ConfigureAwait(false)).Terrain.Terrain;
         }
 
+        laps.Done("wider terrain");
         double? Ground(PlanePoint point) => Sample(wide, point);
 
         // Verticals lean away from the frame's up axis, so a place is taken at the height of its ground.
@@ -115,6 +132,7 @@ public sealed class GeoSceneSource : ISceneSource
             }
         }
 
+        laps.Done("buildings");
         if (cut)
         {
             counts.Add("scene.bridges-incomplete", "bridges reach further than the search follows them");
@@ -128,7 +146,7 @@ public sealed class GeoSceneSource : ISceneSource
             Water = water.Water,
         };
         TerrainLayout layout = terrain.Layout;
-        foreach (BridgeDeck deck in BridgeRule.Build(bridgeData, Plane, Ground, mapId, counts))
+        foreach (BridgeDeck deck in BridgeRule.Build(bridgeData, Plane, Ground, mapId, counts, Trace))
         {
             if (Overlaps(layout, deck))
             {
@@ -136,6 +154,7 @@ public sealed class GeoSceneSource : ISceneSource
             }
         }
 
+        laps.Done("bridges");
         var surfaceData = new MapData
         {
             Areas = [.. map.Areas.Where(a => Touches(request.LoadedArea, a.Area.Outer))],
@@ -153,6 +172,7 @@ public sealed class GeoSceneSource : ISceneSource
             parts.Surfaces.Add(patch);
         }
 
+        laps.Done("surfaces");
         CreditSet credits = new([.. built.Terrain.Credits, .. map.Credits, .. water.Credits]);
         var notices = new List<Notice>(built.Terrain.Notices);
         notices.AddRange(map.Notices);
@@ -176,6 +196,7 @@ public sealed class GeoSceneSource : ISceneSource
             }
         }
 
+        laps.Done("wind and props");
         parts.Credits = credits;
         notices.AddRange(counts.ToNotices());
         parts.Report = new SceneReport
@@ -197,10 +218,13 @@ public sealed class GeoSceneSource : ISceneSource
     public async ValueTask<HeightExtent> GetHeightExtentAsync(SceneRequest request, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(request);
+        var laps = new Laps(Trace, "extent");
         MapData water = await WaterAsync(request.LoadedArea, ct).ConfigureAwait(false);
+        laps.Done("map water");
         GeoBounds around = Grow(request.LoadedArea, GroundReachMetres);
         (MapData map, GeoBounds reach, _) = await ObjectsAsync(around, ct).ConfigureAwait(false);
 
+        laps.Done("map objects");
         double lowest = double.PositiveInfinity, highest = double.NegativeInfinity;
         foreach (IElevationSource source in _sources)
         {
@@ -242,12 +266,15 @@ public sealed class GeoSceneSource : ISceneSource
                 continue;
             }
 
+        laps.Done("elevation");
             foreach (double level in await _terrain
                 .WaterLevelsAsync(source, water.Water, request.LoadedArea, ct).ConfigureAwait(false))
             {
                 lowest = Math.Min(lowest, level);
                 highest = Math.Max(highest, level);
             }
+
+            laps.Done("water levels");
         }
 
         if (lowest > highest)
@@ -265,6 +292,7 @@ public sealed class GeoSceneSource : ISceneSource
             }
         }
 
+        laps.Done("objects");
         return new HeightExtent(lowest, highest, top);
     }
 
@@ -285,7 +313,7 @@ public sealed class GeoSceneSource : ISceneSource
                     return new PlanePoint((float)local.EastMetres, (float)local.NorthMetres);
                 }),
             ];
-            if (outline.Length >= 3)
+            if (outline.Length >= 3 && !HeightRule.Underground(building))
             {
                 HeightResult result = HeightRule.Apply(building, building.Type, outline, 0, "extent", ignored);
                 highest = Math.Max(highest, result.TopUpMetres.Value);
@@ -364,7 +392,7 @@ public sealed class GeoSceneSource : ISceneSource
         MapWay[] bridges = [.. map.Ways.Where(w => w.Bridge && !w.Tunnel)];
         List<MapWay> found = [.. bridges.Where(w => Touches(area, w.Line))];
         var taken = new HashSet<MapWay>(found);
-        var ends = bridges.SelectMany(w => new[] { (At: w.Line[0], Way: w), (At: w.Line[^1], Way: w) })
+        var through = bridges.SelectMany(w => w.Line.Select(at => (At: at, Way: w)))
             .ToLookup(e => e.At, e => e.Way);
         var outlines = new HashSet<MapBridgeOutline>();
 
@@ -395,7 +423,8 @@ public sealed class GeoSceneSource : ISceneSource
         for (int i = 0; i < found.Count; i++)
         {
             MapWay way = found[i];
-            foreach (MapWay next in ends[way.Line[0]].Concat(ends[way.Line[^1]]).Where(w => w.Layer == way.Layer))
+            // Those it is joined with and the decks it ends on.
+            foreach (MapWay next in through[way.Line[0]].Concat(through[way.Line[^1]]))
             {
                 Take(next);
             }
@@ -497,6 +526,12 @@ public sealed class GeoSceneSource : ISceneSource
             if (Footprint.CrossesItself(outline) || holes.Any(h => Footprint.CrossesItself(h)))
             {
                 counts.Add("building.self-crossing", "buildings whose outline crosses itself were left out");
+                continue;
+            }
+
+            if (HeightRule.Underground(part))
+            {
+                counts.Add("building.underground", "buildings tagged as lying in the ground were left out");
                 continue;
             }
 

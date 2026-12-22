@@ -159,27 +159,28 @@ internal static class OsmFeatures
                 "saltbox" => RoofShape.Gabled, _ => null,
             };
             bool approximated = roof is not null && roofTag is not ("flat" or "gabled" or "hipped" or "pyramidal" or "skillion");
-            if (roofTag is not null && roof is null) Invalid();
+            if (roofTag is not null && roof is null) { Invalid(); Reject(item, "roof:shape"); }
             double? height = Height(item, "height");
             double? minHeight = Height(item, "min_height", true);
-            if (height is not null && minHeight >= height) { Invalid(); height = null; }
+            if (height is not null && minHeight >= height) { Invalid(); Reject(item, "height"); height = null; }
             return new MapBuilding
             {
                 Id = id, Area = polygon,
                 Type = Tag(item, "man_made") == "windmill" ? "windmill" : Tag(item, "building") ?? (Tag(item, "building:part") is string part && part != "yes" ? part : "yes"),
                 HeightMetres = height, MinHeightMetres = minHeight,
-                Levels = Levels(item, "building:levels"), MinLevel = Levels(item, "building:min_level", true),
+                Levels = Levels(item, "building:levels", true),
+                UndergroundLevels = Levels(item, "building:levels:underground", true), MinLevel = Levels(item, "building:min_level", true),
                 Roof = roof, RoofIsApproximated = approximated, RoofHeightMetres = Height(item, "roof:height", true),
                 RoofAngleDegrees = Number(item, "roof:angle", 0, 80, false),
                 RoofDirectionDegrees = Number(item, "roof:direction", 0, 360, true),
-                RoofLevels = Levels(item, "roof:levels", true),
+                RoofLevels = Number(item, "roof:levels", 0, 200, true),
             };
         }
 
         private static MapBuilding CopyBuilding(MapBuilding b, string type, ImmutableArray<MapBuilding> children) => new()
         {
             Id = b.Id, Area = b.Area, Type = type, HeightMetres = b.HeightMetres, MinHeightMetres = b.MinHeightMetres,
-            Levels = b.Levels, MinLevel = b.MinLevel, Roof = b.Roof, RoofIsApproximated = b.RoofIsApproximated,
+            Levels = b.Levels, UndergroundLevels = b.UndergroundLevels, MinLevel = b.MinLevel, Roof = b.Roof, RoofIsApproximated = b.RoofIsApproximated,
             RoofHeightMetres = b.RoofHeightMetres, RoofAngleDegrees = b.RoofAngleDegrees,
             RoofDirectionDegrees = b.RoofDirectionDegrees, RoofLevels = b.RoofLevels, Parts = children,
         };
@@ -215,16 +216,28 @@ internal static class OsmFeatures
                 HeightMetres = Height(node, "height"), HubHeightMetres = Height(node, "height:hub"), RotorDiameterMetres = Height(node, "rotor:diameter") });
         }
 
-        private double? Height(OsmGeo o, string key, bool allowZero = false) =>
-            MapTagValues.Height(Tag(o, key), counts, allowZero);
-        private int? Levels(OsmGeo o, string key, bool allowZero = false) =>
-            MapTagValues.Levels(Tag(o, key), counts, allowZero);
+        private double? Height(OsmGeo o, string key, bool allowZero = false)
+        {
+            double? value = MapTagValues.Height(Tag(o, key), counts, allowZero);
+            if (value is null) Reject(o, key);
+            return value;
+        }
+        private int? Levels(OsmGeo o, string key, bool allowZero = false)
+        {
+            int? value = MapTagValues.Levels(Tag(o, key), counts, allowZero);
+            if (value is null) Reject(o, key);
+            return value;
+        }
+        private void Reject(OsmGeo o, string key)
+        {
+            if (Tag(o, key) is string text) counts.Rejected?.Invoke($"{o.Type}/{o.Id}", key, text);
+        }
         private int? Integer(OsmGeo o, string key)
         {
             string? text = Tag(o, key);
             if (text is null) return null;
             if (int.TryParse(text, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out int value)) return value;
-            Invalid(); return null;
+            Invalid(); Reject(o, key); return null;
         }
         private double? Number(OsmGeo o, string key, double min, double max, bool includeMin)
         {
@@ -232,7 +245,7 @@ internal static class OsmFeatures
             if (text is null) return null;
             if (double.TryParse(text, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out double value) &&
                 double.IsFinite(value) && (includeMin ? value >= min : value > min) && value < max) return value;
-            Invalid(); return null;
+            Invalid(); Reject(o, key); return null;
         }
         private void Invalid() => counts.Add("map.tag.invalid", "map tag values could not be read");
         private void Broken(string key) => counts.Add("map.geometry.invalid", $"map geometry could not be read ({key})");

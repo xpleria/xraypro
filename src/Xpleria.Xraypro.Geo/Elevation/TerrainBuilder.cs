@@ -5,6 +5,8 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using Xpleria.Xraypro.Core;
 
+using Xpleria.Xraypro.Geo.Rules;
+
 namespace Xpleria.Xraypro.Geo.Elevation;
 
 /// <summary>
@@ -28,6 +30,10 @@ public sealed class TerrainBuilder
     // A water level is found once per body and source; a changed outline is a new body.
     private readonly ConcurrentDictionary<(IElevationSource Source, FeatureId Water, string Shapes), double?> _levels = new();
 
+    // Where finished levels are kept from one run to the next; only for sources that can say what their
+    // heights depend on.
+    internal string? LevelFolder { get; init; }
+
     /// <summary>Creates a builder; the sources are tried in their order.</summary>
     public TerrainBuilder(
         IEnumerable<IElevationSource> sources, SurfaceModelPolicy defaultPolicy = SurfaceModelPolicy.EstimateGround)
@@ -48,6 +54,9 @@ public sealed class TerrainBuilder
 
     /// <summary>Threads for one build; -1 is as many as there are processors. The result is the same.</summary>
     internal int Threads { get; init; } = -1;
+
+    // For a measuring run.
+    internal Action<string>? Trace { get; set; }
 
     /// <summary>Builds the terrain.</summary>
     /// <exception cref="DataUnavailableException">No source covers the requested area.</exception>
@@ -132,7 +141,18 @@ public sealed class TerrainBuilder
         var key = (source, host.Body.Id, string.Concat(neighbours.Prepend(host).Select(s => Fingerprint(s.Body))));
         if (!_levels.TryGetValue(key, out double? level))
         {
-            level = await WaterLevel.FindAsync(source, plane, host, neighbours, ct).ConfigureAwait(false);
+            string? stored = LevelFolder is not null && source is IStampedElevation files
+                ? LevelStore.PathFor(LevelFolder, await files.StampAsync(ct).ConfigureAwait(false), key.Item3)
+                : null;
+            if (stored is null || !LevelStore.TryRead(stored, out level))
+            {
+                level = await WaterLevel.FindAsync(source, plane, host, neighbours, ct).ConfigureAwait(false);
+                if (stored is not null)
+                {
+                    LevelStore.Write(stored, level);
+                }
+            }
+
             _levels[key] = level;
         }
 
@@ -158,6 +178,7 @@ public sealed class TerrainBuilder
             throw new InvalidRequestException(nameof(request.SmallestDetailMetres), "a length above 0 is expected.");
         }
 
+        var laps = new Laps(Trace, "terrain");
         var plane = new SourcePlane(descriptor.Crs);
         (long west, long south, int columns, int rows) = Corners(request, spacing);
         TerrainLayout layout = new(west * spacing, south * spacing, spacing, columns, rows);
@@ -185,6 +206,7 @@ public sealed class TerrainBuilder
             shapes.Add((shape, level));
         }
 
+        laps.Done("water levels");
         ElevationGrid grid = await source.GetElevationAsync(near, spacing, ct).ConfigureAwait(false);
         if (grid.Heights.Span.ContainsAnyExceptInRange(float.MinValue, float.MaxValue))
         {
@@ -193,6 +215,7 @@ public sealed class TerrainBuilder
             grid = await source.GetElevationAsync(far, spacing, ct).ConfigureAwait(false);
         }
 
+        laps.Done("elevation");
         var filler = new CellFiller(grid, plane, shapes);
         var lattice = Lattice.Of(grid);
 

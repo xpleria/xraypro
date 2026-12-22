@@ -111,6 +111,9 @@ public sealed class MapBuilding
     /// <summary>Floors above ground without the roof.</summary>
     public int? Levels { get; init; }
 
+    /// <summary>Floors below ground.</summary>
+    public int? UndergroundLevels { get; init; }
+
     /// <summary>Floors below the underside.</summary>
     public int? MinLevel { get; init; }
 
@@ -127,7 +130,7 @@ public sealed class MapBuilding
     public double? RoofAngleDegrees { get; init; }
 
     /// <summary>Mapped floors in the roof.</summary>
-    public int? RoofLevels { get; init; }
+    public double? RoofLevels { get; init; }
 
     /// <summary>Azimuth towards which the roof falls.</summary>
     public double? RoofDirectionDegrees { get; init; }
