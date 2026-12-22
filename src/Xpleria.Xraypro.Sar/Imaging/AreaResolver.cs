@@ -1,6 +1,5 @@
 using System.Collections.Immutable;
 using System.Globalization;
-using System.Globalization;
 using Xpleria.Xraypro.Core;
 
 namespace Xpleria.Xraypro.Sar.Imaging;
