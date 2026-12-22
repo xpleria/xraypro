@@ -85,7 +85,8 @@ internal static class HeightRule
         else
         {
             heightOrigin = ValueOrigin.Estimated;
-            height = small ? 3 + roof
+            height = type == "windmill" ? 15
+                : small ? 3 + roof
                 : type is "apartments" or "dormitory" ? 4 * floor + roof
                 : living ? 2 * floor + roof
                 : type is "retail" or "supermarket" ? 5 + roof

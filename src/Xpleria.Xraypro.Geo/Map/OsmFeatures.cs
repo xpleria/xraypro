@@ -92,7 +92,8 @@ internal static class OsmFeatures
         private static bool IsBuilding(OsmGeo o) => Yes(Tag(o, "building")) || Tag(o, "man_made") == "windmill";
         private static bool IsPart(OsmGeo o) => Yes(Tag(o, "building:part"));
         private static WaterKind? WaterType(OsmGeo o) =>
-            Tag(o, "waterway") == "riverbank" || Tag(o, "water") == "river" ? WaterKind.River :
+            Tag(o, "waterway") == "riverbank" || Tag(o, "water") is "river" or "canal" or "stream" or "ditch" or "rapids"
+                ? WaterKind.River :
             Tag(o, "natural") == "water" || Tag(o, "landuse") is "reservoir" or "basin" ||
             Tag(o, "waterway") == "dock" || Tag(o, "natural") == "wetland" && Tag(o, "wetland") == "tidalflat"
                 ? WaterKind.Standing : null;
@@ -160,18 +161,18 @@ internal static class OsmFeatures
             bool approximated = roof is not null && roofTag is not ("flat" or "gabled" or "hipped" or "pyramidal" or "skillion");
             if (roofTag is not null && roof is null) Invalid();
             double? height = Height(item, "height");
-            double? minHeight = Height(item, "min_height");
+            double? minHeight = Height(item, "min_height", true);
             if (height is not null && minHeight >= height) { Invalid(); height = null; }
             return new MapBuilding
             {
                 Id = id, Area = polygon,
                 Type = Tag(item, "man_made") == "windmill" ? "windmill" : Tag(item, "building") ?? (Tag(item, "building:part") is string part && part != "yes" ? part : "yes"),
                 HeightMetres = height, MinHeightMetres = minHeight,
-                Levels = Levels(item, "building:levels"), MinLevel = Levels(item, "building:min_level"),
-                Roof = roof, RoofIsApproximated = approximated, RoofHeightMetres = Height(item, "roof:height"),
+                Levels = Levels(item, "building:levels"), MinLevel = Levels(item, "building:min_level", true),
+                Roof = roof, RoofIsApproximated = approximated, RoofHeightMetres = Height(item, "roof:height", true),
                 RoofAngleDegrees = Number(item, "roof:angle", 0, 80, false),
                 RoofDirectionDegrees = Number(item, "roof:direction", 0, 360, true),
-                RoofLevels = Levels(item, "roof:levels"),
+                RoofLevels = Levels(item, "roof:levels", true),
             };
         }
 
@@ -214,8 +215,10 @@ internal static class OsmFeatures
                 HeightMetres = Height(node, "height"), HubHeightMetres = Height(node, "height:hub"), RotorDiameterMetres = Height(node, "rotor:diameter") });
         }
 
-        private double? Height(OsmGeo o, string key) => MapTagValues.Height(Tag(o, key), counts);
-        private int? Levels(OsmGeo o, string key) => MapTagValues.Levels(Tag(o, key), counts);
+        private double? Height(OsmGeo o, string key, bool allowZero = false) =>
+            MapTagValues.Height(Tag(o, key), counts, allowZero);
+        private int? Levels(OsmGeo o, string key, bool allowZero = false) =>
+            MapTagValues.Levels(Tag(o, key), counts, allowZero);
         private int? Integer(OsmGeo o, string key)
         {
             string? text = Tag(o, key);

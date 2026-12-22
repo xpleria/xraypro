@@ -15,7 +15,7 @@ internal static class MapTagValues
         @"\A\s*(\d+(?:\.\d+)?)(?:\s*m)?\s*\z", RegexOptions.CultureInvariant);
     private static readonly Regex WholeNumber = new(@"\A\s*\d+\s*\z", RegexOptions.CultureInvariant);
 
-    internal static double? Height(string? value, NoticeCounts notices)
+    internal static double? Height(string? value, NoticeCounts notices, bool allowZero = false)
     {
         if (value is null)
         {
@@ -40,7 +40,7 @@ internal static class MapTagValues
             }
         }
 
-        if (double.IsFinite(height) && height > 0 && height <= 1000)
+        if (double.IsFinite(height) && (height > 0 || (allowZero && height == 0)) && height <= 1000)
         {
             return height;
         }
@@ -49,14 +49,14 @@ internal static class MapTagValues
         return null;
     }
 
-    internal static int? Levels(string? value, NoticeCounts notices)
+    internal static int? Levels(string? value, NoticeCounts notices, bool allowZero = false)
     {
         if (value is null)
         {
             return null;
         }
 
-        if (WholeNumber.IsMatch(value) && int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int levels) && levels is >= 1 and <= 200)
+        if (WholeNumber.IsMatch(value) && int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int levels) && levels <= 200 && levels >= (allowZero ? 0 : 1))
         {
             return levels;
         }

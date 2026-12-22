@@ -54,7 +54,7 @@ public sealed class GeoSceneSource : ISceneSource
     public async ValueTask<Scene> GetSceneAsync(SceneRequest request, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(request);
-        (MapData map, GeoBounds reach) = await ObjectsAsync(request.LoadedArea, ct).ConfigureAwait(false);
+        (MapData map, GeoBounds reach, bool cut) = await ObjectsAsync(request.LoadedArea, ct).ConfigureAwait(false);
         MapData water = await WaterAsync(reach, ct).ConfigureAwait(false);
         // A way just outside the area still covers ground inside it with its width.
         GeoBounds roads = Grow(request.LoadedArea, RoadReachMetres);
@@ -115,7 +115,18 @@ public sealed class GeoSceneSource : ISceneSource
             }
         }
 
-        var bridgeData = new MapData { Ways = map.Ways, BridgeOutlines = map.BridgeOutlines, Water = water.Water };
+        if (cut)
+        {
+            counts.Add("scene.bridges-incomplete", "bridges reach further than the search follows them");
+        }
+
+        // Rivers and canals that are mapped as a line only lift a bridge too; brooks and ditches do not.
+        var bridgeData = new MapData
+        {
+            Ways = [.. map.Ways, .. water.Ways.Where(w => w.Kind == MapWayKind.Waterway && w.Class is "river" or "canal")],
+            BridgeOutlines = map.BridgeOutlines,
+            Water = water.Water,
+        };
         TerrainLayout layout = terrain.Layout;
         foreach (BridgeDeck deck in BridgeRule.Build(bridgeData, Plane, Ground, mapId, counts))
         {
@@ -188,7 +199,7 @@ public sealed class GeoSceneSource : ISceneSource
         ArgumentNullException.ThrowIfNull(request);
         MapData water = await WaterAsync(request.LoadedArea, ct).ConfigureAwait(false);
         GeoBounds around = Grow(request.LoadedArea, GroundReachMetres);
-        (MapData map, GeoBounds reach) = await ObjectsAsync(around, ct).ConfigureAwait(false);
+        (MapData map, GeoBounds reach, _) = await ObjectsAsync(around, ct).ConfigureAwait(false);
 
         double lowest = double.PositiveInfinity, highest = double.NegativeInfinity;
         foreach (IElevationSource source in _sources)
@@ -319,7 +330,7 @@ public sealed class GeoSceneSource : ISceneSource
     }
 
     // A bridge crosses what lies under it along its whole length, also outside the area.
-    private async ValueTask<(MapData Map, GeoBounds Reach)> ObjectsAsync(GeoBounds area, CancellationToken ct)
+    private async ValueTask<(MapData Map, GeoBounds Reach, bool Cut)> ObjectsAsync(GeoBounds area, CancellationToken ct)
     {
         const MapLayers layers = MapLayers.All & ~MapLayers.Water;
         GeoBounds asked = area;
@@ -331,40 +342,120 @@ public sealed class GeoSceneSource : ISceneSource
                 new(asked.SouthDegrees, asked.WestDegrees),
                 new(asked.NorthDegrees, asked.EastDegrees),
             };
-            corners.AddRange(Connected(map, area).SelectMany(w => w.Line));
+            corners.AddRange(Needed(map, area));
             corners.AddRange(map.Buildings.Where(b => Touches(area, b.Area.Outer)).SelectMany(b => b.Area.Outer));
             GeoBounds wanted = GeoBounds.From(corners);
             bool grows = wanted.SouthDegrees < asked.SouthDegrees - 1e-9 || wanted.NorthDegrees > asked.NorthDegrees + 1e-9
                 || wanted.WestDegrees < asked.WestDegrees - 1e-9 || wanted.EastDegrees > asked.EastDegrees + 1e-9;
             if (!grows || round >= BridgeRounds)
             {
-                return (map, asked);
+                return (map, asked, grows);
             }
 
             asked = wanted;
         }
     }
 
-    // The bridge ways at the area and every bridge way that continues one of them.
-    private static List<MapWay> Connected(MapData map, GeoBounds area)
+    // Every place that a deck at the area depends on: the bridge ways that continue it, the outline
+    // it lies in with all bridges there, and every lower bridge it crosses, and so on from each.
+    private static IEnumerable<GeoPoint> Needed(MapData map, GeoBounds area)
     {
-        MapWay[] bridges = [.. map.Ways.Where(w => w.Bridge)];
+        MapWay[] bridges = [.. map.Ways.Where(w => w.Bridge && !w.Tunnel)];
         List<MapWay> found = [.. bridges.Where(w => Touches(area, w.Line))];
         var taken = new HashSet<MapWay>(found);
         var ends = bridges.SelectMany(w => new[] { (At: w.Line[0], Way: w), (At: w.Line[^1], Way: w) })
             .ToLookup(e => e.At, e => e.Way);
-        for (int i = 0; i < found.Count; i++)
+        var outlines = new HashSet<MapBridgeOutline>();
+
+        void Take(MapWay way)
         {
-            foreach (MapWay next in ends[found[i].Line[0]].Concat(ends[found[i].Line[^1]]))
+            if (taken.Add(way))
             {
-                if (next.Layer == found[i].Layer && taken.Add(next))
+                found.Add(way);
+            }
+        }
+
+        void Open(MapBridgeOutline outline)
+        {
+            if (outlines.Add(outline))
+            {
+                foreach (MapWay way in bridges.Where(w => Within(outline.Area.Outer, w.Line)))
                 {
-                    found.Add(next);
+                    Take(way);
                 }
             }
         }
 
-        return found;
+        foreach (MapBridgeOutline outline in map.BridgeOutlines.Where(o => Touches(area, o.Area.Outer)))
+        {
+            Open(outline);
+        }
+
+        for (int i = 0; i < found.Count; i++)
+        {
+            MapWay way = found[i];
+            foreach (MapWay next in ends[way.Line[0]].Concat(ends[way.Line[^1]]).Where(w => w.Layer == way.Layer))
+            {
+                Take(next);
+            }
+
+            foreach (MapWay lower in bridges.Where(w => w.Layer < way.Layer && Cross(way.Line, w.Line)))
+            {
+                Take(lower);
+            }
+
+            foreach (MapBridgeOutline outline in map.BridgeOutlines.Where(o => Within(o.Area.Outer, way.Line)))
+            {
+                Open(outline);
+            }
+        }
+
+        return found.SelectMany(w => w.Line).Concat(outlines.SelectMany(o => o.Area.Outer));
+    }
+
+    // Whether a line has a point inside a ring or crosses its edge.
+    private static bool Within(ImmutableArray<GeoPoint> ring, ImmutableArray<GeoPoint> line)
+    {
+        bool Inside(GeoPoint p)
+        {
+            bool inside = false;
+            for (int i = 0, j = ring.Length - 1; i < ring.Length; j = i++)
+            {
+                GeoPoint a = ring[i], b = ring[j];
+                if ((a.LatitudeDegrees > p.LatitudeDegrees) != (b.LatitudeDegrees > p.LatitudeDegrees)
+                    && p.LongitudeDegrees < ((b.LongitudeDegrees - a.LongitudeDegrees)
+                        * (p.LatitudeDegrees - a.LatitudeDegrees) / (b.LatitudeDegrees - a.LatitudeDegrees))
+                        + a.LongitudeDegrees)
+                {
+                    inside = !inside;
+                }
+            }
+
+            return inside;
+        }
+
+        return line.Any(Inside) || (ring.Length > 0 && Cross(line, ring.Add(ring[0])));
+    }
+
+    private static bool Cross(ImmutableArray<GeoPoint> first, ImmutableArray<GeoPoint> second)
+    {
+        static double Side(GeoPoint a, GeoPoint b, GeoPoint c) =>
+            ((b.LongitudeDegrees - a.LongitudeDegrees) * (c.LatitudeDegrees - a.LatitudeDegrees))
+            - ((b.LatitudeDegrees - a.LatitudeDegrees) * (c.LongitudeDegrees - a.LongitudeDegrees));
+
+        for (int i = 1; i < first.Length; i++)
+        {
+            for (int j = 1; j < second.Length; j++)
+            {
+                if (Side(first[i - 1], first[i], second[j - 1]) * Side(first[i - 1], first[i], second[j]) <= 0
+                    && Side(second[j - 1], second[j], first[i - 1]) * Side(second[j - 1], second[j], first[i]) < 0)
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     private static void AddBuilding(

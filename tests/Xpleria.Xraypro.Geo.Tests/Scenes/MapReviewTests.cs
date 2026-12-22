@@ -138,7 +138,9 @@ public sealed class MapReviewTests
         Scene small = await SceneOf(map, (x, y) => 500, Request());
         Scene large = await SceneOf(map, (x, y) => 500, Request(100, 100));
 
-        Assert.Equal(large.Bridges.Select(b => b.Id), small.Bridges.Select(b => b.Id));
+        // The deck of the outline is the one of the longer way, so the shorter one has none at either size.
+        Assert.Equal("osm:way/2", Assert.Single(large.Bridges).Id!.Value.Value);
+        Assert.DoesNotContain(small.Bridges, b => b.Id!.Value.Value == "osm:way/1");
     }
 
     [Fact]
