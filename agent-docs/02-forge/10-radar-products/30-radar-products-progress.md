@@ -18,6 +18,8 @@ This file is the single source of status for the topic.
 - [Note 43](43-radar-products-radar-formats.md), radar data and exchange formats. The Orchestrator compared the main encoding values and the reuse notice with the five EUROCONTROL documents: they match. The NOAA document, the performance figures and the other sources were not checked a second time.
 - [Note 44](44-radar-products-graphics-card.md), graphics-card technologies. The Orchestrator checked the versions, dates and target frameworks of the four main packages, the licences of Silk.NET, ILGPU and the Vulkan loader, and the OptiX notification duty with the publishers: they match. Nothing was run on a graphics card, and the other sources were not checked a second time. The choice of technology is proposed, not decided.
 
+- [Note 45](45-radar-products-test-references.md#local-input-data-for-s6-and-s7) records the verified DGM1 package dates and contents: six archives, 19 XYZ subtiles, 2020 source currency and 2023 updates. Three missing XYZ subtiles leave roughly 1.7% of the test box uncovered; the approved lakefront block is outside the gap. The GLO-30 tile and regional OSM extract cover the full box.
+
 ## Built but unverified
 
 - The approved design, on paper only: [50-radar-products-design/](50-radar-products-design/00-radar-products-design-index.md). The Orchestrator accepted the structure of its first part and asked for corrections, which are included. The independent review of the whole design asked for changes. They are written, and so are the ten corrections from the second check, which the Orchestrator compared with the pages; findings, rulings and answers: [60-radar-products-design-review.md](60-radar-products-design-review.md).
@@ -42,7 +44,7 @@ This file is the single source of status for the topic.
 
 - Licence class of exported MTI plots and tracks, and of raw PPI spokes, under the ODbL.
 - What ODbL sections 4.4 and 4.6 require when a public image is made from OSM buildings with estimated heights. Section 4.6(b) accepts the method of the alterations, such as an algorithm, so a published, repeatable estimate rule may be enough.
-- Date and contents of the DGM1 tile for the test place.
+- Fallback behaviour, if a later test requires bare-earth elevations in the uncovered DGM1 strip documented in note 45.
 
 ## Findings that shape the design
 
