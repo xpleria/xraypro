@@ -40,10 +40,13 @@ internal sealed record ImageFrame
     /// <summary>Side of a pixel on the ground.</summary>
     public required double SpacingMetres { get; init; }
 
-    /// <summary>Ground in front of the image that is traced too.</summary>
+    /// <summary>How far in front of the image rays are aimed at the reference surface, to find lower ground.</summary>
     public double NearMarginMetres { get; init; }
 
-    /// <summary>Ground behind the image that is traced too.</summary>
+    /// <summary>
+    /// How far behind the image rays are aimed at the reference surface. A ray that meets a top aims beyond it, at the end
+    /// of its shadow.
+    /// </summary>
     public double FarMarginMetres { get; init; }
 
     /// <summary>Lines of the whole image.</summary>

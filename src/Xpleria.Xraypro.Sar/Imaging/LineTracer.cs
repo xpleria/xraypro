@@ -27,6 +27,7 @@ internal sealed class LineTracer
     private readonly double _ceiling;
     private readonly double _floor;
     private readonly double _pixelArea;
+    private readonly int _mostHalvings;
 
     private readonly Ray[] _rays;
     private readonly RayHit[] _hits;
@@ -39,8 +40,11 @@ internal sealed class LineTracer
     /// <param name="scene">The same scene, prepared for rays.</param>
     /// <param name="frame">Where the image lies.</param>
     /// <param name="batch">Most rays of one call; at least 2.</param>
-    public LineTracer(SceneMesh mesh, IRayScene scene, ImageFrame frame, int batch)
+    /// <param name="mostHalvings">Fewer than <see cref="MostHalvings"/> only for tests that must fail then.</param>
+    public LineTracer(SceneMesh mesh, IRayScene scene, ImageFrame frame, int batch, int mostHalvings = MostHalvings)
     {
+        ArgumentOutOfRangeException.ThrowIfGreaterThan((uint)mostHalvings, (uint)MostHalvings, nameof(mostHalvings));
+        _mostHalvings = mostHalvings;
         ArgumentOutOfRangeException.ThrowIfLessThan(batch, 2);
         _mesh = mesh;
         _scene = scene;
@@ -211,7 +215,7 @@ internal sealed class LineTracer
             double energy = (a.Echo + b.Echo) / 2 * area / _pixelArea;
             sums.Add(sums.FirstRow + (pair.Line / ImageFrame.Density), a.Column, b.Column, energy);
         }
-        else if (halvings < MostHalvings)
+        else if (halvings < _mostHalvings)
         {
             _waiting[halvings].Add(pair);
         }
@@ -228,9 +232,10 @@ internal sealed class LineTracer
 
         int faceA = _mesh.FaceOf(a.Primitive);
         int faceB = _mesh.FaceOf(b.Primitive);
-        if (faceA == faceB && (faceA >= 0 || Math.Abs(a.Column - b.Column) <= 1))
+        if (faceA == faceB)
         {
-            return true;
+            // Two places on the terrain count as one surface only if they lie close together in the image.
+            return faceA >= 0 || Math.Abs(a.Column - b.Column) <= 1;
         }
 
         // Of two surfaces in one plane a ray may report either. Taken as different they would leave gaps everywhere.

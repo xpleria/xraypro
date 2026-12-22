@@ -12,7 +12,7 @@ public sealed class LineTracerTests
     private static readonly double RoofEnd = Math.Sqrt((10000.0 * 10000) + (2980.0 * 2980) - (3000.0 * 3000));
 
     // Rows of 0.5 m from -30 to 30 m along, columns from 60 m before the box's far edge to 140 m behind it.
-    private static readonly ImageFrame Frame = new()
+    internal static readonly ImageFrame Frame = new()
     {
         LookDirectionDegrees = 90,
         RadarAcrossMetres = -10000,
@@ -29,7 +29,7 @@ public sealed class LineTracerTests
 
     private static Sourced<T> From<T>(T value) => new(value, ValueOrigin.Estimated, "test", "test", null);
 
-    private static Solid Box(float west, float east, float south, float north, float top) => new()
+    internal static Solid Box(float west, float east, float south, float north, float top) => new()
     {
         Outline = [new(west, south), new(east, south), new(east, north), new(west, north)],
         Holes = [],
@@ -39,9 +39,13 @@ public sealed class LineTracerTests
         RoofHeightMetres = From(0f),
     };
 
-    private static SceneMesh Mesh(Func<double, double, double> height, params Solid[] solids)
+    internal static SceneMesh Mesh(Func<double, double, double> height, params Solid[] solids) =>
+        Mesh(4, height, solids);
+
+    internal static SceneMesh Mesh(double spacing, Func<double, double, double> height, params Solid[] solids)
     {
-        var layout = new TerrainLayout(-400, -400, 4, 201, 201);
+        int corners = (int)(800 / spacing) + 1;
+        var layout = new TerrainLayout(-400, -400, spacing, corners, corners);
         var builder = new TerrainGridBuilder(layout, new VerticalDatum("test"));
         for (int row = 0; row < layout.Rows; row++)
         {
@@ -66,11 +70,12 @@ public sealed class LineTracerTests
         return SceneMesh.Create(Scene.Create(parts));
     }
 
-    private static async Task<(RowSums Sums, LineTracer Tracer)> Render(SceneMesh mesh, ImageFrame frame, int batch = 32768)
+    internal static async Task<(RowSums Sums, LineTracer Tracer)> Render(
+        SceneMesh mesh, ImageFrame frame, int batch = 32768, int mostHalvings = LineTracer.MostHalvings)
     {
         await using IRayScene scene = await new ProcessorRayTracer().PrepareAsync(mesh.Geometry, CancellationToken.None);
         var sums = new RowSums(0, frame.Rows, frame.Columns);
-        var tracer = new LineTracer(mesh, scene, frame, batch);
+        var tracer = new LineTracer(mesh, scene, frame, batch, mostHalvings);
         await tracer.TraceAsync(sums, CancellationToken.None);
         return (sums, tracer);
     }
@@ -155,7 +160,7 @@ public sealed class LineTracerTests
     }
 
     [Theory]
-    [InlineData(8, false)]
+    [InlineData(7, false)]
     [InlineData(14, true)]
     [InlineData(16, true)]
     public async Task GroundFallingAwayHasNoDarkPixels(double degrees, bool halved)
