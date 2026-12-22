@@ -33,6 +33,8 @@ A separate registration package was considered and left out: it would depend on 
 - Options are read once, at construction. Results are immutable.
 - Several requests at once give the same results as one after another.
 
+**Slow cores:** on a processor with two kinds of cores, Windows ran the measuring program almost only on the slow ones, and images took about 4 times as long. A service without a window could meet the same. The library changes neither the priority nor the choice of cores, because they belong to the whole process. What an application can set is added here once the cause is known.
+
 ## Limiting the load
 
 One large image can occupy every core for minutes. `SarOptions` therefore has:
@@ -41,7 +43,8 @@ One large image can occupy every core for minutes. `SarOptions` therefore has:
 | --- | --- | --- |
 | `MaxDegreeOfParallelism` | Cores for one image | All but one |
 | `MaxConcurrentImages` | Images worked on at once; others wait and can be cancelled while waiting | 1 |
-| `MaxPixels`, `MaxMemoryBytes` | Largest image accepted; memory is checked again when the scene is loaded | Set after the first measurement |
+| `MaxPixels` | Largest image accepted | 110 million, provisional: 5 x 5 km at 0.5 m has 100 million, and a few more rows must not refuse it |
+| `MaxMemoryBytes` | Memory for one image; checked again when the scene is loaded | 2 GB, provisional: 1.1 GB measured for 5 x 5 km at 0.5 m delivered to a sink, about 1.6 GB calculated for a `SarImage` in memory |
 | `MaxRays` | Rays one image may use; counted while it is made | 4 times the repeated estimate |
 | `FallBackToProcessor` | Use the processor version if a graphics card fails | Yes |
 

@@ -230,22 +230,38 @@ Device handles, buffer types and a fixed memory layout are deliberately not part
 
 ### Rays and time
 
-Planning figures: 4 first rays per pixel, on flat ground 2.5 rays in total per first ray (1 first ray, an assumed 0.15 at object edges, the rest for reflections and return paths), and the speed measured in slice S2 on all cores of one desktop processor.
+Planning figures: 4 first rays per pixel, on flat ground 2.5 rays in total per first ray (1 first ray, an assumed 0.15 at object edges, the rest for reflections and return paths), and the measured speed on all cores of one desktop processor.
 
-**Measured on 2026-12-22**, in million rays per second (Intel Core i7-12700K, 12 cores, 20 threads, Windows 11, .NET 10.0.11; artificial town on 1 m terrain; the lower of two runs, which differ by about 3 % at most):
+**Measured on 2026-12-22**, in million rays per second (Intel Core i7-12700K, 12 cores, 20 threads, Windows 11, .NET 10.0.11; artificial town on 1 m terrain; the lower of two runs):
 
 | Scene | Cores | First rays | Reflected | Back to the radar |
 | --- | --- | --- | --- | --- |
-| 1 x 1 km, 48,510 triangles | One | 3.31 | 2.79 | 4.18 |
-| | All | 26.1 | 23.0 | 34.0 |
-| 5 x 5 km, 857,682 triangles | One | 2.87 | 2.45 | 3.50 |
-| | All | 22.5 | 19.9 | 27.7 |
+| 1 x 1 km, 48,510 triangles | One | 3.25 | 2.78 | 4.08 |
+| | All | 29.7 | 25.6 | 38.8 |
+| 5 x 5 km, 857,682 triangles | One | 2.83 | 2.43 | 3.47 |
+| | All | 25.4 | 22.5 | 32.3 |
 
-- **The rows "All" are withdrawn** and will be measured again in slice S4. The tracer had a fault that made it about 45 times slower on this processor's efficiency cores (10.6 µs instead of 0.23 µs for a ray against the houses); its performance cores were not affected. So the figures for all cores are probably too low, by an unknown amount. The hits were right. Until the new measurement, nothing follows from them about how the speed grows with the number of cores.
+- These figures come from slice S4 and replace those of S2. The tracer had a fault that made it about 45 times slower on this processor's efficiency cores; without it, all cores together are 11 to 16 % faster than measured then.
+- **The kind of core matters.** On 1 x 1 km (one run each), the 8 performance cores alone reach 27.5, 25.7 and 37.8, nearly as much as all cores; the 4 efficiency cores alone 7.1, 6.1 and 8.4. So do not multiply the figure for one core by the number of cores.
 - Preparing the scene takes 0.04 s for 1 x 1 km and about 1 s for 5 x 5 km.
 - Speed on Linux was not measured. The design had assumed 1 million rays per second and core.
 
-The times below are **calculated** from the withdrawn figures for all cores, so they are provisional and probably too long. They use the slowest kind of ray: 23.0 million per second for 1 x 1 km, 19.9 million for 5 x 5 km. They cover tracing only, not loading data or forming the image. Slice S4 measures a whole image; the size limits stay as they are until then.
+**Whole images, measured on 2026-12-22** (same machine, artificial town, delivered to a sink, without the first image of a process; no reflections yet, which slice S5 adds; without loading real terrain):
+
+| Area | Pixel | Cores | Time | Rays per pixel | Peak memory of the process |
+| --- | --- | --- | --- | --- | --- |
+| 1 x 1 km | 0.5 m | 8 performance cores, 16 threads | 0.97 to 1.13 s | 5.3 | 330 MB |
+| 1 x 1 km | 0.5 m | 1 performance core, 1 thread | 8.8 s | 5.3 | 99 MB |
+| 1 x 1 km | 1 m | Chosen by Windows | 1.4 to 1.6 s | 5.6 | 291 MB |
+| 1 x 1 km | 0.5 m | Chosen by Windows | 4.3 to 5.1 s | 5.3 | 367 MB |
+| 1 x 1 km | 0.25 m | Chosen by Windows | 17.1 to 17.9 s | 5.2 | 287 MB |
+| 2 x 2 km | 0.5 m | Chosen by Windows | 19.8 to 19.9 s | 4.8 | 326 MB |
+| 5 x 5 km | 0.5 m | Chosen by Windows | 131 to 149 s | 4.5 | 1,118 MB |
+
+- **Where Windows chose the cores, the images ran only as fast as on the 4 efficiency cores alone,** about 4 times slower than possible. The cause is not proven; probably Windows treats such a process as background work. See [70-backend-use.md](70-backend-use.md).
+- The first image of a process took 1.64 s instead of about 1 s.
+
+The times below are **calculated** from the slowest kind of ray on all cores: 25.6 million per second for 1 x 1 km, 22.5 million for 5 x 5 km. They cover tracing only, for the planned number of rays with reflections:
 
 Sloping ground adds rays by halving. The factor below is the mean over slopes with a normal distribution around level ground, measured in the viewing direction. Reflections are assumed to grow with it, which is on the high side.
 
@@ -257,12 +273,12 @@ Sloping ground adds rays by halving. The factor below is the mean over slopes wi
 
 | Area at 0.5 m | Ground | Rays, 16.7° | Time, 16.7° | Time, 10° |
 | --- | --- | --- | --- | --- |
-| 1 x 1 km | Flat | 40 million | 1.7 s | 1.7 s |
-| | Rolling | 43 million | 1.9 s | 2.6 s |
-| | Steep | 66 million | 2.9 s | 3.1 s |
-| 5 x 5 km | Flat | 1,000 million | 50 s | 50 s |
-| | Rolling | 1,080 million | 54 s | 74 s |
-| | Steep | 1,650 million | 83 s | 89 s |
+| 1 x 1 km | Flat | 40 million | 1.6 s | 1.6 s |
+| | Rolling | 43 million | 1.7 s | 2.3 s |
+| | Steep | 66 million | 2.6 s | 2.8 s |
+| 5 x 5 km | Flat | 1,000 million | 44 s | 44 s |
+| | Rolling | 1,080 million | 48 s | 65 s |
+| | Steep | 1,650 million | 73 s | 79 s |
 
 - These are means. A whole area on one slope falling away at 14 degrees takes 4 times the rays of flat ground, at 16 degrees 16 times (beam at 16.7 degrees).
 - Cost grows with the pixel count: half the pixel size costs four times as much.
@@ -358,4 +374,4 @@ public interface ISarImageSink {
 
 ## Open until measured
 
-The share of extra rays at edges, the time and memory of a whole image, and from them the size limits and the default pixel spacing. Slice S4 of [85-build-order.md](85-build-order.md) measures them. Rays per second are measured, see "Rays and time".
+The time and memory of an image with reflections (after slice S5) and with real terrain and buildings (after S8). The size limits on [70-backend-use.md](70-backend-use.md) are provisional until slice L1 of [85-build-order.md](85-build-order.md). The default pixel spacing is 0.5 m; 1 m serves as a quick preview with about a quarter of the rays.
