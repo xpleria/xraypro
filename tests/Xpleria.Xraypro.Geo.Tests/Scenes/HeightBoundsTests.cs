@@ -68,7 +68,8 @@ public sealed class HeightBoundsTests : IDisposable
 
         public ValueTask<SourceResult<Prop>> GetPropsAsync(GeoBounds area, CancellationToken ct) =>
             ValueTask.FromResult(new SourceResult<Prop>(
-                [.. props.Where(p => area.Contains(p.Position))], new CreditSet([Source("props").Credit]), []));
+                [.. props.Where(p => p.Position.LatitudeDegrees >= area.SouthDegrees && p.Position.LatitudeDegrees <= area.NorthDegrees
+                    && p.Position.LongitudeDegrees >= area.WestDegrees && p.Position.LongitudeDegrees <= area.EastDegrees)], new CreditSet([Source("props").Credit]), []));
 
         public ValueTask<PropExtent> GetExtentAsync(GeoBounds area, CancellationToken ct) =>
             ValueTask.FromResult(new PropExtent(
@@ -173,7 +174,7 @@ public sealed class HeightBoundsTests : IDisposable
     {
         CancellationToken ct = TestContext.Current.CancellationToken;
         var map = new PbfMapSource(Extract(), Source("map"));
-        var scenes = new GeoSceneSource(map, [new Ground(Terrain)], new Masts(Mast(6, 6, 30, 700), Mast(20, 10, 90, 500)));
+        var scenes = new GeoSceneSource(map, [new Ground(Terrain)], props: new Masts(Mast(6, 6, 30, 700), Mast(20, 10, 90, 500)));
         var random = new Random(1);
         for (int i = 0; i < 12; i++)
         {
@@ -234,7 +235,7 @@ public sealed class HeightBoundsTests : IDisposable
         Assert.InRange(apart.LowestGroundMetres, 491, 509);
         Assert.InRange(apart.HighestGroundMetres, 491, 509);
 
-        HeightExtent mast = await new GeoSceneSource(map, [new Ground(Terrain)], new Masts(Mast(20, 25, 30, 900)))
+        HeightExtent mast = await new GeoSceneSource(map, [new Ground(Terrain)], props: new Masts(Mast(20, 25, 30, 900)))
             .GetHeightExtentAsync(Request(Area(20, 25, 2, 2)), ct);
         Assert.True(mast.HighestTopMetres >= 930);
     }
@@ -281,7 +282,7 @@ public sealed class HeightBoundsTests : IDisposable
     private ElevationTileSource Tiles() => new(
         Path.Combine(_folder, "tiles"),
         new ElevationDescriptor(Source("a"), ElevationKind.Ground, ElevationCrs.Utm(32, north: true), 100, new VerticalDatum("test"), null),
-        cacheFolder: Path.Combine(_folder, "elevation"));
+        new ElevationCacheOptions(Path.Combine(_folder, "elevation")));
 
     [Fact]
     public async Task StoredExtremesAreTheFreshOnesAndAChangedFileGivesNewOnes()
