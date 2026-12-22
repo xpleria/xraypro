@@ -44,7 +44,7 @@ Three notes in this folder, each delivered as soon as it is ready, in this order
 
 ## Step 2: design (Lead Engineer)
 
-**`50-radar-products-design.md`: how is the library built, module by module?** It covers:
+**`50-radar-products-design/`: how is the library built, module by module?** It covers:
 
 - the module map: each module's job, public API and allowed dependencies, and how each one is used on its own;
 - shared types: coordinate frames, units, sectors, polygons, spokes, plots and tracks, and image results with their metadata;

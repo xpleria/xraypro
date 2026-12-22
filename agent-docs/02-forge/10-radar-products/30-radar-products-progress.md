@@ -16,7 +16,7 @@ This file is the single source of status for the topic.
 
 ## Built but unverified
 
-- None.
+- Design part A, what research does not decide: [50-radar-products-design/](50-radar-products-design/00-radar-products-design-index.md). Written, not yet reviewed; everything in it is proposed.
 
 ## Broken
 
@@ -48,5 +48,5 @@ None.
 ## Next actions
 
 1. Researcher: note 41, then 42, then 43.
-2. Lead Engineer: the parts of the design that research does not decide, then the rest as the notes arrive.
+2. Orchestrator: review design part A. Lead Engineer: part B as the notes arrive.
 3. Orchestrator: propose the test block to the owner. Candidate: the lakefront block around the town hall and the K42 media centre, near 47.651 north, 9.481 east. It has large and small buildings, open squares and water, and half of its buildings have a level count.
