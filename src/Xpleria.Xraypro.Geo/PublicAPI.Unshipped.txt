@@ -260,7 +260,7 @@ Xpleria.Xraypro.Geo.Elevation.ElevationExtent.Equals(Xpleria.Xraypro.Geo.Elevati
 override Xpleria.Xraypro.Geo.Elevation.ElevationExtent.Equals(object? obj) -> bool
 override Xpleria.Xraypro.Geo.Elevation.ElevationExtent.GetHashCode() -> int
 override Xpleria.Xraypro.Geo.Elevation.ElevationExtent.ToString() -> string!
-virtual Xpleria.Xraypro.Geo.Elevation.ElevationExtent.<Clone>$() -> Xpleria.Xraypro.Geo.Elevation.ElevationExtent!
+Xpleria.Xraypro.Geo.Elevation.ElevationExtent.<Clone>$() -> Xpleria.Xraypro.Geo.Elevation.ElevationExtent!
 static Xpleria.Xraypro.Geo.Elevation.ElevationExtent.operator !=(Xpleria.Xraypro.Geo.Elevation.ElevationExtent? left, Xpleria.Xraypro.Geo.Elevation.ElevationExtent? right) -> bool
 static Xpleria.Xraypro.Geo.Elevation.ElevationExtent.operator ==(Xpleria.Xraypro.Geo.Elevation.ElevationExtent? left, Xpleria.Xraypro.Geo.Elevation.ElevationExtent? right) -> bool
 Xpleria.Xraypro.Geo.Elevation.IElevationExtentSource
