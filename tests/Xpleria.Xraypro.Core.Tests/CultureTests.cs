@@ -67,4 +67,19 @@ public sealed class CultureTests
             () => SurfaceGrid.Create(new TerrainLayout(0, 0, 1, 2, 1), [0, 0], datum)).Field);
         Assert.Throws<ArgumentNullException>(() => new TerrainGridBuilder(new TerrainLayout(0, 0, 1, 2, 2), null!));
     }
+
+    [Fact]
+    public void TwoFormsOfOneCreditKeepAllDutiesAndNotesInEitherOrder()
+    {
+        DataCredit cut = Credit("dgm") with { ChangeNote = "resampled", Duties = LicenceDuties.Attribution };
+        DataCredit filled = Credit("dgm") with { ChangeNote = "gaps filled", Duties = LicenceDuties.NoteChanges };
+        DataCredit plain = Credit("dgm") with { Duties = LicenceDuties.ShareAlikeData };
+
+        DataCredit one = Assert.Single(new CreditSet([cut, filled, plain]));
+        Assert.Equal("gaps filled; resampled", one.ChangeNote);
+        Assert.Equal(
+            LicenceDuties.Attribution | LicenceDuties.NoteChanges | LicenceDuties.ShareAlikeData, one.Duties);
+        Assert.Equal(one, Assert.Single(new CreditSet([plain, filled, cut])));
+        Assert.Equal(one, Assert.Single(new CreditSet([one, cut])));
+    }
 }

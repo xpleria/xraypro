@@ -4,8 +4,10 @@
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
   </PropertyGroup>
 
-  <!-- Shipped with a module. Licence: package MIT, its tessellator code SGI Free Software License B 2.0. -->
+  <!-- Shipped with a module. Licences: LibTessDotNet package MIT, its tessellator code SGI Free Software License B 2.0;
+       BitMiracle.LibTiff.NET BSD 3-clause style. -->
   <ItemGroup>
+    <PackageVersion Include="BitMiracle.LibTiff.NET" Version="2.4.660" />
     <PackageVersion Include="LibTessDotNet" Version="1.1.15" />
   </ItemGroup>
 

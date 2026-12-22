@@ -21,6 +21,8 @@ This file is the single source of status for the topic.
 - [Note 45](45-radar-products-test-references.md#local-input-data-for-s6-and-s7) records the verified DGM1 package dates and contents: six archives, 19 XYZ subtiles, 2020 source currency and 2023 updates. Three missing XYZ subtiles leave roughly 1.7% of the test box uncovered; the approved lakefront block is outside the gap. The GLO-30 tile and regional OSM extract cover the full box. The Orchestrator recalculated all eight checksums and read the three DGM1 subtiles at the test block: the block lies in a complete subtile, the uncovered strip begins about 600 m south of it, and the lake carries measured heights of about 394.65 m. **The tiles are delivered as XYZ text, not as GeoTIFF;** the design of slice S6 was changed for that.
 - Slice S2, ray tracer, merged on 2026-12-22. The Orchestrator reviewed the code and compared it with a separate search in double precision: 51,840 triangles 7.5 km from the origin, 15,000 rays, no difference on the 14,601 rays clear of edges; none of 1,000,000 rays aimed at corners and lines of the terrain passed through. Speed, measured by the lead engineer in two runs on an otherwise idle machine: 2.5 to 4.2 million rays per second on one core, 20 to 34 million on all cores of a Core i7-12700K; details on [page 50](50-radar-products-design/50-sar-pipeline.md).
 - Slice S3 (`Core`), merged on 2026-12-22 at `0551369`: 143 tests, build green on Windows and Linux. Reviewed by the lead engineer. The Orchestrator compared 20,000 random placements at `22e274c` with a separate calculation: centre at most 1.8 cm off the requested slant range up to 200 km away, sizes within 4 mm, directions and neighbours right. Polygons were not part of that comparison.
+- Slice S6 (terrain data), merged on 2026-12-22 at `673ed01`: 194 tests, build green on Windows and Linux. The Orchestrator compared it with a separate calculation from the raw tiles. DGM1: 8.0 million corners on 1 m grids across four files, difference below 1 mm, also at the seams; 106,530 corners shared by two requests had the same bits. GLO-30: 7,998 corners, difference 0.02 mm. **Not checked on real data:** lake outlines and water levels.
+- **Speed of the terrain grid at `673ed01`,** one thread, machine not idle, so only a rough figure: 3.1 s for 1 km² at 1 m, 24 to 34 s for 7 km², about 1 GB allocated for the latter. The first request reads every file of the folder (10 s for 19 DGM1 files). Both are to be improved before S7.
 
 ## Built but unverified
 
@@ -41,7 +43,7 @@ This file is the single source of status for the topic.
 - **Accepted:** the design, 2026-12-22, with conditions on [the build order page](50-radar-products-design/85-build-order.md); slice S1 (skeleton), checked and merged by the Orchestrator on 2026-12-22: seven empty modules with test projects, the build workflow, the module rule and the public API files
 - **Implemented, awaiting owner check:** none yet
 - **Blocked on an owner answer:** none yet
-- **In work:** S4 (geometry of the image), steps 4 to 9; S6 (terrain data)
+- **In work:** S4 (geometry of the image), steps 7 to 9; speed of the terrain grid (follow-up to S6), then S7 (map data)
 - **Queued:** S4, and beside it S6, E1, W1 and M1; the rest of steps 3 to 6
 
 ## To verify
@@ -61,8 +63,10 @@ This file is the single source of status for the topic.
 
 - `docs/04-development`: how to build and test (`dotnet build`, `dotnet test --solution Xpleria.Xraypro.slnx`), the module rule `XRP0001` and the public API files. The settled place for the target framework is `Directory.Build.props`.
 
+- `docs/`: elevation sources (GeoTIFF and XYZ tiles, one horizontal and one vertical system per source, the cache folder) and `TerrainBuilder` (coverage, gaps, water level, margins, fallback). ETRS89 is treated as WGS 84, a limit of less than about 1 m.
+
 ## Next actions
 
 1. Research (step 1) is complete.
-2. S1 to S3 are merged. Next: S4 and S6 side by side, then S5 and S7. E1 (weather) and W1 (aircraft) are free to start as soon as somebody is.
+2. S1 to S3 and S6 are merged. Next: S4 and S7 side by side, then S5. E1 (weather) and W1 (aircraft) are free to start as soon as somebody is.
 3. Test block, approved 2026-12-22: the lakefront block around the town hall and the K42 media centre, near 47.651 north, 9.481 east. Report the share of tagged, level-based and otherwise estimated building heights with the first image.

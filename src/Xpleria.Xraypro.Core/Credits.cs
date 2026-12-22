@@ -57,8 +57,9 @@ public sealed record DataCredit
 }
 
 /// <summary>
-/// Credits without duplicates that cannot be changed. One source and version is held once;
-/// the changed form wins over the unchanged one.
+/// Credits without duplicates that cannot be changed. One source, version and licence is held
+/// once: the changed form wins over the unchanged one, the duties of all forms are kept, and so
+/// are all change notes, joined by "; " in character code order.
 /// </summary>
 [JsonConverter(typeof(CreditSetJsonConverter))]
 public sealed class CreditSet : IReadOnlyCollection<DataCredit>
@@ -75,11 +76,7 @@ public sealed class CreditSet : IReadOnlyCollection<DataCredit>
         {
             ArgumentNullException.ThrowIfNull(credit, nameof(credits));
             (string, string, string) key = (credit.SourceId, credit.DatasetVersion, credit.LicenceUrl?.ToString() ?? credit.LicenceName);
-            if (!bySource.TryGetValue(key, out DataCredit? held)
-                || string.CompareOrdinal(credit.ChangeNote, held.ChangeNote) > 0)
-            {
-                bySource[key] = credit;
-            }
+            bySource[key] = bySource.TryGetValue(key, out DataCredit? held) ? United(held, credit) : credit;
         }
 
         _credits = [.. bySource.Values];
@@ -105,6 +102,32 @@ public sealed class CreditSet : IReadOnlyCollection<DataCredit>
     public IEnumerator<DataCredit> GetEnumerator() => ((IEnumerable<DataCredit>)_credits).GetEnumerator();
 
     IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+
+    // The result does not depend on which of the two came first.
+    private static DataCredit United(DataCredit a, DataCredit b)
+    {
+        int order = (a.ChangeNote is not null).CompareTo(b.ChangeNote is not null);
+        if (order == 0)
+        {
+            order = string.CompareOrdinal(Whole(a), Whole(b));
+        }
+
+        string[] notes =
+        [
+            .. new[] { a.ChangeNote, b.ChangeNote }
+                .OfType<string>()
+                .SelectMany(note => note.Split("; "))
+                .Distinct(StringComparer.Ordinal)
+                .Order(StringComparer.Ordinal),
+        ];
+        return (order >= 0 ? a : b) with
+        {
+            ChangeNote = notes.Length == 0 ? null : string.Join("; ", notes),
+            Duties = a.Duties | b.Duties,
+        };
+    }
+
+    private static string Whole(DataCredit credit) => JsonSerializer.Serialize(credit with { ChangeNote = null });
 
     // The same order and the same identities on every server, whatever its language.
     private static int Ordinal(

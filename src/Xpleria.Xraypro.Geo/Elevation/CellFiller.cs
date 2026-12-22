@@ -1,0 +1,241 @@
+namespace Xpleria.Xraypro.Geo.Elevation;
+
+/// <summary>How a cell got its height.</summary>
+internal enum CellState : byte
+{
+    None = 0,
+    Source = 1,
+    Gap = 2,
+    WaterLevel = 3,
+    River = 4,
+    Margin = 5,
+}
+
+/// <summary>
+/// Gives each cell of a source window its height (page 35, "Elevation coverage, gaps and water").
+/// A value depends on the source's data and the water bodies only, never on the requested area, as
+/// long as the window reaches <see cref="MarginReachMetres"/> beyond the cell.
+/// </summary>
+internal sealed class CellFiller
+{
+    internal const double MarginReachMetres = 1000;
+    private const double GapMetres = 5;
+    private const double RiverReachMetres = 200;
+
+    private static readonly (int Column, int Row)[] Directions =
+        [(1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1), (0, -1), (1, -1)];
+
+    private readonly ElevationGrid _grid;
+    private readonly Lattice _lattice;
+    private readonly SourcePlane _plane;
+    private readonly IReadOnlyList<(WaterShape Shape, double? Level)> _water;
+    private readonly Dictionary<long, (float Height, CellState State)> _cells = [];
+    private int[]? _below;
+    private int[]? _above;
+
+    internal CellFiller(ElevationGrid grid, SourcePlane plane, IReadOnlyList<(WaterShape, double?)> water)
+    {
+        _grid = grid;
+        _lattice = Lattice.Of(grid);
+        _plane = plane;
+        _water = water;
+    }
+
+    internal (float Height, CellState State) At(int column, int row)
+    {
+        long key = ((long)row * _grid.Columns) + column;
+        if (!_cells.TryGetValue(key, out (float, CellState) cell))
+        {
+            _cells[key] = cell = Fill(column, row);
+        }
+
+        return cell;
+    }
+
+    private (float Height, CellState State) Fill(int column, int row)
+    {
+        float raw = _grid.At(column, row);
+        if (Water(column, row) is (WaterShape shape, var level))
+        {
+            if (shape.Body.Kind == WaterKind.Standing)
+            {
+                return level is double value ? ((float)value, CellState.WaterLevel) : (float.NaN, CellState.None);
+            }
+
+            return float.IsFinite(raw) ? (raw, CellState.Source) : River(column, row);
+        }
+
+        if (float.IsFinite(raw))
+        {
+            return (raw, CellState.Source);
+        }
+
+        float gap = Gap(column, row);
+        return float.IsFinite(gap) ? (gap, CellState.Gap) : Nearest(column, row);
+    }
+
+    private (WaterShape, double?)? Water(int column, int row)
+    {
+        double x = _lattice.X(column);
+        double y = _lattice.Y(row);
+        foreach ((WaterShape shape, double? level) in _water)
+        {
+            if (shape.Contains(x, y))
+            {
+                return (shape, level);
+            }
+        }
+
+        return null;
+    }
+
+    private (double X, double Y) CellMetres(int row)
+    {
+        (double x, double y) = _plane.MetresPerUnit(_lattice.Y(row));
+        return (_grid.SpacingX * x, _grid.SpacingY * y);
+    }
+
+    private float Gap(int column, int row)
+    {
+        (double width, double height) = CellMetres(row);
+        (int Cells, double Length, float Value) along = Run(column, row, 1, 0, width);
+        (int Cells, double Length, float Value) across = Run(column, row, 0, 1, height);
+
+        // The shorter run wins; of two equal ones, the row.
+        return float.IsFinite(along.Value) && !(float.IsFinite(across.Value) && across.Length < along.Length)
+            ? along.Value
+            : across.Value;
+    }
+
+    // The run of missing cells through this cell in one direction, at most 5 m long, between two heights.
+    private (int Cells, double Length, float Value) Run(int column, int row, int dx, int dy, double cell)
+    {
+        int limit = (int)Math.Floor((GapMetres / cell) + 1e-9);
+        (int before, float first) = End(column, row, -dx, -dy, limit);
+        (int after, float last) = End(column, row, dx, dy, limit);
+        int missing = before + after - 1;
+        if (!float.IsFinite(first) || !float.IsFinite(last) || missing > limit)
+        {
+            return (0, 0, float.NaN);
+        }
+
+        float value = (float)(first + (((double)last - first) * before / (before + after)));
+        return (missing, missing * cell, value);
+    }
+
+    // Steps to the first end: a height of the source, or water with a level.
+    private (int Steps, float Height) End(int column, int row, int dx, int dy, int limit)
+    {
+        for (int step = 1; step <= limit; step++)
+        {
+            int c = column + (step * dx), r = row + (step * dy);
+            if ((uint)c >= (uint)_grid.Columns || (uint)r >= (uint)_grid.Rows)
+            {
+                break;
+            }
+
+            if (Water(c, r) is (WaterShape shape, double level) && shape.Body.Kind == WaterKind.Standing)
+            {
+                return (step, (float)level);
+            }
+
+            float raw = _grid.At(c, r);
+            if (float.IsFinite(raw))
+            {
+                return (step, raw);
+            }
+        }
+
+        return (0, float.NaN);
+    }
+
+    private (float, CellState) River(int column, int row)
+    {
+        (double width, double height) = CellMetres(row);
+        double sum = 0, weights = 0;
+        foreach ((int dx, int dy) in Directions)
+        {
+            double step = Math.Sqrt((dx * dx * width * width) + (dy * dy * height * height));
+            for (int n = 1; n * step <= RiverReachMetres; n++)
+            {
+                float raw = _grid.At(column + (n * dx), row + (n * dy));
+                if (float.IsFinite(raw))
+                {
+                    sum += raw / (n * step);
+                    weights += 1 / (n * step);
+                    break;
+                }
+            }
+        }
+
+        return weights > 0 ? ((float)(sum / weights), CellState.River) : (float.NaN, CellState.None);
+    }
+
+    // The nearest height of the source within 1 km; of two equally near, the lower row, then column.
+    private (float, CellState) Nearest(int column, int row)
+    {
+        Index();
+        (double width, double height) = CellMetres(row);
+        double best = MarginReachMetres * MarginReachMetres;
+        int bestRow = -1, bestColumn = -1;
+        for (int offset = 0; (double)offset * offset * width * width <= best; offset++)
+        {
+            for (int side = -1; side <= 1; side += 2)
+            {
+                int c = column + (side * offset);
+                if ((uint)c >= (uint)_grid.Columns || (offset == 0 && side > 0))
+                {
+                    continue;
+                }
+
+                long at = ((long)row * _grid.Columns) + c;
+                foreach (int r in (ReadOnlySpan<int>)[_below![at], _above![at]])
+                {
+                    if (r < 0)
+                    {
+                        continue;
+                    }
+
+                    double east = offset * width, north = (r - row) * height;
+                    double distance = (east * east) + (north * north);
+                    if (distance < best
+                        || (distance == best && (bestRow < 0 || r < bestRow || (r == bestRow && c < bestColumn))))
+                    {
+                        (best, bestRow, bestColumn) = (distance, r, c);
+                    }
+                }
+            }
+        }
+
+        return bestRow < 0 ? (float.NaN, CellState.None) : (_grid.At(bestColumn, bestRow), CellState.Margin);
+    }
+
+    // For each cell the nearest row with a height in its column, downwards and upwards.
+    private void Index()
+    {
+        if (_below is not null)
+        {
+            return;
+        }
+
+        int columns = _grid.Columns, rows = _grid.Rows;
+        _below = new int[(long)columns * rows];
+        _above = new int[(long)columns * rows];
+        for (int c = 0; c < columns; c++)
+        {
+            int last = -1;
+            for (int r = 0; r < rows; r++)
+            {
+                last = float.IsFinite(_grid.At(c, r)) ? r : last;
+                _below[((long)r * columns) + c] = last;
+            }
+
+            last = -1;
+            for (int r = rows - 1; r >= 0; r--)
+            {
+                last = float.IsFinite(_grid.At(c, r)) ? r : last;
+                _above[((long)r * columns) + c] = last;
+            }
+        }
+    }
+}
