@@ -507,8 +507,11 @@ public sealed class RealMapMeasurements
         }
     }
 
-    private sealed class TimedElevation(IElevationSource inner, Action<string> say) : IElevationExtentSource, IStampedElevation
+    private sealed class TimedElevation(IElevationSource inner, Action<string> say) : IElevationExtentSource, IElevationCoverageSource, IStampedElevation
     {
+        public ValueTask<ElevationCoverage> CoverageAsync(GeoBounds bounds, double spacingMetres, CancellationToken ct) =>
+            ((IElevationCoverageSource)inner).CoverageAsync(bounds, spacingMetres, ct);
+
         public ValueTask<ElevationExtent?> GetExtentAsync(GeoBounds bounds, CancellationToken ct) =>
             ((IElevationExtentSource)inner).GetExtentAsync(bounds, ct);
 

@@ -184,6 +184,78 @@ public sealed class TerrainBuilderTests : IDisposable
     }
 
     [Fact]
+    public async Task ASourceWithoutFilesThereIsPassedOverBeforeItIsAskedForHeights()
+    {
+        // 400 m of fine tiles and a scene of 50 km, whose window the fine source refuses for its size.
+        var fine = new Counted(Source("a", (x, y) => 400));
+        LocalFrame frame = Frame(200, 200, 400);
+        SceneRequest request = Request(frame, -25_000, -25_000, 25_000, 25_000, detail: 50);
+        var builder = new TerrainBuilder([fine, new Flat("b", 500)]);
+        TerrainBuildResult result = await builder.BuildAsync(request, [], TestContext.Current.CancellationToken);
+
+        Assert.Equal("b", result.Terrain.Origin!.SourceId);
+        Assert.Contains(result.Terrain.Notices, notice => notice.Code == "terrain.fallback");
+        Assert.Equal(0, fine.Requests);
+
+        // A required source that does not cover is unavailable, however large the request is.
+        await Assert.ThrowsAsync<DataUnavailableException>(async () => await builder.BuildAsync(
+            Request(frame, -25_000, -25_000, 25_000, 25_000, detail: 50, required: "a"), [],
+            TestContext.Current.CancellationToken));
+        Assert.Equal(0, fine.Requests);
+    }
+
+    [Fact]
+    public async Task MissingDataOnlyUnderAMappedLakeKeepsTheFirstSource()
+    {
+        ElevationTileSource fine = Source("a", (x, y) => x is >= 100 and < 300 && y is >= 100 and < 300 ? null : 400);
+        LocalFrame frame = Frame(200, 200, 400);
+        var builder = new TerrainBuilder([fine, new Flat("b", 500)]);
+        TerrainBuildResult result = await builder.BuildAsync(
+            Request(frame, 50, 50, 350, 350), [Water("lake", WaterKind.Standing, 99, 99, 301, 301)],
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal("a", result.Terrain.Origin!.SourceId);
+    }
+
+    private sealed class Counted(ElevationTileSource inner) : IElevationCoverageSource
+    {
+        public int Requests { get; private set; }
+
+        public ElevationDescriptor Descriptor => inner.Descriptor;
+
+        public ValueTask<ElevationCoverage> CoverageAsync(GeoBounds bounds, double spacingMetres, CancellationToken ct) =>
+            ((IElevationCoverageSource)inner).CoverageAsync(bounds, spacingMetres, ct);
+
+        public ValueTask<ElevationGrid> GetElevationAsync(GeoBounds bounds, double spacingMetres, CancellationToken ct)
+        {
+            Requests++;
+            return inner.GetElevationAsync(bounds, spacingMetres, ct);
+        }
+    }
+
+    // One height everywhere, in cells of 0.001 degrees.
+    private sealed class Flat(string id, float height) : IElevationSource
+    {
+        public ElevationDescriptor Descriptor { get; } =
+            TerrainBuilderTests.Descriptor(id, ElevationKind.Ground, null) with
+            {
+                Crs = ElevationCrs.Wgs84, NativeSpacingMetres = 100,
+            };
+
+        public ValueTask<ElevationGrid> GetElevationAsync(GeoBounds bounds, double spacingMetres, CancellationToken ct)
+        {
+            const double Cell = 0.001;
+            double west = (Math.Floor(bounds.WestDegrees / Cell) - 2) * Cell;
+            double south = (Math.Floor(bounds.SouthDegrees / Cell) - 2) * Cell;
+            int columns = (int)((bounds.EastDegrees - west) / Cell) + 3;
+            int rows = (int)((bounds.NorthDegrees - south) / Cell) + 3;
+            float[] heights = new float[columns * rows];
+            Array.Fill(heights, height);
+            return new(new ElevationGrid(Descriptor, west, south, Cell, Cell, columns, rows, heights.AsSpan()));
+        }
+    }
+
+    [Fact]
     public async Task ASurfaceModelNeedsThePolicyThatKeepsIt()
     {
         ElevationTileSource surface = Source("s", (x, y) => 400, ElevationKind.Surface);
@@ -551,7 +623,7 @@ public sealed class TerrainBuilderTests : IDisposable
 
     private SceneRequest Request(
         LocalFrame frame, double west, double south, double east, double north, double? loadedEast = null,
-        SurfaceModelPolicy? policy = null, double detail = 0.5) => new()
+        SurfaceModelPolicy? policy = null, double detail = 0.5, string? required = null) => new()
         {
             Frame = frame,
             RequestedArea = SceneFootprint.FromQuad(new GeoQuad(
@@ -560,6 +632,7 @@ public sealed class TerrainBuilderTests : IDisposable
             SmallestDetailMetres = detail,
             Time = DateTimeOffset.UnixEpoch,
             SurfacePolicy = policy,
+            RequiredElevationSource = required,
         };
 
     // Height above the sea of the corner nearest to the place x, y.

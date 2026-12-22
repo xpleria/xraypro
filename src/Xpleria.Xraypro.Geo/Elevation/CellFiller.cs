@@ -22,7 +22,7 @@ internal enum CellState : byte
 internal sealed class CellFiller
 {
     internal const double MarginReachMetres = 1000;
-    private const double GapMetres = 5;
+    internal const double GapMetres = 5;
     private const double RiverReachMetres = 200;
 
     private static readonly (int Column, int Row)[] Directions =
