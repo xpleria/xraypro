@@ -38,7 +38,7 @@ SI units and degrees, as plain `double` values with the unit in the name: `Slant
 A height without its reference is a bug waiting to happen: heights above the ellipsoid and above sea level differ by tens of metres in many places.
 
 ```csharp
-public enum VerticalReference { Ellipsoid, MeanSeaLevel }
+public enum VerticalReference { Ellipsoid = 1, MeanSeaLevel = 2 }   // 0 is refused
 public readonly record struct GeoPosition(
     double LatitudeDegrees, double LongitudeDegrees,
     double HeightMetres, VerticalReference Reference);
@@ -94,6 +94,7 @@ public sealed class RequestConvention {
     public static RequestConvention Default { get; }
     public Resolved<Scan>    ToScan(ScanInputs inputs, ScanDefaults defaults, PlatformState radar);
     public Resolved<SarArea> ToSarArea(SarInputs inputs, PlatformState radar, double groundHeightMetres);
+    public Resolved<SarArea> ToSarArea(SarInputs inputs, SarSeries series);   // radar and reference height from the series
 }
 ```
 
@@ -129,7 +130,9 @@ The inputs say nothing about elevation, so each product brings its own `ScanDefa
 - For SAR the centre direction points to the centre of the area.
 - A SAR area comes from a point, a slant range or a polygon. Placement, orientation and what makes neighbouring images match are on [53-sar-area-and-neighbours.md](53-sar-area-and-neighbours.md).
 - The four-point polygon needs none of these inputs; an orientation may be added. `GeoQuad` accepts any four-sided polygon that does not cross itself and refuses others with the reason.
-- `PlatformState` holds position, velocity and heading. If it comes from an `IPlatformSource`, it also holds the aircraft's identity and region.
+- `PlatformState` holds time, position, velocity and heading. If it comes from an `IPlatformSource`, it also holds the aircraft's identity and region. Velocity and heading may be unknown (null). An unknown heading is never replaced by the course over ground.
+- **Velocity and acceleration are given in east, north and up at the object's own position**, for aircraft and targets alike. Code that uses them in another frame converts them through `LocalFrame`. Copied without conversion between frames 100 km apart, 30 m/s across the line of sight would show as about 0.5 m/s along it.
+- `SarArea` carries what `SarPlacement` on page 53 reports, except the shift of the centre, which needs the pixel spacing. It also holds the given polygon, the given orientation (null means the radar's own grid) and its `SarSeries`. `ToSarArea` knows no terrain, so the series' `TerrainOrigin` is still null. `SarArea.WithScene(SceneSettings)` returns a copy with it and changes nothing else; `ResolveAsync` uses that.
 
 ## Sector, spokes, areas
 
@@ -230,6 +233,7 @@ public interface ISceneSource {
 `Scene`, `Scan` and `SarArea` are **classes without a public constructor**. The only way to get one is a `Create` method that checks everything, or `RequestConvention` for the last two. A public record would not do: `with` could put a surface model under existing buildings, and a list handed in could be changed afterwards from outside.
 
 - `SceneParts` is the open, changeable form for building by hand. `Scene.Create` copies its lists into immutable arrays, **at every level**: outlines, holes, deck heights and the lists in the report as well. `Solid`, `BridgeDeck`, `SurfacePatch`, `Prop` and `SceneReport` hold only immutable values. It refuses buildings on a `SurfaceGrid`, a missing `CreditSet`, and values that are not finite.
+- `GroundGrid.Create` and `SurfaceGrid.Create` take origin and spacing in the local frame, the exact datum, and heights at the cell corners, row by row from south to north. `NaN` means no data and is the only value allowed that is not finite.
 - A grid copies the array it is given. The library's own readers fill a builder that hands its memory over without a copy and cannot be used afterwards.
 - `Scan.Create` checks the sector as well, including its elevation edges. `Sector` alone is a plain value without a promise.
 - `SarSeries` stays a record, because applications store it. It is checked each time it is used.

@@ -122,7 +122,17 @@ public sealed record SarSeries {
 public sealed record SarGeometry(
     PlatformState Radar,                                 // with its time and region
     double PathDirectionDegrees, bool LooksRight,
-    GeoPoint Anchor, double ReferenceHeightMetres, double PathSpeedMetresPerSecond);
+    GeoPoint Anchor, double ReferenceHeightMetres,
+    double? PathSpeedMetresPerSecond);                   // null: unknown, see page 57
+
+public sealed record SceneSettings {
+    public TerrainOrigin? Terrain { get; init; }         // null until the terrain is known
+    public SurfaceModelPolicy? SurfacePolicy { get; init; }
+    public ImmutableArray<string> Profiles { get; init; } = [];
+    public ImmutableArray<DataVersion> DataVersions { get; init; } = [];
+}
+
+public sealed record DataVersion(string SourceId, string DatasetVersion);
 ```
 
 Every resolved area contains its `SarSeries`, already before an image is made. **The application passes it on when it resolves the next area**, which then lies on the same virtual path:

@@ -164,7 +164,7 @@ These rules bind every implementation of `IRayTracer`. One set of contract tests
 - **Miss:** `PrimitiveId` is `RayHit.None`, `Distance` is positive infinity, `U` and `V` are 0.
 - **`Nearest`:** all fields are valid. `U` and `V` are the weights of the second and third corner, in the order of `Indices` or, for terrain, in the order above.
 - **`AnyHit`:** only `IsMiss` is valid. The other fields may hold anything.
-- **Ties** in `Nearest`: the processor version returns the lower primitive number, so an object wins over the terrain it touches. Graphics-card hardware promises no order. A card version may return either surface, and the effect counts within the tolerance above.
+- **Ties** in `Nearest`: at exactly equal distances the processor version returns the lower primitive number. Surfaces in the same plane can differ by rounding, so the caller must not rely on which of them is hit. Coverage must therefore give a gap-free result whichever of the two each ray reports. Graphics-card hardware promises no order. A card version may return either surface, and the effect counts within the tolerance above.
 
 **Memory, cancellation, concurrency**
 
@@ -202,7 +202,7 @@ Device handles, buffer types and a fixed memory layout are deliberately not part
 | Speed | Vector instructions from .NET, wider tree nodes | Second step, only if the measured speed calls for it |
 
 - **Precision:** rays start where they enter the scene's bounds, computed in `double`, not at a radar 100 km away. The range of a hit is computed in `double` from the hit point and the radar position.
-- **Ties** between two surfaces at the same distance go to the lower primitive number, so the answer does not depend on the shape of the tree. The caller lists triangles in the order of object identities, so which of two objects wins does not depend on the loaded area either.
+- **Ties** between two surfaces at exactly the same distance go to the lower primitive number, so the answer does not depend on the shape of the tree. The caller lists triangles in the order of object identities, so which of two objects wins does not depend on the loaded area either.
 
 ## Large areas
 
