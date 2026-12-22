@@ -15,7 +15,7 @@ Build the library described in [the requirements](../../../docs/02-requirements.
 
 ## Scope
 
-In: the research, the design, the modules Core, Geo, World, Weather, Mti, Ppi and Sar, and the demo program. Out: the graphics-card version of the ray tracer and a tracker that derives tracks from plots; both come later behind their interfaces.
+In: the research, the design, the modules Core, Geo, World, Weather, Mti, Ppi and Sar, the demo program, moving vehicles in SAR images, and the graphics-card version of the ray tracer. Out: a tracker that derives tracks from plots; it comes later behind its interface.
 
 ## Status
 

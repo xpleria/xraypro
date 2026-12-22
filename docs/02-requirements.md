@@ -63,7 +63,8 @@ This page is normative. It changes only by owner decision.
 - **Language:** the core is C#.
 - **Platforms:** Windows and Linux.
 - **Modules:** Core (shared types and interfaces), Geo (OSM, terrain, height estimates), World (the simulation around each aircraft, and props), Weather, Mti, Ppi and Sar, plus a small demo program. Each module is usable on its own.
-- **SAR ray tracing** sits behind an interface, so a graphics-card version can be added later.
+- **SAR ray tracing** sits behind an interface, so the graphics-card version can be added after `0.1.0`.
 - **Elevation data** must be free for commercial use. Its source is replaceable.
-- **Finished** means a tagged version on GitHub with the demo program and documentation, including moving vehicles in SAR images. Publishing a package needs a separate owner decision.
+- **Version `0.1.0`** is a tagged version on GitHub with all modules, without a graphics card, with the demo program and documentation.
+- **Finished** means `0.1.0`, plus moving vehicles in SAR images, plus the graphics-card version. Publishing a package needs a separate owner decision.
 - **First test place:** Friedrichshafen, Germany.
