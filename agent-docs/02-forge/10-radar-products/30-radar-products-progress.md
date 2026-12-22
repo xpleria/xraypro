@@ -33,11 +33,11 @@ This file is the single source of status for the topic.
 
 ## Standing list
 
-- **Accepted:** the design, 2026-12-22, with conditions on [the build order page](50-radar-products-design/85-build-order.md)
-- **Implemented, awaiting owner check:** S1 (skeleton): seven empty modules with test projects, the build workflow, the module rule and the public API files
+- **Accepted:** the design, 2026-12-22, with conditions on [the build order page](50-radar-products-design/85-build-order.md); slice S1 (skeleton), checked and merged by the Orchestrator on 2026-12-22: seven empty modules with test projects, the build workflow, the module rule and the public API files
+- **Implemented, awaiting owner check:** none yet
 - **Blocked on an owner answer:** none yet
-- **In work:** S2 (ray tracer)
-- **Queued:** S3 (`Core`), beside S2 as soon as S1 is merged; then S4, and beside it S6, E1, W1 and M1; the rest of steps 3 to 6
+- **In work:** S2 (ray tracer); S3 (`Core`) in two parts, first frames, geodesy and random numbers, then requests, areas and scene types
+- **Queued:** S4, and beside it S6, E1, W1 and M1; the rest of steps 3 to 6
 
 ## To verify
 
