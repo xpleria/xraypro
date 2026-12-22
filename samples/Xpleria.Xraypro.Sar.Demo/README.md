@@ -22,7 +22,8 @@ Put these files into one folder. The sample downloads nothing.
 dotnet run -c Release --project samples/Xpleria.Xraypro.Sar.Demo -- --data <folder> --place 47.651,9.481 --out image.png --map map.svg
 ```
 
-- **The first run with a map file sorts it once**, which took seven to eight minutes for an extract of 130 MB on a fast drive. The result is kept in the cache folder.
+- **The first run with a map file sorts it once.** For an extract of 130 MB this took 429 s. The result is kept in the cache folder; moving or replacing the map file means sorting again.
+- **Keep the data and cache folders on a fast disk.** The map file is read three times, and thousands of small files are written.
 - Without arguments the program lists all options.
 
 ## What it writes
