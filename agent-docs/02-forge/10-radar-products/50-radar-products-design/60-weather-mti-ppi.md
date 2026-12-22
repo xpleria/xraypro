@@ -58,7 +58,7 @@ public interface IWeatherField {
 ```csharp
 public sealed class MtiRadar {
     public MtiRadar(ITargetSource targets, IPlatformSource? platforms = null,
-                    IElevationSource? terrain = null, MtiOptions? options = null);
+                    ISceneSource? terrain = null, MtiOptions? options = null);
     public ValueTask<MtiScan> ScanAsync(MtiRequest request, CancellationToken ct = default);
 }
 
@@ -98,7 +98,7 @@ Plots have no link to the true target; a separate debugging option exposes it. N
 
 The beam width supplied by the caller thus sets how well a target is located across the beam. False alarms are an option and off by default.
 
-**Visibility** uses the terrain when an elevation source is configured, with the usual enlarged Earth radius (4/3) for refraction. Without one, only the horizon of a smooth Earth hides targets, and a notice says so. A surface model is suitable here without conversion, because no buildings are added to it.
+**Visibility** uses the terrain when a scene source is configured (not an elevation source: its grid lies in the source's own system, which only `Geo` can convert, while `GetTerrainAsync` gives terrain in a local frame, with credits and origin), with the usual enlarged Earth radius (4/3) for refraction. Without one, only the horizon of a smooth Earth hides targets, and a notice says so. A surface model is suitable here without conversion, because no buildings are added to it.
 
 **Further start values and readings** (chosen in slice M1; all may change):
 
