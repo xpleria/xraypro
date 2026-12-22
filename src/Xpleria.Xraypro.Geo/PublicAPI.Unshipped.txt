@@ -249,3 +249,24 @@ Xpleria.Xraypro.Geo.Map.PbfMapSource.PbfMapSource(string! file, Xpleria.Xraypro.
 Xpleria.Xraypro.Geo.Map.PbfMapSource.Descriptor.get -> Xpleria.Xraypro.Geo.Elevation.SourceDescriptor!
 Xpleria.Xraypro.Geo.Map.PbfMapSource.PrepareAsync(System.Threading.CancellationToken ct) -> System.Threading.Tasks.Task!
 Xpleria.Xraypro.Geo.Map.PbfMapSource.GetFeaturesAsync(Xpleria.Xraypro.Core.GeoBounds bounds, Xpleria.Xraypro.Geo.Map.MapLayers layers, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<Xpleria.Xraypro.Geo.Map.MapData!>
+Xpleria.Xraypro.Geo.Elevation.ElevationExtent
+Xpleria.Xraypro.Geo.Elevation.ElevationExtent.ElevationExtent(double LowestMetres, double HighestMetres) -> void
+Xpleria.Xraypro.Geo.Elevation.ElevationExtent.LowestMetres.get -> double
+Xpleria.Xraypro.Geo.Elevation.ElevationExtent.LowestMetres.init -> void
+Xpleria.Xraypro.Geo.Elevation.ElevationExtent.HighestMetres.get -> double
+Xpleria.Xraypro.Geo.Elevation.ElevationExtent.HighestMetres.init -> void
+Xpleria.Xraypro.Geo.Elevation.ElevationExtent.Deconstruct(out double LowestMetres, out double HighestMetres) -> void
+Xpleria.Xraypro.Geo.Elevation.ElevationExtent.Equals(Xpleria.Xraypro.Geo.Elevation.ElevationExtent? other) -> bool
+override Xpleria.Xraypro.Geo.Elevation.ElevationExtent.Equals(object? obj) -> bool
+override Xpleria.Xraypro.Geo.Elevation.ElevationExtent.GetHashCode() -> int
+override Xpleria.Xraypro.Geo.Elevation.ElevationExtent.ToString() -> string!
+virtual Xpleria.Xraypro.Geo.Elevation.ElevationExtent.<Clone>$() -> Xpleria.Xraypro.Geo.Elevation.ElevationExtent!
+static Xpleria.Xraypro.Geo.Elevation.ElevationExtent.operator !=(Xpleria.Xraypro.Geo.Elevation.ElevationExtent? left, Xpleria.Xraypro.Geo.Elevation.ElevationExtent? right) -> bool
+static Xpleria.Xraypro.Geo.Elevation.ElevationExtent.operator ==(Xpleria.Xraypro.Geo.Elevation.ElevationExtent? left, Xpleria.Xraypro.Geo.Elevation.ElevationExtent? right) -> bool
+Xpleria.Xraypro.Geo.Elevation.IElevationExtentSource
+Xpleria.Xraypro.Geo.Elevation.IElevationExtentSource.GetExtentAsync(Xpleria.Xraypro.Core.GeoBounds bounds, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<Xpleria.Xraypro.Geo.Elevation.ElevationExtent?>
+Xpleria.Xraypro.Geo.Scenes.GeoSceneSource
+Xpleria.Xraypro.Geo.Scenes.GeoSceneSource.GeoSceneSource(Xpleria.Xraypro.Geo.Map.IMapSource! map, System.Collections.Generic.IEnumerable<Xpleria.Xraypro.Geo.Elevation.IElevationSource!>! sources, Xpleria.Xraypro.Core.SurfaceModelPolicy defaultPolicy = Xpleria.Xraypro.Core.SurfaceModelPolicy.EstimateGround, Xpleria.Xraypro.Core.IPropSource? props = null) -> void
+Xpleria.Xraypro.Geo.Scenes.GeoSceneSource.GetTerrainAsync(Xpleria.Xraypro.Core.SceneRequest! request, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<Xpleria.Xraypro.Core.TerrainResult!>
+Xpleria.Xraypro.Geo.Scenes.GeoSceneSource.GetSceneAsync(Xpleria.Xraypro.Core.SceneRequest! request, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<Xpleria.Xraypro.Core.Scene!>
+Xpleria.Xraypro.Geo.Scenes.GeoSceneSource.GetHeightExtentAsync(Xpleria.Xraypro.Core.SceneRequest! request, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<Xpleria.Xraypro.Core.HeightExtent!>

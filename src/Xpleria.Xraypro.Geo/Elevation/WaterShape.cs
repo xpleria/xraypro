@@ -87,5 +87,39 @@ internal sealed class WaterShape
         return inside;
     }
 
+    /// <summary>True if the whole outline of the other body lies on this water or on its shore.</summary>
+    internal bool Holds(WaterShape other)
+    {
+        // Parts of a lake are often mapped along the same ways; half a metre is the same shore.
+        double tolerance = Math.Abs(East) <= 360 ? 5e-6 : 0.5;
+        if (other.West < West - tolerance || other.East > East + tolerance
+            || other.South < South - tolerance || other.North > North + tolerance)
+        {
+            return false;
+        }
+
+        return other._edges.All(edge => Contains(edge.X1, edge.Y1) || OnShore(edge.X1, edge.Y1, tolerance));
+    }
+
+    private bool OnShore(double x, double y, double tolerance)
+    {
+        for (int band = Band(y - tolerance); band <= Band(y + tolerance); band++)
+        {
+            foreach (int i in _bands[band])
+            {
+                (double x1, double y1, double x2, double y2) = _edges[i];
+                double dx = x2 - x1, dy = y2 - y1, square = (dx * dx) + (dy * dy);
+                double t = square > 0 ? Math.Clamp((((x - x1) * dx) + ((y - y1) * dy)) / square, 0, 1) : 0;
+                double ex = x - x1 - (t * dx), ey = y - y1 - (t * dy);
+                if ((ex * ex) + (ey * ey) <= tolerance * tolerance)
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
     private int Band(double y) => Math.Clamp((int)((y - South) / _bandHeight), 0, _bands.Length - 1);
 }

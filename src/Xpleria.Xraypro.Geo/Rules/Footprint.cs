@@ -47,6 +47,39 @@ internal static class Footprint
         return lowest;
     }
 
+    // Two edges that are no neighbours cross each other.
+    public static bool CrossesItself(IReadOnlyList<PlanePoint> ring)
+    {
+        int count = ring.Count;
+        int[] order = [.. Enumerable.Range(0, count).OrderBy(i => Math.Min(ring[i].EastMetres, ring[(i + 1) % count].EastMetres))];
+        for (int a = 0; a < count; a++)
+        {
+            int i = order[a];
+            float right = Math.Max(ring[i].EastMetres, ring[(i + 1) % count].EastMetres);
+            for (int b = a + 1; b < count; b++)
+            {
+                int j = order[b];
+                if (Math.Min(ring[j].EastMetres, ring[(j + 1) % count].EastMetres) > right)
+                {
+                    break;
+                }
+
+                if (j != (i + 1) % count && i != (j + 1) % count
+                    && Cross(ring[i], ring[(i + 1) % count], ring[j]) * Cross(ring[i], ring[(i + 1) % count], ring[(j + 1) % count]) < 0
+                    && Cross(ring[j], ring[(j + 1) % count], ring[i]) * Cross(ring[j], ring[(j + 1) % count], ring[(i + 1) % count]) < 0)
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    private static double Cross(PlanePoint a, PlanePoint b, PlanePoint c) =>
+        (((double)b.EastMetres - a.EastMetres) * ((double)c.NorthMetres - a.NorthMetres))
+        - (((double)b.NorthMetres - a.NorthMetres) * ((double)c.EastMetres - a.EastMetres));
+
     public static bool Contains(IReadOnlyList<PlanePoint> ring, double east, double north)
     {
         bool inside = false;
