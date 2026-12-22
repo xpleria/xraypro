@@ -46,6 +46,9 @@ public sealed class TerrainBuilder
         }
     }
 
+    /// <summary>Threads for one build; -1 is as many as there are processors. The result is the same.</summary>
+    internal int Threads { get; init; } = -1;
+
     /// <summary>Builds the terrain.</summary>
     /// <exception cref="DataUnavailableException">No source covers the requested area.</exception>
     public async ValueTask<TerrainBuildResult> BuildAsync(
@@ -161,34 +164,51 @@ public sealed class TerrainBuilder
             return null;
         }
 
-        long margin = 0, filled = 0, empty = 0, valid = 0;
-        bool gaps = false, levelled = false, river = false;
-        for (int row = 0; row < rows; row++)
+        // Rows are independent of each other; the counts are sums and do not depend on their order.
+        var parallel = new ParallelOptions { CancellationToken = ct, MaxDegreeOfParallelism = Threads };
+        var total = new Tally();
+        bool covered = Parallel.For(0, rows, parallel, () => new Tally(), (row, loop, tally) =>
         {
-            ct.ThrowIfCancellationRequested();
-            for (int column = 0; column < columns; column++)
+            for (int column = 0; column < columns && !loop.IsStopped; column++)
             {
                 (float up, CellState worst, GeoPoint place) = Corner(
                     request.Frame, plane, grid, lattice, filler, (west + column) * spacing, (south + row) * spacing);
                 builder.Set(column, row, up);
-                gaps |= worst == CellState.Gap;
-                levelled |= worst == CellState.WaterLevel;
-                river |= worst == CellState.River;
+                tally.Gaps |= worst == CellState.Gap;
+                tally.Levelled |= worst == CellState.WaterLevel;
+                tally.River |= worst == CellState.River;
                 bool requested = request.RequestedArea.Contains(place);
                 if (requested && (worst == CellState.None || (worst == CellState.Margin && !OnWater(shapes, plane, place))))
                 {
-                    return null;
+                    loop.Stop();
+                    return tally;
                 }
 
-                valid += worst == CellState.None ? 0 : 1;
+                tally.Valid += worst == CellState.None ? 0 : 1;
                 if (!requested && request.LoadedArea.Contains(place))
                 {
-                    margin++;
-                    filled += worst == CellState.Margin ? 1 : 0;
-                    empty += worst == CellState.None ? 1 : 0;
+                    tally.Margin++;
+                    tally.Filled += worst == CellState.Margin ? 1 : 0;
+                    tally.Empty += worst == CellState.None ? 1 : 0;
                 }
             }
+
+            return tally;
+        }, tally =>
+        {
+            lock (total)
+            {
+                total.Add(tally);
+            }
+        }).IsCompleted;
+
+        if (!covered)
+        {
+            return null;
         }
+
+        (long margin, long filled, long empty, long valid) = (total.Margin, total.Filled, total.Empty, total.Valid);
+        (bool gaps, bool levelled, bool river) = (total.Gaps, total.Levelled, total.River);
 
         if (valid == 0)
         {
@@ -198,9 +218,26 @@ public sealed class TerrainBuilder
         return Result(request, descriptor, builder, shapes, levelled, gaps || river, margin, filled, empty);
     }
 
+    private sealed class Tally
+    {
+        public long Margin, Filled, Empty, Valid;
+        public bool Gaps, Levelled, River;
+
+        public void Add(Tally other)
+        {
+            Margin += other.Margin;
+            Filled += other.Filled;
+            Empty += other.Empty;
+            Valid += other.Valid;
+            Gaps |= other.Gaps;
+            Levelled |= other.Levelled;
+            River |= other.River;
+        }
+    }
+
     // Page 35: every cell of the source in the requested area that is not water has a height after
     // the gaps are filled. Only cells without data, or on water without a level, can fail this.
-    private static bool Covers(
+    private bool Covers(
         SceneRequest request, SourcePlane plane, ElevationGrid grid, Lattice lattice, CellFiller filler,
         List<(WaterShape Shape, double? Level)> water, CancellationToken ct)
     {
@@ -210,10 +247,12 @@ public sealed class TerrainBuilder
         (double west, double south, double east, double north) = plane.Envelope(request.LoadedArea);
         (int firstColumn, int firstRow, _, _) = lattice.Locate(west, south);
         (int lastColumn, int lastRow, _, _) = lattice.Locate(east, north);
-        for (int row = Math.Max(0, firstRow); row <= Math.Min(grid.Rows - 1, lastRow + 1); row++)
+        var parallel = new ParallelOptions { CancellationToken = ct, MaxDegreeOfParallelism = Threads };
+        int bottom = Math.Max(0, firstRow), top = Math.Min(grid.Rows - 1, lastRow + 1);
+        return Parallel.For(bottom, Math.Max(bottom, top + 1), parallel, (row, loop) =>
         {
-            ct.ThrowIfCancellationRequested();
-            for (int column = Math.Max(0, firstColumn); column <= Math.Min(grid.Columns - 1, lastColumn + 1); column++)
+            for (int column = Math.Max(0, firstColumn);
+                column <= Math.Min(grid.Columns - 1, lastColumn + 1) && !loop.IsStopped; column++)
             {
                 if (!waterWithoutLevel && float.IsFinite(grid.At(column, row)))
                 {
@@ -230,12 +269,10 @@ public sealed class TerrainBuilder
                 if (state == CellState.None
                     || (state == CellState.Margin && !water.Exists(entry => entry.Shape.Contains(x, y))))
                 {
-                    return false;
+                    loop.Stop();
                 }
             }
-        }
-
-        return true;
+        }).IsCompleted;
     }
 
     private static TerrainBuildResult Result(

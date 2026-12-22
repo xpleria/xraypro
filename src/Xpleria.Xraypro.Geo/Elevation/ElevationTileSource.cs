@@ -48,6 +48,9 @@ public sealed class ElevationTileSource : IElevationSource
     /// <inheritdoc/>
     public ElevationDescriptor Descriptor { get; }
 
+    /// <summary>Threads for one request; -1 is as many as there are processors. The result is the same.</summary>
+    internal int Threads { get; init; } = -1;
+
     /// <inheritdoc/>
     public async ValueTask<ElevationGrid> GetElevationAsync(GeoBounds bounds, double spacingMetres, CancellationToken ct)
     {
@@ -85,10 +88,19 @@ public sealed class ElevationTileSource : IElevationSource
             throw new RequestTooLargeException("The elevation window would be too large.");
         }
 
-        var sums = new double[columns * rows];
-        var counts = new int[columns * rows];
-        // Where tiles overlap, each cell counts once; the first tile by name gives it.
-        System.Collections.BitArray? taken = index.Overlap ? new(checked((int)(columns * rows * block * block))) : null;
+        // Where tiles overlap, each cell counts once; the first tile by name gives it. Without blocks
+        // and overlaps a cell is its one sample, and nothing has to be summed.
+        bool[]? taken = index.Overlap ? new bool[checked((int)(columns * rows * block * block))] : null;
+        bool direct = block == 1 && taken is null;
+        double[]? sums = direct ? null : new double[columns * rows];
+        int[]? counts = direct ? null : new int[columns * rows];
+        var heights = new float[columns * rows];
+        if (direct)
+        {
+            Array.Fill(heights, float.NaN);
+        }
+
+        var parallel = new ParallelOptions { CancellationToken = ct, MaxDegreeOfParallelism = Threads };
         foreach (Tile tile in tiles)
         {
             // Lattice index of the tile's south-west sample, moved by whole turns to the window.
@@ -107,15 +119,29 @@ public sealed class ElevationTileSource : IElevationSource
             }
 
             ElevationRaster raster = await RasterAsync(tile, ct).ConfigureAwait(false);
-            for (long j = bottom; j < top; j++)
+
+            // A row of blocks is summed by one thread, so every sum keeps the order of the samples.
+            Parallel.For(FloorDivide(bottom, block), FloorDivide(top - 1, block) + 1, parallel, blockRow =>
             {
-                ct.ThrowIfCancellationRequested();
-                long row = (FloorDivide(j, block) - firstRow) * columns;
-                for (long i = left; i < right; i++)
+                long row = (blockRow - firstRow) * columns;
+                long end = Math.Min(top, (blockRow + 1) * block);
+                for (long j = Math.Max(bottom, blockRow * block); j < end; j++)
                 {
-                    float height = raster.Heights[((j - j0) * tile.Columns) + (i - i0)];
-                    if (float.IsFinite(height))
+                    for (long i = left; i < right; i++)
                     {
+                        float height = raster.Heights[((j - j0) * tile.Columns) + (i - i0)];
+                        if (!float.IsFinite(height))
+                        {
+                            continue;
+                        }
+
+                        if (direct)
+                        {
+                            // Adding 0 makes -0 the 0 that a sum would give.
+                            heights[row + i - firstColumn] = height + 0f;
+                            continue;
+                        }
+
                         if (taken is not null)
                         {
                             int cellAt = (int)(((j - (firstRow * block)) * columns * block) + i - (firstColumn * block));
@@ -128,18 +154,17 @@ public sealed class ElevationTileSource : IElevationSource
                         }
 
                         long at = row + FloorDivide(i, block) - firstColumn;
-                        sums[at] += height;
-                        counts[at]++;
+                        sums![at] += height;
+                        counts![at]++;
                     }
                 }
-            }
+            });
         }
 
         // A block is valid if at least half of its cells are.
-        var heights = new float[columns * rows];
-        for (long k = 0; k < heights.Length; k++)
+        for (long k = 0; !direct && k < heights.Length; k++)
         {
-            heights[k] = counts[k] * 2 >= block * block && counts[k] > 0 ? (float)(sums[k] / counts[k]) : float.NaN;
+            heights[k] = counts![k] * 2 >= block * block && counts[k] > 0 ? (float)(sums![k] / counts[k]) : float.NaN;
         }
 
         double offset = (block - 1) / 2.0;
