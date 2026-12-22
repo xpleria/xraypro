@@ -208,6 +208,29 @@ public sealed class PngWriterTests
     }
 
     [Fact]
+    public async Task ABrokenOffImageClosesThePackerAndWritesNothingMore()
+    {
+        SarImage image = await Imager().RenderAsync(Request(), Token);
+        using var stream = new MemoryStream();
+        var writer = new PngWriter(stream);
+        await writer.AbortAsync(new IOException("Before the beginning."));
+        await writer.BeginAsync(
+            new SarImageHeader
+            {
+                Placement = image.Placement, Grid = image.Grid, Credits = image.Info.Credits, Notices = image.Info.Notices,
+            },
+            Token);
+        ReadOnlyMemory<float> row = image.Intensity[..image.Grid.Columns];
+        ReadOnlyMemory<byte> mask = image.Mask[..image.Grid.Columns];
+        await writer.WriteRowsAsync(0, row, mask, Token);
+        long written = stream.Length;
+        await writer.AbortAsync(new IOException("The image failed."));
+        Assert.Equal(written, stream.Length);
+        Assert.True(stream.CanWrite);
+        await Assert.ThrowsAsync<ObjectDisposedException>(async () => await writer.WriteRowsAsync(1, row, mask, Token));
+    }
+
+    [Fact]
     public async Task AWriterServesOneImageAndRefusesLimitsOutOfOrder()
     {
         using var stream = new MemoryStream();
