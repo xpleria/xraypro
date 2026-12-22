@@ -391,6 +391,70 @@ public sealed class BridgeRuleTests
         Assert.Equal(0, branch.Min(s => s.Left.NorthMetres), 0.01);
     }
 
+    private static MapWay Bent(string id, params GeoPoint[] line) => new()
+    {
+        Id = new FeatureId(id), Kind = MapWayKind.Road, Class = "residential", Line = [.. line],
+        WidthMetres = 10, Bridge = true, Layer = 1,
+    };
+
+    // Each deck ends on the middle of the other. way/1 crosses a road 10 m wide at 15 m; way/3 ends on it at 30 m.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void OfTwoDecksThatEndOnEachOtherTheSmallerIdComesFirst(bool reversed)
+    {
+        static double? Level(PlanePoint p) => 400;
+        MapWay[] ways =
+        [
+            Bent("osm:way/1", At(0, 0), At(30, 0), At(60, 20)),
+            Bent("osm:way/3", At(30, 0), At(60, 20), At(60, 40)),
+            Way("osm:way/2", 15, -20, 15, 20, physical: 4.5),
+        ];
+        var data = new MapData { Ways = [.. reversed ? ways.Reverse() : ways] };
+
+        IReadOnlyList<BridgeDeck> decks = BridgeRule.Build(data, Plane, Level, "osm", new NoticeCounts());
+
+        // way/1: 405.5 m from 10 to 20 m, then straight to the ground at 30 + 36.056 m.
+        double at30 = 405.5 - (5.5 * 10 / (10 + Math.Sqrt(1300)));
+        Assert.Equal(400, Near(decks[0], 60, 20), 0.01);
+        Assert.Equal(at30, Near(decks[0], 30, 0), 0.01);
+        Assert.Equal(at30, Near(decks[1], 30, 0), 0.01);
+        Assert.Equal(400, Near(decks[1], 60, 40), 0.01);
+    }
+
+    // The height of the section whose middle is nearest to a place.
+    private static double Near(BridgeDeck deck, double east, double north) => deck.Sections.Value.MinBy(s =>
+        Math.Pow(((s.Left.EastMetres + s.Right.EastMetres) / 2) - east, 2)
+        + Math.Pow(((s.Left.NorthMetres + s.Right.NorthMetres) / 2) - north, 2)).UpMetres;
+
+    [Fact]
+    public void AMappedHeightOnOnePieceIsLevelUpToTheJoint()
+    {
+        var data = new MapData
+        {
+            Ways = [Way("osm:way/1", 0, 0, 20, 0, bridge: true), Way("osm:way/3", 20, 0, 60, 0, bridge: true)],
+            BridgeOutlines =
+            [
+                new MapBridgeOutline
+                {
+                    Id = new FeatureId("osm:way/4"),
+                    Area = new MapPolygon { Outer = [At(0, -5), At(20, -5), At(20, 5), At(0, 5)] },
+                    HeightMetres = 6,
+                },
+            ],
+        };
+
+        IReadOnlyList<BridgeDeck> decks = BridgeRule.Build(data, Plane, Ground, "osm", new NoticeCounts());
+
+        // Lowest ground under the outline 399 m. Level from the middle of the way to the joint, then down.
+        Assert.Equal(405, TopAt(decks[0], 10), 0.01);
+        Assert.Equal(405, TopAt(decks[0], 20), 0.01);
+        Assert.Equal(405, TopAt(decks[1], 20), 0.01);
+        Assert.Equal(402.5, TopAt(decks[1], 40), 0.01);
+        Assert.Equal(ValueOrigin.Tagged, decks[0].Sections.Origin);
+        Assert.Equal(ValueOrigin.Estimated, decks[1].Sections.Origin);
+    }
+
     [Fact]
     public void AWayOnTheGroundKeepsTwoPiecesApart()
     {
