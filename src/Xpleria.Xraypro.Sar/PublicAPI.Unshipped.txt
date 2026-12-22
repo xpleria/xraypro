@@ -1,1 +1,66 @@
 #nullable enable
+const Xpleria.Xraypro.Sar.Tracing.RayHit.None = 4294967295 -> uint
+override Xpleria.Xraypro.Sar.Tracing.Ray.GetHashCode() -> int
+override Xpleria.Xraypro.Sar.Tracing.RayHit.GetHashCode() -> int
+static Xpleria.Xraypro.Sar.Tracing.Ray.operator !=(Xpleria.Xraypro.Sar.Tracing.Ray left, Xpleria.Xraypro.Sar.Tracing.Ray right) -> bool
+static Xpleria.Xraypro.Sar.Tracing.Ray.operator ==(Xpleria.Xraypro.Sar.Tracing.Ray left, Xpleria.Xraypro.Sar.Tracing.Ray right) -> bool
+static Xpleria.Xraypro.Sar.Tracing.RayHit.operator !=(Xpleria.Xraypro.Sar.Tracing.RayHit left, Xpleria.Xraypro.Sar.Tracing.RayHit right) -> bool
+static Xpleria.Xraypro.Sar.Tracing.RayHit.operator ==(Xpleria.Xraypro.Sar.Tracing.RayHit left, Xpleria.Xraypro.Sar.Tracing.RayHit right) -> bool
+Xpleria.Xraypro.Sar.Tracing.HeightField
+Xpleria.Xraypro.Sar.Tracing.HeightField.Columns.get -> int
+Xpleria.Xraypro.Sar.Tracing.HeightField.HeightField(System.Numerics.Vector2 origin, float spacing, int rows, int columns, System.ReadOnlyMemory<float> heights) -> void
+Xpleria.Xraypro.Sar.Tracing.HeightField.Heights.get -> System.ReadOnlyMemory<float>
+Xpleria.Xraypro.Sar.Tracing.HeightField.Origin.get -> System.Numerics.Vector2
+Xpleria.Xraypro.Sar.Tracing.HeightField.Rows.get -> int
+Xpleria.Xraypro.Sar.Tracing.HeightField.Spacing.get -> float
+Xpleria.Xraypro.Sar.Tracing.IRayScene
+Xpleria.Xraypro.Sar.Tracing.IRayScene.PreferredBatchSize.get -> int
+Xpleria.Xraypro.Sar.Tracing.IRayScene.TraceAsync(System.ReadOnlyMemory<Xpleria.Xraypro.Sar.Tracing.Ray> rays, System.Memory<Xpleria.Xraypro.Sar.Tracing.RayHit> hits, Xpleria.Xraypro.Sar.Tracing.RayQuery query, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask
+Xpleria.Xraypro.Sar.Tracing.IRayTracer
+Xpleria.Xraypro.Sar.Tracing.IRayTracer.Name.get -> string!
+Xpleria.Xraypro.Sar.Tracing.IRayTracer.PrepareAsync(Xpleria.Xraypro.Sar.Tracing.RayGeometry! geometry, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<Xpleria.Xraypro.Sar.Tracing.IRayScene!>
+Xpleria.Xraypro.Sar.Tracing.ProcessorRayTracer
+Xpleria.Xraypro.Sar.Tracing.ProcessorRayTracer.Name.get -> string!
+Xpleria.Xraypro.Sar.Tracing.ProcessorRayTracer.PrepareAsync(Xpleria.Xraypro.Sar.Tracing.RayGeometry! geometry, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<Xpleria.Xraypro.Sar.Tracing.IRayScene!>
+Xpleria.Xraypro.Sar.Tracing.ProcessorRayTracer.ProcessorRayTracer() -> void
+Xpleria.Xraypro.Sar.Tracing.Ray
+Xpleria.Xraypro.Sar.Tracing.Ray.Deconstruct(out System.Numerics.Vector3 Origin, out float MinimumDistance, out System.Numerics.Vector3 Direction, out float MaximumDistance) -> void
+Xpleria.Xraypro.Sar.Tracing.Ray.Direction.get -> System.Numerics.Vector3
+Xpleria.Xraypro.Sar.Tracing.Ray.Direction.init -> void
+Xpleria.Xraypro.Sar.Tracing.Ray.Equals(Xpleria.Xraypro.Sar.Tracing.Ray other) -> bool
+Xpleria.Xraypro.Sar.Tracing.Ray.MaximumDistance.get -> float
+Xpleria.Xraypro.Sar.Tracing.Ray.MaximumDistance.init -> void
+Xpleria.Xraypro.Sar.Tracing.Ray.MinimumDistance.get -> float
+Xpleria.Xraypro.Sar.Tracing.Ray.MinimumDistance.init -> void
+Xpleria.Xraypro.Sar.Tracing.Ray.Origin.get -> System.Numerics.Vector3
+Xpleria.Xraypro.Sar.Tracing.Ray.Origin.init -> void
+Xpleria.Xraypro.Sar.Tracing.Ray.Ray() -> void
+Xpleria.Xraypro.Sar.Tracing.Ray.Ray(System.Numerics.Vector3 Origin, float MinimumDistance, System.Numerics.Vector3 Direction, float MaximumDistance) -> void
+Xpleria.Xraypro.Sar.Tracing.RayGeometry
+Xpleria.Xraypro.Sar.Tracing.RayGeometry.Indices.get -> System.ReadOnlyMemory<uint>
+Xpleria.Xraypro.Sar.Tracing.RayGeometry.RayGeometry(System.ReadOnlyMemory<System.Numerics.Vector3> vertices, System.ReadOnlyMemory<uint> indices, Xpleria.Xraypro.Sar.Tracing.HeightField? terrain = null) -> void
+Xpleria.Xraypro.Sar.Tracing.RayGeometry.Terrain.get -> Xpleria.Xraypro.Sar.Tracing.HeightField?
+Xpleria.Xraypro.Sar.Tracing.RayGeometry.Vertices.get -> System.ReadOnlyMemory<System.Numerics.Vector3>
+Xpleria.Xraypro.Sar.Tracing.RayHit
+Xpleria.Xraypro.Sar.Tracing.RayHit.Deconstruct(out float Distance, out uint PrimitiveId, out float U, out float V) -> void
+Xpleria.Xraypro.Sar.Tracing.RayHit.Distance.get -> float
+Xpleria.Xraypro.Sar.Tracing.RayHit.Distance.init -> void
+Xpleria.Xraypro.Sar.Tracing.RayHit.Equals(Xpleria.Xraypro.Sar.Tracing.RayHit other) -> bool
+Xpleria.Xraypro.Sar.Tracing.RayHit.IsMiss.get -> bool
+Xpleria.Xraypro.Sar.Tracing.RayHit.PrimitiveId.get -> uint
+Xpleria.Xraypro.Sar.Tracing.RayHit.PrimitiveId.init -> void
+Xpleria.Xraypro.Sar.Tracing.RayHit.RayHit() -> void
+Xpleria.Xraypro.Sar.Tracing.RayHit.RayHit(float Distance, uint PrimitiveId, float U, float V) -> void
+Xpleria.Xraypro.Sar.Tracing.RayHit.U.get -> float
+Xpleria.Xraypro.Sar.Tracing.RayHit.U.init -> void
+Xpleria.Xraypro.Sar.Tracing.RayHit.V.get -> float
+Xpleria.Xraypro.Sar.Tracing.RayHit.V.init -> void
+Xpleria.Xraypro.Sar.Tracing.RayQuery
+Xpleria.Xraypro.Sar.Tracing.RayQuery.AnyHit = 1 -> Xpleria.Xraypro.Sar.Tracing.RayQuery
+Xpleria.Xraypro.Sar.Tracing.RayQuery.Nearest = 0 -> Xpleria.Xraypro.Sar.Tracing.RayQuery
+Xpleria.Xraypro.Sar.Tracing.RayTracerException
+Xpleria.Xraypro.Sar.Tracing.RayTracerException.RayTracerException(string! message, System.Exception? innerException = null) -> void
+~override Xpleria.Xraypro.Sar.Tracing.Ray.Equals(object obj) -> bool
+~override Xpleria.Xraypro.Sar.Tracing.Ray.ToString() -> string
+~override Xpleria.Xraypro.Sar.Tracing.RayHit.Equals(object obj) -> bool
+~override Xpleria.Xraypro.Sar.Tracing.RayHit.ToString() -> string
