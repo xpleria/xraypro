@@ -20,7 +20,7 @@ internal static class SceneMargins
         double low = Math.Min(lowest, reference);
         double place = low < reference ? plane.AcrossAt(plane.RangeTo(near), low) : near;
         double shadow = highest > low ? plane.AcrossBefore(place, low, highest) : place;
-        double top = highest > reference ? plane.AcrossAt(plane.RangeTo(far), highest) : far;
+        double top = highest > reference ? plane.FarthestAt(plane.RangeTo(far), highest) : far;
         return (Math.Max(0, near - Math.Min(place, shadow)), Math.Max(0, top - far));
     }
 

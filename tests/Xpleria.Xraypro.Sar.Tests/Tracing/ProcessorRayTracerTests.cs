@@ -252,7 +252,12 @@ public sealed class ProcessorRayTracerTests : RayTracerContract
         Ray[] rays = RaysAtAndAroundCorners(random, corners, 4000);
         RayHit[] alone = await TestScenes.TraceAsync(Tracer, TestScenes.Triangles(corners), rays);
         Assert.Contains(alone, hit => !hit.IsMiss);
-        Assert.Equal(alone, await TestScenes.TraceAsync(Tracer, TestScenes.Triangles([.. corners, .. FarAway]), rays));
+        Vector3[] all = [.. corners, .. FarAway];
+        Assert.Equal(alone, await TestScenes.TraceAsync(Tracer, TestScenes.Triangles(all), rays));
+
+        // The boxes of the tree must hold the box of each triangle, or the tree would lose hits.
+        await CompareWithEveryTriangle(TestScenes.Triangles(corners), corners, rays);
+        await CompareWithEveryTriangle(TestScenes.Triangles(all), all, rays);
     }
 
     private static Vector3[] FarAway => [new(14000, 14000, 14000), new(14001, 14000, 14000), new(14000, 14001, 14000)];

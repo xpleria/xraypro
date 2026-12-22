@@ -184,7 +184,14 @@ internal sealed class BlockRenderer
         async Task GiveUp(Exception reason)
         {
             Interlocked.CompareExchange(ref failure, ExceptionDispatchInfo.Capture(reason), null);
-            await stop.CancelAsync().ConfigureAwait(false);
+            try
+            {
+                await stop.CancelAsync().ConfigureAwait(false);
+            }
+            catch (AggregateException)
+            {
+                // Someone who asked to be told of the end failed. All others were told, and the first reason counts.
+            }
         }
     }
 }

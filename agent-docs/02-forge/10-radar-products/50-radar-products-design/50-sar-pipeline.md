@@ -65,7 +65,7 @@ Objects outside the area affect it. Let *z_low* be the lowest ground and *z_top*
 - **Towards the radar, two steps, one after the other:**
   1. **Low ground:** ground below *z₀* is farther from the radar than the reference surface at the same place, so it appears farther away. Ground in front of the area can thus appear inside it. Find the place nearest to the radar where ground at *z_low* appears at the near edge. If *z_low* is not below *z₀*, that is the near edge itself; if there is no such place, the margin reaches to the point below the radar.
   2. **Shadows:** from that place, follow the beam back towards the radar until it is at the height *z_top*. An object there can still put the place into shadow. The margin reaches to that point. If *z_top* is not below the radar, it reaches to the point below the radar.
-- **Away from the radar:** to the place where a top at *z_top* is as far from the radar as the reference surface at the far edge. Tops up to there appear inside, because they are nearer to the radar than the ground below them.
+- **Away from the radar:** to the place where a top at *z_top* is as far from the radar as the reference surface at the far edge. Tops up to there appear inside, because they are nearer to the radar than the ground below them. The margin is greatest for a top where the beam runs level, on a flat Earth at the radar's own height. If *z_top* is higher than that, this greatest margin counts.
 - **Along the path:** the greatest distance over which a reflection between two surfaces is followed.
 
 Moving vehicles can appear far from their true place. They have a larger search area of their own, on page 57.

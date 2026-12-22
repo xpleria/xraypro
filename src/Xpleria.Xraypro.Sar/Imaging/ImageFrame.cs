@@ -184,9 +184,22 @@ internal readonly struct LinePlane
             return RadarAcross + Math.Sqrt(Math.Max(0, Square(range) - Square(RadarUp - height)));
         }
 
-        double shell = Shell(height);
-        double sine = Math.Sqrt(Math.Max(0, (Square(range) - Square(_toCentre - shell)) / (4 * _toCentre * shell)));
-        return _surface * Math.Sin(_radarTurn + (2 * Math.Asin(Math.Min(1, sine))));
+        return AcrossAtShell(range, Shell(height));
+    }
+
+    /// <summary>
+    /// The farthest place that has this distance from the radar at any height up to the highest. On a flat scene that is
+    /// at the radar's own height, on the curved Earth where the beam runs level; still higher places are nearer again.
+    /// </summary>
+    public double FarthestAt(double range, double highest)
+    {
+        if (double.IsInfinity(_earth))
+        {
+            return AcrossAt(range, Math.Min(highest, RadarUp));
+        }
+
+        double level = Math.Sqrt(Math.Max(0, Square(_toCentre) - Square(range)));
+        return AcrossAtShell(range, Math.Min(Shell(highest), level));
     }
 
     /// <summary>
@@ -267,6 +280,12 @@ internal readonly struct LinePlane
 
         double turn = Math.Asin(AcrossAt(range) / _surface) - _radarTurn;
         return range / (_toCentre * Math.Sin(turn));
+    }
+
+    private double AcrossAtShell(double range, double shell)
+    {
+        double sine = Math.Sqrt(Math.Max(0, (Square(range) - Square(_toCentre - shell)) / (4 * _toCentre * shell)));
+        return _surface * Math.Sin(_radarTurn + (2 * Math.Asin(Math.Min(1, sine))));
     }
 
     // Radius of the circle in which this plane cuts a height above sea level.
