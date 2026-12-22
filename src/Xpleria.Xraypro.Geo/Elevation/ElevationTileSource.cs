@@ -359,7 +359,7 @@ public sealed class ElevationTileSource : IElevationSource, IStampedElevation
 
     // Everything its heights depend on: the source, the way of reading and every file with its size and
     // time. Missing tiles count too: a new one changes the stamp.
-    public async Task<string> StampAsync(CancellationToken ct)
+    async Task<string> IStampedElevation.StampAsync(CancellationToken ct)
     {
         Index index = await IndexAsync(ct).ConfigureAwait(false);
         var text = new System.Text.StringBuilder();
