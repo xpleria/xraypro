@@ -181,13 +181,10 @@ internal static class BridgeRule
             bool mapped = outline?.HeightMetres is > 0;
             if (mapped)
             {
-                double lowest = Math.Min(start, end);
-                foreach (Spot corner in outlines[index].Ring)
-                {
-                    lowest = Ground(corner) is double h ? Math.Min(lowest, h) : lowest;
-                }
-
-                double top = lowest + outline!.HeightMetres!.Value;
+                double under = Footprint.Lowest(
+                    [.. outlines[index].Ring.Select(c => new PlanePoint((float)c.East, (float)c.North))], groundUp)
+                    ?? start;
+                double top = Math.Min(under, Math.Min(start, end)) + outline!.HeightMetres!.Value;
                 double first = supports.Count == 0 ? length / 2 : Math.Clamp(supports.Min(s => s.From), 0, length);
                 double last = supports.Count == 0 ? length / 2 : Math.Clamp(supports.Max(s => s.To), 0, length);
                 if (supports.Exists(s => s.Top > top + 1e-6))
