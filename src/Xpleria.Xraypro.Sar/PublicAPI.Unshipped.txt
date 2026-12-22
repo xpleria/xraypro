@@ -1,5 +1,8 @@
 #nullable enable
 const Xpleria.Xraypro.Sar.Tracing.RayHit.None = 4294967295 -> uint
+override Xpleria.Xraypro.Sar.Output.PngOptions.Equals(object? obj) -> bool
+override Xpleria.Xraypro.Sar.Output.PngOptions.GetHashCode() -> int
+override Xpleria.Xraypro.Sar.Output.PngOptions.ToString() -> string!
 override Xpleria.Xraypro.Sar.PixelPosition.GetHashCode() -> int
 override Xpleria.Xraypro.Sar.SarImageHeader.Equals(object? obj) -> bool
 override Xpleria.Xraypro.Sar.SarImageHeader.GetHashCode() -> int
@@ -15,6 +18,9 @@ override Xpleria.Xraypro.Sar.SarRequest.GetHashCode() -> int
 override Xpleria.Xraypro.Sar.SarRequest.ToString() -> string!
 override Xpleria.Xraypro.Sar.Tracing.Ray.GetHashCode() -> int
 override Xpleria.Xraypro.Sar.Tracing.RayHit.GetHashCode() -> int
+static Xpleria.Xraypro.Sar.Output.PngOptions.operator !=(Xpleria.Xraypro.Sar.Output.PngOptions? left, Xpleria.Xraypro.Sar.Output.PngOptions? right) -> bool
+static Xpleria.Xraypro.Sar.Output.PngOptions.operator ==(Xpleria.Xraypro.Sar.Output.PngOptions? left, Xpleria.Xraypro.Sar.Output.PngOptions? right) -> bool
+static Xpleria.Xraypro.Sar.Output.PngWriter.WriteAsync(Xpleria.Xraypro.Sar.SarImage! image, System.IO.Stream! stream, Xpleria.Xraypro.Sar.Output.PngOptions? options = null, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 static Xpleria.Xraypro.Sar.PixelPosition.operator !=(Xpleria.Xraypro.Sar.PixelPosition left, Xpleria.Xraypro.Sar.PixelPosition right) -> bool
 static Xpleria.Xraypro.Sar.PixelPosition.operator ==(Xpleria.Xraypro.Sar.PixelPosition left, Xpleria.Xraypro.Sar.PixelPosition right) -> bool
 static Xpleria.Xraypro.Sar.SarImageHeader.operator !=(Xpleria.Xraypro.Sar.SarImageHeader? left, Xpleria.Xraypro.Sar.SarImageHeader? right) -> bool
@@ -54,6 +60,24 @@ Xpleria.Xraypro.Sar.ISarImageSink.AbortAsync(System.Exception! reason) -> System
 Xpleria.Xraypro.Sar.ISarImageSink.BeginAsync(Xpleria.Xraypro.Sar.SarImageHeader! header, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask
 Xpleria.Xraypro.Sar.ISarImageSink.CompleteAsync(Xpleria.Xraypro.Core.ProductInfo! info, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask
 Xpleria.Xraypro.Sar.ISarImageSink.WriteRowsAsync(int firstRow, System.ReadOnlyMemory<float> intensity, System.ReadOnlyMemory<byte> mask, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask
+Xpleria.Xraypro.Sar.Output.PngOptions
+Xpleria.Xraypro.Sar.Output.PngOptions.<Clone>$() -> Xpleria.Xraypro.Sar.Output.PngOptions!
+Xpleria.Xraypro.Sar.Output.PngOptions.Equals(Xpleria.Xraypro.Sar.Output.PngOptions? other) -> bool
+Xpleria.Xraypro.Sar.Output.PngOptions.HighestDecibels.get -> double
+Xpleria.Xraypro.Sar.Output.PngOptions.HighestDecibels.init -> void
+Xpleria.Xraypro.Sar.Output.PngOptions.LowestDecibels.get -> double
+Xpleria.Xraypro.Sar.Output.PngOptions.LowestDecibels.init -> void
+Xpleria.Xraypro.Sar.Output.PngOptions.PngOptions() -> void
+Xpleria.Xraypro.Sar.Output.PngOptions.SixteenBits.get -> bool
+Xpleria.Xraypro.Sar.Output.PngOptions.SixteenBits.init -> void
+Xpleria.Xraypro.Sar.Output.PngOptions.TransparentOutside.get -> bool
+Xpleria.Xraypro.Sar.Output.PngOptions.TransparentOutside.init -> void
+Xpleria.Xraypro.Sar.Output.PngWriter
+Xpleria.Xraypro.Sar.Output.PngWriter.AbortAsync(System.Exception! reason) -> System.Threading.Tasks.ValueTask
+Xpleria.Xraypro.Sar.Output.PngWriter.BeginAsync(Xpleria.Xraypro.Sar.SarImageHeader! header, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask
+Xpleria.Xraypro.Sar.Output.PngWriter.CompleteAsync(Xpleria.Xraypro.Core.ProductInfo! info, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask
+Xpleria.Xraypro.Sar.Output.PngWriter.PngWriter(System.IO.Stream! stream, Xpleria.Xraypro.Sar.Output.PngOptions? options = null) -> void
+Xpleria.Xraypro.Sar.Output.PngWriter.WriteRowsAsync(int firstRow, System.ReadOnlyMemory<float> intensity, System.ReadOnlyMemory<byte> mask, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask
 Xpleria.Xraypro.Sar.PixelPosition
 Xpleria.Xraypro.Sar.PixelPosition.Column.get -> double
 Xpleria.Xraypro.Sar.PixelPosition.Column.init -> void

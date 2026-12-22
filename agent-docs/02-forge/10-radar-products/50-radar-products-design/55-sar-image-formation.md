@@ -158,7 +158,7 @@ One step thus gives resolution, speckle and noise together. The mean of the resu
 
 Display value: *D = 10 · log₁₀(I)*, then linear from *D_low* to *D_high* onto the grey range and cut off at both ends. The default, −30 to 0 dB, is **fixed**, so two images compare directly and rows can be written before the image is complete. Example from note 42: −20 dB gives the 8-bit value 85. An automatic scale would need the whole image first; if wanted, it comes from a coarse preview.
 
-The mask keeps "outside" apart from "dark". Outside pixels are transparent or black in the PNG, by option.
+The mask keeps "outside" apart from "dark". Outside pixels are transparent or black in the PNG, by option (`PngOptions.TransparentOutside`). A grey PNG can only mark one grey value as transparent, so with transparency 0 is kept for outside pixels and the darkest pixel inside is 1.
 
 ## Output files
 
