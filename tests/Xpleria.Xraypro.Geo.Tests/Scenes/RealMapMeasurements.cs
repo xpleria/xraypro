@@ -250,6 +250,14 @@ public sealed class RealMapMeasurements
         SourceResult<Prop> props = await new Xpleria.Xraypro.World.Props.PropSource(1, map).GetPropsAsync(block.LoadedArea, ct);
         say(F($"props of the test block: {props.Items.Count(p => p.Kind == PropKind.Tree)} trees, {props.Items.Count(p => p.Kind == PropKind.Car)} cars in {propClock.Elapsed.TotalSeconds:F1} s (map read before)"));
 
+        propClock.Restart();
+        props = await new Xpleria.Xraypro.World.Props.PropSource(1, map).GetPropsAsync(Place, ct);
+        say(F($"props of the test place: {props.Items.Count(p => p.Kind == PropKind.Tree)} trees, {props.Items.Count(p => p.Kind == PropKind.Car)} cars in {propClock.Elapsed.TotalSeconds:F1} s (with reading the map)"));
+        foreach (Notice notice in props.Notices.Where(n => n.Code == "props.limit"))
+        {
+            say(F($"  {notice.Text}"));
+        }
+
         var bounds = new GeoBounds(47.6 - 0.45, 9.48 - 0.666, 47.6 + 0.45, 9.48 + 0.666);
         SceneRequest wide = Request(bounds, 1);
         foreach (string time in new[] { "first", "stored" })

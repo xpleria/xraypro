@@ -44,7 +44,10 @@ public sealed class PropSource : IPropExtentSource
         _key = RandomKeys.ForPurpose(worldSeed, Purpose);
     }
 
-    /// <summary>The most props one request returns; the answer then carries the notice <c>props.limit</c>.</summary>
+    /// <summary>
+    /// The most props one request returns. A request with more is thinned out evenly, woodland trees first,
+    /// and the answer carries the notice <c>props.limit</c> with the share that was kept.
+    /// </summary>
     public int MaxProps { get; init; } = 200_000;
 
     /// <inheritdoc/>
@@ -73,11 +76,11 @@ public sealed class PropSource : IPropExtentSource
         run.Woodland();
 
         ImmutableArray<Notice> notices = data.Notices;
-        if (run.Full)
+        if (run.Thinned is string kept)
         {
             notices = notices.Add(new Notice(
                 "props.limit",
-                FormattableString.Invariant($"only the first {MaxProps} trees and cars of the area were placed")));
+                FormattableString.Invariant($"the area holds more than {MaxProps} trees and cars; kept {kept}")));
         }
 
         return new SourceResult<Prop>(
@@ -103,7 +106,7 @@ public sealed class PropSource : IPropExtentSource
     private static bool Drivable(MapWay way) => way.Kind == MapWayKind.Road && way.Class is not
         ("footway" or "path" or "steps" or "cycleway" or "bridleway" or "pedestrian" or "corridor" or "platform");
 
-    // The widths the scene uses for its surfaces; this module may not reference the one that draws them.
+    // A copy of the widths in SurfaceRule of Geo, which this module may not use: change both together.
     private static double WayWidth(MapWay way) =>
         way.WidthMetres is > 0 && double.IsFinite(way.WidthMetres.Value) ? way.WidthMetres.Value
         : way.Lanes is > 0 ? way.Lanes.Value * 3.25
@@ -156,19 +159,19 @@ public sealed class PropSource : IPropExtentSource
             _buildings = new(area);
             foreach (MapBuilding building in data.Buildings)
             {
-                _buildings.Add(building, building.Area.Outer, 10);
+                _buildings.Add(building, [building.Area.Outer, .. building.Area.Holes], true, 10);
             }
 
             _water = new(area);
             foreach (WaterBody body in data.Water)
             {
-                _water.Add(body, body.Outline, 10);
+                _water.Add(body, [body.Outline, .. body.Islands], true, 10);
             }
 
             _ways = new(area);
             foreach (MapWay way in data.Ways.Where(w => !w.Tunnel))
             {
-                _ways.Add(way, way.Line, Math.Max(NodeClearance, (WayWidth(way) / 2) + 5));
+                _ways.Add(way, [way.Line], false, Math.Max(NodeClearance, (WayWidth(way) / 2) + 5));
             }
 
             _woods = new(area);
@@ -177,24 +180,38 @@ public sealed class PropSource : IPropExtentSource
             {
                 if (mapped.Kind == MapAreaKind.Parking)
                 {
-                    _parks.Add(mapped, mapped.Area.Outer, 0);
+                    _parks.Add(mapped, [mapped.Area.Outer, .. mapped.Area.Holes], true, 5);
                 }
                 else if (mapped.Kind == MapAreaKind.LandCover && mapped.Class == SurfaceClass.Tree)
                 {
-                    _woods.Add(mapped, mapped.Area.Outer, 0);
+                    _woods.Add(mapped, [mapped.Area.Outer, .. mapped.Area.Holes], true, 0);
                 }
             }
 
             _trees = new(area);
             foreach (MapPoint point in data.Points.Where(p => p.Kind == MapPointKind.Tree))
             {
-                _trees.Add(point, [point.Position], 10);
+                _trees.Add(point, [[point.Position]], false, 10);
             }
         }
 
-        public List<Prop> Props { get; } = [];
+        // Cars and mapped trees, and woodland trees. Each list keeps the ranks below its share, which is one
+        // half to the power of its number of halvings.
+        private readonly List<(Prop Prop, uint Rank)> _placed = [];
+        private readonly List<(Prop Prop, uint Rank)> _grown = [];
+        private int _placedHalvings;
+        private int _grownHalvings;
 
-        public bool Full { get; private set; }
+        public IEnumerable<Prop> Props => _placed.Concat(_grown).Select(p => p.Prop);
+
+        // What was kept, if the limit was passed.
+        public string? Thinned => (_placedHalvings, _grownHalvings) switch
+        {
+            (0, 0) => null,
+            (0, _) => FormattableString.Invariant($"1 in {Math.Pow(2, _grownHalvings):F0} of the woodland trees"),
+            _ => FormattableString.Invariant(
+                $"no woodland trees and 1 in {Math.Pow(2, _placedHalvings):F0} of the cars and single trees"),
+        };
 
         public void MappedTrees()
         {
@@ -202,7 +219,7 @@ public sealed class PropSource : IPropExtentSource
                 .OrderBy(p => p.Id.Value, StringComparer.Ordinal))
             {
                 double height = Math.Min(point.HeightMetres ?? MappedTreeHeight, GreatestTreeHeight);
-                Add(new Prop
+                Add(Philox.Generate(_source.KeyOf(point.Id, 4), default).Word0, new Prop
                 {
                     Kind = PropKind.Tree,
                     Position = point.Position,
@@ -220,11 +237,6 @@ public sealed class PropSource : IPropExtentSource
             foreach (MapArea park in _data.Areas.Where(a => a.Kind == MapAreaKind.Parking)
                 .OrderBy(a => a.Id.Value, StringComparer.Ordinal))
             {
-                if (Full)
-                {
-                    return;
-                }
-
                 _ct.ThrowIfCancellationRequested();
                 ImmutableArray<GeoPoint> ring = park.Area.Outer;
                 if (ring.Length < 3)
@@ -252,11 +264,12 @@ public sealed class PropSource : IPropExtentSource
                 double[] v = [.. corners.Select(c => ((c.X - origin.X) * across.X) + ((c.Y - origin.Y) * across.Y))];
                 double heading = Heading(across.X, across.Y);
                 PhiloxKey key = _source.KeyOf(park.Id, 1);
-                for (int j = (int)Math.Floor(v.Min() / RowDepth); j <= (int)Math.Floor(v.Max() / RowDepth) && !Full; j++)
+                for (int j = (int)Math.Floor(v.Min() / RowDepth); j <= (int)Math.Floor(v.Max() / RowDepth); j++)
                 {
                     for (int i = (int)Math.Floor(u.Min() / StallWidth); i <= (int)Math.Floor(u.Max() / StallWidth); i++)
                     {
-                        if (Unit(Philox.Generate(key, new PhiloxBlock((uint)i, (uint)j, 0, 0)).Word0) >= ParkingShare)
+                        PhiloxBlock draw = Philox.Generate(key, new PhiloxBlock((uint)i, (uint)j, 0, 0));
+                        if (Unit(draw.Word0) >= ParkingShare)
                         {
                             continue;
                         }
@@ -264,11 +277,10 @@ public sealed class PropSource : IPropExtentSource
                         double a = (i + 0.5) * StallWidth, b = (j + 0.5) * RowDepth;
                         GeoPoint at = near.At(
                             origin.X + (a * along.X) + (b * across.X), origin.Y + (a * along.Y) + (b * across.Y));
-                        var here = Near.Of(at);
-                        if (_area.Contains(at) && here.Inside(park.Area) && here.Distance(ring, true) >= 1
-                            && Owner(_parks, at, here) == park && CarFits(at, here))
+                        if (_area.Contains(at) && Owner(_parks, at) is Piece<MapArea> own && own.Item == park
+                            && own.Distance(at) >= 1 && CarFits(at))
                         {
-                            Add(Car(at, heading));
+                            Add(draw.Word1, Car(at, heading));
                         }
                     }
                 }
@@ -282,11 +294,6 @@ public sealed class PropSource : IPropExtentSource
                     && w.Class is "residential" or "living_street" or "unclassified")
                 .OrderBy(w => w.Id.Value, StringComparer.Ordinal))
             {
-                if (Full)
-                {
-                    return;
-                }
-
                 _ct.ThrowIfCancellationRequested();
                 PhiloxKey key = _source.KeyOf(way.Id, 2);
                 double offset = (WayWidth(way) / 2) + (CarWidth / 2) + 0.3;
@@ -312,10 +319,9 @@ public sealed class PropSource : IPropExtentSource
                             GeoPoint at = near.At(
                                 ((x * along) - (y * side * offset)) / length,
                                 ((y * along) + (x * side * offset)) / length);
-                            var here = Near.Of(at);
-                            if (_area.Contains(at) && Owner(_parks, at, here) is null && CarFits(at, here))
+                            if (_area.Contains(at) && Owner(_parks, at) is null && CarFits(at))
                             {
-                                Add(Car(at, Heading(x, y)));
+                                Add(draw.Word1, Car(at, Heading(x, y)));
                             }
                         }
                     }
@@ -328,19 +334,20 @@ public sealed class PropSource : IPropExtentSource
         // Cell by cell, each wood on its own, so that only the cells with a wood are visited.
         public void Woodland()
         {
-            foreach (((int band, int column), List<MapArea> woods) in _woods.All)
+            // With the cars and mapped trees already thinned, no woodland tree is kept.
+            if (_placedHalvings > 0)
             {
-                if (Full)
-                {
-                    return;
-                }
+                return;
+            }
 
+            foreach (((int band, int column), List<Piece<MapArea>> woods) in _woods.All)
+            {
                 _ct.ThrowIfCancellationRequested();
                 double south = PropCells.South(band), step = 360.0 / PropCells.Columns(band);
                 double west = (column * step) - 180;
-                foreach (MapArea wood in woods)
+                foreach (Piece<MapArea> wood in woods)
                 {
-                    PhiloxKey key = _source.KeyOf(wood.Id, 3);
+                    PhiloxKey key = _source.KeyOf(wood.Item.Id, 3);
                     for (int slot = 0; slot < TreesPerCellSide * TreesPerCellSide; slot++)
                     {
                         PhiloxBlock draw = Philox.Generate(
@@ -352,16 +359,20 @@ public sealed class PropSource : IPropExtentSource
 
                         PhiloxBlock size = Philox.Generate(
                             key, new PhiloxBlock((uint)band, (uint)column, (uint)slot, 1));
+                        if (!Kept(size.Word2, _grownHalvings))
+                        {
+                            continue;
+                        }
+
                         double east = (slot % TreesPerCellSide) + 0.15 + (0.7 * Unit(draw.Word1));
                         double north = (slot / TreesPerCellSide) + 0.15 + (0.7 * Unit(draw.Word2));
                         var at = new GeoPoint(
                             south + (north / TreesPerCellSide * PropCells.BandDegrees),
                             PropCells.Normalize(west + (east / TreesPerCellSide * step)));
-                        var here = Near.Of(at);
                         double crown = 4 + (4 * Unit(size.Word0));
-                        if (_area.Contains(at) && Owner(_woods, at, here) == wood && TreeFits(at, here, crown / 2))
+                        if (_area.Contains(at) && Owner(_woods, at) == wood && TreeFits(at, crown / 2))
                         {
-                            Add(new Prop
+                            Grow(size.Word2, new Prop
                             {
                                 Kind = PropKind.Tree,
                                 Position = at,
@@ -392,49 +403,65 @@ public sealed class PropSource : IPropExtentSource
         };
 
         // Of the areas over one place, the first by identity gives it its trees or cars.
-        private static MapArea? Owner(Cells<MapArea> areas, GeoPoint at, Near here) =>
-            areas.At(at).FirstOrDefault(a => here.Inside(a.Area));
-
-        private void Add(Prop prop)
+        private static Piece<MapArea>? Owner(Cells<MapArea> areas, GeoPoint at)
         {
-            if (!_area.Contains(prop.Position))
+            foreach (Piece<MapArea> piece in areas.At(at))
             {
-                return;
+                if (piece.Inside(at))
+                {
+                    return piece;
+                }
             }
 
-            if (Props.Count >= _source.MaxProps)
-            {
-                Full = true;
-                return;
-            }
-
-            Props.Add(prop);
+            return null;
         }
 
-        private bool InWater(GeoPoint at, Near here, double clearance) => _water.At(at).Any(body =>
-            (here.Inside(body.Outline) && !body.Islands.Any(here.Inside))
-            || here.Distance(body.Outline, true) < clearance
-            || body.Islands.Any(island => here.Distance(island, true) < clearance));
+        private static bool Kept(uint rank, int halvings) => rank < (1UL << 32) >> halvings;
 
-        private bool CarFits(GeoPoint at, Near here)
+        // A car or a mapped tree.
+        private void Add(uint rank, Prop prop)
         {
-            if (_buildings.At(at).Any(b => here.Meets(b.Area, CarLength / 2)) || InWater(at, here, CarLength / 2))
+            if (!_area.Contains(prop.Position) || !Kept(rank, _placedHalvings))
+            {
+                return;
+            }
+
+            _placed.Add((prop, rank));
+            while (_placed.Count > _source.MaxProps)
+            {
+                _placedHalvings++;
+                _placed.RemoveAll(p => !Kept(p.Rank, _placedHalvings));
+            }
+        }
+
+        // A woodland tree; these are thinned first.
+        private void Grow(uint rank, Prop prop)
+        {
+            _grown.Add((prop, rank));
+            while (_placed.Count + _grown.Count > _source.MaxProps)
+            {
+                _grownHalvings++;
+                _grown.RemoveAll(p => !Kept(p.Rank, _grownHalvings));
+            }
+        }
+
+        private bool InWater(GeoPoint at, double clearance) =>
+            _water.At(at).Any(body => body.Inside(at) || body.Distance(at) < clearance);
+
+        private bool Built(GeoPoint at, double clearance) =>
+            _buildings.At(at).Any(b => b.Inside(at) || b.Distance(at) < clearance);
+
+        private bool CarFits(GeoPoint at)
+        {
+            if (Built(at, CarLength / 2) || InWater(at, CarLength / 2))
             {
                 return false;
             }
 
-            foreach (MapWay way in _ways.At(at))
+            foreach (Piece<MapWay> way in _ways.At(at))
             {
-                if (here.Distance(way.Line, false) < (WayWidth(way) / 2) + (CarWidth / 2))
-                {
-                    return false;
-                }
-
-                if (Drivable(way) && way.Line.Any(node =>
-                {
-                    (double x, double y) = here.To(node);
-                    return (x * x) + (y * y) < NodeClearance * NodeClearance;
-                }))
+                if (way.Distance(at) < (WayWidth(way.Item) / 2) + (CarWidth / 2)
+                    || (Drivable(way.Item) && way.NodeWithin(at, NodeClearance)))
                 {
                     return false;
                 }
@@ -443,77 +470,11 @@ public sealed class PropSource : IPropExtentSource
             return true;
         }
 
-        private bool TreeFits(GeoPoint at, Near here, double crownRadius) =>
-            !_buildings.At(at).Any(b => here.Meets(b.Area, crownRadius))
-            && !InWater(at, here, crownRadius)
-            && !_parks.At(at).Any(p => here.Inside(p.Area))
-            && !_ways.At(at).Any(w => here.Distance(w.Line, false) < (WayWidth(w) / 2) + 2.5)
-            && !_trees.At(at).Any(t =>
-            {
-                (double x, double y) = here.To(t.Position);
-                return (x * x) + (y * y) < 16;
-            });
-    }
-
-    // The map objects near each cell of the requested area.
-    private sealed class Cells<T>(GeoBounds area)
-    {
-        private readonly Dictionary<(int Band, int Column), List<T>> _cells = [];
-
-        public IEnumerable<KeyValuePair<(int Band, int Column), List<T>>> All =>
-            _cells.OrderBy(c => c.Key.Band).ThenBy(c => c.Key.Column);
-
-        public IReadOnlyList<T> At(GeoPoint point)
-        {
-            int band = PropCells.Band(point.LatitudeDegrees);
-            return _cells.TryGetValue((band, PropCells.Column(band, point.LongitudeDegrees)), out List<T>? found)
-                ? found
-                : [];
-        }
-
-        // Puts the object into every cell that its box, grown by the margin, touches.
-        public void Add(T item, ImmutableArray<GeoPoint> points, double margin)
-        {
-            if (points.IsDefaultOrEmpty)
-            {
-                return;
-            }
-
-            double first = points[0].LongitudeDegrees, south = 90, north = -90, west = 0, east = 0;
-            foreach (GeoPoint point in points)
-            {
-                double over = Math.IEEERemainder(point.LongitudeDegrees - first, 360);
-                south = Math.Min(south, point.LatitudeDegrees);
-                north = Math.Max(north, point.LatitudeDegrees);
-                west = Math.Min(west, over);
-                east = Math.Max(east, over);
-            }
-
-            double grown = margin / PropCells.MetresPerDegree;
-            double sideways = margin / PropCells.MetresPerDegreeEast(Math.Max(Math.Abs(south), Math.Abs(north)));
-            int low = PropCells.Band(Math.Max(south - grown, area.SouthDegrees));
-            int high = PropCells.Band(Math.Min(north + grown, area.NorthDegrees));
-            for (int band = low; band <= high; band++)
-            {
-                int columns = PropCells.Columns(band);
-                (int asked, int askedCount) = PropCells.Span(band, area.WestDegrees, Width(area));
-                (int from, int count) = PropCells.Span(band, first + west - sideways, east - west + (2 * sideways));
-                for (int i = 0; i < count; i++)
-                {
-                    int column = (from + i) % columns;
-                    if (PropCells.Modulo(column - asked, columns) >= askedCount)
-                    {
-                        continue;
-                    }
-
-                    if (!_cells.TryGetValue((band, column), out List<T>? list))
-                    {
-                        _cells.Add((band, column), list = []);
-                    }
-
-                    list.Add(item);
-                }
-            }
-        }
+        private bool TreeFits(GeoPoint at, double crownRadius) =>
+            !Built(at, crownRadius)
+            && !InWater(at, crownRadius)
+            && Owner(_parks, at) is null
+            && !_ways.At(at).Any(w => w.Distance(at) < (WayWidth(w.Item) / 2) + 2.5)
+            && !_trees.At(at).Any(t => t.NodeWithin(at, 4));
     }
 }

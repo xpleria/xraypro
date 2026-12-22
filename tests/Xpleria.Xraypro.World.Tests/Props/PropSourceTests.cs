@@ -164,13 +164,116 @@ public sealed class PropSourceTests
     }
 
     [Fact]
-    public async Task TheLimitIsKeptAndToldAndTwoRequestsAtOnceAgree()
+    public async Task BeyondTheLimitTheWoodIsThinnedEvenly()
     {
         var map = new Map(Town());
-        SourceResult<Prop> limited = await Ask(new PropSource(7, map) { MaxProps = 50 }, Area(-300, -300, 300, 300));
-        Assert.Equal(50, limited.Items.Length);
-        Assert.Contains(limited.Notices, n => n.Code == "props.limit");
+        GeoBounds area = Area(-300, -300, 500, 300);
+        SourceResult<Prop> all = await Ask(new PropSource(7, map), area);
+        int cars = all.Items.Count(p => p.Kind == PropKind.Car);
+        int limit = cars + ((all.Items.Length - cars) / 3);
 
+        var source = new PropSource(7, map) { MaxProps = limit };
+        SourceResult<Prop> thin = await Ask(source, area);
+
+        Assert.True(thin.Items.Length <= limit);
+        Assert.True(thin.Items.Length > limit / 2);
+        Assert.Equal(cars, thin.Items.Count(p => p.Kind == PropKind.Car));
+        Assert.True(Set(all.Items).IsSupersetOf(Set(thin.Items)));
+        Assert.Equal(Set(thin.Items), Set((await Ask(source, area)).Items));
+        Assert.Contains("1 in 4 of the woodland trees", Assert.Single(thin.Notices, n => n.Code == "props.limit").Text, StringComparison.Ordinal);
+
+        // Each quarter of the wood keeps about a quarter of its trees.
+        foreach ((bool east, bool north) in new[] { (false, false), (false, true), (true, false), (true, true) })
+        {
+            int Count(IEnumerable<Prop> items) => items.Count(p => p.Kind == PropKind.Tree
+                && Metres(p.Position).East > 0 == east && Metres(p.Position).North > 0 == north);
+            Assert.InRange(Count(thin.Items) / (double)Count(all.Items), 0.18, 0.32);
+        }
+    }
+
+    [Fact]
+    public async Task BeyondTheLimitOfCarsNoWoodlandTreeIsKept()
+    {
+        var map = new Map(Town());
+        SourceResult<Prop> thin = await Ask(new PropSource(7, map) { MaxProps = 10 }, Area(-300, -300, 500, 300));
+
+        Assert.InRange(thin.Items.Length, 1, 10);
+        Assert.DoesNotContain(thin.Items, p => p.Kind == PropKind.Tree && p.HeightMetres != 17);
+        Assert.Contains("no woodland trees", Assert.Single(thin.Notices).Text, StringComparison.Ordinal);
+    }
+
+    // A ring of many points whose radius goes in and out, so that it has many bays.
+    private static ImmutableArray<GeoPoint> Jagged(double east, double north, double radius, int count) =>
+    [
+        .. Enumerable.Range(0, count).Select(i =>
+        {
+            double turn = 2 * Math.PI * i / count, r = radius * (1 + (0.2 * Math.Sin(37 * turn)) + (i % 2 * 0.001));
+            return At(east + (r * Math.Cos(turn)), north + (r * Math.Sin(turn)));
+        }),
+    ];
+
+    [Fact]
+    public void OutlinesByCellAgreeWithTheDirectCalculation()
+    {
+        ImmutableArray<GeoPoint> ring = Jagged(0, 0, 400, 50_000), island = Jagged(100, 50, 80, 500);
+        GeoBounds area = Area(-600, -600, 600, 600);
+        var cells = new Cells<int>(area);
+        cells.Add(1, [ring, island], true, 10);
+
+        var random = new Random(5);
+        for (int n = 0; n < 1_500; n++)
+        {
+            GeoPoint at = At((random.NextDouble() * 1100) - 550, (random.NextDouble() * 1100) - 550);
+            bool inside = false;
+            double nearest = double.PositiveInfinity;
+            var here = Near.Of(at);
+            foreach (ImmutableArray<GeoPoint> line in new[] { ring, island })
+            {
+                (double x, double y) = here.To(line[^1]);
+                foreach (GeoPoint point in line)
+                {
+                    (double toX, double toY) = here.To(point);
+                    if ((y > 0) != (toY > 0) && x - (y * (toX - x) / (toY - y)) > 0)
+                    {
+                        inside = !inside;
+                    }
+
+                    double dx = toX - x, dy = toY - y;
+                    double along = Math.Clamp(-((x * dx) + (y * dy)) / Math.Max((dx * dx) + (dy * dy), 1e-12), 0, 1);
+                    nearest = Math.Min(nearest, Math.Sqrt(Math.Pow(x + (along * dx), 2) + Math.Pow(y + (along * dy), 2)));
+                    (x, y) = (toX, toY);
+                }
+            }
+
+            Piece<int>? piece = cells.At(at).SingleOrDefault();
+            Assert.Equal(inside, piece?.Inside(at) ?? false);
+            Assert.Equal(nearest < 10, piece is not null && piece.Distance(at) < 10);
+        }
+    }
+
+    [Fact]
+    public async Task AWoodAndALakeWithVeryLongOutlinesHoldTrees()
+    {
+        MapData data = new()
+        {
+            Areas = [Wood("osm:way/w", Jagged(0, 0, 300, 50_000))],
+            Water = [new WaterBody(new FeatureId("osm:way/l"), WaterKind.Standing, Jagged(0, 0, 100, 50_000))],
+        };
+
+        SourceResult<Prop> trees = await Ask(new PropSource(7, new Map(data)), Area(-500, -500, 500, 500));
+
+        Assert.NotEmpty(trees.Items);
+        Assert.All(trees.Items, p =>
+        {
+            (double east, double north) = Metres(p.Position);
+            Assert.InRange(Math.Sqrt((east * east) + (north * north)), 80, 362);
+        });
+    }
+
+    [Fact]
+    public async Task TwoRequestsAtOnceAgreeAndTheExtentHolds()
+    {
+        var map = new Map(Town());
         var source = new PropSource(7, map);
         SourceResult<Prop>[] both = await Task.WhenAll(
             Enumerable.Range(0, 8).Select(_ => Task.Run(() => Ask(source, Area(-300, -300, 300, 300)))));

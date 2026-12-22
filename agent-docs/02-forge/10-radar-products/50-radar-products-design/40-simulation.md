@@ -177,7 +177,9 @@ Objects that OSM maps individually, such as single trees and wind turbines, are 
 - Roadside: residential, living and unclassified roads, not on bridges; a place every 6 m on each side, 1 in 10 taken.
 - Car: 4.5 x 1.8 x 1.5 m.
 - Clearances: a tree not within its crown radius of a building or water, 2.5 m beside a carriageway or track, 4 m of a single tree, and in no car park. A car not within 2.25 m of a building or water, nor on any way, nor within 10 m of a node of a road that vehicles use (every `highway` but footways, paths, steps, cycleways, bridleways, pedestrian areas, corridors and platforms).
-- At most 200,000 props in one request (`MaxProps`), with the notice `props.limit`. Which props are left out then depends on the requested area, so two large neighbouring images may differ there.
+- At most 200,000 props in one request (`MaxProps`). Each prop has a fixed random rank. Beyond the limit the share of kept woodland trees is halved until the props fit; cars and single trees are thinned only if that is not enough. The notice `props.limit` states the share. Two areas with the same share agree.
+- Road widths are a copy of `SurfaceRule` in `Geo`; both change together.
+- Car parks are those open at ground level (`docs/03-architecture.md`, map tags).
 
 The extent answer is 50 m for any area, without reading the map.
 

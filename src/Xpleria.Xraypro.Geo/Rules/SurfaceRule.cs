@@ -117,6 +117,7 @@ internal static class SurfaceRule
         return [.. points];
     }
 
+    // PropSource in World keeps a copy of these widths, because it may not use this module: change both together.
     internal static (double Width, ValueOrigin Origin) Width(MapWay way)
     {
         if (way.WidthMetres is > 0 && double.IsFinite(way.WidthMetres.Value))

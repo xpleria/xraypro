@@ -50,7 +50,7 @@ The reader accepts area ways and relevant `type=multipolygon` relations. It join
 | `waterway=riverbank` or `water=river/canal/stream/ditch/rapids` | River water body. |
 | `natural=water`, `landuse=reservoir/basin`, `waterway=dock`, or `natural=wetland` with `wetland=tidalflat` | Standing water body, unless the river rule matched first. |
 | `man_made=bridge` | Bridge outline, with `height` and `layer`. |
-| `amenity=parking` | Parking area. |
+| `amenity=parking` | Parking area, if open at ground level: `parking` absent, `surface`, `street_side`, `lane` or `layby`; not `location=underground`, no negative `layer`. Others give no parking area. |
 | `highway` with `area=yes` | Square. |
 | `landuse=forest`, or `natural=wood` | Tree land cover. |
 | `landuse=grass/meadow/farmland/orchard/vineyard/recreation_ground`, or `natural=grassland/scrub` | Vegetation land cover. |
