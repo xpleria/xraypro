@@ -20,7 +20,8 @@ Each product is one class with one method. The request names the radar (an aircr
 - A beam wider than the sector gives one spoke with the full beam width.
 - Weather: if the sector's elevation opening is larger than the beam, the same rule gives several rows of spokes, one above the other. That is how a volume of weather is scanned.
 - Order: rows from low to high, in each row clockwise.
-- Limit: 3,600 spokes per request (start value, option).
+- Limits per request (start values, options): 3,600 spokes, and 10 million blocks in total, which are 20 MB. Spokes alone would not limit a request with very short blocks.
+- **A block with some invalid samples:** if at least half of its samples are valid, it is valid and its value is the mean of those. Otherwise it takes the more frequent invalid state; if equal, `OutsideCoverage`.
 
 These results are small. A full circle of 360 spokes with 1,000 blocks of 2 bytes takes about 0.7 MB. So they are returned whole, and only SAR images are streamed.
 
@@ -70,7 +71,9 @@ public sealed record MtiScan : IRadarProduct {
 ```
 
 - The request holds a single `TargetType` (in `Core`), not a set, so a mixed scan cannot be expressed. The value 0 is refused.
-- **Order of work:** targets of this type in the sector, then range and region limits, visibility, speed towards the radar against the mode's minimum, a random detection decision, and measurement errors.
+- **Order of work:** targets of this type in the sector, then range and region limits, visibility, speed along the line of sight against the mode's minimum, a random detection decision, and measurement errors.
+- **The smallest speed counts both ways:** a target is dropped if the *amount* of its speed along the line of sight is below the minimum, whether it approaches or recedes. It is the target's own speed over ground; the radar's motion is taken out first.
+- **A target without a plot can still have a track.** Simulation tracks need only sector, region and visibility, because they come from the simulation and not from detection. So a vehicle crossing the line of sight has a track and no plot.
 - The random draws depend on measurement seed, radar, time and target. The same request gives the same plots; the next scan gives new errors.
 - A scan is a snapshot: all plots carry the time of the request. The turning of an antenna is not simulated.
 
@@ -91,7 +94,7 @@ Plots have no link to the true target; a separate debugging option exposes it. N
 | Detection probability | 0.9 | 0.9 | 0.9 |
 | Range error (standard deviation) | 50 m | 10 m | 30 m |
 | Azimuth error (standard deviation) | 0.1 x beam width | 0.1 x beam width | 0.1 x beam width |
-| Smallest speed towards the radar | 20 m/s | 2 m/s | 1 m/s |
+| Smallest speed along the line of sight, either way | 20 m/s | 2 m/s | 1 m/s |
 
 The beam width supplied by the caller thus sets how well a target is located across the beam. False alarms are an option and off by default.
 
@@ -119,7 +122,7 @@ public sealed class PpiRadar {
 - The beam is narrow sideways and tall: by default it covers everything from straight down to 10 degrees above the horizontal. The elevation opening is always one row here; the beam width applies sideways only.
 - Each spoke walks outward over the terrain and keeps the steepest angle seen so far. Ground or an object below that angle is hidden. This is the standard line-of-sight walk for terrain visibility; it costs one pass per spoke and needs no ray tracer.
 - Several walks per spoke (start value 4) cover the beam's width, and their mean goes into the blocks. Blocks count slant range.
-- **Value:** the sum over the visible surface in a block of *strength by class x sine of the angle between beam and surface*, on a logarithmic scale from −40 to 0 dB onto 1 to 1023; 0 means no echo, also where terrain or a building hides the ground, because a radar measures nothing there either. Blocks beyond the region or the loaded terrain are `OutsideCoverage`. The strengths are a small invented table, `ppi/1`, for the same surface classes as in SAR. Each module keeps its own table, because modules do not depend on each other.
+- **Value:** the sum over the visible pieces of surface in a block of *strength by class x sine of the angle between beam and surface x area of the piece*, divided by the block's own area (*range x beam width in radians x block length*). Weighting by area means that finer steps along a walk do not change the brightness. The result goes on a logarithmic scale from −40 to 0 dB onto 1 to 1023; 0 means no echo, also where terrain or a building hides the ground, because a radar measures nothing there either. Blocks beyond the region or the loaded terrain are `OutsideCoverage`. The strengths are a small invented table, `ppi/1`, for the same surface classes as in SAR. Each module keeps its own table, because modules do not depend on each other.
 - The block length sets the detail asked of the scene. At long range a beam 1 degree wide is about 870 m across at 50 km, so towns arrive as built-up areas, not as single buildings.
 
 **Which terrain.** A wide picture is better served by the surface itself than by estimated ground with mean town heights on top. So PPI chooses its policy by detail (see [30-data-sources.md](30-data-sources.md)): for blocks of 30 m and longer a surface model is used as it is, without buildings; for finer blocks the ground is estimated and buildings are added. A ground model always gets its buildings or built-up areas.

@@ -25,6 +25,7 @@ Decided on 2026-12-22, before approval of the design as a whole.
 | Q-9 | How is a SAR area placed? | By a point as the image centre with a swath width, by slant range with swath width, or by a polygon. If point and slant range are both given, the point wins and the difference is reported | [53](53-sar-area-and-neighbours.md) |
 | Q-10 | Orientation of a SAR image | Optional in the request; exact corners and orientation are in every result | [53](53-sar-area-and-neighbours.md) |
 | Q-11 | Neighbouring images | Show the same buildings, estimated heights, trees and parked cars, in any order of requests. Imaging a line is the application's task | [53](53-sar-area-and-neighbours.md) |
+| Q-12 | What is version `0.1.0`, and when is the project finished? | `0.1.0`: all modules without a graphics card, demo program, documentation. Finished: `0.1.0`, then moving vehicles in SAR, then the graphics-card version | [85](85-build-order.md) |
 
 ## Proposed choices
 
@@ -50,7 +51,7 @@ These become decided when the design is approved.
 | P-16 | No registration package and no background service | A hosting package: depends on every module | [70](70-backend-use.md) |
 | P-17 | One terrain source per scene; different vertical datums are never combined without a conversion | Blending at the seam: hides a height step that is not real | [30](30-data-sources.md) |
 | P-18 | Exported products contain no map identities or road geometry | Adding them for convenience: could turn a track export into a map database | [30](30-data-sources.md) |
-| P-19 | Coverage by intervals between rays, halved where needed | A fixed number of rays per pixel: false shadows on slopes facing away | [50](50-sar-pipeline.md) |
+| P-19 | Coverage by intervals between rays, halved where hits lie more than one pixel apart | A fixed number of rays per pixel: false shadows on slopes facing away. A limit of half a pixel: halves every slope facing away | [50](50-sar-pipeline.md) |
 | P-20 | A virtual path at right angles to the view, with a notice | Refusing other headings: rejects most requests | [50](50-sar-pipeline.md) |
 | P-21 | A SAR area must lie inside the aircraft's region | Cutting it: a partly empty image is hard to tell from a real one | [40](40-simulation.md) |
 | P-22 | Height rules use no seed and no random variation | Variation per building: suggests knowledge that is not there | [35](35-height-and-terrain-rules.md) |
@@ -66,6 +67,12 @@ These become decided when the design is approved.
 | P-32 | The orientation turns the picture's rectangle on the ground, never the look direction; calculated in the radar's grid, then transferred | Adding up directly in the turned grid: leaves a visible pattern | [53](53-sar-area-and-neighbours.md) |
 | P-33 | A result's `SarSeries`, passed to the next request, fixes geometry, terrain source and speckle | Remembering earlier requests inside the library: results would depend on their order | [53](53-sar-area-and-neighbours.md) |
 | P-34 | Scene content depends on objects and fixed cells, never on the requested area | Generating per request: trees and levels change from one image to the next | [53](53-sar-area-and-neighbours.md) |
+| P-35 | The ground-range conversion follows the curved Earth | A flat reference plane: ground up to 4.3 m out of place at the far corner of a series | [55](55-sar-image-formation.md) |
+| P-36 | Trips run only between points that can be reached from and to a home point within a share of the period | A nearer destination for routes that are too long: the target jumps at the next trip | [40](40-simulation.md) |
+| P-37 | Bridge decks as a taut line over all clearances | One parabola: peaks in the middle instead of at the crossing | [35](35-height-and-terrain-rules.md) |
+| P-38 | `Scene`, `Scan` and `SarArea` are classes with checked creation | Public records: `with` and shared lists get round the check | [20](20-shared-types.md) |
+| P-39 | The cost limit counts rays while the image is made | Refusing by the greatest possible cost: refuses nearly every request | [50](50-sar-pipeline.md) |
+| P-40 | If a graphics card fails, the whole image starts again on the processor; a stream with rows already out is broken off | Continuing on the processor: two versions in one image | [50](50-sar-pipeline.md) |
 
 ## Questions for the approver
 
@@ -74,9 +81,7 @@ The design follows each recommendation already. None blocks the review.
 1. **Default form of a SAR image.** (a) Ground range: equal metres, can be laid on a map; (b) slant range: as the radar measures. *Recommendation: a, with b selectable.* The frontend shows a map.
 2. **What do the weather values 0 to 1023 mean?** (a) A plain scale without unit; (b) a rain rate in millimetres per hour. *Recommendation: a.* The simulated weather has no measured basis, and (b) would suggest one.
 3. **Are estimated bridge heights acceptable?** The requirements ask for bridges that match OSM exactly. Position and course do, but OSM seldom has a height. (a) Estimate and mark, as for buildings; (b) leave out bridges without a height. *Recommendation: a.* With (b) nearly all bridges would be missing.
-4. **Number of the first version.** (a) `0.1.0`; (b) `1.0.0`. *Recommendation: a.* The public types should be free to change after their first real use.
-
-5. **What if the caller leaves out the beam width?** (a) Refuse the request; (b) use an invented width per mode, with a notice. *Recommendation: a.* The width sets the number of spokes and the accuracy of plots, so a guess would change results in a way that is easy to miss. The demo program shows sensible values.
+4. **What if the caller leaves out the beam width?** (a) Refuse the request; (b) use an invented width per mode, with a notice. *Recommendation: a.* The width sets the number of spokes and the accuracy of plots, so a guess would change results in a way that is easy to miss. The demo program shows sensible values.
 
 ## Risks
 
@@ -92,7 +97,10 @@ The design follows each recommendation already. None blocks the review.
 | A PPI or MTI region needs map data for thousands of square kilometres | Memory, loading time | Coarse detail on request, tiles, a size limit |
 | Users expect neighbouring images to join without a setting | Shadows that break at the edge look like a fault | The guide and the demo program show the series; the page explains why two free images differ |
 | Displaced vehicles look like errors: an echo on a roof, a dark trace on the road | Users report a fault that is none | The guide explains it with the known example; the notice gives the number of vehicles drawn and displaced |
-| Preparing for moving vehicles is forgotten in the first image | Step 5 changes finished code | Page 57 lists what the first image must contain; slice S4 checks it |
+| Preparing for moving vehicles is forgotten in the first image | Step 5 changes finished code | Page 57 lists what the first image must contain; slice S4 checks it with a contribution made by hand |
+| Two free images side by side use different terrain sources | Buildings, heights, trees and cars agree, but the ground below them differs. **Known limit** | A notice says so; a series or a named source prevents it |
+| Things narrower than half a pixel along the path are missed | Posts and masts appear or not | Named in the guide; a finer pixel helps |
+| Steep terrain costs more than the estimate for flat ground | Longer waits | The estimate is repeated with the real slopes; `MaxRays` stops an image |
 | Halving creates many small batches | A graphics card would wait for the processor | At most 7 rounds per block, with a whole block in each batch |
 | A licence duty that the design does not foresee | Changes to result types | Credits carry duties as data; sources are never merged in storage |
 | `Core` grows into a store for everything | Modules become coupled again | Rule in [10-modules-and-packages.md](10-modules-and-packages.md), and a public API file under review |
@@ -102,7 +110,7 @@ The design follows each recommendation already. None blocks the review.
 - How exported MTI tracks and raw PPI spokes are classed under the ODbL.
 - Whether the published height and bridge rules meet ODbL section 4.6(b) for public images. The reading is that they may; it is not settled.
 
-Neither stops building. Both must be answered, or named in the guide, before the first version is finished.
+Neither stops building. Both must be answered, or named in the guide, before version `0.1.0` is finished.
 
 ## Experiments
 

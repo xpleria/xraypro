@@ -11,7 +11,7 @@ classification: [ATTN-PUBLIC]
 
 ## State
 
-The design is complete and awaits its independent review. It is **proposed**, except for the points listed as decided in [90-choices-and-risks.md](90-choices-and-risks.md).
+The design is complete. The independent review asked for changes, which are included; what changed where is in the [review page](../60-radar-products-design-review.md). A second check and the approval are still to come. It is **proposed**, except for the points listed as decided in [90-choices-and-risks.md](90-choices-and-risks.md).
 
 No code exists. The C# in these pages sketches the shape of the API; names may still change. Performance figures are planning figures from arithmetic, not measurements, unless a source is named.
 
@@ -50,5 +50,5 @@ No code exists. The C# in these pages sketches the shape of the API; names may s
 | [60-weather-mti-ppi.md](60-weather-mti-ppi.md) | How do the other three products sample a sector, and what do they return? |
 | [70-backend-use.md](70-backend-use.md) | How does a C# backend register, limit, cancel and stream the library's work? |
 | [80-testing.md](80-testing.md) | How is correctness shown, with which known answers? |
-| [85-build-order.md](85-build-order.md) | In which slices is it built, how is each checked, and when is the first version finished? |
+| [85-build-order.md](85-build-order.md) | In which slices is it built, how is each checked, and when are version `0.1.0` and the project finished? |
 | [90-choices-and-risks.md](90-choices-and-risks.md) | Which choices are decided or proposed, what was rejected, what could go wrong, and what is still open? |

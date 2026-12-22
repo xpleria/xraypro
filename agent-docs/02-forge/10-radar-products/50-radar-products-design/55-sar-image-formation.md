@@ -20,23 +20,44 @@ A distance alone does not say where on the ground something lies. The conversion
 
 - **From a point or a polygon:** the ground height at the centre. A mean over the area was rejected, because it would tie the position of a pixel to the size of the area.
 - **In a series of images:** the value of the first image.
-- **From slant range and swath width:** the ground height at the centre of the swath. That centre depends on the height, so `ResolveAsync` starts with the height below the radar, computes the centre, reads the height there and repeats until it changes by less than 1 m, at most 5 times. If it does not settle, the last value is used with a notice.
+- **From slant range and swath width:** the ground height at the centre of the swath. How that is found is described below.
 - An error of 1 m in *z₀* moves a point by 0.30 m in the example of [80-testing.md](80-testing.md).
 
-`ImageGrid` and the product's metadata state *z₀* and its datum. `ToSarArea` in `Core` calculates with one given ground height; the repetition is done by `ResolveAsync`, which has the terrain.
+`ImageGrid` and the product's metadata state *z₀* and its datum.
 
-From the slant range to the distance on the ground the Earth's curvature counts. At a slant range of 50 km and a height of 8 km, the flat formula is 31 m too long. `ResolveAsync` therefore calculates on the ellipsoid. Inside the image, the plane that touches the Earth at the area's centre is used; at the edge of a 5 km image it is 0.5 m above the Earth's surface.
+### From a slant range to a place
 
-### Ground or slant range
+Looking for: the point on the ground in the centre direction whose distance from the radar is *R*. Repeating "read the height, calculate the place" can swing between two places for ever, so the place is **enclosed** instead:
 
-With *R* the distance of a hit to the radar position of its line and *H* the radar's height above the reference plane:
+1. From the lowest and highest ground in the tiles along the direction follow two distances on the ground. At the nearer one the ground is at most *R* away, at the farther one at least *R*. So a solution lies between them.
+2. Walk from the nearer to the farther in steps of the terrain's own spacing, and note where the distance passes *R*. Halve that step until the remaining error is below 0.01 m.
+3. **Several solutions** are possible on slopes that face the radar steeply. The nearest to the radar counts, and the notice `sar.range-ambiguous` gives the number.
+4. If the remaining error is above 0.1 m (a step or a gap in the terrain), or the ground there has no data, the request is refused with the distance that was reached.
+
+`ToSarArea` in `Core` calculates with one given ground height and has no such search; `ResolveAsync` has the terrain and does it.
+
+### Ground range on the curved Earth
+
+*R* is the distance of a hit to the radar position of its line, *H* the radar's height and *z₀* the reference height, **both above the same vertical datum**.
+
+**One definition holds everywhere:** a hit appears where the reference surface has the same line and the same distance. The reference surface is the Earth's surface raised to *z₀*. It is curved, and the place is calculated in the vertical plane of the line. With *y* the distance on the ground from the point below the radar and *ρ* the radius of the Earth there:
+
+> sin²(y / 2(ρ + z₀)) = (R² − (H − z₀)²) / (4 (ρ + H)(ρ + z₀))
+
+For a flat scene built by hand, *ρ* is infinite and this becomes *y = √(R² − (H − z₀)²)*, the formula of the known answers.
+
+- That is for the line through the anchor. Lines beside it cut the Earth's surface lower by *t² / 2ρ* at a distance *t*, which `ImageGrid` includes.
+- The pixel grid lies on the plane that touches the Earth at the anchor: north and east in metres. Seen from above it differs from distances on the ground by 3 millionths at 14 km, 4 cm.
+- **A flat reference plane was the first proposal and is dropped.** At 14 km from the anchor it lies 15 m above the Earth's surface, which would shift the image by several metres and make it inexact on a map. A trial calculation with the curved surface returns points at the anchor, 10 km along, 10 km across and 13.5 km diagonally to their place without a measurable error.
 
 | `RangeProjection` | Column coordinate | Use |
 | --- | --- | --- |
-| `Ground` (default) | √(R² − (H − z₀)²) | Equal metres on the ground. The image can be laid on a map by its four corners |
+| `Ground` (default) | *y* as above, across the anchor's plane | Equal metres on the ground. The image can be laid on a map by its four corners |
 | `Slant` | R | What the radar measures; for comparison and tests |
 
 Ground range is still a radar image, not a map. A roof is nearer to the radar than the ground below it and so appears shifted towards the radar in both. Points above *z₀* are not corrected.
+
+**Hits nearer than the reference surface.** A high roof can be nearer to the radar than any point of the reference surface. Example: radar 1,000 m high, a roof 20 m high at 10 degrees from the vertical, is 995.74 m away, less than 1,000 m, and the formula has no solution. Such an echo would arrive before that of the ground directly below the aircraft. It lies before the near edge of any permitted area, so it is outside the image: the hit is left out, and an interval that reaches over the limit counts only up to it. The ground hidden by the roof stays dark.
 
 ### Orientation
 
@@ -58,7 +79,9 @@ and it lies on a surface with the angle of incidence *i*. The surface behind it 
 
 > E = s(class, i) · (A / cos i) / (ground area of one pixel)
 
-spread evenly over the pixels between its two ranges.
+spread evenly over the columns between its two ranges. Each pixel gets the share that the interval **overlaps** it, so an interval that ends inside a pixel counts there in part.
+
+"Ground area of one pixel" is its area on the reference surface: spacing times spacing for a ground-range image, and *line spacing x range spacing x dy/dR* for a slant-range image, which on flat ground is *R / y* times larger.
 
 - **Brightness does not depend on the number of rays.** Splitting an interval splits its area, and the sum stays the same. Flat open ground of one class gives exactly *s(class, i)*, whatever the ray spacing. A trial calculation with 1, 2 and 64 intervals per pixel agrees to 14 digits.
 - Layover and slopes facing the radar become brighter by themselves, because more surface falls into one pixel.
@@ -81,7 +104,7 @@ A diffuse part, and a mirror-like part that only shows when the surface faces th
 | Grass, low vegetation | 0.12 | 0 | - | 0.1 |
 | Trees | 0.25 | 0 | - | 0 |
 
-These are start values chosen for order only: water darkest, then roads, open ground, vegetation, buildings. The slice with the first real image adjusts them by eye; a change makes `visual/2`. An application can pass its own `IBrightnessProfile`.
+These are start values chosen for order only: water darkest, then roads, open ground, vegetation, buildings. The slice with the first real image adjusts them by eye; a change makes `visual/2`. An application can pass its own `IBrightnessProfile`. Its value of *s / cos i* must stay between 0 and 1,000 and *q* between 0 and 1; this is checked over all angles in steps of 0.1 degrees when the imager is created, and values are cut off there while tracing.
 
 **Trees** are a crown and a trunk of a few triangles and let nothing through in the first version. Real crowns are partly transparent, so tree shadows come out too dark. A pass-through share per crown is the later step; it needs more than one hit per ray.
 
@@ -89,16 +112,16 @@ These are start values chosen for order only: water darkest, then roads, open gr
 
 The bright lines at the foot of walls make a city image look like one. After a first hit the ray is mirrored, and if it meets a second surface, the path from there back to the radar is checked for obstacles.
 
-- **Range:** half the whole path, *(d₁ + d₂ + d₃) / 2*. **Line:** the middle between the two hits along the path. Both follow the published method of RaySAR ([Auer et al. 2009](https://elib.dlr.de/63055/1/Auer_Zhu_Hinz_Bamler_CMRT09.pdf)).
-- **Brightness:** *q₁ · q₂ · (A / ground area of one pixel) · cos^60 δ*, where *δ* is the angle between the direction after the second reflection and the direction back to the radar. A wall square to the beam lights up; one turned by some degrees fades.
-- **Counted once.** The same path can be found from the wall and from the ground. Only the one that starts at the steeper surface counts, the one whose normal is closer to horizontal. If both are equally steep, the one with the lower primitive number counts. The return over the other way round is part of *q*.
+- **Range:** half the whole path, *(d₁ + d₂ + d₃) / 2*. **Line:** the middle between the two hits along the path, which is an approximation. Both follow the published method of RaySAR ([Auer et al. 2009](https://elib.dlr.de/63055/1/Auer_Zhu_Hinz_Bamler_CMRT09.pdf)).
+- **Brightness:** *q₁ · q₂ · (A / ground area of one pixel) · max(0, cos δ)^60*, where *δ* is the angle between the direction after the second reflection and the direction back to the radar. A wall square to the beam lights up; one turned by some degrees fades. From 90 degrees on the value is 0: without the limit, the even exponent would count an echo that leaves in the opposite direction in full.
+- **Counted once.** The same path can be found from the wall and from the ground, because both ends must be visible from the radar. Only the one that starts at the steeper surface counts, the one whose normal is closer to horizontal. If both are equally steep, the static scene counts before a vehicle, then the lower primitive number. The return over the other way round is part of *q*.
 - Three and more reflections are left out. The greatest length of the middle leg is an option (start value 100 m).
 
 For a wall square to the beam, every height on the wall leads to nearly the same range, that of the wall's foot. In note 42's example (radar 100 m high, wall at 100 m) the foot gives 141.421 m and a hit 10 m up gives 141.640 m. At 3,000 m height and 10 km distance the difference for 20 m up the wall is 0.018 m, far below a pixel. So the line is sharp, as in real images.
 
 ### Sums that do not depend on threads
 
-Floating-point sums change with the order of additions, so threads would make the image vary from run to run. **Pixels therefore accumulate in 64-bit integers**, scaled by 2^32. Integer addition gives the same sum in any order. That leaves room for about 93 dB above a pixel value of 1 and 96 dB below it; the profile's values and the smallest intervals after 6 halvings lie well inside.
+Floating-point sums change with the order of additions, so threads would make the image vary from run to run. **Pixels therefore accumulate in 64-bit integers**, scaled by 2^32. Integer addition gives the same sum in any order. That leaves room for about 93 dB above a pixel value of 1 and 96 dB below it; the profile's values and the smallest intervals after 6 halvings lie well inside. The greatest possible sum is that of a surface 5 km deep facing the radar at 1,000 times the brightness of 1, all in one column of 0.25 m: 2 x 10⁷, a hundredth of the limit. Rounding to the scale's smallest unit is 96 dB below 1 and far below the noise floor.
 
 Direct returns and double reflections go to two separate sums if `SarOptions.KeepLayers` is set, for tests and explanations. Normally there is one.
 
@@ -110,12 +133,12 @@ Per look and pixel, with *I* the sum from above and *N₀* the noise floor:
 
 1. Take a random complex number with independent normal parts and mean power 1. Its counter is row, column and look, with rows and columns counted from the grid's anchor. So blocks and threads do not matter, and in a series the pattern continues from one image to the next. The filter reads a few pixels beyond the image's edge.
 2. Multiply by √(I + N₀).
-3. Filter with a bell curve *h* along rows and columns, whose squares add up to 1 and whose *h²* has the resolution as its width at half height.
+3. Filter along rows and columns with the weights *h(k) = 2^(−2k²/r²)* for whole *k* from −⌈2r⌉ to ⌈2r⌉, *r* being resolution over pixel spacing, scaled so that their squares add up to 1. So *h²* has the resolution as its width at half height. At *r* = 1.5 that is 7 weights.
 4. Take the squared magnitude, and average over the looks.
 
 One step thus gives resolution, speckle and noise together. The mean of the result is the sum *I + N₀*, blurred to the resolution.
 
-- **Statistics:** on an even area the relative spread is *1 / √L* for *L* looks, as in note 42. Neighbouring pixels correlate with *2^(−2/r²)*, *r* being resolution over pixel spacing. A trial with 160,000 pixels, value 0.2 and 4 looks gave a mean of 0.199 and a spread of 0.501 (expected 0.2 and 0.5), and a correlation of 0.536 (expected 0.540) at *r* = 1.5.
+- **Statistics:** on an even area the relative spread is *1 / √L* for *L* looks, as in note 42. Neighbouring pixels correlate with *(Σ h(k) · h(k+1))²*: 0.199 at *r* = 1, 0.539 at 1.5 and 0.707 at 2. The tests use this sum, not the formula *2^(−2/r²)* for a continuous curve, which gives 0.25 at *r* = 1. A trial with 160,000 pixels, value 0.2 and 4 looks gave a mean of 0.199 and a spread of 0.501 (expected 0.2 and 0.5), and a correlation of 0.536 (expected 0.539) at *r* = 1.5.
 - **Defaults:** resolution 1.5 times the pixel spacing, 4 looks, noise floor −25 dB. A resolution finer than the pixel spacing is refused, because the grid could not show it.
 - Speckle and noise can be turned off. The geometry tests use that.
 - Speckle also breaks up bright lines from double reflections, which a real strong reflector would not show to that degree. Accepted for the first version.
@@ -145,6 +168,7 @@ The mask keeps "outside" apart from "dark". Outside pixels are transparent or bl
 ## Known limits, to be stated in the guide
 
 - Brightness is invented; only the geometry is meant to be right.
+- Things narrower than half a pixel along the flight path can be missed (see [50-sar-pipeline.md](50-sar-pipeline.md)).
 - Moving vehicles are missing until step 5 of the plan is built. Afterwards they appear displaced and smeared, as in a real image.
 - No partly transparent trees, no more than two reflections.
 - Straight, level flight at right angles to the view.

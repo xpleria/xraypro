@@ -20,6 +20,10 @@ classification: [ATTN-PUBLIC]
 
 With a point, the aircraft's position already fixes range and direction. If the caller gives a slant range or a direction as well, **the point wins**, and the result reports the given value, the calculated value and the difference. Refusing contradictory values was considered: it would reject requests because the aircraft has moved a little since the caller calculated the range.
 
+**Precedence comes before checking.** The way is chosen first: polygon, else point, else slant range. Only the values that this way uses are checked for being possible. So a slant range that would be impossible on its own does not spoil a point request; it is only reported. A number that is not finite is always refused, and so are a point and a polygon together.
+
+**The point is the exact centre.** The image's size is rounded up to whole pixels evenly on both sides, so the centre does not move. The one exception is a series, whose images share a pixel grid: there the centre moves by at most half a pixel in each direction, and the result reports by how much.
+
 ## Orientation
 
 **The look direction and the orientation are two things.** The look direction follows from aircraft and area; it sets shadows and layover, and no request can turn it by wishing. The orientation only says how the picture's rectangle lies on the ground.
@@ -28,13 +32,17 @@ With a point, the aircraft's position already fixes range and direction. If the 
 - **The length along the path is the side in the direction "up", the swath width the side to the right.** For images along a road, the orientation is the bearing of the road segment.
 - **Default:** look direction minus 90 degrees. Then "up" lies along the flight path and columns run from near to far. This is the radar's own grid.
 - Orientation 0 gives a picture with north at the top.
+- It is accepted with all three ways. With a polygon, the image is the smallest rectangle in that orientation around the four corners.
 - It always counts from true north, because it describes the ground and not the aircraft.
 
 ### How a turned image is made
 
 1. Calculate energy in the radar's grid, as always, but only on the section of each line that the turned rectangle covers, plus the margins.
-2. Transfer the sums to the picture's grid by bilinear interpolation.
-3. Apply noise, resolution and speckle in the picture's grid. The resolution cell is equally large in both directions, so it does not matter that the grid is turned.
+2. Transfer the sums to the picture's grid by bilinear interpolation. Shadow pixels take part with the value they have, 0, so dark areas stay dark and their edges are as soft as those of bright ones.
+3. The mask is not interpolated. Each picture pixel takes the mask of the nearest pixel in the radar's grid; "outside the polygon" is determined anew from the corners.
+4. Apply noise, resolution and speckle in the picture's grid. The resolution cell is equally large in both directions, so it does not matter that the grid is turned.
+
+The radar's grid is calculated 2 pixels beyond the turned rectangle plus the reach of the resolution filter, so every picture pixel has all its neighbours. **A finished image has no pixels without data:** if the area's ground is incomplete, the request fails or falls back before tracing (see [35-height-and-terrain-rules.md](35-height-and-terrain-rules.md)).
 
 **Cost:**
 
@@ -42,7 +50,7 @@ With a point, the aircraft's position already fixes range and direction. If the 
 | --- | --- | --- |
 | Rays | 1 | about 1, plus the margins; only the covered section of each line is traced |
 | Image lines | 1 | up to 1.41 times as many, each shorter on average |
-| Memory | Blocks in progress | The whole image as 32-bit values, 400 MB for 5 x 5 km at 0.5 m, because a finished row needs nearly all lines |
+| Memory | Blocks in progress | The whole image as 32-bit values, 400 MB for 5 x 5 km at 0.5 m plus 100 MB for the mask, because a finished row needs nearly all lines |
 | Sharpness | - | Slightly softer before the resolution filter, which is wider than the interpolation |
 
 `Estimate` includes this. Slant-range output exists only in the radar's own grid; an orientation is refused there.
@@ -61,16 +69,20 @@ public sealed record SarPlacement {
     public double? RequestedSlantRangeMetres { get; init; }
     public double? SlantRangeDifferenceMetres { get; init; }    // requested minus calculated
     public double? DirectionDifferenceDegrees { get; init; }
+    public double CentreShiftMetres { get; init; }              // 0 without a series
     public required SarSeries Series { get; init; }             // see below
 }
 ```
 
-- The corners are those of the finished picture, not of the request. The size is rounded up to whole pixels, and the centre moves by at most half a pixel in each direction to fit the grid.
+- The corners are those of the finished picture, not of the request.
+- **For a slant-range image** they are the corners of the ground area it covers. The pixels between them are not evenly spaced on the ground, so four corners do not describe it: positions come from `ImageGrid`, which converts any pixel to the ground and back in both projections.
 - They lie on the reference height of page 55. On sloping ground a point at the picture's edge can differ from them, as page 55 explains.
 
 ## What "match" means
 
 ### The content always matches
+
+"Content" means the objects: buildings with heights and roofs, bridges, trees, cars. The height of the ground below them comes from the terrain source, and two free requests can use different ones; see the end of this section.
 
 Two images show the same buildings with the same heights and roofs, the same bridges, trees and parked cars, in any order of requests and without any setting. The rule behind it:
 
@@ -84,7 +96,7 @@ Two images show the same buildings with the same heights and roofs, the same bri
 | Height of a building's base | From the source's own cells under the whole footprint, not from the scene's resampled grid |
 | Water level | From the whole water body's shore, as far as the source has data, not from the visible part. Calculated once per water body and source |
 | Bridges | From both ends of the whole bridge, also outside the scene |
-| Ground estimated from a surface model | In fixed tiles of the source's own grid, each with a margin as wide as the farthest search |
+| Ground estimated from a surface model | In fixed tiles of the source's own grid, each with a margin as wide as the normal search; wider searches read whole neighbouring tiles |
 | Parked cars depending on time | They do not. Time affects targets and weather only |
 | Data refreshed between two requests | Only by an explicit refresh; every result names its data versions |
 
@@ -108,19 +120,24 @@ public sealed record SarSeries {
 }
 
 public sealed record SarGeometry(
-    GeoPosition PathPoint, double PathDirectionDegrees, bool LooksRight,
-    GeoPoint Anchor, double ReferenceHeightMetres, SarExposure Exposure);
+    PlatformState Radar,                                 // with its time and region
+    double PathDirectionDegrees, bool LooksRight,
+    GeoPoint Anchor, double ReferenceHeightMetres, double PathSpeedMetresPerSecond);
 ```
 
-Every result contains its `SarSeries`. **The application passes it to the next request**, and that image is made from the same virtual path. Nothing else is needed:
+Every resolved area contains its `SarSeries`, already before an image is made. **The application passes it on when it resolves the next area**, which then lies on the same virtual path:
 
 ```csharp
-var first = await imager.RenderAsync(await Request(points[0], series: null));
+var first  = await imager.ResolveAsync(InputsFor(points[0]), "radar-1");
+var series = first.Value.Series;
 foreach (var point in points.Skip(1))
-    images.Add(await imager.RenderAsync(await Request(point, first.Placement.Series)));
+    areas.Add(await imager.ResolveAsync(InputsFor(point), series));   // then render in any order
 ```
 
-**Why this has no seams:** the virtual path is a straight line. Along it, each image line has its own radar position at a right angle. A point on the ground is therefore seen from the same place, whichever image it falls into. This works in every direction: along the path the lines continue, and across it only the distance grows.
+- Passing the series replaces radar and time, so neither can be given a second time.
+- Inside a series an area is given by point or polygon. A slant range with a direction would place a new line of sight and is refused.
+
+**Why this has no seams:** the virtual path is a straight line. Along it, each image line has its own radar position at a right angle. A point on the ground is therefore seen from the same place, whichever image it falls into. Distance and angle of incidence do change across a series, as they do across one large image. This works in every direction: along the path the lines continue, and across it only the distance grows.
 
 What the series fixes:
 
@@ -131,16 +148,16 @@ What the series fixes:
 | Pixel grid, counted from the anchor | Pixels of two images coincide if spacing and orientation are equal. If the centres are a whole number of pixels apart, squares touch exactly |
 | Lines and ray angles, counted from the path | The same rays hit the same places |
 | Numbering of objects by identity | Ties between surfaces are decided the same way |
-| Exposure: time, duration, path speed | Moving vehicles and their echoes agree as well |
+| Time and path speed | Moving vehicles and their echoes agree as well. The duration follows from the anchor's distance and the resolution, so it is equal for equal resolution |
 | Terrain source, policy, versions | No change of source. If the source does not cover the next area, or the data were refreshed, the request is refused |
 
 **Speckle continues across the edge.** In a series its random numbers count from the anchor's pixel grid and use the series' geometry instead of the request's own. The filter reads a few pixels beyond the edge, so it sees the same surroundings from both sides. Without a series, speckle in two images is independent, as between two real images; its strength is the same, but the grain does not continue.
 
-**Promise:** where two images of a series with the same pixel spacing, resolution, looks, orientation and measurement seed overlap, their values are equal except for rounding (relative difference below 0.001, start value). The display scale is fixed, so equal values look equal.
+**Promise:** where two images of a series with the same pixel spacing, resolution, looks, orientation, exposure and measurement seed overlap, their values are equal except for rounding (relative difference below 0.001, start value). The display scale is fixed, so equal values look equal.
 
 **Limits**
 
-- All images of a series lie within 10 km of the anchor (start value). Beyond that the flat reference plane is more than 8 m off the Earth's surface.
+- **Every corner of every image lies within 14 km of the anchor.** The limit counts to the farthest corner, not to the centre. With the margins the scene then stays within 16 km, where coordinates in `float` are still exact to 1 mm. The Earth's curvature sets no limit, because the conversion follows it (see [55-sar-image-formation.md](55-sar-image-formation.md)): with a flat plane, ground at the far corner would be up to 4.3 m out of place.
 - The limits for geometry and region apply to each image, measured from the series' path and from the aircraft's position at the first image.
 - The aircraft may have flown on meanwhile; the series deliberately ignores that. The result carries the notice `sar.series` with the time of the geometry.
 - A road that winds is no problem, since each image may have its own orientation. But two images turned differently share no pixel grid: they agree in shadows and content, not pixel by pixel.
@@ -151,12 +168,17 @@ Imaging a line stays the application's task; the library offers no such function
 
 | Case | Expected |
 | --- | --- |
-| Two adjoining squares in a series, and one image that covers both | Both halves equal the large image, also with speckle |
-| The same two squares requested in the opposite order, and at the same time | The same pixels |
+| A series taken from a resolved area beforehand; two adjoining squares in it, and one image that covers both | Both halves equal the large image, also with speckle |
+| The same two squares, **with the same series**, requested in the opposite order, and at the same time | The same pixels |
 | Two squares of a series that overlap by 20 m | Equal values in the overlap |
 | Two adjoining squares without a series, a building and a wood across the shared edge | The same objects, heights, trees and cars in both scenes; pixels are not compared |
 | The same, aircraft moved between the requests | The same content; shadow directions differ by the calculated angle |
 | One square on each side of the border of the detailed terrain | Without a series: notice. With a series: refused |
 | Lake that extends beyond both squares | The same water level |
 | Point request with a slant range that is 500 m too long | The point is the centre; the difference of 500 m is reported |
+| Point request with a slant range shorter than the radar's height | The point is the centre; the difference is reported; no refusal |
+| Point request, width not a whole number of pixels | Centre of the four corners equals the point within 1 mm; in a series within half a pixel, and reported |
+| Polygon with orientation 30 degrees | Smallest rectangle in that orientation; the mask follows the polygon |
+| Turned image with a shadow and a polygon | Mask values only of the defined kinds; the shadow's edge within one pixel of the unturned image |
+| Ground markers at the anchor and at a corner 14 km away, on a curved Earth | Each at its place on the map within one pixel. With a flat reference plane the far one must fail |
 | Orientation 0, 45 and look direction minus 90 | A marker object appears at the place calculated from the corners, within one pixel; the shadow points away from the radar each time |

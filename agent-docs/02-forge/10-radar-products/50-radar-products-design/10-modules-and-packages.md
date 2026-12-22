@@ -12,7 +12,7 @@ Proposed.
 
 ## Module map
 
-Every module depends on `Core` and on no other module. The one exception comes later: a graphics-card package that extends `Sar`.
+Every module depends on `Core` and on no other module. The one exception comes after `0.1.0`: a graphics-card package that extends `Sar`.
 
 ```text
  data and world                 products

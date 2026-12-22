@@ -66,7 +66,7 @@ public sealed class RadarWorld : IPlatformSource, ITargetSource, IPropSource {
 
 ### What the region limits
 
-The region's radius is a distance on the ground from the point below the aircraft.
+The region's radius is a distance **on the ground** from the point below the aircraft. It is never turned into a slant range: 10 km on the ground are 11.18 km of slant range from 5 km height. Each target, block sample and corner is tested by its own distance on the ground. A sector without a farthest range therefore has spokes up to the slant range of the region's edge, *√(radius² + height²)*, and MTI has no range limit besides the region.
 
 | Request | Rule |
 | --- | --- |
@@ -96,18 +96,30 @@ Numbered trips with a shared velocity at each end were considered. They never re
 
 ### Ground and maritime targets: numbered trips
 
-Time is divided into periods of fixed length, offset per target. For every period number *k* the generator gives a point A(k) near the home cell. During period *k* the target travels from A(k) to A(k+1).
+Time is divided into periods of fixed length *P*, offset per target. For every period number *k* the generator gives a point A(k). During period *k* the target travels from A(k) to A(k+1).
+
+**Every trip must be possible and fit its period**, without asking the neighbouring trip. This is ensured before any point is drawn:
+
+1. **The home network** is the roads, or the water, within the reach around the centre of the home cell. It is loaded whole and does not depend on the request. Routes never leave it.
+2. Each target has a **home point** H in it, drawn once from the points inside its cell.
+3. **The allowed points** are those that can be reached from H within a share *q* of the period, and from which H can be reached within *q*. Both directions count, so one-way streets and dead ends are covered.
+4. A(k) is drawn from the allowed points, in the order of their identities, **from target and *k* only**.
+
+So any A(k) and A(k+1) are connected, at worst through H, and the fastest route takes at most *2q*. Nothing has to be redrawn. Period *k − 1* and period *k* therefore calculate the same point, whichever is asked for first. If only H is allowed, the target stays there.
+
+Drawing a nearer destination for a route that is too long was the first proposal and is dropped. It changed the end of one trip but not the start of the next, so the target would have jumped.
 
 - The position at any time needs only two points and one route, however long the simulation has run.
-- Consecutive trips join, because each starts where the last one ended.
-- A target speeds up from standstill and slows down to standstill at a fixed rate, then waits until the period ends. So its speed is continuous too. Waiting gives parked vehicles and moored vessels.
-- If a route is too long for the period, a nearer destination is drawn.
-- Points lie within a fixed reach of the home cell. Finding all targets in a region therefore means looking at the cells within the region plus that reach.
+- **Motion:** the target follows the route with the speed of each stretch times a factor that rises evenly from 0 to 1 at the start and falls to 0 at the end, over 20 s on land and 60 s on water (shorter routes: over their whole length). That adds exactly this time to the trip. Then it waits until the period ends. Waiting gives parked vehicles and moored vessels.
+- **Ground:** *q* = 0.4 *P*. A trip takes at most 0.8 x 1,200 s + 20 s = 980 s, so at least 220 s of waiting remain.
+- **Maritime:** *q* = 0.2 *P*, because tight arcs may slow a vessel to half its speed: at most 2 x 0.4 x 3,600 s + 60 s = 2,940 s of 3,600 s. Where half speed is not enough, the arc is made tighter.
+- **Accepted simplification:** at a junction the heading may jump, and where the road class changes, the speed may. The position never does.
+- Finding all targets in a region means looking at the cells whose centre lies within the region plus the reach.
 
 | Type | Points | Route | Heading |
 | --- | --- | --- | --- |
 | Ground | Nodes of the road network | Shortest path on roads, one-way streets respected, speed by road class | Along the road; it may jump at a junction |
-| Maritime | Water areas | Path that stays on water, corners rounded; slower where the arc is tight | Continuous under way; a new course is taken while stopped |
+| Maritime | Water areas | Path that stays on water, corners rounded; down to half speed where the arc is tight | Continuous under way; a new course is taken while stopped |
 
 - A route is a pure function of its inputs. It is cached for speed, and losing the cache changes nothing.
 - Without map data there are no ground or maritime targets. The result then carries a notice such as `roads.unavailable`; an empty answer is never left unexplained.
@@ -125,7 +137,10 @@ Invented for a plausible picture, not taken from statistics. All are options.
 | Reach | 30 km local, 300 km long | 10 km | 20 km |
 | Period | - | 20 min | 60 min |
 
-**Cost, the weakest point of this design.** Finding a road route for every ground vehicle in a region of 100 km radius (31,400 square kilometres) is expensive the first time, and the road data itself is large. Limits: only cells near the requested sector are evaluated, trips are short, density has a cap per cell, and routes are computed in parallel and cached. The first slice with ground targets measures this before other work depends on it. If it is too slow, the fallback is a fixed set of routes per cell that targets share, which keeps the design and reduces variety.
+**Cost, the weakest point of this design.** Finding a road route for every ground vehicle in a region of 100 km radius (31,400 square kilometres) is expensive the first time, and the road data itself is large. Limits: only cells near the requested sector are evaluated, trips are short, density has a cap per cell, and routes are computed in parallel and cached. The first slice with ground targets measures this before other work depends on it.
+
+**A time limit protects the first scan.** `WorldOptions.RouteTimeout` (start value 30 s) ends a request whose routes are not ready with `DataUnavailableException`, marked as worth trying again. Finished routes stay in the cache, so the next attempt continues from there. A scan with some vehicles missing is never returned: the same request would then give different answers.
+If it is too slow, the fallback is a fixed set of routes per cell that targets share, which keeps the design and reduces variety.
 
 ## Props
 
@@ -142,7 +157,7 @@ The application passes the time of a request or leaves it out. In that case the 
 | Compared | Promise |
 | --- | --- |
 | Same request, data, version and machine; any number of threads, any order, alone or concurrent | Identical, bit for bit |
-| Same, but Windows compared with Linux, or another processor type | The same identities and random draws. Numbers equal within a tolerance. A decision exactly at a threshold can differ in rare cases |
+| Same, but Windows compared with Linux, or another processor type | The same identities and random draws. Numbers equal within a tolerance. A decision that compares a calculated number with a threshold can differ if the number lies within the tolerance of it, for example whether a target counts as detected |
 | Another library version | No promise; the version is part of `ProductInfo` |
 
 The second row is weaker for a documented reason: `Math.Sin` and related functions call the C runtime, and "the exact result or valid input range may differ between different operating systems or architectures" ([System.Math](https://learn.microsoft.com/dotnet/api/system.math.sin)). Own versions of these functions would strengthen the promise, at the cost of speed and maintenance. Not proposed without a need.

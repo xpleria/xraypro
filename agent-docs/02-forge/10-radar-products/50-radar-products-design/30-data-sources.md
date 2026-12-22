@@ -24,7 +24,7 @@ public interface IElevationSource {
 }
 ```
 
-- `MapData` holds typed features (buildings and building parts, roads, bridges, water, land cover, trees, car parks, wind turbines), not raw tags. Each has a stable `FeatureId`, for example `osm:way/123`. Tag reading happens in one place in `Geo`.
+- `MapData` holds typed features (buildings and building parts, roads, bridges, water, land cover, trees, car parks, wind turbines, windmills), not raw tags. Each has a stable `FeatureId`, for example `osm:way/123`. Tag reading happens in one place in `Geo`.
 - Sources can be layered by coverage: the detailed ground model where it exists, the worldwide one elsewhere. One scene takes its terrain from a single source: the first that covers the area. See "Vertical datums" for the reason. What "covers" means at a lakeshore or a state border, how gaps are filled and how water gets its level is defined in [35-height-and-terrain-rules.md](35-height-and-terrain-rules.md). An application can also name the source that must be used; the request then fails instead of falling back.
 - The library opens no network connection unless the application configures a source that needs one, with the application's own `HttpClient`.
 
@@ -43,7 +43,7 @@ public sealed record VerticalDatum(string Name);          // "DHHN2016", "EGM200
 ```
 
 - `IElevationSource` returns an `ElevationGrid`, which knows its kind.
-- `Scene.Terrain` is a `TerrainGrid`, which is either a `GroundGrid` or a `SurfaceGrid`. A scene that contains buildings on a `SurfaceGrid` cannot be constructed.
+- `Scene.Terrain` is a `TerrainGrid`, which is either a `GroundGrid` or a `SurfaceGrid`. A scene that contains buildings on a `SurfaceGrid` cannot be created: `Scene.Create` is the only way to make one and refuses it (see [20-shared-types.md](20-shared-types.md)).
 - There are two ways to obtain a `GroundGrid`: `GroundGrid.From(grid)`, which throws for a surface model, and `GroundEstimator`, which derives ground from a surface model and marks the result as estimated.
 - Building base heights are read only from a `GroundGrid`.
 
@@ -109,7 +109,7 @@ public interface IBuildingShapeSource {
 - Step 4 always answers, so every building has a height. It uses no seed, so a town looks the same in every simulation. The full rule is in [35-height-and-terrain-rules.md](35-height-and-terrain-rules.md).
 - `Method` names the rule and its version, for example `height/1`. A changed rule gets a new version, so an old image still says how its heights came about.
 - `HeightShares` counts the buildings by origin. It is part of the `SceneReport` and of the `ProductInfo`, so an application can show the shares; the notice `heights.estimated` points to it. An individual building can be looked up in the `Scene`.
-- **Where a building stands:** OSM defines a building's height from the lowest point where it meets the terrain to its top edge, roof included ([Key:height](https://wiki.openstreetmap.org/wiki/Key:height)). So the base is the lowest ground height under the footprint, the top is base plus height, and the walls reach down to the ground everywhere.
+- **Where a building stands:** OSM defines a building's height from the lowest point where it meets the terrain to its top edge, roof included ([Key:height](https://wiki.openstreetmap.org/wiki/Key:height)). So the base is the lowest ground height under the footprint and the top is base plus height. The walls reach down to the ground everywhere, except for raised parts, which end at their underside. All parts of one building share the base of its outline.
 
 ## Credits
 
@@ -122,6 +122,7 @@ public sealed record DataCredit {
     public string? RedistributionNotice { get; init; }      // needed when the data themselves are passed on
     public required string LicenceName { get; init; }
     public required Uri LicenceUrl { get; init; }
+    public Uri? DatasetUrl { get; init; }                   // where the data can be found
     public required string DatasetVersion { get; init; }    // date or edition of the data
     public required LicenceDuties Duties { get; init; }     // flags: Attribution, ShareAlikeData, NoteChanges
 }
@@ -168,7 +169,7 @@ A `CreditSet` is an immutable set without duplicates. Loading data creates a cre
 - **Map:** a regional extract in PBF format. It is not sorted by place, so the first use reads it once completely and sorts the needed features into tiles in the cache folder. Later requests read tiles only. A tile holds every feature that touches it, complete and not cut.
 - **Elevation:** a folder of GeoTIFF tiles. Position, spacing and the value for "no data" come from each file. Kind and vertical datum come from the application's `ElevationDescriptor`, because files often do not state them; if a file does and it differs, loading fails.
 - **Nothing depends on the requested area.** Heights, bases, water levels and estimated ground come from whole objects or fixed tiles, so neighbouring requests agree (see [53-sar-area-and-neighbours.md](53-sar-area-and-neighbours.md)).
-- **Resampling** to the scene's grid is bilinear and counts as a change for the credits. If one of the four cells has no data, so does the result.
+- **Resampling** to the scene's grid is bilinear and counts as a change for the credits. If one of the four cells has no data, so does the result. Gaps are therefore filled first, in the source's own grid.
 - Unknown or malformed tags are skipped and counted in a notice, never guessed.
 
 The licence questions that stay open are listed in [90-choices-and-risks.md](90-choices-and-risks.md).

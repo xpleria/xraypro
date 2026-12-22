@@ -19,7 +19,7 @@ The requirement, correct geometry with simplified reflections, matches this clas
 ## From request to image
 
 1. **Resolve** the point, slant range or polygon into a `SarArea`: a rectangle on the ground, in the radar's own grid or turned (see [53-sar-area-and-neighbours.md](53-sar-area-and-neighbours.md)).
-2. **Estimate** pixels, rays and memory. Refuse what exceeds the limits.
+2. **Estimate** pixels, expected rays and memory. Refuse what exceeds the limits, now and again when the scene is known (see "Expected and greatest cost").
 3. **Get the scene**, enlarged by margins (below).
 4. **Build geometry:** terrain as a height field with a grid of surface classes; buildings, bridge decks and props as triangles with a search tree.
 5. **Trace and accumulate** energy per pixel, block by block.
@@ -43,54 +43,75 @@ A request is refused, with the reason and the nearest valid value, if:
 
 - the slant range is shorter than the radar's height above the ground;
 - the near edge of the area reaches the point below the aircraft or lies beyond it;
+- the elevation of the radar above the reference height is not positive;
 - the angle between the beam and the vertical is below 10 or above 85 degrees anywhere in the area (start values, options);
 - the area is not wholly inside the aircraft's region (see [40-simulation.md](40-simulation.md)).
 
 ### Margins around the area
 
-Objects outside the area affect it. With *h* the greatest height of any object and *γ* the angle of the beam below the horizontal:
+Objects outside the area affect it. Let *z_low* be the lowest ground in the area, *h* the height of the highest top in and around it above *z_low*, and *H* the radar's height above *z_low*. The distances count on the ground from the point below the radar.
 
-- **towards the radar:** objects up to *h / tan γ* away can throw their shadow into the area;
-- **away from the radar:** tops up to *h · tan γ* away appear inside it, because they are nearer to the radar than the ground below them;
-- **along the path:** the greatest distance over which a reflection between two surfaces is followed.
+- **Towards the radar:** *h · d_near / H*, with *d_near* the distance of the area's near edge. The angle is thus taken where the shadow ends, not at the object. For the box of [80-testing.md](80-testing.md) and an area that starts at the end of its shadow, this gives 67.11 m, exactly the shadow's length; with the angle at the box it would be 66.67 m, too short.
+- **Away from the radar:** *h · H / d_far*, with *d_far* the distance of the far edge. Tops up to that far behind the edge appear inside, because they are nearer to the radar than the ground below them. (The box: 6.00 m, needed are 5.98 m.)
+- **Along the path:** the greatest distance over which a reflection between two surfaces is followed.
 
 Moving vehicles can appear far from their true place. They have a larger search area of their own, on page 57.
 
 The greatest height comes from the stored maximum of the map tiles around the area, before the scene is loaded.
 
-Terrain counts as well: *h* includes the height of the ground above the lowest point of the area.
+*h* includes terrain: a hill is a top like any other.
 
 ## Coverage: no false shadows
 
-A fixed number of rays per pixel is not enough. In the example of [80-testing.md](80-testing.md) the beam points 16.7 degrees below the horizontal. On ground that falls away at 14 degrees only 2.7 degrees remain, and hits lie 6.1 times further apart than on flat ground: 1.53 m instead of 0.25 m, more than three pixels of 0.5 m. Those pixels are lit but would get no ray and look like shadow.
+A fixed number of rays per pixel is not enough. In the example of [80-testing.md](80-testing.md) the beam points 16.7 degrees below the horizontal. On ground that falls away at 14 degrees only 2.7 degrees remain. In the image, neighbouring hits then lie 6.4 times further apart than on flat ground: 1.59 m instead of 0.25 m, more than three pixels of 0.5 m. Those pixels are lit but would get no ray and look like shadow.
 
 So the unit of work is not the ray but the **interval between two neighbouring rays** of a line. For each pair:
 
 | Hits of the pair | Action |
 | --- | --- |
-| Both on the same flat face | **Lit interval.** Its energy is spread over all pixels between the two ranges |
-| Both on the terrain, at most half a pixel apart in range | **Lit interval** |
+| Both on the same flat face, or in the same triangle of the terrain | **Lit interval.** Its energy is spread over all pixels between the two ranges |
+| Both on the terrain, at most **one pixel** apart in the image | **Lit interval** |
 | Anything else: different faces, terrain further apart, one ray without a hit | Trace a ray halfway and look at both halves, up to 6 times |
 | Still different after 6 halvings | **An edge.** Each side belongs to its own surface, nothing is lit in between |
 
 - A pixel is shadow only if no lit interval touches it.
-- Shadow borders become up to 64 times sharper than the ray spacing, so the start spacing can stay coarse: 2 rays per pixel across and 2 lines per pixel along, measured on flat ground.
-- **Limit:** after 6 halvings terrain is followed down to 0.26 degrees between beam and ground in the example. Anything flatter is treated as shadow; it would return almost nothing.
+- **The start spacing is half a pixel on flat ground**, in both directions: 2 rays per pixel across and 2 lines per pixel along. The limit of one pixel is twice that, so gentle slopes need no extra rays. In the image, the spacing on a slope *a* falling away is *tan γ / tan(γ − a)* times that on flat ground, with *γ* the angle of the beam below the horizontal. Up to a factor of 2 nothing is halved; at 16.7 degrees that is every slope below 8.2 degrees.
+- Shadow borders of objects become up to 64 times sharper than the ray spacing.
+- **What is lost:** a shadow that terrain throws on terrain can be missed if it is shorter than one pixel. The resolution filter is wider than that.
+- **Limit:** after 6 halvings terrain is followed down to 0.13 degrees between beam and ground in the example. Anything flatter is treated as shadow; it would return almost nothing.
 - Along the path, lines have a fixed distance, so there are no gaps in that direction.
-- The extra rays appear at edges only. Assumed: 15 percent more, to be measured.
 
 Two alternatives were rejected. More rays everywhere costs the most where nothing is gained, and any fixed number fails on a slope that is steep enough. Filling dark pixels afterwards cannot tell a gap from a real shadow.
+
+### The smallest object that is found
+
+Two rays that hit the same ground say nothing about something narrow between them. An object is found for certain if
+
+- along the path it is at least as wide as the line distance, **half a pixel**; and
+- in the viewing direction it is at least half a pixel deep, **or** at least *½ pixel · tan γ* high: 0.075 m in the example, 0.25 m at 45 degrees.
+
+So at 0.5 m pixels no building, vehicle or wall of ordinary height is missed because of its height or thickness. Only things narrower than half a pixel **along the path** can be: posts, thin masts, a wall end-on. They appear or not depending on where a line falls, and then with the width of one line. This is repeatable, since the lines are fixed. The guide names it as a limit; a finer pixel is the remedy. Widening such objects artificially was rejected, because their shadow would then be too broad.
 
 ## The ray-tracing interface
 
 ```csharp
 public readonly record struct Ray(Vector3 Origin, float MinimumDistance,
                                   Vector3 Direction, float MaximumDistance);   // 32 bytes
-public readonly record struct RayHit(float Distance, uint PrimitiveId, float U, float V); // 16 bytes
+public readonly record struct RayHit(float Distance, uint PrimitiveId, float U, float V) { // 16 bytes
+    public const uint None = uint.MaxValue;
+    public bool IsMiss => PrimitiveId == None;
+}
 
 public enum RayQuery { Nearest, AnyHit }
 
+public sealed class RayGeometry {                    // immutable once created
+    public ReadOnlyMemory<Vector3> Vertices { get; }
+    public ReadOnlyMemory<uint> Indices { get; }     // three per triangle
+    public HeightField? Terrain { get; }             // regular grid; a cell can be without data
+}
+
 public interface IRayTracer {
+    string Name { get; }                             // with version, goes into ProductInfo.Profiles
     ValueTask<IRayScene> PrepareAsync(RayGeometry geometry, CancellationToken ct);
 }
 
@@ -104,10 +125,63 @@ public interface IRayScene : IAsyncDisposable {
 - **The cut is at batches of rays.** Ray generation, coverage, reflection, accumulation and speckle are written once, in C#, for both versions. The tracer only answers what a ray hits.
 - One call per ray would make a graphics card useless; batches of some ten thousand to a million rays suit it. The processor version completes a batch at once, without a task switch.
 - **Halving fits batches:** each round collects the new rays of a whole block of lines into one batch. A block needs at most 7 rounds of first rays, then one for reflections and one for return paths.
-- A ray and its hit take 48 bytes. A thousand million rays, the 5 km case below, move 48 GB to and from a graphics card in total. At an assumed 10 to 25 GB per second that is 2 to 5 seconds, acceptable next to minutes of processor work.
+- A ray and its hit take 48 bytes. The 5 km case below moves 48 GB to and from a graphics card on flat ground and 79 GB on steep ground. At an assumed 10 to 25 GB per second that is 2 to 5 and 3 to 8 seconds. **This is the payload only.** Copying through staging memory, waiting in each round and uploading the scene come on top and are not estimated here; slice C1 measures them.
 - **Alternative kept in reserve:** a coarser interface, "render this block", with the whole pipeline on the card. It is faster but doubles the physics in a second language. Revisit it if a measured prototype shows that the transfer dominates.
 
-The two versions need not agree bit for bit. They must agree on the reference tests.
+**The two versions need not agree bit for bit.** They must pass the same reference tests, and their images of the test block must agree within a tolerance:
+
+- **How the tolerance is set:** before any graphics-card code exists, the processor version makes the test block twice, the second time with all rays shifted by half their spacing, speckle off. The difference between the two is what the sampling itself leaves open. Its 99th percentile per pixel, and the share of pixels whose shadow mask differs, become the tolerance, recorded with milestone M2.
+- **What is compared:** intensity in decibels per pixel above the noise floor, the shadow mask, and the position of the edges of the five recognisable buildings (one pixel).
+
+### Contract
+
+These rules bind every implementation of `IRayTracer`. One set of contract tests checks them, and any tracer can be run through it.
+
+**What a hit refers to**
+
+- `PrimitiveId` counts within **one** scene. 0 to *n* − 1 are the triangles in the order given. After them come the terrain cells row by row, two triangles each: *n + 2 · (row · columns + column)*, plus 0 or 1.
+- The tracer knows no objects and no materials. The caller keeps a table from triangle to object and surface class, and reads the class of a terrain hit from the class grid.
+- A number means nothing outside its scene. What is stable across the static scene and the vehicle scenes is the **object** in the caller's table: the `FeatureId` of a building, the `Id` of a target. The vehicle scenes of all time steps list the same vehicles in the same order, so there the numbers agree too.
+
+**Rays**
+
+- Coordinates are metres in the scene's `LocalFrame`: east, north, up. `Vertices`, terrain and rays use the same frame.
+- The caller supplies directions of length 1, within one part in a million. The tracer does not normalise; `Distance` is therefore in metres.
+- A hit counts if *MinimumDistance < distance < MaximumDistance*. **Both limits are exclusive**, because the triangle tests of common graphics-card interfaces are understood to work that way; note 44 is to confirm it. The caller must not rely on a surface exactly at a limit: return rays start a small distance off their surface.
+- Triangles are hit from both sides. Terrain cells without data are not hit.
+- Values that are not finite are a fault of the caller. Checked versions of the build throw, the released one does not promise a result.
+
+**Hits**
+
+- `hits[i]` belongs to `rays[i]`. `hits` may be longer than `rays`, and the rest is not touched. If it is shorter, the call throws before it starts.
+- **Miss:** `PrimitiveId` is `RayHit.None`, `Distance` is positive infinity, `U` and `V` are 0.
+- **`Nearest`:** all fields are valid. `U` and `V` are the weights of the second and third corner of the triangle.
+- **`AnyHit`:** only `IsMiss` is valid. The other fields may hold anything.
+- **Ties** in `Nearest`: the processor version returns the lower primitive number, so an object wins over the terrain it touches. Graphics-card hardware promises no order. A card version may return either surface, and the effect counts within the tolerance above.
+
+**Memory, cancellation, concurrency**
+
+- From the call until the returned task has completed, `rays` and `hits` belong to the tracer. The caller neither reads, writes nor returns them to a pool, **also after asking for cancellation**.
+- A cancelled call completes only when no thread and no card can touch the memory any more. It then throws `OperationCanceledException`, and the contents of `hits` are undefined. The same holds for a failed call.
+- Several `TraceAsync` calls may run on one scene at the same time, with separate `hits`. An implementation may work them off one after another.
+- `DisposeAsync` refuses new calls with `ObjectDisposedException`, waits for running ones and then frees the scene. It does not cancel them. A second call does nothing.
+- `RayGeometry` never changes, and a tracer may keep a reference to it instead of a copy.
+
+**Failure and fall back**
+
+- A tracer that cannot start or continue throws `RayTracerException`. A program fault is not wrapped in it.
+- **Before the image:** without a suitable card, or if preparing fails, the processor version is used, with the notice `sar.tracer-fallback`.
+- **During the image, nothing delivered yet:** the whole image starts again on the processor, with the same notice. That covers every image returned as a whole, and a streamed one before its first row.
+- **During a streamed image, rows already out:** the image ends with `AbortAsync` and the exception. Continuing on the processor would mix two versions in one image, and rows already sent cannot be taken back. The application can request it again, naming the processor version.
+- `SarOptions.FallBackToProcessor` (default: yes) turns the fall back off.
+- `ProductInfo.Profiles` names the version that made the image. "Identical, bit for bit" holds for the same version of the tracer on the same machine.
+
+**Two scenes**
+
+- Static scene and vehicles are traced separately, and the nearer hit is chosen above the tracer. At equal distance the static scene wins. For `AnyHit`, a hit in either counts.
+- A combined query may be added later as an interface of its own. Existing tracers stay valid.
+
+Device handles, buffer types and a fixed memory layout are deliberately not part of the contract. The sizes in the comments are for planning.
 
 ## The processor version
 
@@ -119,26 +193,61 @@ The two versions need not agree bit for bit. They must agree on the reference te
 | Speed | Vector instructions from .NET, wider tree nodes | Second step, only if the measured speed calls for it |
 
 - **Precision:** rays start where they enter the scene's bounds, computed in `double`, not at a radar 100 km away. The range of a hit is computed in `double` from the hit point and the radar position.
-- **Ties** between two surfaces at the same distance go to the lower primitive number, so the answer does not depend on the shape of the tree. Primitives are numbered in the order of object identities, so it does not depend on the loaded area either.
+- **Ties** between two surfaces at the same distance go to the lower primitive number, so the answer does not depend on the shape of the tree. The caller lists triangles in the order of object identities, so which of two objects wins does not depend on the loaded area either.
 
 ## Large areas
 
-Planning figures: 4 first rays per pixel, 2.5 rays in total per first ray for halving, reflections and return paths, 8 cores, and an **assumed** 1 million rays per second and core. That speed is a guess on the cautious side; no measurement exists yet.
+### Rays and time
 
-| Area | Pixel | Pixels | Rays in total | Time | Whole image in 64-bit sums | As 32-bit result |
-| --- | --- | --- | --- | --- | --- | --- |
-| 1 x 1 km | 1 m | 1 million | 10 million | 1.3 s | 8 MB | 4 MB |
-| 1 x 1 km | 0.5 m | 4 million | 40 million | 5 s | 32 MB | 16 MB |
-| 1 x 1 km | 0.25 m | 16 million | 160 million | 20 s | 128 MB | 64 MB |
-| 5 x 5 km | 0.5 m | 100 million | 1,000 million | 125 s | 800 MB | 400 MB |
-| 5 x 5 km | 0.25 m | 400 million | 4,000 million | 500 s | 3.2 GB | 1.6 GB |
+Planning figures: 4 first rays per pixel, on flat ground 2.5 rays in total per first ray (1 first ray, an assumed 0.15 at object edges, the rest for reflections and return paths), 8 cores, and an **assumed** 1 million rays per second and core. That speed is a guess on the cautious side; no measurement exists yet.
 
-So cost grows with the pixel count, and halving the pixel size costs four times as much. What follows from it:
+Sloping ground adds rays by halving. The factor below is the mean over slopes with a normal distribution around level ground, measured in the viewing direction. Reflections are assumed to grow with it, which is on the high side.
+
+| Ground (standard deviation of the slope) | Beam 16.7° below horizontal | Beam 10° | Beam 30° |
+| --- | --- | --- | --- |
+| Flat | 1 | 1 | 1 |
+| Rolling (5°) | 1.08 | 1.47 | 1.00 |
+| Steep (10°) | 1.65 | 1.78 | 1.15 |
+
+| Area at 0.5 m | Ground | Rays, 16.7° | Time, 16.7° | Time, 10° |
+| --- | --- | --- | --- | --- |
+| 1 x 1 km | Flat | 40 million | 5 s | 5 s |
+| | Rolling | 43 million | 5.4 s | 7.4 s |
+| | Steep | 66 million | 8.2 s | 8.9 s |
+| 5 x 5 km | Flat | 1,000 million | 125 s | 125 s |
+| | Rolling | 1,080 million | 135 s | 184 s |
+| | Steep | 1,650 million | 206 s | 223 s |
+
+- These are means. A whole area on one slope falling away at 14 degrees takes 4 times the rays of flat ground, at 16 degrees 16 times (beam at 16.7 degrees).
+- Cost grows with the pixel count: half the pixel size costs four times as much.
+- With a limit of half a pixel, which is exactly the flat spacing, every slope falling away would be halved: 1.5 times the rays even on gentle terrain, and 8 times at 14 degrees. That is why the limit is one pixel.
+
+### Expected and greatest cost
+
+- `Estimate` gives the **expected** number of rays without reading data, for flat ground. After the scene is loaded, the estimate is repeated with its real slopes, before the first ray. If it is above the limit, the request is refused then.
+- **The greatest possible cost** is far higher: 64 parts per first pair, each with a reflection and a return path. A limit on it would refuse nearly every request. So the number is not predicted but **counted**: when an image has used `MaxRays` (default: 4 times the repeated estimate), it stops with `RequestTooLargeException`, naming the finished share.
+- Memory has no such spread. Blocks have a fixed size, and scene and tree are measured before tracing starts, so `MaxMemoryBytes` is checked against real sizes.
+
+### Memory
+
+With margins of 200 m towards the radar and 100 m on the other sides (assumed), 8 blocks of 64 lines in progress, terrain at 1 m, and the test place's 741 buildings per square kilometre at an assumed 40 triangles of 100 bytes:
+
+| | 1 x 1 km, 0.5 m | 5 x 5 km, 0.5 m | 5 x 5 km, 0.25 m |
+| --- | --- | --- | --- |
+| Result, 32 bit | 16 MB | 400 MB | 1,600 MB |
+| Mask | 4 MB | 100 MB | 400 MB |
+| Blocks in progress | 8 MB | 41 MB | 82 MB |
+| Surface classes, with margins | 6 MB | 110 MB | 441 MB |
+| Terrain and its pyramid, with margins | 11 MB | 193 MB | 193 MB |
+| Buildings, with margins | 5 MB | 82 MB | 82 MB |
+| **Total** | **50 MB** | **926 MB** | **2,797 MB** |
+| **Total when streamed** (no result, no mask) | **30 MB** | **426 MB** | **797 MB** |
+
+What follows from it:
 
 - **Blocks:** the image is worked on in blocks of consecutive lines (start value 64). Only blocks in progress hold 64-bit sums: at 20,000 pixels per line, about 10 MB each.
 - **Reflections across block borders:** a double reflection can land some lines away. Such contributions go to the neighbouring block. A line is finished when every block within the greatest possible shift is done, plus the few lines that the resolution filter needs. With integer sums the order does not matter.
 - **Streaming:** finished lines go to an `ISarImageSink` in order, so an image never has to fit in memory as a whole. The exception is a turned image (see [53-sar-area-and-neighbours.md](53-sar-area-and-neighbours.md)).
-- **Scene memory:** 5 x 5 km at the test place's building density (741 per square kilometre) is about 18,500 buildings. At an assumed 40 triangles each and 100 bytes per triangle, that is about 75 MB. The grid of surface classes takes 100 MB at 0.5 m.
 - **Larger still:** because a line only sees a strip of the scene, the scene can be loaded strip by strip. The structure allows this; the first version does not include it and refuses such areas through its limits.
 - **Cancellation** is checked between ray batches, also while the scene is loaded and the tree is built. Target: work stops within 250 ms.
 
@@ -149,30 +258,40 @@ public sealed class SarImager {
     public SarImager(ISceneSource scenes, ITargetSource? targets = null,
                      IPlatformSource? platforms = null, SarOptions? options = null, IRayTracer? tracer = null);
 
-    public Task<Resolved<SarArea>> ResolveAsync(SarInputs inputs, PlatformState radar,
-        SarSeries? series = null, CancellationToken ct = default);
-    public SarEstimate Estimate(SarRequest request);     // pixels, rays, memory; no data access
+    // where and when: one of three
+    public Task<Resolved<SarArea>> ResolveAsync(SarInputs inputs, PlatformState radar, CancellationToken ct = default);
+    public Task<Resolved<SarArea>> ResolveAsync(SarInputs inputs, string platformId,
+        DateTimeOffset? time = null, CancellationToken ct = default);
+    public Task<Resolved<SarArea>> ResolveAsync(SarInputs inputs, SarSeries series, CancellationToken ct = default);
+
+    public SarEstimate Estimate(SarRequest request);     // pixels, expected rays, memory; no data access
     public Task<SarImage> RenderAsync(SarRequest request,
         IProgress<SarProgress>? progress = null, CancellationToken ct = default);
     public Task<ProductInfo> RenderAsync(SarRequest request, ISarImageSink sink,
         IProgress<SarProgress>? progress = null, CancellationToken ct = default);
 }
 
-public sealed record SarRequest {
-    public required SarArea Area { get; init; }          // from a point, slant range or polygon
+public sealed record SarRequest {                        // how the image is made
+    public required SarArea Area { get; init; }
     public required double PixelSpacingMetres { get; init; }
     public double? ResolutionMetres { get; init; }       // default 1.5 x pixel spacing
     public int Looks { get; init; } = 4;
     public RangeProjection Projection { get; init; } = RangeProjection.Ground;
-    public DateTimeOffset? Time { get; init; }           // centre of the exposure
-    public SarExposure? Exposure { get; init; }          // default: from speed and resolution, page 57
+    public double? ExposureSeconds { get; init; }        // default: from resolution, page 57
     public ulong MeasurementSeed { get; init; }
-    public SarSeries? Series { get; init; }              // from an earlier image, page 53
+}
+
+public interface ISarImageSink {
+    ValueTask BeginAsync(SarImageHeader header, CancellationToken ct);   // size, placement, grid, credits, notices so far
+    ValueTask WriteRowsAsync(int firstRow, ReadOnlyMemory<float> intensity, ReadOnlyMemory<byte> mask, CancellationToken ct);
+    ValueTask CompleteAsync(ProductInfo info, CancellationToken ct);     // final counts and notices
+    ValueTask AbortAsync(Exception reason);                              // instead of CompleteAsync, exactly once
 }
 ```
 
-- `ResolveAsync` exists because slant range leads to a place only with the ground height there. How it works is on [55-sar-image-formation.md](55-sar-image-formation.md).
-- `SarArea` keeps the `PlatformState` it was made with. So position, speed and region of the aircraft belong to the request and cannot change between the steps.
+- **Place, time and series live in `SarArea` only.** `SarArea` keeps the `PlatformState` with its time, and the `SarSeries`. The request cannot give a second time or series, so an image never mixes two moments.
+- `ResolveAsync` exists because slant range leads to a place only with the ground height there, and because it chooses the terrain source for the area. It asks `ISceneSource` for terrain only. How it works is on [55-sar-image-formation.md](55-sar-image-formation.md).
+- The sink knows size, placement and credits before the first row, so a file can carry its credits from the start. Rows come in order and without gaps.
 - `SarImage` holds the pixels, the `ProductInfo` with credits, a `SarPlacement` with exact corners and orientation, and an `ImageGrid` that converts between pixels and geographic positions.
 - For a polygon, the image is the smallest rectangle around it in the given or default orientation. A mask marks the pixels outside it.
 

@@ -39,32 +39,36 @@ If a building has `building:part` areas, the parts are drawn and the outline is 
 | Public and commercial | `office`, `commercial`, `retail`, `supermarket`, `school`, `university`, `hospital`, `hotel`, `public`, `civic`, `government`, `train_station` | 3.5 m | Multiplier for commercial and public buildings in the GIScience 2023 paper cited in note 41 |
 | All others, and `yes` | | 3.0 m | As living |
 
-**Step 3: type and footprint.** The same formula with an assumed floor count, or a fixed total height. All are start values.
+**Step 3: type and footprint.** The same formula with an assumed floor count, or a fixed total height. All are start values. **The first row that fits counts**, and the last three take everything that is left, so there is no gap.
 
 | Type | Footprint | Assumed |
 | --- | --- | --- |
-| `garage`, `garages`, `carport`, `shed`, `hut`, `kiosk`, or any untyped building | up to 30 m² | 1 floor, flat roof |
+| `garage`, `garages`, `carport`, `shed`, `hut`, `kiosk` | any | 1 floor, flat roof |
 | `apartments`, `dormitory` | any | 4 floors |
 | Other living types | any | 2 floors |
 | `retail`, `supermarket` | any | 1 floor of 5 m |
 | Other public and commercial types | any | 3 floors |
 | `industrial`, `warehouse`, `hangar` | any | 8 m in total, flat roof |
 | `church`, `cathedral`, `chapel` | any | 15 m in total |
-| `yes` or unknown | over 30 to 400 m² | 2 floors |
-| `yes` or unknown | over 400 m² | 3 floors |
+| Everything else, and `yes` | up to and including 30 m² | 1 floor, flat roof |
+| Everything else, and `yes` | over 30, up to and including 400 m² | 2 floors |
+| Everything else, and `yes` | over 400 m² | 3 floors |
 
-`min_height`, or `building:min_level` times the floor height, raises the underside of a part.
+**Raised parts.** `min_height`, or else `building:min_level` times the floor height, is the underside of a part above the base of its building. The part ends there; its walls do not continue to the ground, and rays pass below it. If step 2 or 3 gives a top that is not above the underside, the top is the underside plus one floor, with origin `Estimated`.
 
 ### Roof
 
 | Case | Shape | Roof height |
 | --- | --- | --- |
-| `roof:shape` tagged | As tagged, if supported: flat, gabled, hipped, pyramidal, skillion; others become the nearest of these, with origin `Estimated` | `roof:height`; else from `roof:angle`; else `roof:levels` x 3.0 m; else from 35 degrees (start value) |
-| Not tagged; living type or untyped, 30 to 400 m² | Gabled, ridge along the longer side | From 35 degrees |
+| `roof:shape` tagged | As tagged, if supported: flat, gabled, hipped, pyramidal, skillion; others become the nearest of these, with origin `Estimated` | `roof:height`; else from `roof:angle`; else `roof:levels` x 3.0 m; else from 35 degrees (start value). Flat: 0 |
+| No shape, but `roof:height`, `roof:angle` or `roof:levels` above 0 | Gabled, ridge along the longer side, origin `Estimated` | From that tag, in the same order |
+| Not tagged; living type or last group of the table, over 30 to 400 m² | Gabled, ridge along the longer side | From 35 degrees |
 | Not tagged, all others | Flat | 0 |
 
-- From an angle: half the shorter side of the smallest enclosing rectangle times the tangent, between 1 and 6 m.
-- With a tagged `height`, the roof lies inside the total. It takes at most half of it.
+- From an angle: half the shorter side of the smallest enclosing rectangle times the tangent. A tagged angle must lie above 0 and below 80 degrees.
+- **Tagged values win.** A tagged roof height or angle is limited only by the building: with a tagged `height`, the roof can take at most all of it above the underside.
+- **Assumed roofs are cautious:** between 1 and 6 m, and within a tagged `height` at most half of it.
+- A tag that contradicts another, such as a flat roof with a height, is ignored and counted in a notice. The shape counts.
 
 ### Worked examples, used as tests
 
@@ -75,6 +79,10 @@ If a building has `building:part` areas, the parts are drawn and the outline is 
 | `house`, 10 x 14 m, no levels | 2 x 3.0 + 5 x tan 35° | 9.50 m | `Estimated` |
 | `office`, 20 x 30 m, 4 levels | 4 x 3.5 | 14.00 m | `DerivedFromLevels` |
 | `yes`, 5 x 5 m | 1 x 3.0 | 3.00 m | `Estimated` |
+| `garage`, 6 x 10 m | 1 x 3.0, flat although over 30 m² | 3.00 m | `Estimated` |
+| `house`, 10 x 14 m, 2 levels, `roof:height=4`, no shape | 2 x 3.0 + 4, gabled | 10.00 m | `DerivedFromLevels` |
+| `height=10`, `roof:shape=gabled`, `roof:height=7` | The tag wins; roof 7 m, walls 3 m | 10.00 m | `Tagged` |
+| Part with `min_height=6`, `height=9` | Body from 6 to 9 m; rays pass below | 9.00 m | `Tagged` |
 
 ### How the error is found
 
@@ -90,21 +98,60 @@ Position and course come from the map. Heights are hardly ever mapped, and a gro
 
 - **Course:** the mapped line of the road or railway with `bridge=*`, widened to the way's width, or the outline of `man_made=bridge` where mapped. Ways that continue each other on a bridge form one deck.
 - **Ends:** ground height where the bridge begins and ends.
-- **Deck height:** a straight line between the ends. Where it comes closer than the clearance to what it crosses, the deck rises in a parabola that is highest there and meets the ends.
-- **Clearance (start values):** 4.5 m above a road, 6 m above a railway, 3 m above water, 2.5 m above a path. `layer` decides what is above what; it is an order, not a height. On a further level the clearance counts from the deck below.
+- **Mapped values first.** `height` on the outline of `man_made=bridge` is the top of the deck at the crossings, or in the middle if nothing is crossed, counted as for a building; origin `Tagged`. `maxheight:physical` on the way below replaces the assumed clearance of that crossing. The legal `maxheight` is not used, because it is lower than the real clearance by an unknown amount. If a mapped deck leaves less room than the clearance, the map wins and a notice counts it.
+- **Deck height, otherwise:** like a **taut line over supports**. Each end is a support at ground height. Each crossing is a support over the full width of what it crosses, at the lowest height that leaves the clearance. The deck is the lowest line over all supports that nowhere sags (their upper convex hull). So every clearance is met, any number of crossings works, and the highest point is at a crossing, never between two of them.
+- **Crossing at an end:** if the crossed way reaches under the end itself, the end is lifted as far as needed. The step to the road is counted in the notice `bridge.step`.
+- **Clearance (start values):** 4.5 m above a road, 6 m above a railway, 3 m above water, 2.5 m above a path. `layer` decides what is above what; it is an order, not a height. Without the tag a bridge has layer 1 and everything else 0. Decks are built from the lowest layer up, and on a further level the clearance counts from the deck below. Ways on the same layer and ways in tunnels need none.
 - **Thickness (start value):** 1 m. No piers, arches or cables.
-- Deck heights carry the origin `Estimated` and the method `bridge/1`. A notice gives the number of decks with estimated height.
+- Calculated deck heights carry the origin `Estimated` and the method `bridge/1`. A notice gives the number of decks with estimated height.
 
-Example, used as a test: a bridge 60 m long between ends at 400.0 m crosses a road at 399.0 m in the middle. The underside needs 403.5 m, so the deck's top rises to 404.5 m there.
+Examples, used as tests. A bridge 60 m long between ends at 400.0 m; the road below is 10 m wide and lies at 399.0 m. The underside needs 403.5 m, so the deck's top needs 404.5 m.
+
+| Crossing | Top of the deck |
+| --- | --- |
+| In the middle, 25 to 35 m | 404.5 m from 25 to 35 m, falling in straight lines to both ends |
+| At a quarter, 10 to 20 m | 404.5 m from 10 to 20 m; 403.38 m in the middle of the bridge; 400.0 m at the end |
+| Two: 10 to 20 m needing 404.5 m, 35 to 45 m needing 406.5 m | 404.5 m at 10 m, rising straight to 406.5 m at 35 m, level to 45 m |
+
+One parabola between the ends was the first proposal and is dropped. It always peaks in the middle: to leave the clearance at a quarter of the bridge, it would rise to 406.0 m there. The straight pieces have visible kinks, which a real bridge would round off.
 
 ## Roads and surfaces on the terrain
 
 Roads, water and land cover do not change the shape of the terrain, except for water levels. They give it a **surface class**.
 
-- **Road width:** `width`; else `lanes` x 3.25 m; else by road class, from 12 m for a motorway carriageway to 2 m for a path. All but the tag are start values with origin `Estimated`.
+- **Width of a way:** `width`; else `lanes` x 3.25 m; else by class from the table. All but the tag are start values with origin `Estimated`.
+
+| Class (`highway`, `railway`) | Width |
+| --- | --- |
+| `motorway`, per carriageway | 12 m |
+| `trunk`, per carriageway | 10 m |
+| `primary` | 8 m |
+| `secondary` | 7 m |
+| `tertiary` | 6.5 m |
+| `unclassified`, `residential` | 5.5 m |
+| `living_street`, `pedestrian`, all `*_link` | 5 m |
+| `service`, and every class not listed | 4 m |
+| `track` | 3 m |
+| `cycleway` | 2.5 m |
+| `footway`, `path`, `steps`, `bridleway` | 2 m |
+| Railway, per track | 4 m |
+| Tram, per track | 3 m |
+
 - **Order where areas overlap**, the later one wins: land cover, water, squares and car parks, railways, roads. Bridges are not part of this; they are bodies of their own in `Scene.Bridges`.
 - **Unmapped ground** has the class `UnknownGround`, not a guess.
 - `Surfaces` in the scene is a list of areas in this order. `Sar` turns it into a grid of class numbers, one byte per cell; the class of a hit on the terrain is read from there. `Ppi` does the same with its own cell size.
+
+## Wind turbines and windmills
+
+The requirements name windmills among the things that match the map. The position is exact; sizes come from the tags, else from start values with origin `Estimated`.
+
+| Object | Tags | Without tags |
+| --- | --- | --- |
+| Wind turbine: `power=generator` with `generator:source=wind` | `height:hub`, `rotor:diameter`; `height` as the highest point of the rotor | Hub at 100 m, rotor 80 m |
+| Windmill: `man_made=windmill`, mapped as an area | As a building, `height/1`, plus four sails | 15 m in total |
+| Windmill mapped as a point | `height` | Round tower 8 m wide, 15 m high, plus four sails |
+
+Rotor and sails stand still, facing north, so two images agree.
 
 ## Elevation coverage, gaps and water
 
@@ -112,13 +159,13 @@ A source rarely covers a rectangle completely. Ground models end at the shore or
 
 > A source covers a scene if every cell of the requested area that is not mapped as water is valid, after filling gaps of at most 5 m width.
 
-The requested area is the image rectangle or the sector. The margins around it do not count. In detail:
+The requested area is the image rectangle or the sector. The margins around it do not count. A water body without a level (see 2) counts as not covered. All filling happens in the source's own grid and looks at the **source's data, not at the part that is loaded**. In detail:
 
 1. **Water is taken out first.** Water areas come from the map, so missing data on a lake never rejects a source.
-2. **Level of standing water** (lake, pond, basin, harbour, sea): the 10th percentile of the valid ground heights within 10 m of the shoreline (start values). The low percentile avoids quay walls. All of the water body's shore counts as far as the source has data, not only the part in the requested area, so neighbouring images get the same level. It is calculated once per water body and source. The same level applies to the whole water body, also where the source has data for it. Origin: `Estimated`, notice `water.level-estimated`.
-3. **Rivers:** valid cells keep their height; missing ones are interpolated from the nearest valid cells along the banks.
+2. **Level of standing water** (lake, pond, basin, harbour, sea): the 10th percentile of the valid ground heights within 10 m of the shoreline (start values). The low percentile avoids quay walls. All of the water body's shore counts as far as the source has data, not only the part in the requested area, so neighbouring images get the same level. It is calculated once per water body and source. The same level applies to the whole water body, also where the source has data for it. Origin: `Estimated`, notice `water.level-estimated`. If no cell within 10 m of the shoreline is valid, 50 m and then 200 m are tried; then the median of the source's own cells on the water. If there are none either, the water body has no level and its cells have no data.
+3. **Rivers:** valid cells keep their height; missing ones are interpolated from the nearest valid cells along the banks, up to 200 m away in the source. Beyond that they have no data.
 4. **Small gaps on land,** up to 5 m wide, are interpolated.
-5. **Missing land in the margins** continues the nearest valid height, with the notice `terrain.margin-filled` and the share of filled cells.
+5. **Missing land in the margins** takes the height of the nearest valid cell of the source within 1 km (start value); of two equally near ones, the one with the lower row, then column. Cells beyond that stay without data: rays pass through and hit nothing, so terrain there throws no shadow. Both are reported, with the notice `terrain.margin-filled` and the share of filled cells.
 6. **Otherwise** the next source in the list is tried for the whole scene, with the notice `terrain.fallback`. If none is left, the request fails with `DataUnavailableException`.
 
 An application that must not fall back names the source with `RequiredElevationSource`; the request then fails instead. The test block does that with DGM1.
@@ -130,9 +177,9 @@ A water body may be cut off at the edge of a map extract. Its outline is then cl
 For places with only a surface model:
 
 1. Mark cells that buildings or woodland touch, and their direct neighbours.
-2. For each marked cell take the 20th percentile of the unmarked cells within 5 cells; widen the search until at least 8 are found, up to 20 cells (start values). If there are still fewer, use those found; if there are none, the cell keeps its height and is counted in the notice.
-3. Smooth the seam over 2 cells. Never raise a cell above its original height.
-4. Work in fixed tiles of the source's own grid with a margin of 22 cells, the farthest reach of steps 2 and 3. The result then does not depend on the requested area.
+2. For each marked cell take the 20th percentile of the unmarked cells within 5 cells; widen the search until at least 8 are found, up to 20 cells (start values). If there are still fewer, take the 20th percentile of all unmarked cells of the fixed tile of 64 x 64 cells that contains the cell, then of the 3 x 3 tiles around it, again with at least 8. If that fails as well, the cell has **no data**. It never keeps the surface height, because a building on it would be counted twice. The notice counts the cells of each kind.
+3. Smooth the seam over 2 cells. Never raise a cell above its original height, and never smooth across cells without data.
+4. Work in fixed tiles of the source's own grid with a margin of 22 cells, the reach of the normal search and the smoothing; the wider search reads the neighbouring tiles. The result then does not depend on the requested area.
 
 Published filters for laser scans work on dense points and expect bare ground between buildings; a 30 m grid does not show that. A trained correction was not considered for the first version: the known worldwide result of that kind excludes commercial use (note 41).
 

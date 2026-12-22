@@ -30,29 +30,31 @@ The library does not add up these formulas one by one. It uses the statement beh
 
 > At each moment, the echo lands where a standing point with the same range and the same range rate would lie.
 
-For a moment *t*, let *R* be the distance from the radar to the point on the vehicle and *R′* its rate of change, both with the real motion of radar and vehicle. Then, measured from the radar's position on its path:
+For a moment *t*, let *R* be the distance from the radar to the point on the vehicle and *R′* its rate of change, both with the real motion of radar and vehicle. The radar moves along the virtual path and is **exactly abeam of the vehicle in the middle of the exposure**. Then, measured from the radar's position at that moment:
 
 > along the path: s = −R · R′ / V
 > closest range: R_c = √(R² − s²)
 
 Applied to moments across the exposure, this gives the displacement, the smear, the effect of acceleration and the small shift in range together. A standing vehicle lands exactly in its true place.
 
-**Checked in two ways.** The rule gives the published formulas for small speeds. In addition, the echo of a moving point was focused numerically with the filter for standing points, as a real processor does (wavelength 0.031 m, 2 s): the peak lies at −1,000.0 m for the first case below, and the smear of the third case measures 36 m at half height against 38 m from the rule.
+**Checked in two ways.** The rule gives the published formulas for small speeds. In addition, the echo of a moving point was focused numerically with the filter for standing points, as a real processor does (wavelength 0.031 m, 2 s): the peak lies at −1,000.0 m for the receding vehicle below, and the smear of the third case measures 36 m at half height against 38 m from the rule.
 
 ### Known answers
 
-Radar 3,000 m high, 10,000 m away on the ground, *V* = 100 m/s, *T* = 2 s.
+Radar 3,000 m high, 10,000 m away on the ground, *V* = 100 m/s, *T* = 2 s. **All speeds are horizontal speeds over the ground.** 10 m/s away from the radar on the ground is 9.58 m/s along the line of sight; 10 m/s along the line of sight itself would displace the echo by 1,044.03 m.
 
-| Vehicle | Displacement along the path | Shift in ground range | Smear along the path |
-| --- | --- | --- | --- |
-| Standing | 0 | 0 | 0 |
-| Receding at 10 m/s | −1,000.00 m | −50.13 m | 2.00 m |
-| Approaching at 10 m/s | +1,000.00 m | −50.13 m | 2.00 m |
-| With the flight at 10 m/s | 0 | 0 | 38.00 m |
-| Against the flight at 10 m/s | 0 | 0 | 42.00 m |
-| Receding at 10 m/s, braking with 1 m/s² | −1,000.00 m | −50.13 m | 198 m |
+| Vehicle, speed over ground | Displacement along the path | Shift in ground range | Smear along the path | Smear across, on the ground |
+| --- | --- | --- | --- | --- |
+| Standing | 0 | 0 | 0 | 0 |
+| Receding at 10 m/s | −1,000.00 m | −50.13 m | 2.00 m | 0.20 m |
+| Approaching at 10 m/s | +1,000.00 m | −50.13 m | 2.00 m | 0.20 m |
+| With the flight at 10 m/s | 0 | 0 | 38.00 m | 0.08 m |
+| Against the flight at 10 m/s | 0 | 0 | 42.00 m | 0.13 m |
+| Receding at 10 m/s, braking with 1 m/s² | −1,000.00 m | −50.13 m | 198 m | 19.9 m |
 
-The values hold for the middle of the exposure. The last line shows that braking and turning vehicles nearly dissolve. That is realistic and no fault.
+- Displacement and shift hold for the middle of the exposure.
+- **Smear is the extent of the places** that one point of the vehicle takes during the exposure, the greatest minus the smallest. A test measures it with speckle and resolution filter off, for a vehicle one pixel in size, and allows one pixel at each end. The width at half height, as in the numerical check, is a little smaller.
+- The last line shows that braking and turning vehicles nearly dissolve, in both directions. That is realistic and no fault.
 
 ## The exposure
 
@@ -61,12 +63,12 @@ public sealed record SarExposure(
     DateTimeOffset CentreTime, double DurationSeconds, double PathSpeedMetresPerSecond);
 ```
 
-- **Centre time** is the time of the request.
+- **Centre time** is the time of the `SarArea`, and so of the aircraft's position. A request has no other time.
 - **Path speed** is the aircraft's real speed over ground at that time, applied along the virtual path of [50-sar-pipeline.md](50-sar-pipeline.md). The direction along that path is the one closer to the real course; if both are equally close, the radar looks to the right.
   Using only the part of the speed that lies along the virtual path was rejected: an aircraft flying towards the area would get nearly zero and unlimited displacements.
 - **Duration** follows from the resolution *ρ* along the path: *T = λ · R / (2 · V · ρ)*, from the azimuth frequency rate in the paper above. The wavelength *λ* is an option (start value 0.031 m). With the values above and *ρ* = 0.75 m this gives 2.16 s.
-- In a series of images all share the exposure of the first, so an echo at a shared edge appears the same in both (see [53-sar-area-and-neighbours.md](53-sar-area-and-neighbours.md)).
-- An application can set the exposure itself. The product's metadata always contain it.
+- In a series of images all share centre time and path speed. The duration uses the distance of the series' anchor, so with equal resolution an echo at a shared edge appears the same in both (see [53-sar-area-and-neighbours.md](53-sar-area-and-neighbours.md)).
+- An application can set the duration itself with `ExposureSeconds`. The product's metadata always contain it.
 - If the path speed is unknown or below 20 m/s (start value), no moving vehicles are drawn, with a notice.
 
 The exposure affects moving vehicles only. The static scene keeps the simple line-by-line geometry.
@@ -90,7 +92,7 @@ The exposure affects moving vehicles only. The static scene keeps the simple lin
 4. **Hits on the static scene** go to their normal place.
 5. **Hits on a vehicle** go where the rule puts them, spread evenly between the places at the start and end of the time step, so no gaps appear. A double reflection that involves a vehicle moves as a whole with it.
 
-The vehicles form a small geometry of their own per time step, prepared by the same `IRayTracer`. The nearer hit of both geometries counts. **The ray-tracing interface needs no change**, also not for a graphics card.
+The vehicles form a small geometry of their own per time step, prepared by the same `IRayTracer`. The nearer hit of both geometries counts; at equal distance the static scene wins. **The ray-tracing interface needs no change**, also not for a graphics card.
 
 ### The shadow
 
@@ -102,11 +104,14 @@ So a road in the image can show a faint dark trace on the road and the bright ec
 
 ### Search area
 
-The margins of page 50 do not cover displaced vehicles. The search area for vehicles is therefore larger than that for the scene, along the flight path by
+The margins of page 50 do not cover displaced vehicles. The search area for vehicles is larger, **in two directions**. With *v_max* the greatest speed over ground, *k = v_max / V* and *Y* the distance of the area's far edge on the ground:
 
-> R_max · v_max / V, plus the smear 2 · v_max · T
+- **Beyond the far edge:** a displaced echo also appears nearer to the radar, never farther. A vehicle 10 km away at 36 m/s moves 670 m towards it. So vehicles up to *Y / √(1 − k²) − Y* behind the far edge can appear inside: 719 m for *Y* = 10 km and *V* = 100 m/s.
+- **Along the path,** to each side: *k · Y / √(1 − k²)* plus the smear *2 · v_max · T*: 3,859 m + 155 m = 4.0 km in the same case. (At the far edge itself the displacement is 3.6 km; the greater value belongs to the vehicles behind it.)
+- **Towards the radar** nothing is added beyond the shadow margin.
+- **Limit for slow aircraft:** a displacement of more than half the slant range lies far outside any real beam. Such vehicles are not drawn and are counted in the notice (start value). This also bounds the search area when *k* comes near 1.
 
-With 36 m/s at 10.4 km and 100 m/s that is 3.8 km to each side. Only vehicles are queried there, not buildings. At the start density of 0.05 per square kilometre, a 1 km image has less than one vehicle in this strip; at a hundred times that density about 43.
+Only vehicles are queried there, not buildings. At the start density of 0.05 per square kilometre, a 1 km image centred at 10 km has less than one vehicle in its search area of 16.5 km²; at a hundred times that density about 83.
 
 - A kept vehicle outside the loaded scene may still be hidden by a building. For it, a small scene is loaded around its true place, reaching towards the radar as far as the shadow margin.
 - At most 1,000 vehicles are drawn per image (start value); above that the request continues without the rest, with a notice.
@@ -119,10 +124,14 @@ So that step 5 adds code and changes none:
 - `SarExposure` in the request and in the metadata;
 - the optional `ITargetSource` parameter of `SarImager`, with the notice while it has no effect;
 - accumulation that accepts a weight and a target position different from the hit's own line, which double reflections need anyway;
-- a line counts as finished only after all contributions from other lines are in. Vehicles can land far away, so their windows are traced **before** the normal blocks, and their contributions are kept in a list by target line.
+- a line counts as finished only after all contributions from other lines are in. Vehicles can land far away, so their windows are traced **before** the normal blocks, and their contributions are kept in a list by target line. **Slice S4 tests this without any vehicle:** a hand-made contribution with the weight 1/4 for a line 500 lines away arrives exactly once in a streamed image, and that line is not released before.
 
 ## Limits
 
+- **The image is a snapshot.** All lines share one exposure around the time of the request. A real radar images 1 km of path in some seconds, one part after another, so there vehicles in different parts belong to different moments.
+- **Every moment of the exposure counts equally**, and each moment of a vehicle contributes to the line on which its echo lands.
+- **Hiding is judged from the station of the line on which the vehicle truly stands** at that moment, at a right angle to the path, like everything else in the image. The real radar sees it from slightly different sides during the exposure (1.2 degrees in the example).
+- **The pulse rate is taken as high enough for every speed.** Real radars confuse high speeds with low ones; that is not modelled.
 - The vehicle is rigid. Turning wheels and vibration are left out.
 - The virtual path is straight and level, and so is its speed constant.
 - The rule describes a processor that corrects nothing for moving targets, which is the usual product.

@@ -1,12 +1,12 @@
-# Build order, milestones and the finished first version
+# Build order, milestones, version 0.1.0 and finished
 
 classification: [ATTN-PUBLIC]
 
-- **Scope:** In which slices is the library built, how is each one checked, and when is the first version finished?
+- **Scope:** In which slices is the library built, how is each one checked, and when are version `0.1.0` and the project finished?
 - **Keywords:** build order, slices, milestones, done-check, first SAR image, release, criteria, demo program
 - **Status:** forge: active
 - **Updated:** 2026-12-22
-- **Sources:** [plan, steps 3 to 5](../20-radar-products-plan.md); [requirements, "Constraints"](../../../../docs/02-requirements.md); the other pages of this design
+- **Sources:** [plan, steps 3 to 6](../20-radar-products-plan.md); [requirements, "Constraints"](../../../../docs/02-requirements.md); the other pages of this design
 
 Proposed. Nothing starts before the design is approved.
 
@@ -15,6 +15,8 @@ Proposed. Nothing starts before the design is approved.
 - One branch, small enough to review in one sitting. Tests come with the code.
 - Done means: its check passes, build and tests are green on Windows and Linux, public types are documented, and the public repository check passes.
 - A slice that measures something records the figures with machine, settings and commit.
+- **Shared files have one owner, the lead engineer:** the solution file, `Directory.*.props`, the public API files, everything in `Core`, and the build workflow. A slice that needs a change there asks for it, and it is merged as a small change of its own before the slice.
+- "Needs" in the tables lists slices that must be merged first.
 - A slice that shows a design error stops, and the design page changes first.
 
 ## Step 3: first SAR image
@@ -22,63 +24,94 @@ Proposed. Nothing starts before the design is approved.
 | Slice | Contents | Main files | Needs | Done when |
 | --- | --- | --- | --- | --- |
 | S1 Skeleton | Solution, build settings, automatic build on both systems, dependency test, public API file | `Directory.*.props`, `src/*.Core`, `src/*.Sar`, `tests/`, the build workflow | - | An empty library builds and tests on both systems; a forbidden reference makes the build fail |
-| S2 Ray tracer | `IRayTracer`, tree, triangle test, height field, measuring program | `Sar/Tracing/`, `benchmarks/` | S1 | Equal to the test of every triangle on random scenes; no leak at edges; **rays per second and tree build time measured** |
-| S3 Core | Frames, geodesy, sector, areas, `RequestConvention`, random numbers, credits, scene types | `Core/` | S1 | Published reference points and random vectors match; every row of the input table has a test, including each refusal |
-| S4 Geometry of the image | Virtual path, exposure in the request, coverage by intervals, integer sums, `ImageGrid`, placement by point, slant range and polygon, orientation, series, both projections, blocks, cancellation | `Sar/Imaging/` | S2, S3 | Box: 67.11 m hidden ground and 73.10 m dark strip; slope facing away has no dark pixel; image not mirrored; two adjoining squares of a series equal one large image; same bits for any thread count |
-| S5 Look of the image | Profile, double reflection, resolution, speckle, display, PNG with credits | `Sar/Appearance/`, `Sar/Output/` | S4 | Even ground gives the profile's value at any ray density; corner fixture at 141.421 m, counted once; speckle statistics, and speckle that continues across a shared edge; credits read back from the file |
+| S2 Ray tracer | `IRayTracer`, tree, triangle test, height field, measuring program | `Sar/Tracing/`, `benchmarks/` | S1 | Equal to the test of every triangle on random scenes; no leak at edges; the contract tests pass; **rays per second and tree build time measured** |
+| S3 Core | Frames, geodesy, sector, areas, `RequestConvention`, random numbers, credits, scene types | `Core/` | S1 | Published reference points and random vectors match; every row of the input table has a test, including each refusal; the region cuts by ground distance; `Scene`, `Scan` and `SarArea` cannot be changed after creation |
+| S4 Geometry of the image | Virtual path, exposure in the request, coverage by intervals, integer sums, `ImageGrid`, placement by point, slant range and polygon, orientation, series, both projections, blocks, cancellation | `Sar/Imaging/` | S2, S3 | Box: 67.11 m hidden ground and 73.10 m dark strip; slope facing away has no dark pixel; image not mirrored; two adjoining squares of a series, taken from an area resolved beforehand, equal one large image in either order; a contribution with a weight and a foreign target line arrives once in a streamed image; a custom profile cannot overflow the sums; same bits for any thread count |
+| S5 Look of the image | Profile, double reflection, resolution, speckle, display, PNG with credits | `Sar/Appearance/`, `Sar/Output/` | S4 | Even ground gives the profile's value at any ray density; corner fixture at 141.421 m, counted once; speckle statistics against the finite filter, not the continuous curve, and speckle that continues across a shared edge; credits read back from the file |
 | S6 Terrain data | GeoTIFF reader, UTM, coverage, gaps, water level, cache | `Geo/Elevation/` | S3 | A real DGM1 tile of the test place loads; the synthetic lakeshore stays on the first source; two datums do not mix |
 | S7 Map data | PBF reader, tags, `height/1`, roofs, `bridge/1`, roads, scene assembly | `Geo/Map/`, `Geo/Rules/`, `Geo/Scenes/` | S6 | Worked examples of [35-height-and-terrain-rules.md](35-height-and-terrain-rules.md); the lake is complete; heights by origin for the test block; error of step 3 of the height rule measured |
-| S8 First real image | Test block on DGM1, trees and parked cars placed per fixed cell, a command-line sample | `samples/` | S5, S7 | See milestone M2 |
+| W0 Props | Trees and parked cars per fixed cell, from the world seed; `IPropSource` | `World/Props/` | S3, S7 | Props the same in two overlapping areas and at two times; none within 10 m of a road node |
+| S8 First real image | Test block on DGM1 with props, a command-line sample | `samples/` | S5, S7, W0 | See milestone M2 |
 
-S2 comes before S3 because its speed is the greatest unknown. S6 and S7 can run beside S4 and S5.
+W0 belongs to `World` but is built here, because the first image needs trees and parked cars. S2 comes before S3 because its speed is the greatest unknown. S6 and S7 can run beside S4 and S5.
 
 ## Step 4: other modules
 
 | Slice | Contents | Main files | Needs | Done when |
 | --- | --- | --- | --- | --- |
 | W1 Aircraft and air targets | `RadarWorld`, regions, trajectories, flight loops | `World/` | S3 | Overlap, moving and removing tests; position, heading and speed continuous |
-| W2 Ground targets | Road network, routes, trips | `World/Ground/` | W1, S7 | No jumps where trips join; **first and repeated scan measured in a region of 100 km radius** |
-| W3 Maritime targets and props | Water routes; trees and cars from the world seed | `World/Maritime/`, `World/Props/` | W1, S7 | Vessels never on land; props the same in two images |
-| E1 Weather | Field, spokes | `Weather/` | S3 | Uniform cell; a cell drifts with the wind; values 0 to 1023 |
-| M1 MTI | Detection, errors, visibility, `ITrackSource` | `Mti/` | W1 | One type per scan; crossing and hidden targets missing; statistics |
-| P1 PPI | Line-of-sight walk, blocks | `Ppi/` | S7 | Wall on flat ground; hidden stretch empty; wide picture on the surface model |
-| G1 Worldwide terrain | GLO-30 reader, `ground/1`, policies | `Geo/Elevation/` | S6 | Synthetic town; error against DGM1 at the test place measured |
-| L1 Large images | Streaming, limits, waiting line, estimate | `Sar/Imaging/` | S8 | A 5 x 5 km image within the memory limit; cancelled within 250 ms; estimate within 25 percent of the real memory |
-| D1 Demo program | C# web backend with a plain page showing all products and their credits; states true north as the direction reference | `samples/Xpleria.Xraypro.Demo/` | all of step 4 | Runs from the instructions alone on both systems |
+| W2 Ground targets | Road network, routes, trips | `World/Ground/` | W1, S7 | No jumps at period borders in either query order; every trip fits its period; the time limit works and a second attempt continues; the same rule for decisions at a threshold on both systems; **first and repeated scan measured in a region of 100 km radius** |
+| W3 Maritime targets | Water routes | `World/Maritime/` | W2 | Vessels never on land; every trip fits its period |
+| E1 Weather | Field, spokes | `Weather/` | S3 | Uniform cell; a cell drifts with the wind; values 0 to 1023; blocks with some invalid samples; limit on blocks in total |
+| M1 MTI | Detection, errors, visibility, `ITrackSource` | `Mti/` | W1 | One type per scan; crossing targets without a plot but with a track, hidden ones without either; approaching and receding alike; statistics. Ground and maritime targets come from a hand-made source until W2 and W3 are merged |
+| P1 PPI | Line-of-sight walk, blocks | `Ppi/` | S7, G1 | Wall on flat ground; hidden stretch empty; step length does not change the brightness; wide picture on the surface model |
+| G1 Worldwide terrain | GLO-30 reader, `ground/1`, policies | `Geo/Elevation/` | S6 | Synthetic town; no cell keeps the surface height; error against DGM1 at the test place measured |
+| L1 Large images | Streaming, limits, waiting line, estimate | `Sar/Imaging/` | S8 | A 5 x 5 km image within the memory limit; cancelled within 250 ms; the sink gets start, rows and end, or one abort; `MaxRays` stops an image; estimate within 25 percent of the real memory |
+| D1 Demo program | C# web backend with a plain page showing all products and their credits; states true north as the direction reference | `samples/Xpleria.Xraypro.Demo/` | S8, W1, W2, W3, E1, M1, P1, G1, L1 | Runs from the instructions alone on both systems; 64-bit numbers reach the page unchanged |
 
 E1 needs only S3 and can run beside step 3, as can W1 and M1. The demo page is plain HTML: the frontend of the first user is a separate project.
 
-## Step 5: moving vehicles in SAR, then the release
+### Release of version 0.1.0
 
 | Slice | Contents | Main files | Needs | Done when |
 | --- | --- | --- | --- | --- |
-| V1 Place and smear | Exposure, the rule of page 57, vehicles inside the area | `Sar/Moving/` | S8, W2 | The six known answers; a standing vehicle in its true place |
-| V2 Shadow and surroundings | Time steps, weakened shadow, larger search area, small scenes outside the area | `Sar/Moving/` | V1 | Shadow at the true place; echo without shadow and the reverse; same vehicles as MTI; added time measured |
-| R1 Release | Guide per module, known limits, change list, tag | `docs/`, `README.md` | all | The criteria below |
+| R1 Release | Guide per module, known limits, change list, **third-party notices** for every shipped package, tag | `docs/`, `README.md`, `THIRD-PARTY-NOTICES.md` | D1 | The criteria for `0.1.0` below; the notices match the packages the build really references |
+
+## Step 5: moving vehicles in SAR
+
+| Slice | Contents | Main files | Needs | Done when |
+| --- | --- | --- | --- | --- |
+| V1 Place and smear | Exposure, the rule of page 57, vehicles inside the area | `Sar/Moving/` | R1 | The six known answers; a standing vehicle in its true place |
+| V2 Shadow and surroundings | Time steps, weakened shadow, larger search area, small scenes outside the area | `Sar/Moving/` | V1 | Shadow at the true place; echo without shadow and the reverse; entry from behind the far edge; same vehicles as MTI; added time measured |
+
+It follows `0.1.0`, although S8 and W2 would be enough to start: it changes finished image code, and the first release should not wait for it.
+
+## Step 6: graphics-card version
+
+| Slice | Contents | Main files | Needs | Done when |
+| --- | --- | --- | --- | --- |
+| C1 Tracer on the card | `IRayTracer` with the technology that the research recommends, terrain as a compute step, in its own package | `src/*.Sar.Gpu` | V2 | The same contract tests as the processor version; time for rays, staging, waiting and scene upload measured separately |
+| C2 Whole images | Choice of the tracer, fall back, moving vehicles on the card | `src/*.Sar.Gpu`, `Sar/Imaging/` | C1 | See milestone M7; the three failure tests |
+
+The interface is checked against the available technologies before S2 is merged, so that it need not change here.
 
 ## Milestones
 
 | Milestone | Reached with | Check |
 | --- | --- | --- |
 | M1 The geometry is right | S1 to S4 | All known answers for shadow, slope, layover and orientation pass on both systems. The measured speed replaces the guess in [50-sar-pipeline.md](50-sar-pipeline.md), and the size limits are set from it |
-| M2 First real image | S5 to S8 | The test block on DGM1, with the shares of tagged, level-based and estimated heights. Position of five recognisable buildings checked against the map. Two adjoining squares match along the shared edge: content without a series, pixels with one. Time and memory on a named machine. **The approver accepts the look** |
+| M2 First real image | S5 to S8 | The test block on DGM1, with the shares of tagged, level-based and estimated heights. Position of five recognisable buildings checked against the map. Two adjoining squares match along the shared edge: content without a series, pixels with one. Time and memory on a named machine. The tolerance for the graphics-card version is recorded. **The approver accepts the look** |
 | M3 A living world | W1 to W3, E1, M1 | Two aircraft with overlapping regions; a hundred mixed requests in any order give the same results; first ground scan measured |
-| M4 All products | P1, G1, L1 | Each product module works without `Geo` and `World`; a SAR image somewhere without a ground model, with its marks |
-| M5 Moving vehicles | V1, V2 | A vehicle with known speed and direction appears at the calculated displacement and smear, a standing one in its true place, and an image and an MTI scan of one moment show the same vehicles |
-| M6 First version | D1, R1 | The criteria below |
+| M4 All products | G1, P1, L1 | Each product module works without `Geo` and `World`; a SAR image somewhere without a ground model, with its marks |
+| M5 Version `0.1.0` | D1, R1 | The criteria for `0.1.0` below |
+| M6 Moving vehicles | V1, V2 | A vehicle with known speed and direction appears at the calculated displacement and smear, a standing one in its true place, and an image and an MTI scan of one moment show the same vehicles |
+| M7 Graphics card | C1, C2 | All reference tests pass. The image of the test block agrees with the processor version within the tolerance recorded at M2, and it is measurably faster from request to finished image, scene upload included, on a named configuration with processor and card |
+
+**The tolerance for M7** is fixed at M2, before any graphics-card code exists: the processor version makes the test block twice, the second time with its rays shifted by half their spacing. What differs between the two is what sampling leaves open, and the card version may differ by as much (see [50-sar-pipeline.md](50-sar-pipeline.md)).
 
 If M1 shows less than a tenth of the assumed speed, work stops for a decision: smaller limits, or more effort on the tracer. At that speed the 1 km image with 0.5 m pixels would take 50 seconds.
 
-## The first version is finished when
+## Version 0.1.0 is finished when
 
-1. SAR with moving vehicles, MTI (three types), weather and PPI answer requests as the requirements describe, for the test place, on Windows and Linux.
+**Decided:** `0.1.0` contains all modules without a graphics card, the demo program and the documentation.
+
+1. SAR of the standing world, MTI (three types), weather and PPI answer requests as the requirements describe, for the test place, on Windows and Linux.
 2. Every known-answer, repeatability and concurrency test in [80-testing.md](80-testing.md) passes on both systems.
 3. Each module's smallest setup from [10-modules-and-packages.md](10-modules-and-packages.md) runs as a sample.
 4. The demo program runs from a fresh copy of the repository with the written steps, and shows every product with its credits.
-5. The documentation contains: getting started, a page per module, how to obtain the data, the licence duties of a user, the height and bridge rules, and the known limits.
+5. The documentation contains: getting started, a page per module, how to obtain the data, the licence duties of a user, the height and bridge rules, and the known limits, among them that moving vehicles are still missing in SAR images.
 6. Measured times and memory are published with the machine they come from.
 7. The licence questions listed as open are answered, or the guide names them as open and says what a user should avoid.
 8. The approver has accepted the first image and the demo program.
-9. The version is tagged on GitHub with a change list. Proposed number: `0.1.0`, because the public types may still change after first use.
+9. The version is tagged on GitHub with a change list and the third-party notices.
 
-Not part of it: a published package, a graphics-card version, a tracker, exchange formats, and city models as a height source.
+## The project is finished when
+
+**Decided,** in this order:
+
+1. Version `0.1.0` is released (M5).
+2. Moving vehicles appear in SAR images (M6).
+3. The graphics-card version is built (M7). The processor version stays and is used where no suitable card exists.
+4. Both additions are released with a tag, change list and updated guide. Proposed numbers: `0.2.0` and `0.3.0`.
+
+Not part of it: a published package, a tracker, exchange formats, and city models as a height source.

@@ -41,7 +41,9 @@ One large image can occupy every core for minutes. `SarOptions` therefore has:
 | --- | --- | --- |
 | `MaxDegreeOfParallelism` | Cores for one image | All but one |
 | `MaxConcurrentImages` | Images worked on at once; others wait and can be cancelled while waiting | 1 |
-| `MaxPixels`, `MaxMemoryBytes` | Largest image accepted | Set after the first measurement |
+| `MaxPixels`, `MaxMemoryBytes` | Largest image accepted; memory is checked again when the scene is loaded | Set after the first measurement |
+| `MaxRays` | Rays one image may use; counted while it is made | 4 times the repeated estimate |
+| `FallBackToProcessor` | Use the processor version if a graphics card fails | Yes |
 
 `Estimate` answers without loading data, so a backend can warn the user or suggest a coarser pixel before starting.
 
@@ -49,8 +51,8 @@ One large image can occupy every core for minutes. `SarOptions` therefore has:
 
 - Every method that can take noticeable time accepts a `CancellationToken`. In a web backend that is the request's own token, so a closed browser tab stops the work.
 - Progress is reported per phase, with the finished fraction.
-- `ISarImageSink` receives finished rows in order. The PNG writer is such a sink and can write straight into a response body. Once the first bytes are sent, a later error can only break off the response. A backend that prefers clean errors uses the variant that returns a whole `SarImage`.
-- **Several images along a line** are the application's loop. Passing the `SarSeries` of the first result to the following requests avoids seams (see [53-sar-area-and-neighbours.md](53-sar-area-and-neighbours.md)).
+- `ISarImageSink` is told size, placement and credits, then receives finished rows in order, then the final `ProductInfo`, or once the reason if the image is broken off (see [50-sar-pipeline.md](50-sar-pipeline.md)). The PNG writer is such a sink and can write straight into a response body. Once the first bytes are sent, a later error can only break off the response. A backend that prefers clean errors uses the variant that returns a whole `SarImage`.
+- **Several images along a line** are the application's loop. Resolving the first area gives a `SarSeries`; passing it when the others are resolved avoids seams (see [53-sar-area-and-neighbours.md](53-sar-area-and-neighbours.md)).
 - For long images the backend should start a job and let the frontend ask for the result. The library offers what that needs (estimate, progress, cancellation) but has no job queue of its own.
 
 ## Errors
@@ -58,8 +60,10 @@ One large image can occupy every core for minutes. `SarOptions` therefore has:
 | Situation | Exception | Usual HTTP answer |
 | --- | --- | --- |
 | Self-crossing polygon, sector out of range, missing direction reference or beam width, impossible SAR geometry, area outside the region, unknown aircraft | `InvalidRequestException`, with the field name | 400 |
-| Image above the limits | `RequestTooLargeException`, with the estimate and a pixel spacing that would fit | 413 or 400 |
+| Image above the limits, before or during the work; too many spokes or blocks | `RequestTooLargeException`, with the estimate and a pixel spacing that would fit | 413 or 400 |
 | Data missing or unreadable | `DataUnavailableException`, with source, area and whether trying again may help | 503 or 404 |
+| A graphics card fails and the fall back is off, or rows are already out | `RayTracerException` | 500 |
+| Routes for a first ground scan not ready in time | `DataUnavailableException`, worth trying again | 503 |
 | Cancelled | `OperationCanceledException` | none |
 
 All but the last derive from `XrayproException`. A result that is valid but limited, for example with estimated heights or no road data, is not an error; it carries notices.
@@ -70,4 +74,4 @@ The base library's `ActivitySource` and `Meter` report durations, rays per secon
 
 ## Credits in a web frontend
 
-A frontend must show the credits with the picture. `ProductInfo` is plain data and serialises to JSON, so the backend sends the image and its `ProductInfo`, and the frontend shows `CreditSet.ToDisplayText()` beside it. The PNG file contains the credits as well, for users who save it.
+A frontend must show the credits with the picture. `ProductInfo` is plain data and serialises to JSON, with 64-bit numbers as text, so the backend sends the image and its `ProductInfo`, and the frontend shows `CreditSet.ToDisplayText()` beside it. The PNG file contains the credits as well, for users who save it.

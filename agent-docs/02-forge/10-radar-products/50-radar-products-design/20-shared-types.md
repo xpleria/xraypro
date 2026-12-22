@@ -29,7 +29,7 @@ SI units and degrees, as plain `double` values with the unit in the name: `Slant
 | Image | row and column, through `ImageGrid` | SAR images |
 
 - **Curvature is handled by the conversion.** A radar position is converted through the Earth-centred frame into the local frame of the area. The Earth drops 196 m below the tangent plane at 50 km and 785 m at 100 km (distance squared over twice the radius), which a flat-map conversion would miss.
-- **Precision:** a `float` resolves about 1 mm at 16 km from the origin. Scene coordinates stay inside that. The radar can be 100 km away, so its position and all ranges are `double`.
+- **Precision:** a `float` resolves about 1 mm at 16 km from the origin. The scenes of SAR images stay inside that. PPI scenes reach 50 km and more, where the step is 4 mm; that is far below a PPI block, so it does no harm there. The radar can be 100 km away, so its position and all ranges are `double`.
 - **Hand-built scenes** may be given directly in a local frame. Known-answer tests then have exact flat geometry with no geodesy in between.
 - Areas that touch latitudes beyond 85 degrees are refused. Areas across the 180 degree meridian work, because computing happens in local frames.
 
@@ -46,7 +46,7 @@ public readonly record struct GeoPosition(
 
 - The library works in heights above mean sea level. An ellipsoidal height is accepted only if an `IGeoidModel` is configured; otherwise the request is refused with an explanation.
 - "Mean sea level" is not one surface: DGM1 uses DHHN2016, GLO-30 uses EGM2008. Every elevation grid and every scene carries its exact datum, and data with different datums are never combined without an explicit conversion (see [30-data-sources.md](30-data-sources.md)).
-- A radar height above mean sea level is read in the datum of the scene. `ProductInfo` names that datum.
+- A radar height above mean sea level is read in the datum of the scene. `ProductInfo` names that datum. So the same number means a slightly different height over another terrain source; next to flight altitudes the difference is small.
 
 ## Request inputs: one place for the convention
 
@@ -79,6 +79,7 @@ public sealed record ScanInputs {                            // MTI, weather, PP
 }
 
 public sealed record SarInputs {
+    public GeoQuad? Polygon { get; init; }                   // or a point, or a slant range
     public GeoPoint? CentrePoint { get; init; }              // image centre
     public double? OrientationDegrees { get; init; }         // see page 53
     public double? SlantRangeMetres { get; init; }
@@ -92,7 +93,6 @@ public sealed class RequestConvention {
     public static RequestConvention Default { get; }
     public Resolved<Scan>    ToScan(ScanInputs inputs, ScanDefaults defaults, PlatformState radar);
     public Resolved<SarArea> ToSarArea(SarInputs inputs, PlatformState radar, double groundHeightMetres);
-    public Resolved<SarArea> FromPolygon(GeoQuad polygon, PlatformState radar, double groundHeightMetres);
 }
 ```
 
@@ -108,13 +108,13 @@ The inputs are nullable so that a missing value is noticed. A plain number would
 | Direction reference | **Refused** wherever a direction is given or needed. Message: state true north or aircraft nose | Aircraft nose without a known heading: refused |
 | Sector angle | Refused | Not above 0, or above 360: refused |
 | Sector beam width | Refused | Not above 0, or above 360: refused. Wider than the sector: one beam, with a notice |
-| Slant range (SAR) | Refused, unless a point or a polygon is given. With a point, the point wins and the difference is reported | Shorter than the height above ground, or near edge at or behind the point below the aircraft: refused |
-| Orientation (SAR) | The radar's own grid | Any finite number is accepted. Together with slant-range output: refused |
+| Slant range (SAR) | Refused, unless a point or a polygon is given. With a point, the point wins and the difference is reported | Checked only if it places the area. Shorter than the height above ground, or near edge at or behind the point below the aircraft: refused |
+| Orientation (SAR) | The radar's own grid | Any finite number is accepted. Valid with all three ways of placing. Together with slant-range output: refused |
 | Swath width (SAR) | Refused, unless a polygon is given | Not above 0: refused |
 | Length along the path (SAR) | **Decided:** equals the swath width | Not above 0: refused |
 | Nearest range | 0 | Not below the farthest: refused |
-| Farthest range | Edge of the aircraft's region; refused if there is no region | Beyond the region: cut, with a notice |
-| Elevation centre and opening | From `ScanDefaults` of the product, with the notice `input.defaulted` | Outside −90 to 90: refused |
+| Farthest range | Reaches to the edge of the aircraft's region (see [40-simulation.md](40-simulation.md)); refused if there is no region | Beyond the region: cut, with a notice |
+| Elevation centre and opening | From `ScanDefaults` of the product, with the notice `input.defaulted` | The **lower or upper edge** of the sector outside −90 to 90: refused. The opening itself may be up to 180 |
 
 The inputs say nothing about elevation, so each product brings its own `ScanDefaults`:
 
@@ -127,7 +127,7 @@ The inputs say nothing about elevation, so each product brings its own `ScanDefa
 - `Resolved<T>` carries the result and a list of notices. `SarInputs` and `ScanInputs` are separate, so an input that a product does not use cannot be given.
 - For SAR the centre direction points to the centre of the area.
 - A SAR area comes from a point, a slant range or a polygon. Placement, orientation and what makes neighbouring images match are on [53-sar-area-and-neighbours.md](53-sar-area-and-neighbours.md).
-- The four-point polygon needs none of these inputs. `GeoQuad` accepts any four-sided polygon that does not cross itself and refuses others with the reason.
+- The four-point polygon needs none of these inputs; an orientation may be added. `GeoQuad` accepts any four-sided polygon that does not cross itself and refuses others with the reason.
 - `PlatformState` holds position, velocity and heading. If it comes from an `IPlatformSource`, it also holds the aircraft's identity and region.
 
 ## Sector, spokes, areas
@@ -138,7 +138,11 @@ public readonly record struct Sector(
     double CentreElevationDegrees, double ElevationOpeningDegrees,
     double MinimumRangeMetres, double MaximumRangeMetres);
 
-public readonly record struct Scan(Sector Sector, double BeamWidthDegrees);
+public sealed class Scan {
+    public static Scan Create(Sector sector, double beamWidthDegrees);   // checks every value
+    public Sector Sector { get; }
+    public double BeamWidthDegrees { get; }
+}
 
 public sealed record Spoke {
     public required double AzimuthDegrees { get; init; }            // centre
@@ -167,21 +171,32 @@ public enum SpokeQuantity { PrecipitationIntensity, EchoIntensity }
 `Ppi` and `Sar` need the same content in different shapes: `Sar` needs triangles at centimetre precision over a few kilometres, `Ppi` needs heights and surface types over tens of kilometres. So they share a description of the content, and each converts it.
 
 ```csharp
-public sealed record Scene {
-    public required LocalFrame Frame { get; init; }
-    public required TerrainGrid Terrain { get; init; }             // GroundGrid or SurfaceGrid, see page 30
-    public required IReadOnlyList<Solid> Solids { get; init; }     // footprint, base, top, roof
-    public required IReadOnlyList<BridgeDeck> Bridges { get; init; }     // outline, height along the deck, thickness
-    public required IReadOnlyList<SurfacePatch> Surfaces { get; init; }  // roads, water, land cover
-    public required IReadOnlyList<Prop> Props { get; init; }       // trees, cars, wind turbines
-    public required CreditSet Credits { get; init; }
-    public required SceneReport Report { get; init; }              // heights by origin, gaps
+public sealed class Scene {
+    public static Scene Create(SceneParts parts);          // checks, copies, or throws
+    public LocalFrame Frame { get; }
+    public TerrainGrid Terrain { get; }                    // GroundGrid or SurfaceGrid, see page 30
+    public ImmutableArray<Solid> Solids { get; }           // footprint, base, underside, top, roof
+    public ImmutableArray<BridgeDeck> Bridges { get; }     // outline, height along the deck, thickness
+    public ImmutableArray<SurfacePatch> Surfaces { get; }  // roads, water, land cover
+    public ImmutableArray<Prop> Props { get; }             // trees, cars, wind turbines, windmills
+    public CreditSet Credits { get; }
+    public SceneReport Report { get; }                     // heights by origin, gaps
 }
 
 public interface ISceneSource {
+    ValueTask<TerrainGrid> GetTerrainAsync(SceneRequest request, CancellationToken ct);
     ValueTask<Scene> GetSceneAsync(SceneRequest request, CancellationToken ct);
 }
 ```
+
+### Checked once, then unchangeable
+
+`Scene`, `Scan` and `SarArea` are **classes without a public constructor**. The only way to get one is a `Create` method that checks everything, or `RequestConvention` for the last two. A public record would not do: `with` could put a surface model under existing buildings, and a list handed in could be changed afterwards from outside.
+
+- `SceneParts` is the open, changeable form for building by hand. `Scene.Create` copies its lists into immutable arrays, and refuses buildings on a `SurfaceGrid`, a missing `CreditSet`, and values that are not finite.
+- A grid copies the array it is given. The library's own readers fill a builder that hands its memory over without a copy and cannot be used afterwards.
+- `Scan.Create` checks the sector as well, including its elevation edges. `Sector` alone is a plain value without a promise.
+- `SarSeries` stays a record, because applications store it. It is checked each time it is used.
 
 **Roads, water and land cover** change no heights, except for the level of standing water. They give the terrain a surface class; where they overlap, a fixed order decides. **Bridge decks** are bodies above the terrain with their own height and clearance, and their origin is recorded as for buildings. Both rules are in [35-height-and-terrain-rules.md](35-height-and-terrain-rules.md).
 
@@ -196,9 +211,21 @@ public interface ISceneSource {
 ```csharp
 public enum TargetType { Air = 1, Ground = 2, Maritime = 3 }          // 0 is refused
 
+public sealed record SourceResult<T>(
+    ImmutableArray<T> Items, CreditSet Credits, ImmutableArray<Notice> Notices);
+
 public interface ITargetSource {
     IReadOnlyList<SeedUse> Seeds { get; }
-    ValueTask<IReadOnlyList<Target>> GetTargetsAsync(TargetQuery query, CancellationToken ct);
+    ValueTask<SourceResult<Target>> GetTargetsAsync(TargetQuery query, CancellationToken ct);
+}
+
+public interface IPropSource {
+    IReadOnlyList<SeedUse> Seeds { get; }
+    ValueTask<SourceResult<Prop>> GetPropsAsync(GeoBounds area, CancellationToken ct);
+}
+
+public interface IPlatformSource {
+    PlatformState GetState(string platformId, DateTimeOffset time);   // unknown aircraft: InvalidRequestException
 }
 
 public sealed record TargetQuery(
@@ -207,6 +234,9 @@ public sealed record TargetQuery(
 public sealed record Target(
     ulong Id, TargetType Type, TargetSize Size, IReadOnlyList<TargetState> States);  // one per time
 ```
+
+- **Credits and notices travel with the answer.** Vehicles on OSM roads bring the OSM credit, and a missing map brings `roads.unavailable`, also with an empty list. The product takes both over. `CompositeTargetSource` unites them.
+- Props come without a height above sea level; the scene source stands them on its terrain and unites their credits with its own.
 
 A `TargetState` holds position, velocity, acceleration and heading. MTI asks for one time. SAR asks for several across the exposure (see [57-sar-moving-vehicles.md](57-sar-moving-vehicles.md)). A target counts as inside the area if it is there at any of the times.
 
@@ -231,4 +261,5 @@ public sealed record ProductInfo {
 - Products contain no map identities, road names or road geometry, also not in notices. The reason is in [30-data-sources.md](30-data-sources.md), "Keeping licences apart".
 - `Credits` is required and has no default. A product made only from synthetic input says so with `CreditSet.None`.
 - A `Notice` has a stable code and a text, for example `heights.estimated` with the counts, `ground.estimated-from-surface`, `roads.unavailable` or `input.defaulted`. Notices report limits of a valid result; a failure is an exception (see [70-backend-use.md](70-backend-use.md)).
+- **64-bit numbers are text in JSON:** target and track numbers and seeds. JavaScript holds whole numbers exactly only up to 2^53 and would silently change larger ones. The types carry the attribute for it, so every serialiser setting gives the same result.
 - Time, seeds, profiles, library version, request and the data versions in the credits are together what is needed to make the product again.
