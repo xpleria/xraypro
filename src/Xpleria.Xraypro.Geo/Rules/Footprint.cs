@@ -100,10 +100,4 @@ internal static class Footprint
     private static double Cross(PlanePoint a, PlanePoint b, PlanePoint c) =>
         (((double)b.EastMetres - a.EastMetres) * ((double)c.NorthMetres - a.NorthMetres))
         - (((double)b.NorthMetres - a.NorthMetres) * ((double)c.EastMetres - a.EastMetres));
-
-}
-        }
-
-        return inside;
-    }
 }
