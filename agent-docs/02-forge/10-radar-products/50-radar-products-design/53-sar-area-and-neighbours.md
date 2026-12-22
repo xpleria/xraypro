@@ -22,7 +22,7 @@ With a point, the aircraft's position already fixes range and direction. If the 
 
 **Precedence comes before checking.** The way is chosen first: polygon, else point, else slant range. Only the values that this way uses are checked for being possible. So a slant range that would be impossible on its own does not spoil a point request; it is only reported. A number that is not finite is always refused, and so are a point and a polygon together.
 
-**The point is the exact centre.** The image's size is rounded up to whole pixels evenly on both sides, so the centre does not move. The one exception is a series, whose images share a pixel grid: there the centre moves by at most half a pixel in each direction, and the result reports by how much. In a **slant-range image** the point is not in the middle column, because equal steps on the ground are not equal steps in range: in the example of note 42 the middle column lies at 142.13 m and the point at 141.42 m. `ImageGrid` gives its column.
+**The point is the exact centre.** The image's size is rounded up to whole pixels evenly on both sides, so the centre does not move. Up to 0.1 pixel of the area may stick out before another pixel is added (start value); otherwise the Earth's curvature would now and then give a 100 m image one pixel more. The one exception is a series, whose images share a pixel grid: there the centre moves by at most half a pixel in each direction, and the result reports by how much. In a **slant-range image** the point is not in the middle column, because equal steps on the ground are not equal steps in range: in the example of note 42 the middle column lies at 142.13 m and the point at 141.42 m. `ImageGrid` gives its column.
 
 ## Orientation
 

@@ -101,8 +101,8 @@ A diffuse part, and a mirror-like part that only shows when the surface faces th
 | Roof | 0.2 | 1 | 40 | 0.6 |
 | Metal (vehicles, masts) | 0.3 | 5 | 60 | 0.9 |
 | Soil, unknown ground | 0.08 | 0.1 | 10 | 0.3 |
-| Grass, low vegetation | 0.12 | 0 | - | 0.1 |
-| Trees | 0.25 | 0 | - | 0 |
+| Grass, low vegetation (`Vegetation`) | 0.12 | 0 | - | 0.1 |
+| Trees (`Tree`) | 0.25 | 0 | - | 0 |
 
 These are start values chosen for order only: water darkest, then roads, open ground, vegetation, buildings. The slice with the first real image adjusts them by eye; a change makes `visual/2`. An application can pass its own `IBrightnessProfile`. Its value of *s / cos i* must stay between 0 and 1,000 and *q* between 0 and 1; this is checked over all angles in steps of 0.1 degrees when the imager is created, and values are cut off there while tracing.
 
