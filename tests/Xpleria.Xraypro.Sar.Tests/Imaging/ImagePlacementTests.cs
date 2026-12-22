@@ -176,12 +176,16 @@ public sealed class ImagePlacementTests
         Assert.Equal("Projection", Refusal(Area(At(Target, 200)), 0.5, 0).Field);
         Assert.Equal("PixelSpacingMetres", Refusal(Area(At(Target, 200)), double.NaN).Field);
 
-        // 200 m in pixels of 0.1 mm are two million; the size that is offered instead works.
+        // Finer than the rounding of a ray's place.
+        Assert.Equal("PixelSpacingMetres", Refusal(Area(At(Target, 200)), 0.009).Field);
+        Assert.Contains("0.01", Refusal(Area(At(Target, 200)), 1e-9).Message, StringComparison.Ordinal);
+
+        // 12 km in pixels of 1 cm are 1.2 million; the size that is offered instead works.
         var large = Assert.Throws<RequestTooLargeException>(
-            () => ImagePlacement.Create(Area(At(Target, 200)), 0.0001, RangeProjection.Ground));
+            () => ImagePlacement.Create(Area(At(Target, 12000)), 0.01, RangeProjection.Ground));
         double fitting = large.FittingPixelSpacingMetres!.Value;
-        Assert.InRange(fitting, 0.0002, 0.00021);
-        Assert.InRange(ImagePlacement.Create(Area(At(Target, 200)), fitting, RangeProjection.Ground).Grid.Columns, 999_990, 1_000_000);
+        Assert.InRange(fitting, 0.012, 0.01201);
+        Assert.InRange(ImagePlacement.Create(Area(At(Target, 12000)), fitting, RangeProjection.Ground).Grid.Columns, 999_990, 1_000_000);
     }
 
     [Theory]

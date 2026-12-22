@@ -1,4 +1,5 @@
 using Xpleria.Xraypro.Core;
+using Xpleria.Xraypro.Sar.Imaging;
 using Xpleria.Xraypro.Sar.Tests.Imaging;
 
 namespace Xpleria.Xraypro.Sar.Tests;
@@ -150,9 +151,19 @@ public sealed class SeriesImageTests
         SarImage[] forwards = [await imager.RenderAsync(one, Token), await imager.RenderAsync(two, Token)];
         SarImage[] backwards = [await imager.RenderAsync(two, Token), await imager.RenderAsync(one, Token)];
 
-        // A source notes what it is asked, so each request has its own here.
-        SarImage[] together = await Task.WhenAll(new[] { one, two }.Select(
-            request => Task.Run(() => new SarImager(new SarImagerTests.Country()).RenderAsync(request, Token), Token)));
+        // The same imager for both at once. Neither goes on with its scene before the other has asked for its own.
+        var both = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int asked = 0;
+        var shared = new SarImager(new Meeting(new SarImagerTests.Country(), () =>
+        {
+            if (Interlocked.Increment(ref asked) == 2)
+            {
+                both.SetResult();
+            }
+
+            return both.Task;
+        }));
+        SarImage[] together = await Task.WhenAll(shared.RenderAsync(one, Token), shared.RenderAsync(two, Token));
         Equal(forwards[0], backwards[1]);
         Equal(forwards[1], backwards[0]);
         Equal(forwards[0], together[0]);
@@ -292,6 +303,94 @@ public sealed class SeriesImageTests
             }
 
             return new SarImager(new FixedSceneSource(Scene.Create(parts))).RenderAsync(request, Token);
+        }
+    }
+
+    /// <summary>A source whose scenes come only after a meeting.</summary>
+    private sealed class Meeting(ISceneSource inner, Func<Task> meet) : ISceneSource
+    {
+        public ValueTask<TerrainResult> GetTerrainAsync(SceneRequest request, CancellationToken ct) => inner.GetTerrainAsync(request, ct);
+
+        public ValueTask<HeightExtent> GetHeightExtentAsync(SceneRequest request, CancellationToken ct) =>
+            inner.GetHeightExtentAsync(request, ct);
+
+        public async ValueTask<Scene> GetSceneAsync(SceneRequest request, CancellationToken ct)
+        {
+            await meet().WaitAsync(ct);
+            return await inner.GetSceneAsync(request, ct);
+        }
+    }
+
+    [Fact]
+    public async Task TheLastPixelIsWholeFarFromTheAnchor()
+    {
+        // 10 km from the anchor the rounding moves a ray by up to 1 mm. If the ray at the edge of the image falls short,
+        // the last pixel of 10 cm misses up to 1 % of its energy, which a wider image has.
+        SarSeries series = Series(10000, 10000);
+        GeoPoint place = Geodesy.From(Target, 90, 10000).Point;
+        var imager = new SarImager(new SarImagerTests.Country());
+        SarImage image = await imager.RenderAsync(Request(series, place, 20, 12, null, 0.1), Token);
+        SarImage wider = await imager.RenderAsync(Request(series, place, 40, 12, null, 0.1), Token);
+        Assert.InRange(Same(image, wider), image.Mask.Length * 9 / 10, image.Mask.Length);
+    }
+
+    [Theory]
+    [InlineData(45)]
+    [InlineData(53.13010235415598)]
+    public void ExactlyBetweenTwoPixelsAllPicturesChooseTheSame(double orientation)
+    {
+        // At these angles the centres of many pixels lie exactly halfway between two of the radar's grid. The states there
+        // must not depend on where a picture starts.
+        SarSeries series = Series();
+        (ImageGrid first, byte[] one) = Turn(Target);
+        (ImageGrid second, byte[] other) = Turn(Geodesy.From(Target, 70, 23.4).Point);
+        PixelPosition shift = second.ToPixel(first.ToGeographic(new PixelPosition(0, 0)));
+        (int down, int right) = ((int)Math.Round(shift.Row), (int)Math.Round(shift.Column));
+        (int compared, int different) = (0, 0);
+        for (int row = Math.Max(0, -down); row < first.Rows && row + down < second.Rows; row++)
+        {
+            for (int column = Math.Max(0, -right); column < first.Columns && column + right < second.Columns; column++)
+            {
+                compared++;
+                different += one[(row * first.Columns) + column] != other[((row + down) * second.Columns) + column + right] ? 1 : 0;
+            }
+        }
+
+        Assert.True(compared > 3000);
+        Assert.Equal(0, different);
+
+        (ImageGrid Grid, byte[] States) Turn(GeoPoint centre)
+        {
+            SarRequest request = Request(series, centre, 60, 60, orientation);
+            ImagePlacement placement = ImagePlacement.Create(request.Area, 0.5, RangeProjection.Ground);
+            ImageFrame frame = placement.ToFrame(0, 1);
+            var image = new TurnedImage(placement.Grid, frame);
+            image.Take(
+                new Chequered((int)Math.Round(frame.StartAlongMetres / 0.5), (int)Math.Round(frame.StartAcrossMetres / 0.5), frame.Columns),
+                0, frame.Rows);
+            image.Complete();
+            var states = new byte[placement.Grid.Rows * placement.Grid.Columns];
+            for (int row = 0; row < placement.Grid.Rows; row++)
+            {
+                image.Read(row, new float[placement.Grid.Columns], states.AsSpan(row * placement.Grid.Columns, placement.Grid.Columns));
+            }
+
+            return (placement.Grid, states);
+        }
+    }
+
+    /// <summary>Lit and dark pixels in turn, counted from the anchor.</summary>
+    private sealed class Chequered(int firstRow, int firstColumn, int columns) : IPixelRows
+    {
+        public int Columns => columns;
+
+        public void Read(int row, Span<float> values, Span<byte> states)
+        {
+            for (int column = 0; column < columns; column++)
+            {
+                values[column] = 1;
+                states[column] = (byte)((row + firstRow + column + firstColumn) & 1);
+            }
         }
     }
 }

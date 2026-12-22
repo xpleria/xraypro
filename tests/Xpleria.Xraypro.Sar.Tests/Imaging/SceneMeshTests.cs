@@ -205,4 +205,36 @@ public sealed class SceneMeshTests
         Assert.Contains("entry 1 of the list", Assert.Throws<InvalidRequestException>(
             () => SceneMesh.Create(Town(Block(Square), broken with { Id = null }), 1)).Message, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void ASmallHoleOutsideItsOutlineIsRefused()
+    {
+        // 5 x 5 cm: too small for the comparison of the areas.
+        PlanePoint[] Small(float east, float north) =>
+            [new(east, north), new(east, north + 0.05f), new(east + 0.05f, north + 0.05f), new(east + 0.05f, north)];
+        Assert.NotEmpty(Divide(Square, Small(5, 5)));
+        Assert.NotEmpty(Divide(Square, Yard, Small(1, 1)));
+        Assert.Throws<InvalidRequestException>(() => Divide(Square, Small(12, 5)));
+        Assert.Throws<InvalidRequestException>(() => Divide(Square, Yard, Small(5, 5)));
+
+        // All its points lie on the outline, but the hole lies in the notch.
+        PlanePoint[] notched = [new(0, 0), new(5, 0.1f), new(5.1f, 0), new(10, 0), new(10, 10), new(0, 10), new(-1, 5)];
+        PlanePoint[] shallow = [new(0, 0), new(5, 0.1f), new(10, 0), new(10, 10), new(0, 10)];
+        Assert.NotEmpty(Divide(notched));
+        Assert.Throws<InvalidRequestException>(() => Divide(shallow, [new(4.9f, 0.01f), new(5, 0.05f), new(5.1f, 0.01f)]));
+
+        // A hole that only touches its outline is good.
+        Assert.NotEmpty(Divide(Square, [new(0, 4), new(0, 6), new(2, 5)]));
+    }
+
+    [Fact]
+    public void CoordinatesBeyondAnySceneAreRefusedByName()
+    {
+        foreach (float far in new[] { 3e6f, 1e38f, float.NaN })
+        {
+            var refusal = Assert.Throws<InvalidRequestException>(() => Divide([new(0, 0), new(far, 0), new(0, 10)]));
+            Assert.Contains("osm:way/1", refusal.Message, StringComparison.Ordinal);
+            Assert.Contains("1000 km", refusal.Message, StringComparison.Ordinal);
+        }
+    }
 }

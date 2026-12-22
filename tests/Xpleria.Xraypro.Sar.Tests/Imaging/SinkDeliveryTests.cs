@@ -235,7 +235,8 @@ public sealed class SinkDeliveryTests
         }
         else
         {
-            Assert.Equal("abort", sink.Calls[^1]);
+            // Nothing follows the call in which the image was given up.
+            Assert.Equal([during, "abort"], sink.Calls.TakeLast(2));
         }
     }
 

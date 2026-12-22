@@ -1,6 +1,7 @@
 using Xpleria.Xraypro.Core;
 using Xpleria.Xraypro.Sar.Imaging;
 using Xpleria.Xraypro.Sar.Tests.Imaging;
+using Xpleria.Xraypro.Sar.Tracing;
 
 namespace Xpleria.Xraypro.Sar.Tests;
 
@@ -56,8 +57,15 @@ public sealed class SarImagerTests
 
         public ValueTask<HeightExtent> GetHeightExtentAsync(SceneRequest request, CancellationToken ct)
         {
-            Asked.Add(request.LoadedArea);
-            return new ValueTask<HeightExtent>(Change(Asked.Count, new HeightExtent(-40 - tooLow, 16 + tooHigh, 60 + tooHigh)));
+            // One imager may serve several requests at once.
+            int round;
+            lock (Asked)
+            {
+                Asked.Add(request.LoadedArea);
+                round = Asked.Count;
+            }
+
+            return new ValueTask<HeightExtent>(Change(round, new HeightExtent(-40 - tooLow, 16 + tooHigh, 60 + tooHigh)));
         }
 
         public ValueTask<Scene> GetSceneAsync(SceneRequest request, CancellationToken ct)
@@ -182,6 +190,136 @@ public sealed class SarImagerTests
         Assert.InRange(middle.IndexOf((byte)SarPixelState.Lit) * 0.5, 46.4, 47.8);
     }
 
+    [Fact]
+    public async Task ASceneOnAnotherTerrainThanTheSeriesIsRefused()
+    {
+        // The source places the area on one terrain and then builds the scene on another.
+        var imager = new SarImager(new LevelTown(-60, -50, 20));
+        SarArea area = (await imager.ResolveAsync(
+            new SarInputs { CentrePoint = Target, SwathWidthMetres = 60 }, Radar(3000, 3000), Token)).Value;
+        Assert.Equal("other", area.Series.Scene.Terrain!.SourceId);
+        var refusal = await Assert.ThrowsAsync<DataUnavailableException>(
+            () => imager.RenderAsync(new SarRequest { Area = area, PixelSpacingMetres = 0.5 }, Token));
+        Assert.Equal("other", refusal.SourceId);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(30.0)]
+    public async Task AnImageThatFitsInNoArrayIsRefusedBeforeAnythingIsLoaded(double? orientation)
+    {
+        // 50,000 x 50,000 pixels. Turned, the picture is made as a whole, also for a sink.
+        SarArea area = RequestConvention.Default.ToSarArea(
+            new SarInputs { CentrePoint = Target, SwathWidthMetres = 1000, OrientationDegrees = orientation }, Radar(10000, 3000), 0).Value;
+        var country = new Country();
+        var imager = new SarImager(country);
+        var request = new SarRequest { Area = area, PixelSpacingMetres = 0.02 };
+        var refusal = await Assert.ThrowsAsync<RequestTooLargeException>(() => imager.RenderAsync(request, Token));
+        Assert.InRange(refusal.FittingPixelSpacingMetres!.Value, 0.0215, 0.022);
+        if (orientation is not null)
+        {
+            await Assert.ThrowsAsync<RequestTooLargeException>(() => imager.RenderAsync(request, new Listener(), Token));
+        }
+
+        Assert.Empty(country.Asked);
+    }
+
+    /// <summary>Notes the calls, and may fail or do something in the first one.</summary>
+    private sealed class Listener(Action<SarImageHeader>? begin = null, bool failsWithRows = false) : ISarImageSink
+    {
+        public List<string> Calls { get; } = [];
+
+        public ValueTask BeginAsync(SarImageHeader header, CancellationToken ct)
+        {
+            Calls.Add("begin");
+            begin?.Invoke(header);
+            return default;
+        }
+
+        public ValueTask WriteRowsAsync(
+            int firstRow, ReadOnlyMemory<float> intensity, ReadOnlyMemory<byte> mask, CancellationToken ct)
+        {
+            Calls.Add("rows");
+            return failsWithRows ? throw new IOException("full") : default;
+        }
+
+        public ValueTask CompleteAsync(ProductInfo info, CancellationToken ct)
+        {
+            Calls.Add("complete");
+            return default;
+        }
+
+        public ValueTask AbortAsync(Exception reason)
+        {
+            Calls.Add("abort " + reason.Message);
+            return default;
+        }
+    }
+
+    /// <summary>Traces like the processor, but its scenes fail when they are released.</summary>
+    private sealed class FailsAtTheEnd : IRayTracer
+    {
+        public int Released { get; private set; }
+
+        public string Name => "test";
+
+        public async ValueTask<IRayScene> PrepareAsync(RayGeometry geometry, CancellationToken ct) =>
+            new Prepared(this, await new ProcessorRayTracer().PrepareAsync(geometry, ct));
+
+        private sealed class Prepared(FailsAtTheEnd owner, IRayScene inner) : IRayScene
+        {
+            public int PreferredBatchSize => inner.PreferredBatchSize;
+
+            public ValueTask TraceAsync(ReadOnlyMemory<Ray> rays, Memory<RayHit> hits, RayQuery query, CancellationToken ct) =>
+                inner.TraceAsync(rays, hits, query, ct);
+
+            public async ValueTask DisposeAsync()
+            {
+                await inner.DisposeAsync();
+                owner.Released++;
+                throw new RayTracerException("release");
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(30.0)]
+    public async Task ARaySceneIsReleasedBeforeTheImageIsComplete(double? orientation)
+    {
+        SarArea area = RequestConvention.Default.ToSarArea(
+            new SarInputs { CentrePoint = Target, SwathWidthMetres = 60, OrientationDegrees = orientation }, Radar(3000, 3000), 0).Value;
+        var request = new SarRequest { Area = area, PixelSpacingMetres = 0.5 };
+        var tracer = new FailsAtTheEnd();
+        var sink = new Listener();
+        var failure = await Assert.ThrowsAsync<RayTracerException>(
+            () => new SarImager(new Country(), tracer: tracer).RenderAsync(request, sink, Token));
+        Assert.Equal("release", failure.Message);
+        Assert.DoesNotContain("complete", sink.Calls);
+        Assert.Equal(1, tracer.Released);
+
+        // A failure before that counts more, and the sink hears the same as the caller.
+        var full = new Listener(failsWithRows: true);
+        tracer = new FailsAtTheEnd();
+        if (orientation is null)
+        {
+            await Assert.ThrowsAsync<IOException>(
+                () => new SarImager(new Country(), tracer: tracer).RenderAsync(request, full, Token));
+            Assert.Equal(["begin", "rows", "abort full"], full.Calls);
+            Assert.Equal(1, tracer.Released);
+        }
+    }
+
+    [Fact]
+    public async Task ASinkCannotChangeTheNoticesOfTheResult()
+    {
+        var sink = new Listener(header => Assert.Throws<NotSupportedException>(() => ((IList<Notice>)header.Notices).Clear()));
+        ProductInfo info = await new SarImager(new Country())
+            .RenderAsync(Request(radar: Radar(3000, 3000, new Velocity(200, 0, 0))), sink, Token);
+        Assert.Single(info.Notices);
+        Assert.Equal("complete", sink.Calls[^1]);
+    }
+
     [Theory]
     [InlineData(100, false)]
     [InlineData(299, true)]
@@ -202,7 +340,11 @@ public sealed class SarImagerTests
     /// <summary>Level ground at height 0 with one building. Its bounds are exact for the area asked for.</summary>
     private sealed class LevelTown(float west, float east, float top) : ISceneSource
     {
-        public ValueTask<TerrainResult> GetTerrainAsync(SceneRequest request, CancellationToken ct) => throw new NotSupportedException();
+        private static readonly GroundGrid Level =
+            GroundGrid.Create(new TerrainLayout(-500, -500, 1000, 2, 2), [0, 0, 0, 0], new VerticalDatum("test"));
+
+        public ValueTask<TerrainResult> GetTerrainAsync(SceneRequest request, CancellationToken ct) =>
+            new(new TerrainResult(request.Frame, Level, new TerrainOrigin("other", "1", null), CreditSet.None, []));
 
         public ValueTask<HeightExtent> GetHeightExtentAsync(SceneRequest request, CancellationToken ct) =>
             new(new HeightExtent(0, 0, Touches(request) ? top : 0));
@@ -211,8 +353,7 @@ public sealed class SarImagerTests
         {
             var parts = new SceneParts
             {
-                Frame = request.Frame, Credits = CreditSet.None,
-                Terrain = GroundGrid.Create(new TerrainLayout(-500, -500, 1000, 2, 2), [0, 0, 0, 0], new VerticalDatum("test")),
+                Frame = request.Frame, Credits = CreditSet.None, Terrain = Level,
             };
             if (Touches(request))
             {

@@ -303,4 +303,27 @@ public sealed class LineTracerTests
         sums.Add(3, 0, 0, 1);
         Assert.Equal([1.0, 0, 0, 6], Enumerable.Range(0, 4).Select(column => sums.Value(3, column)));
     }
+
+    [Fact]
+    public async Task AWallThatBeginsNearerThanASlantImageKeepsItsBrightness()
+    {
+        // Radar 3,000 m above a wall that is 565.5 m away, in front of it a deep pit. Two rays meet the wall, at 2,884 and
+        // at 3,082 m, and the image starts at 3,000 m. The middle of the two is nearer than any level ground.
+        SceneMesh mesh = Mesh(
+            (east, _) => east < -35 ? -700 : 0, Box(-34.5f, -25, -300, 300, 700) with { BaseUpMetres = -600 });
+        ImageFrame frame = Frame with
+        {
+            RadarAcrossMetres = -600, StartAcrossMetres = -80, StartAlongMetres = -80, Columns = 1, Rows = 2, SpacingMetres = 80,
+            StartRangeMetres = 3000, NearMarginMetres = 0, FarMarginMetres = 0,
+        };
+        (RowSums sums, _) = await Render(mesh, frame);
+
+        // Energy: echo x length of the wall along the path x (range x angle); the angle is distance x range / (range^2 x up).
+        double up = Math.Sqrt((3040.0 * 3040) - (565.5 * 565.5));
+        double metresOnGround = 3040 / Math.Sqrt((3040.0 * 3040) - (3000.0 * 3000));
+        double expected = SurfaceBrightness.PerArea(SurfaceClass.Concrete, 565.5 / 3040) * 80 * (80 * 565.5 / up)
+            / (80 * 80 * metresOnGround);
+        Assert.InRange(sums.Value(0, 0), 0.9 * expected, 1.1 * expected);
+        Assert.InRange(sums.Value(1, 0), 0.9 * expected, 1.1 * expected);
+    }
 }

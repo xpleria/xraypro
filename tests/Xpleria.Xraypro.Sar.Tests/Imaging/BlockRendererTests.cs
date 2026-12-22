@@ -204,24 +204,33 @@ public sealed class BlockRendererTests
     public async Task ASlowReceiverHoldsTheWorkBack()
     {
         int started = 0;
+        using var begun = new SemaphoreSlim(0);
         var renderer = new BlockRenderer(
             () => new Scripted((_, _, _, _) =>
             {
                 Interlocked.Increment(ref started);
+                begun.Release();
                 return Task.CompletedTask;
             }),
             threads: 3, blockRows: 1);
         int inside = 0;
         int delivered = 0;
+        int seen = 0;
         await renderer.RenderAsync(
             60, 1,
             async (_, _, _, ct) =>
             {
                 Assert.Equal(1, Interlocked.Increment(ref inside));
-                await Task.Delay(2, ct);
 
-                // Finished blocks, the one held for its neighbour, and those in progress: never more than that wait.
-                Assert.InRange(Volatile.Read(ref started) - delivered, 1, 3 + 2 + 2);
+                // While this one is taken: its neighbour, and as many as there are threads and spare places. All of them
+                // start, and no other does.
+                int expected = Math.Min(60, delivered + 1 + 3 + 2);
+                for (; seen < expected; seen++)
+                {
+                    await begun.WaitAsync(ct);
+                }
+
+                Assert.Equal(expected, Volatile.Read(ref started));
                 delivered++;
                 Interlocked.Decrement(ref inside);
             },
@@ -291,9 +300,10 @@ public sealed class BlockRendererTests
     {
         // The caller may dispose the ray scene right after the failure, so no block may still use it.
         var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        bool ended = false;
+        var told = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var mayEnd = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var renderer = new BlockRenderer(
-            () => new Scripted(async (_, first, _, _) =>
+            () => new Scripted(async (_, first, _, ct) =>
             {
                 if (first == 0)
                 {
@@ -301,13 +311,35 @@ public sealed class BlockRendererTests
                     throw new RayTracerException("broken");
                 }
 
-                started.TrySetResult();
-                await Task.Delay(200, CancellationToken.None);
-                Volatile.Write(ref ended, true);
+                await using CancellationTokenRegistration end = ct.Register(told.SetResult);
+                started.SetResult();
+                await mayEnd.Task;
             }),
             threads: 2, blockRows: 1);
-        await Assert.ThrowsAsync<RayTracerException>(() => renderer.RenderAsync(2, 1, (_, _, _, _) => default, Token));
-        Assert.True(Volatile.Read(ref ended));
+        Task render = renderer.RenderAsync(2, 1, (_, _, _, _) => default, Token);
+        await StaysOpen(render, told.Task);
+        mayEnd.SetResult();
+        await Assert.ThrowsAsync<RayTracerException>(() => render);
+    }
+
+    // The renderer has given up, but a block still runs. A renderer that did not wait would end within these turns.
+    private static async Task StaysOpen(Task render, Task told)
+    {
+        await told.WaitAsync(Token);
+        for (int turn = 0; turn < 1000; turn++)
+        {
+            Assert.False(render.IsCompleted);
+            await Task.Yield();
+        }
+    }
+
+    [Fact]
+    public async Task MoreThreadsThanBlocksAreNoFault()
+    {
+        // Both numbers have no upper limit in the options of the imager.
+        var renderer = new BlockRenderer(() => new Scripted((_, _, _, _) => Task.CompletedTask), int.MaxValue, 1);
+        Assert.Equal(5, await renderer.RenderAsync(5, 1, (_, _, _, _) => default, Token));
+        Assert.Equal(0, await renderer.RenderAsync(0, 1, (_, _, _, _) => default, Token));
     }
 
     [Fact]
@@ -325,7 +357,8 @@ public sealed class BlockRendererTests
     {
         // The receiver asks to be told of the end, and fails when it is told.
         var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        int working = 0;
+        var told = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var mayEnd = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var renderer = new BlockRenderer(
             () => new Scripted(async (_, first, _, ct) =>
             {
@@ -334,20 +367,12 @@ public sealed class BlockRendererTests
                     return;
                 }
 
-                Interlocked.Increment(ref working);
+                await using CancellationTokenRegistration end = ct.Register(() => told.TrySetResult());
                 started.TrySetResult();
-                try
-                {
-                    await Task.Delay(Timeout.Infinite, ct);
-                }
-                finally
-                {
-                    await Task.Delay(200, CancellationToken.None);
-                    Interlocked.Decrement(ref working);
-                }
+                await mayEnd.Task;
             }),
             threads: 2, blockRows: 1);
-        var failure = await Assert.ThrowsAsync<IOException>(() => renderer.RenderAsync(
+        Task render = renderer.RenderAsync(
             4, 1,
             async (_, _, _, ct) =>
             {
@@ -355,9 +380,10 @@ public sealed class BlockRendererTests
                 await started.Task;
                 throw new IOException("full");
             },
-            Token));
-        Assert.Equal("full", failure.Message);
-        Assert.Equal(0, Volatile.Read(ref working));
+            Token);
+        await StaysOpen(render, told.Task);
+        mayEnd.SetResult();
+        Assert.Equal("full", (await Assert.ThrowsAsync<IOException>(() => render)).Message);
     }
 
     [Fact]

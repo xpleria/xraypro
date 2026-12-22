@@ -367,4 +367,37 @@ public sealed class SceneShapeTests
         Assert.InRange(dark[^1], 146, 148);
         Assert.Equal(dark.Length - 1, dark[^1] - dark[0]);
     }
+
+    [Theory]
+    [InlineData(PropKind.Car, 4.5, 1.8, 1.5)]
+    [InlineData(PropKind.Tree, 6, 5, 12)]
+    [InlineData(PropKind.Windmill, 8, 8, 15)]
+    [InlineData(PropKind.WindTurbine, 10, 80, 140)]
+    public void ObjectsOnASteepSlopeLeaveNoGapBelowThem(PropKind kind, double length, double width, double height)
+    {
+        // 150 % towards the east, in cells of 10 m.
+        const int Corners = 21;
+        float[] heights = [.. Enumerable.Range(0, Corners * Corners).Select(i => 1.5f * (((i % Corners) * 10) - 100))];
+        foreach (double degrees in new[] { 0.0, 90, 30 })
+        {
+            var parts = new SceneParts
+            {
+                Frame = Frame, Credits = CreditSet.None,
+                Terrain = GroundGrid.Create(new TerrainLayout(-100, -100, 10, Corners, Corners), heights, new VerticalDatum("test")),
+            };
+            parts.Props.Add(new Prop
+            {
+                Kind = kind, Position = new GeoPoint(50, 9), BaseHeightMetres = 0, LengthMetres = length, WidthMetres = width,
+                HeightMetres = height, SizeOrigin = ValueOrigin.Estimated, OrientationDegrees = degrees,
+            });
+            Vector3[] vertices = SceneMesh.Create(Scene.Create(parts), 0.5).Geometry.Vertices.ToArray();
+
+            // The lowest corners are the foot, and none of them is above the ground.
+            float lowest = vertices.Min(v => v.Z);
+            Vector3[] foot = [.. vertices.Where(v => v.Z < lowest + 0.01f)];
+            Assert.True(foot.Length >= 8);
+            Assert.All(foot, v => Assert.True(v.Z <= (1.5f * v.X) + 0.01f, $"{v} is above the ground"));
+            Assert.Equal(height, vertices.Max(v => v.Z), 1);
+        }
+    }
 }
