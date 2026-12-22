@@ -318,8 +318,8 @@ public sealed class MapReviewTests
             Tags("building", "house", "building:levels", "0", "building:levels:underground", "1"), counts).Buildings);
 
         Assert.True(HeightRule.Underground(building));
-        Assert.False(HeightRule.Underground(building with { HeightMetres = 3 }));
-        Assert.False(HeightRule.Underground(building with { Roof = RoofShape.Gabled }));
+        Assert.False(HeightRule.Underground(Copy(building, building.Levels, height: 3)));
+        Assert.False(HeightRule.Underground(Copy(building, building.Levels, roof: RoofShape.Gabled)));
         Assert.Equal(0, counts.Count("map.tag.invalid"));
     }
 
@@ -333,8 +333,19 @@ public sealed class MapReviewTests
         Assert.Equal(0, counts.Count("map.tag.invalid"));
         ImmutableArray<PlanePoint> outline = [new(0, 0), new(10, 0), new(10, 10), new(0, 10)];
         float Top(MapBuilding b) => HeightRule.Apply(b, b.Type, outline, 0, "osm", new NoticeCounts()).TopUpMetres.Value;
-        Assert.Equal(Top(building with { Levels = null }), Top(building));
+        Assert.Equal(Top(Copy(building, null)), Top(building));
     }
+
+    private static MapBuilding Copy(MapBuilding b, int? levels, double? height = null, RoofShape? roof = null) => new()
+    {
+        Id = b.Id,
+        Area = b.Area,
+        Type = b.Type,
+        Levels = levels,
+        UndergroundLevels = b.UndergroundLevels,
+        HeightMetres = height,
+        Roof = roof,
+    };
 
     private static TagsCollection Tags(params string[] values)
     {
