@@ -13,6 +13,7 @@ internal static class BridgeRule
     private const double ThinnestDeck = 0.3;
     private const double EndReach = 10;
     private const double EndStep = 0.3;
+    private const double EndTurnDegrees = 45;
 
     private readonly record struct Spot(double East, double North);
 
@@ -111,8 +112,10 @@ internal static class BridgeRule
             }
 
             var joined = new HashSet<GeoPoint>(chain.Points);
-            (Spot[] before, start) = Lengthening(data.Ways, chain.Points[0], chain.Kind, start, Plane, Ground, joined);
-            (Spot[] after, end) = Lengthening(data.Ways, chain.Points[^1], chain.Kind, end, Plane, Ground, joined);
+            double mappedStart = start, mappedEnd = end;
+            bool path = IsPath(chain.Class);
+            (Spot[] before, start) = Lengthening(data.Ways, chain.Points[0], line[1], chain.Kind, path, start, Plane, Ground, joined);
+            (Spot[] after, end) = Lengthening(data.Ways, chain.Points[^1], line[^2], chain.Kind, path, end, Plane, Ground, joined);
             line = Distinct([.. before.Reverse(), .. line, .. after]);
             double[] along = Distances(line);
             double length = along[^1];
@@ -219,8 +222,9 @@ internal static class BridgeRule
             {
                 double under = Footprint.Lowest(
                     [.. outlines[index].Ring.Select(c => new PlanePoint((float)c.East, (float)c.North))], [], groundUp)
-                    ?? start;
-                double top = Math.Min(under, Math.Min(start, end)) + outline!.HeightMetres!.Value;
+                    ?? mappedStart;
+                // From the ends as mapped: the lengthened ones lie higher.
+                double top = Math.Min(under, Math.Min(mappedStart, mappedEnd)) + outline!.HeightMetres!.Value;
                 double first = supports.Count == 0 ? length / 2 : Math.Clamp(supports.Min(s => s.From), 0, length);
                 double last = supports.Count == 0 ? length / 2 : Math.Clamp(supports.Max(s => s.To), 0, length);
                 var points = new List<(double, double)> { (0, first <= 0 ? top : start), (first, top), (last, top), (length, last >= length ? top : end) };
@@ -337,11 +341,14 @@ internal static class BridgeRule
     // rises above it, the deck reaches to the highest of that ground. Returns the added line, from the end
     // outward, and the height of the new end.
     private static (Spot[] Added, double Up) Lengthening(
-        ImmutableArray<MapWay> ways, GeoPoint end, MapWayKind kind, double up, Func<GeoPoint, Spot> plane,
-        Func<Spot, double?> ground, HashSet<GeoPoint> joined)
+        ImmutableArray<MapWay> ways, GeoPoint end, Spot previous, MapWayKind kind, bool isPath, double up,
+        Func<GeoPoint, Spot> plane, Func<Spot, double?> ground, HashSet<GeoPoint> joined)
     {
-        (double Up, double Distance, Spot[] Path, GeoPoint[] Points)? best = null;
-        foreach (MapWay way in ways.Where(w => !w.Bridge && !w.Tunnel && w.Kind == kind)
+        // The continuing way is the one that turns least; of equal ones the smaller id. A deck that is not
+        // a path does not continue along a path.
+        Spot at0 = plane(end);
+        (double Turn, Spot[] Path, GeoPoint[] Points)? next = null;
+        foreach (MapWay way in ways.Where(w => !w.Bridge && !w.Tunnel && w.Kind == kind && (isPath || !IsPath(w.Class)))
             .OrderBy(w => w.Id.Value, StringComparer.Ordinal))
         {
             int at = way.Line.IndexOf(end);
@@ -358,26 +365,32 @@ internal static class BridgeRule
                     points.Add(way.Line[i]);
                 }
 
-                Spot[] path = [.. points.Select(plane)];
-                double[] along = Distances(path);
-                if (along[^1] <= 0)
+                Spot[] line = [.. points.Select(plane)];
+                Spot ahead = line.FirstOrDefault(p => p != at0, at0);
+                double turn = Turn(previous, at0, ahead);
+                if (ahead != at0 && turn <= EndTurnDegrees + 1e-6 && (next is not { } held || turn < held.Turn - 1e-6))
                 {
-                    continue;
+                    next = (turn, line, [.. points]);
+                }
+            }
+        }
+
+        (double Up, double Distance, Spot[] Path, GeoPoint[] Points)? best = null;
+        if (next is { } way0)
+        {
+            double[] along = Distances(way0.Path);
+            for (double d = SampleStep; ; d += SampleStep)
+            {
+                double s = Math.Min(Math.Min(d, EndReach), along[^1]);
+                if (ground(At(way0.Path, along, s)) is double h && h > up + EndStep
+                    && (best is not { } held || h > held.Up + 1e-6))
+                {
+                    best = (h, s, way0.Path, way0.Points);
                 }
 
-                for (double d = SampleStep; ; d += SampleStep)
+                if (s >= EndReach || s >= along[^1])
                 {
-                    double s = Math.Min(Math.Min(d, EndReach), along[^1]);
-                    if (ground(At(path, along, s)) is double h && h > up + EndStep
-                        && (best is not { } held || h > held.Up + 1e-6 || (h > held.Up - 1e-6 && s < held.Distance)))
-                    {
-                        best = (h, s, path, [.. points]);
-                    }
-
-                    if (s >= EndReach || s >= along[^1])
-                    {
-                        break;
-                    }
+                    break;
                 }
             }
         }
@@ -397,6 +410,15 @@ internal static class BridgeRule
 
         added.Add(At(found.Path, distances, found.Distance));
         return ([.. added], found.Up);
+    }
+
+    // Degrees by which the line from a over b to c turns at b.
+    private static double Turn(Spot a, Spot b, Spot c)
+    {
+        double east = b.East - a.East, north = b.North - a.North;
+        double nextEast = c.East - b.East, nextNorth = c.North - b.North;
+        return Math.Abs(Math.Atan2((east * nextNorth) - (north * nextEast), (east * nextEast) + (north * nextNorth)))
+            * 180 / Math.PI;
     }
 
     // For a measuring run: everything mapped at an end of a bridge.

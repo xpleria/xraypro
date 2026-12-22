@@ -267,6 +267,77 @@ public sealed class BridgeRuleTests
         Assert.Equal(-6, deck.Sections.Value.Min(s => s.Left.EastMetres), 0.01);
     }
 
+    // The ground climbs north of the deck: a footway beside the service road goes up that bank, and only
+    // a deck that is a path itself may follow it.
+    [Theory]
+    [InlineData("service", 0)]
+    [InlineData("footway", -9.487)]
+    public void OnlyAPathContinuesAlongASidePath(string deckType, double westEnd)
+    {
+        static double? Terrain(PlanePoint p) => p.EastMetres < 0 && p.NorthMetres > 1 ? 403 : 400;
+        var ways = new List<MapWay>
+        {
+            Way("osm:way/1", 0, 0, 60, 0, bridge: true, type: deckType),
+            Way("osm:way/3", -30, 10, 0, 0, type: "footway"),
+        };
+        if (deckType == "service")
+        {
+            ways.Add(Way("osm:way/2", -30, 0, 0, 0, type: "service"));
+        }
+
+        BridgeDeck deck = Assert.Single(
+            BridgeRule.Build(new MapData { Ways = [.. ways] }, Plane, Terrain, "osm", new NoticeCounts()));
+
+        // The path is followed to the highest ground first reached, 4 m along it for the footway.
+        double west = deck.Sections.Value.Min(s => (s.Left.EastMetres + s.Right.EastMetres) / 2.0);
+        Assert.True(westEnd == 0 ? Math.Abs(west) < 0.01 : west < -0.5 && west >= westEnd - 0.01);
+    }
+
+    [Fact]
+    public void AWayThatTurnsBackBesideTheDeckDoesNotContinueIt()
+    {
+        static double? Terrain(PlanePoint p) => p.NorthMetres > 1 ? 403 : 400;
+        var data = new MapData
+        {
+            Ways = [Way("osm:way/1", 0, 0, 60, 0, bridge: true), Way("osm:way/2", 0, 0, 30, 8)],
+        };
+
+        BridgeDeck deck = Assert.Single(BridgeRule.Build(data, Plane, Terrain, "osm", new NoticeCounts()));
+
+        Assert.Equal(0, deck.Sections.Value.Min(s => (s.Left.EastMetres + s.Right.EastMetres) / 2.0), 0.01);
+        Assert.Equal(400, TopAt(deck, 0), 0.01);
+    }
+
+    [Fact]
+    public void AMappedHeightCountsFromTheEndsAsMapped()
+    {
+        // The mapped ends lie at 399 m on two embankments that reach 402 m; 400 m between them.
+        static double? Terrain(PlanePoint p) =>
+            p.EastMetres is < 0 or > 60 ? 402 : p.EastMetres is <= 1 or >= 59 ? 399 : 400;
+        var data = new MapData
+        {
+            Ways =
+            [
+                Way("osm:way/1", 0, 0, 60, 0, bridge: true),
+                Way("osm:way/2", -30, 0, 0, 0),
+                Way("osm:way/3", 60, 0, 90, 0),
+            ],
+            BridgeOutlines =
+            [
+                new MapBridgeOutline
+                {
+                    Id = new FeatureId("osm:way/4"),
+                    Area = new MapPolygon { Outer = [At(10, -5), At(50, -5), At(50, 5), At(10, 5)] },
+                    HeightMetres = 3,
+                },
+            ],
+        };
+
+        BridgeDeck deck = Assert.Single(BridgeRule.Build(data, Plane, Terrain, "osm", new NoticeCounts()));
+
+        Assert.Equal(402, TopAt(deck, 30), 0.01);
+    }
+
     [Fact]
     public void TheOrderOfTheInputDoesNotChangeTheDecks()
     {
