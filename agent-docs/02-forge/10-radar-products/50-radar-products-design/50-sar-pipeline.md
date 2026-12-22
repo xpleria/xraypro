@@ -65,12 +65,17 @@ Objects outside the area affect it. Let *z_low* be the lowest ground and *z_top*
 - **Towards the radar, two steps, one after the other:**
   1. **Low ground:** ground below *z₀* is farther from the radar than the reference surface at the same place, so it appears farther away. Ground in front of the area can thus appear inside it. Find the place nearest to the radar where ground at *z_low* appears at the near edge. If *z_low* is not below *z₀*, that is the near edge itself; if there is no such place, the margin reaches to the point below the radar.
   2. **Shadows:** from that place, follow the beam back towards the radar until it is at the height *z_top*. An object there can still put the place into shadow. The margin reaches to that point. If *z_top* is not below the radar, it reaches to the point below the radar.
-- **Away from the radar:** to the place where a top at *z_top* is as far from the radar as the reference surface at the far edge. Tops up to there appear inside, because they are nearer to the radar than the ground below them.
+- **Away from the radar:** to the place where a top at *z_top* is as far from the radar as the reference surface at the far edge. Tops up to there appear inside, because they are nearer to the radar than the ground below them. For this margin *z_top* counts at most as high as the radar: a top there reaches farthest, a higher one less far.
 - **Along the path:** the greatest distance over which a reflection between two surfaces is followed.
 
 Moving vehicles can appear far from their true place. They have a larger search area of their own, on page 57.
 
-The greatest and the lowest height come from `ISceneSource.GetHeightExtentAsync`, before the scene is loaded. They are heights above sea level; the Earth's curvature within the area is allowed for when they are turned into heights in the scene's frame. `Sar` asks for the area, calculates the margins, and asks again for the enlarged area until the margins fit into the area it asked for. After 8 rounds (start value) the request is refused. Bounds that are too wide cost time and memory, but change no pixel.
+The greatest and the lowest height come from `ISceneSource.GetHeightExtentAsync`, before the scene is loaded. They are heights above sea level; the Earth's curvature within the area is allowed for when they are turned into heights in the scene's frame. Bounds that are too wide cost time and memory, but change no pixel.
+
+**The area shrinks, it never grows.** `Sar` starts with the widest area that can matter: from the point below the radar to the place where a top at the radar's height still appears at the far edge. It asks for the heights there, calculates the margins from them, asks again for the smaller area, and so on. Every area on the way holds everything that affects a pixel, so any of them is right. It stops when a round makes the area less than a tenth smaller, or after 8 rounds (start values).
+
+- **Why not the other way round:** heights of the image alone say nothing about what stands in front of it. On level ground the margin would be 0, and a building of 20 m that ends 20 m in front of the near edge would never be loaded. With the radar 3,000 m high and 10 km away, its shadow reaches 47 m into the image.
+- **The first question can cover 100 km,** so the answer must come from stored extremes and not from loaded terrain (see [30-data-sources.md](30-data-sources.md)).
 
 The highest top includes terrain: a hill is a top like any other.
 
@@ -83,6 +88,8 @@ The highest top includes terrain: a hill is a top like any other.
 - away from the radar: about *(z_top − z₀) · H₀ / d_far*, a little too much on the curved Earth.
 
 **The rays reach as far as the places they must hit.** The same holds for them: how far in front of or behind a place a ray meets the reference surface is calculated on the curved Earth.
+
+**Limit:** rays end one degree below the horizontal. A top that is almost as high as the radar, or higher, can therefore be missing at the far edge. If the highest top in the loaded area reaches above that ray, the product carries the notice `sar.high-top`.
 
 ## Coverage: no false shadows
 
