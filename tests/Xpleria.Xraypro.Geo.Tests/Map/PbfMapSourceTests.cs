@@ -212,6 +212,21 @@ public sealed class PbfMapSourceTests : IDisposable
     }
 
     [Fact]
+    public async Task TheNumberOfThreadsDoesNotChangeTheAnswer()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        string file = WaterExtract();
+        var answers = new List<string>();
+        foreach (int threads in new[] { 1, 8 })
+        {
+            var source = new PbfMapSource(file, Source()) { ParseThreads = threads };
+            answers.Add(Answer(await source.GetFeaturesAsync(Everything, MapLayers.All, ct)));
+        }
+
+        Assert.Equal(answers[0], answers[1]);
+    }
+
+    [Fact]
     public async Task RequestsAtTheSameTimeShareTheTiles()
     {
         CancellationToken ct = TestContext.Current.CancellationToken;

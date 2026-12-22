@@ -1,3 +1,4 @@
+using System.Runtime.ExceptionServices;
 using OsmSharp;
 using OsmSharp.Streams;
 
@@ -5,6 +6,9 @@ namespace Xpleria.Xraypro.Geo.Map;
 
 public sealed partial class PbfMapSource
 {
+    // How many tiles are parsed at once, at most.
+    internal int ParseThreads { get; init; } = Math.Min(4, Environment.ProcessorCount);
+
     // For tests: called after each tile that was parsed.
     internal Action? TileParsed { get; set; }
 
@@ -29,10 +33,15 @@ public sealed partial class PbfMapSource
             }
         }
 
-        foreach (int i in missing)
+        // Each tile has its own place in the result, so the order in which they are finished does not matter.
+        var options = new ParallelOptions { MaxDegreeOfParallelism = ParseThreads, CancellationToken = ct };
+        try
         {
-            ct.ThrowIfCancellationRequested();
-            parsed[i] = Parse(prepared, keys[i]);
+            Parallel.ForEach(missing, options, i => parsed[i] = Parse(prepared, keys[i]));
+        }
+        catch (AggregateException error)
+        {
+            ExceptionDispatchInfo.Throw(error.InnerExceptions[0]);
         }
 
         return parsed;
