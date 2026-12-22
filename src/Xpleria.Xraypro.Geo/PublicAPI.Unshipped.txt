@@ -248,6 +248,8 @@ Xpleria.Xraypro.Geo.Map.MapPoint.RotorDiameterMetres.get -> double?
 Xpleria.Xraypro.Geo.Map.MapPoint.RotorDiameterMetres.init -> void
 Xpleria.Xraypro.Geo.Map.PbfMapSource
 Xpleria.Xraypro.Geo.Map.PbfMapSource.PbfMapSource(string! file, Xpleria.Xraypro.Geo.Elevation.SourceDescriptor! descriptor, string? cacheFolder = null) -> void
+Xpleria.Xraypro.Geo.Map.PbfMapSource.TileCacheBytes.get -> long
+Xpleria.Xraypro.Geo.Map.PbfMapSource.TileCacheBytes.init -> void
 Xpleria.Xraypro.Geo.Map.PbfMapSource.Descriptor.get -> Xpleria.Xraypro.Geo.Elevation.SourceDescriptor!
 Xpleria.Xraypro.Geo.Map.PbfMapSource.PrepareAsync(System.Threading.CancellationToken ct) -> System.Threading.Tasks.Task!
 Xpleria.Xraypro.Geo.Map.PbfMapSource.GetFeaturesAsync(Xpleria.Xraypro.Core.GeoBounds bounds, Xpleria.Xraypro.Geo.Map.MapLayers layers, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<Xpleria.Xraypro.Geo.Map.MapData!>

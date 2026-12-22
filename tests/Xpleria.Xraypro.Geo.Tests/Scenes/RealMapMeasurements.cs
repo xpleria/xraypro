@@ -117,7 +117,9 @@ public sealed class RealMapMeasurements
                 Say(F($"  {key.Key}: {key.Count()}; {values}"));
             }
 
-            await Water(map, timedMap.LargestWater!.Value, Say, ct);
+            await Water(
+                () => new PbfMapSource(Path.Combine(data!, Extract), Credit("osm"), Path.GetDirectoryName(sorted)),
+                timedMap.LargestWater!.Value, Say, ct);
 
             // 5. The bridges of the whole test place, with every support.
             Say("bridge heights are metres above the frame's tangent plane, its origin at 400 m");
@@ -209,26 +211,35 @@ public sealed class RealMapMeasurements
         }
     }
 
-    // The largest water request of the run, from the water tiles and from the tiles that hold everything.
-    private static async Task Water(PbfMapSource map, GeoBounds bounds, Action<string> say, CancellationToken ct)
+    // The largest water request of the run, from the water tiles and from the tiles that hold everything,
+    // each twice by a source that has no tile in memory yet.
+    private static async Task Water(Func<PbfMapSource> source, GeoBounds bounds, Action<string> say, CancellationToken ct)
     {
         var answers = new List<string>();
         foreach (bool full in new[] { false, true })
         {
+            PbfMapSource map = source();
+            await map.PrepareAsync(ct);
             map.FullTilesOnly = full;
             map.Trace = say;
-            var clock = Stopwatch.StartNew();
-            MapData data = await map.GetFeaturesAsync(bounds, MapLayers.Water, ct);
-            say(F($"water request {Size(bounds)} from {(full ? "full" : "water")} tiles: {clock.Elapsed.TotalSeconds:F2} s, {data.Water.Length} water body parts, {data.Ways.Length} lines"));
-            answers.Add(System.Text.Json.JsonSerializer.Serialize(new
+            long heap = GC.GetTotalMemory(true);
+            foreach (string time in new[] { "first", "second" })
             {
-                data.Water, data.Ways, data.Coastlines, data.Buildings, data.Areas, data.Points, data.BridgeOutlines,
-            }));
+                var clock = Stopwatch.StartNew();
+                MapData data = await map.GetFeaturesAsync(bounds, MapLayers.Water, ct);
+                say(F($"water request {Size(bounds)} from {(full ? "full" : "water")} tiles, {time} time: {clock.Elapsed.TotalSeconds:F2} s, {data.Water.Length} water body parts, {data.Ways.Length} lines"));
+                answers.Add(System.Text.Json.JsonSerializer.Serialize(new
+                {
+                    data.Water, data.Ways, data.Coastlines, data.Buildings, data.Areas, data.Points, data.BridgeOutlines,
+                }));
+            }
+
+            long grown = GC.GetTotalMemory(true) - heap;
+            say(F($"  parsed tiles held: {map.HeldBytes >> 20} MB estimated, limit {map.TileCacheBytes >> 20} MB; managed heap grown by {grown >> 20} MB with them and both answers"));
+            GC.KeepAlive(map);
         }
 
-        map.FullTilesOnly = false;
-        map.Trace = null;
-        say(F($"water answers identical apart from the notices: {answers[0] == answers[1]}"));
+        say(F($"water answers identical apart from the notices: {answers.Distinct().Count() == 1}"));
     }
 
     // Decks that rise more than 10 percent at an end, and what their centre line passes over.
