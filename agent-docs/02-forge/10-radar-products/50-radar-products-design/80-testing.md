@@ -44,6 +44,9 @@ The scene is flat by construction, so Earth curvature plays no part. The box sta
 | SAR | The same box seen from north, east, south, west | The shadow points away from the radar each time |
 | SAR | Box height 0 | No shadow |
 | SAR | Box just outside the area, on the radar's side | Its shadow reaches into the image; without the margin it would not |
+| SAR | Level ground at the reference height, radar 3,000 m high and 10 km away, a building of 20 m that ends 20 m in front of the near edge | It is loaded, and its shadow reaches 47 m into the image |
+| SAR | Slant range to level ground, with a valley 400 m deep in front of the place | The nearest place counts, with the notice `sar.range-ambiguous` |
+| SAR | Far margin with a top higher than the radar | As large as for a top at the radar's height, not 0 |
 | SAR | Slope falling away from the radar at 14 degrees, lit at 2.7 degrees, 0.5 m pixels, no box | No shadow pixel. The same test with a fixed 2 x 2 rays and no halving must fail |
 | SAR | Gentle slope falling away at 5 degrees; at 14 degrees | As many first rays as on flat ground; 4 times as many |
 | SAR | Wall 0.1 m thick and 1 m high; post 0.1 m wide along the path | The wall is found on every line; the post on one line or none, the same each time |
