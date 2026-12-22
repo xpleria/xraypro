@@ -53,6 +53,8 @@ This file is the single source of status for the topic.
 
 ## Findings that shape the design
 
+- **Terrain grid after the speed work** (branch `slice/s6-speed`, tiles in memory, 20 logical processors, machine load not measured): 1 km² at 1 m in 0.23 to 0.82 s, 7 km² in 1.6 s with 5.5 s of processor time (before: 22 to 30 s, one thread). Heights differ from the exact conversion of every corner by at most 0.2 mm on the test data. Listing 19 XYZ files takes 3.5 s once and 0.01 s from the index.
+
 - **Copernicus GLO-30 is a surface model** that already includes buildings and trees. Placing full-height buildings on it counts part of their height twice. LGL DGM1 is bare ground and avoids this at the test place.
 - **No usable table of reflection values per material was found.** Published figures belong to their scene, band and angle. The first images therefore use a synthetic, versioned brightness profile and claim no calibration.
 - **"Slant range" alone is ambiguous.** Note 42 proposes the distance to the centre of the swath, with the swath width measured on the ground.
@@ -64,6 +66,8 @@ This file is the single source of status for the topic.
 - `docs/04-development`: how to build and test (`dotnet build`, `dotnet test --solution Xpleria.Xraypro.slnx`), the module rule `XRP0001` and the public API files. The settled place for the target framework is `Directory.Build.props`.
 
 - `docs/`: elevation sources (GeoTIFF and XYZ tiles, one horizontal and one vertical system per source, the cache folder) and `TerrainBuilder` (coverage, gaps, water level, margins, fallback). ETRS89 is treated as WGS 84, a limit of less than about 1 m.
+
+- `docs/`, and the cache section of the data sources design page: `ElevationTileSource` keeps an index of its folder (extent, lowest and highest height of each file) in the cache folder, and `PrepareAsync` fills it ahead of the first request; without a cache folder it is in memory only.
 
 ## Next actions
 

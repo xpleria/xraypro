@@ -159,8 +159,9 @@ public sealed class TerrainBuilder
         var filler = new CellFiller(grid, plane, shapes);
         var lattice = Lattice.Of(grid);
 
-        // The error of the conversion, 0.5 mm, as a share of the smaller side of a cell.
-        (double metresX, double metresY) = plane.MetresPerUnit(grid.SouthY);
+        // The error of the conversion, 0.5 mm, as a share of the smaller side of a cell. Taken at the
+        // frame's origin, so that it does not change with the loaded area.
+        (double metresX, double metresY) = plane.MetresPerUnit(plane.ToSource(request.Frame.Origin.Point).Y);
         double slack = 0.5e-3 / Math.Min(grid.SpacingX * metresX, grid.SpacingY * metresY);
         var builder = new TerrainGridBuilder(layout, descriptor.Datum);
         if (!Covers(request, plane, grid, lattice, filler, shapes, ct))
