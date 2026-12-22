@@ -118,3 +118,11 @@ Wider than needed, on purpose: the small objects of a tile count as one box; dec
 ## W0 handoff
 
 `PropSource` in `World/Props/` with tests on synthetic maps; the map contract (`IMapSource`, `MapData`, `WaterBody`) moved to `Core`, as page 10 says. Start values are on page 40. Not measured on real data. Road widths are a copy of the surface rule of `Geo`.
+
+## W1 handoff
+
+Built in `World`: `RadarWorld`, `RadarPlatform`, `ITrajectory`, `RacetrackTrajectory`, `WaypointTrajectory`, `WorldOptions`; loops in `Flight/FlightPath.cs`, air targets in `Air/AirTargets.cs`. CI green; no change in `Core`.
+
+- Start values are on page 40.
+- Not done: ground and maritime targets (W2, W3), detection (M1). No timing measured. No independent review yet.
+- An air query flies every loop near the area; a home too far away is skipped on a rough distance. For areas over 40 degrees nothing is skipped.

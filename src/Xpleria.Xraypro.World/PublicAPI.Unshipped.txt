@@ -1,4 +1,6 @@
 #nullable enable
+Xpleria.Xraypro.World.ITrajectory
+Xpleria.Xraypro.World.ITrajectory.At(System.DateTimeOffset time) -> Xpleria.Xraypro.Core.PlatformState!
 Xpleria.Xraypro.World.Props.PropSource
 Xpleria.Xraypro.World.Props.PropSource.GetExtentAsync(Xpleria.Xraypro.Core.GeoBounds area, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<Xpleria.Xraypro.Core.PropExtent!>
 Xpleria.Xraypro.World.Props.PropSource.GetPropsAsync(Xpleria.Xraypro.Core.GeoBounds area, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<Xpleria.Xraypro.Core.SourceResult<Xpleria.Xraypro.Core.Prop!>!>
@@ -6,3 +8,68 @@ Xpleria.Xraypro.World.Props.PropSource.MaxProps.get -> int
 Xpleria.Xraypro.World.Props.PropSource.MaxProps.init -> void
 Xpleria.Xraypro.World.Props.PropSource.PropSource(ulong worldSeed, Xpleria.Xraypro.Core.IMapSource! map) -> void
 Xpleria.Xraypro.World.Props.PropSource.Seeds.get -> System.Collections.Generic.IReadOnlyList<Xpleria.Xraypro.Core.SeedUse!>!
+Xpleria.Xraypro.World.RacetrackTrajectory
+Xpleria.Xraypro.World.RacetrackTrajectory.At(System.DateTimeOffset time) -> Xpleria.Xraypro.Core.PlatformState!
+Xpleria.Xraypro.World.RacetrackTrajectory.Period.get -> System.TimeSpan
+Xpleria.Xraypro.World.RacetrackTrajectory.RacetrackTrajectory(Xpleria.Xraypro.Core.GeoPoint centre, double heightMetres, double speedMetresPerSecond, double legHeadingDegrees, double legLengthMetres, double turnRadiusMetres, System.DateTimeOffset start) -> void
+Xpleria.Xraypro.World.RadarPlatform
+Xpleria.Xraypro.World.RadarPlatform.<Clone>$() -> Xpleria.Xraypro.World.RadarPlatform!
+Xpleria.Xraypro.World.RadarPlatform.Deconstruct(out string! Id, out Xpleria.Xraypro.World.ITrajectory! Trajectory, out double RegionRadiusMetres) -> void
+Xpleria.Xraypro.World.RadarPlatform.Equals(Xpleria.Xraypro.World.RadarPlatform? other) -> bool
+Xpleria.Xraypro.World.RadarPlatform.Id.get -> string!
+Xpleria.Xraypro.World.RadarPlatform.Id.init -> void
+Xpleria.Xraypro.World.RadarPlatform.RadarPlatform(string! Id, Xpleria.Xraypro.World.ITrajectory! Trajectory, double RegionRadiusMetres) -> void
+Xpleria.Xraypro.World.RadarPlatform.RegionRadiusMetres.get -> double
+Xpleria.Xraypro.World.RadarPlatform.RegionRadiusMetres.init -> void
+Xpleria.Xraypro.World.RadarPlatform.Trajectory.get -> Xpleria.Xraypro.World.ITrajectory!
+Xpleria.Xraypro.World.RadarPlatform.Trajectory.init -> void
+Xpleria.Xraypro.World.RadarWorld
+Xpleria.Xraypro.World.RadarWorld.AddOrUpdate(Xpleria.Xraypro.World.RadarPlatform! platform) -> void
+Xpleria.Xraypro.World.RadarWorld.GetExtentAsync(Xpleria.Xraypro.Core.GeoBounds area, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<Xpleria.Xraypro.Core.PropExtent!>
+Xpleria.Xraypro.World.RadarWorld.GetPropsAsync(Xpleria.Xraypro.Core.GeoBounds area, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<Xpleria.Xraypro.Core.SourceResult<Xpleria.Xraypro.Core.Prop!>!>
+Xpleria.Xraypro.World.RadarWorld.GetState(string! platformId, System.DateTimeOffset time) -> Xpleria.Xraypro.Core.PlatformState!
+Xpleria.Xraypro.World.RadarWorld.GetTargetsAsync(Xpleria.Xraypro.Core.TargetQuery! query, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<Xpleria.Xraypro.Core.SourceResult<Xpleria.Xraypro.Core.Target!>!>
+Xpleria.Xraypro.World.RadarWorld.RadarWorld(Xpleria.Xraypro.World.WorldOptions! options, Xpleria.Xraypro.Core.IMapSource? map = null) -> void
+Xpleria.Xraypro.World.RadarWorld.Remove(string! platformId) -> bool
+Xpleria.Xraypro.World.WaypointTrajectory
+Xpleria.Xraypro.World.WaypointTrajectory.At(System.DateTimeOffset time) -> Xpleria.Xraypro.Core.PlatformState!
+Xpleria.Xraypro.World.WaypointTrajectory.Period.get -> System.TimeSpan
+Xpleria.Xraypro.World.WaypointTrajectory.WaypointTrajectory(System.Collections.Generic.IReadOnlyList<Xpleria.Xraypro.Core.GeoPoint>! waypoints, double heightMetres, double speedMetresPerSecond, double turnRadiusMetres, System.DateTimeOffset start) -> void
+Xpleria.Xraypro.World.WorldOptions
+Xpleria.Xraypro.World.WorldOptions.<Clone>$() -> Xpleria.Xraypro.World.WorldOptions!
+Xpleria.Xraypro.World.WorldOptions.AirCellMetres.get -> double
+Xpleria.Xraypro.World.WorldOptions.AirCellMetres.init -> void
+Xpleria.Xraypro.World.WorldOptions.AirHeightSwingMetres.get -> double
+Xpleria.Xraypro.World.WorldOptions.AirHeightSwingMetres.init -> void
+Xpleria.Xraypro.World.WorldOptions.AirTargetsPerSquareKilometre.get -> double
+Xpleria.Xraypro.World.WorldOptions.AirTargetsPerSquareKilometre.init -> void
+Xpleria.Xraypro.World.WorldOptions.BankAngleDegrees.get -> double
+Xpleria.Xraypro.World.WorldOptions.BankAngleDegrees.init -> void
+Xpleria.Xraypro.World.WorldOptions.Equals(Xpleria.Xraypro.World.WorldOptions? other) -> bool
+Xpleria.Xraypro.World.WorldOptions.LocalAirReachMetres.get -> double
+Xpleria.Xraypro.World.WorldOptions.LocalAirReachMetres.init -> void
+Xpleria.Xraypro.World.WorldOptions.LongAirReachMetres.get -> double
+Xpleria.Xraypro.World.WorldOptions.LongAirReachMetres.init -> void
+Xpleria.Xraypro.World.WorldOptions.LongLoopShare.get -> double
+Xpleria.Xraypro.World.WorldOptions.LongLoopShare.init -> void
+Xpleria.Xraypro.World.WorldOptions.MaximumAirHeightMetres.get -> double
+Xpleria.Xraypro.World.WorldOptions.MaximumAirHeightMetres.init -> void
+Xpleria.Xraypro.World.WorldOptions.MaximumAirSpeed.get -> double
+Xpleria.Xraypro.World.WorldOptions.MaximumAirSpeed.init -> void
+Xpleria.Xraypro.World.WorldOptions.MinimumAirHeightMetres.get -> double
+Xpleria.Xraypro.World.WorldOptions.MinimumAirHeightMetres.init -> void
+Xpleria.Xraypro.World.WorldOptions.MinimumAirSpeed.get -> double
+Xpleria.Xraypro.World.WorldOptions.MinimumAirSpeed.init -> void
+Xpleria.Xraypro.World.WorldOptions.Seed.get -> ulong
+Xpleria.Xraypro.World.WorldOptions.Seed.init -> void
+Xpleria.Xraypro.World.WorldOptions.WorldOptions() -> void
+override Xpleria.Xraypro.World.RadarPlatform.Equals(object? obj) -> bool
+override Xpleria.Xraypro.World.RadarPlatform.GetHashCode() -> int
+override Xpleria.Xraypro.World.RadarPlatform.ToString() -> string!
+override Xpleria.Xraypro.World.WorldOptions.Equals(object? obj) -> bool
+override Xpleria.Xraypro.World.WorldOptions.GetHashCode() -> int
+override Xpleria.Xraypro.World.WorldOptions.ToString() -> string!
+static Xpleria.Xraypro.World.RadarPlatform.operator !=(Xpleria.Xraypro.World.RadarPlatform? left, Xpleria.Xraypro.World.RadarPlatform? right) -> bool
+static Xpleria.Xraypro.World.RadarPlatform.operator ==(Xpleria.Xraypro.World.RadarPlatform? left, Xpleria.Xraypro.World.RadarPlatform? right) -> bool
+static Xpleria.Xraypro.World.WorldOptions.operator !=(Xpleria.Xraypro.World.WorldOptions? left, Xpleria.Xraypro.World.WorldOptions? right) -> bool
+static Xpleria.Xraypro.World.WorldOptions.operator ==(Xpleria.Xraypro.World.WorldOptions? left, Xpleria.Xraypro.World.WorldOptions? right) -> bool

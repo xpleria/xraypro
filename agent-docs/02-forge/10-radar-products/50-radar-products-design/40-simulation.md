@@ -153,6 +153,18 @@ Invented for a plausible picture, not taken from statistics. All are options.
 **A time limit protects the first scan.** `WorldOptions.RouteTimeout` (start value 30 s) ends a request whose routes are not ready with `DataUnavailableException`, marked as worth trying again. Finished routes stay in the cache, so the next attempt continues from there. A scan with some vehicles missing is never returned: the same request would then give different answers.
 If it is too slow, the fallback is a fixed set of routes per cell that targets share, which keeps the design and reduces variety.
 
+**Further start values of the air part** (chosen in slice W1; no source gives them, and all may change):
+
+- Corners of a loop: one in each slice of the circle around the home point, at 0.5 to 1 times the reach. One loop in 4 is long (`LongLoopShare`).
+- Mean height 2,000 to 11,000 m above mean sea level, swinging up to 500 m. Bank angle 25 degrees.
+- Cells: bands of latitude, each cut into a whole number of columns. The count of a cell is density times area, rounded up or down by a draw; at most 1,000.
+- Size: length 8 to 70 m, width 0.8 to 1.1 of it, height a quarter of it.
+- A path is laid out in a plane around its centre (distances and directions from the centre are true). On a loop of 300 km the speed over the ground differs from *v* by less than 0.05 %.
+- Waypoint loops pass inside their waypoints by an arc; a racetrack turns right. A route whose legs are too short for the arcs is refused.
+- Air targets know no terrain, because `World` has none: between 1,500 and 11,500 m, one can be inside a high mountain. Accepted as a simplification; MTI counts a target below the terrain as hidden.
+- Trajectories: radii, legs and waypoints up to 1,000 km.
+- Until W2 and W3, ground and maritime requests return nothing, with the notice `targets.unsupported`.
+
 ## Props
 
 ```csharp
