@@ -214,6 +214,7 @@ public sealed class PbfMapSource : IMapSource
                 GeoBounds? box = Sort((key, bytes) => File.WriteAllBytes(Path.Combine(work, key + ".pbf"), bytes), ct);
                 File.WriteAllText(Path.Combine(work, "box.json"), JsonSerializer.Serialize(box));
                 File.WriteAllText(Path.Combine(work, "credit.json"), JsonSerializer.Serialize(credit));
+                ct.ThrowIfCancellationRequested();
                 try
                 {
                     Directory.Move(work, done);
