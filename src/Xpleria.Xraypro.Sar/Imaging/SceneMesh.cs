@@ -18,9 +18,12 @@ internal sealed class SceneMesh
 {
     private readonly Face[] _faces;
     private readonly int[] _faceOfTriangle;
+    private readonly ClassGrid? _classes;
 
-    private SceneMesh(RayGeometry geometry, Face[] faces, int[] faceOfTriangle)
+    /// <summary>Called by <see cref="MeshBuilder"/> only.</summary>
+    internal SceneMesh(RayGeometry geometry, Face[] faces, int[] faceOfTriangle, ClassGrid? classes)
     {
+        _classes = classes;
         Geometry = geometry;
         _faces = faces;
         _faceOfTriangle = faceOfTriangle;
@@ -71,11 +74,14 @@ internal sealed class SceneMesh
     /// <summary>Position in <see cref="Faces"/> of a primitive that was hit, or -1 for the terrain.</summary>
     public int FaceOf(uint primitive) => primitive < (uint)_faceOfTriangle.Length ? _faceOfTriangle[primitive] : -1;
 
-    /// <summary>Material of a primitive. The terrain has one class until surface patches are converted.</summary>
-    public SurfaceClass ClassOf(uint primitive)
+    /// <summary>Material at a hit.</summary>
+    /// <param name="primitive">What was hit.</param>
+    /// <param name="east">Place of the hit; it matters on the terrain only.</param>
+    /// <param name="north">Place of the hit.</param>
+    public SurfaceClass ClassOf(uint primitive, double east, double north)
     {
         int face = FaceOf(primitive);
-        return face < 0 ? SurfaceClass.UnknownGround : _faces[face].Class;
+        return face >= 0 ? _faces[face].Class : _classes?.At(east, north) ?? SurfaceClass.UnknownGround;
     }
 
     /// <summary>Normal of a primitive, length 1.</summary>
@@ -100,113 +106,34 @@ internal sealed class SceneMesh
     }
 
     /// <summary>Converts a scene.</summary>
-    /// <exception cref="InvalidRequestException">An outline cannot be divided into triangles.</exception>
-    public static SceneMesh Create(Scene scene)
+    /// <param name="scene">The scene.</param>
+    /// <param name="classSpacing">Cell size for the material of the terrain; the image's pixel spacing.</param>
+    /// <exception cref="InvalidRequestException">An outline cannot be used.</exception>
+    public static SceneMesh Create(Scene scene, double classSpacing)
     {
         ArgumentNullException.ThrowIfNull(scene);
-        if (scene.Bridges.Length > 0 || scene.Props.Length > 0)
-        {
-            throw new NotSupportedException("Bridges and props are not converted yet.");
-        }
-
-        var builder = new Builder();
+        var builder = new MeshBuilder();
         for (int i = 0; i < scene.Solids.Length; i++)
         {
             Solid solid = scene.Solids[i];
             string name = solid.Id?.Value ?? string.Create(CultureInfo.InvariantCulture, $"entry {i} of the list");
-            Add(builder, solid, name);
+            BuildingShapes.Add(builder, solid, name);
+        }
+
+        foreach (BridgeDeck bridge in scene.Bridges)
+        {
+            BuildingShapes.Add(builder, bridge);
+        }
+
+        foreach (Prop prop in scene.Props)
+        {
+            PropShapes.Add(builder, scene.Frame, prop);
         }
 
         TerrainLayout layout = scene.Terrain.Layout;
         var terrain = new HeightField(
             new Vector2((float)layout.WestMetres, (float)layout.SouthMetres), (float)layout.SpacingMetres,
             layout.Rows - 1, layout.Columns - 1, scene.Terrain.Heights);
-        return builder.ToMesh(terrain);
-    }
-
-    private static void Add(Builder builder, Solid solid, string name)
-    {
-        if (solid.Roof.Value != RoofShape.Flat)
-        {
-            throw new NotSupportedException("Only flat roofs are converted yet.");
-        }
-
-        float top = solid.TopUpMetres.Value;
-        float bottom = solid.UndersideUpMetres?.Value ?? solid.BaseUpMetres;
-        PlanePoint[] plan = Triangulation.Divide(
-            solid.Outline, [.. solid.Holes.Select(hole => (IReadOnlyList<PlanePoint>)hole)], nameof(Scene.Solids), name);
-
-        builder.Begin(SurfaceClass.Roof, Vector3.UnitZ);
-        for (int i = 0; i < plan.Length; i += 3)
-        {
-            builder.Triangle(At(plan[i], top), At(plan[i + 1], top), At(plan[i + 2], top));
-        }
-
-        // Without an underside the walls reach the lowest ground, and nothing can look in from below.
-        if (solid.UndersideUpMetres is not null)
-        {
-            builder.Begin(SurfaceClass.Concrete, -Vector3.UnitZ);
-            for (int i = 0; i < plan.Length; i += 3)
-            {
-                builder.Triangle(At(plan[i], bottom), At(plan[i + 2], bottom), At(plan[i + 1], bottom));
-            }
-        }
-
-        // Holes run the other way round, so the outside of the object is to the right of every side.
-        AddWalls(builder, solid.Outline, bottom, top);
-        foreach (IReadOnlyList<PlanePoint> hole in solid.Holes)
-        {
-            AddWalls(builder, hole, bottom, top);
-        }
-    }
-
-    private static void AddWalls(Builder builder, IReadOnlyList<PlanePoint> ring, float bottom, float top)
-    {
-        for (int i = 0; i < ring.Count; i++)
-        {
-            PlanePoint a = ring[i];
-            PlanePoint b = ring[i + 1 < ring.Count ? i + 1 : 0];
-            var outward = new Vector3(b.NorthMetres - a.NorthMetres, a.EastMetres - b.EastMetres, 0);
-            float length = outward.Length();
-            if (!(length > 0))
-            {
-                continue;
-            }
-
-            builder.Begin(SurfaceClass.Concrete, outward / length);
-            builder.Triangle(At(a, bottom), At(b, bottom), At(b, top));
-            builder.Triangle(At(a, bottom), At(b, top), At(a, top));
-        }
-    }
-
-    private static Vector3 At(PlanePoint point, float up) => new(point.EastMetres, point.NorthMetres, up);
-
-    private sealed class Builder
-    {
-        private readonly List<Vector3> _vertices = [];
-        private readonly List<Face> _faces = [];
-        private readonly List<int> _faceOfTriangle = [];
-
-        public void Begin(SurfaceClass material, Vector3 normal) => _faces.Add(new Face(material, normal));
-
-        public void Triangle(Vector3 a, Vector3 b, Vector3 c)
-        {
-            _vertices.Add(a);
-            _vertices.Add(b);
-            _vertices.Add(c);
-            _faceOfTriangle.Add(_faces.Count - 1);
-        }
-
-        public SceneMesh ToMesh(HeightField terrain)
-        {
-            var indices = new uint[_vertices.Count];
-            for (int i = 0; i < indices.Length; i++)
-            {
-                indices[i] = (uint)i;
-            }
-
-            return new SceneMesh(
-                new RayGeometry(_vertices.ToArray(), indices, terrain), [.. _faces], [.. _faceOfTriangle]);
-        }
+        return builder.ToMesh(terrain, ClassGrid.Create(scene, classSpacing));
     }
 }

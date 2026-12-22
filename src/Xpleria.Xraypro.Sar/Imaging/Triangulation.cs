@@ -80,6 +80,7 @@ internal static class Triangulation
         return twice / 2;
     }
 
-    private static InvalidRequestException Refused(string field, string name) =>
+    /// <summary>The refusal of an outline.</summary>
+    internal static InvalidRequestException Refused(string field, string name) =>
         new(field, $"an outline that does not cross itself, with its holes inside, is expected for {name}.");
 }

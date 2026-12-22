@@ -192,12 +192,12 @@ internal sealed class LineTracer
 
         Ray ray = _rays[slot];
         double up = ray.Origin.Z + ((double)ray.Direction.Z * hit.Distance) - plane.RadarUp;
-        double across = ((double)ray.Origin.X * _across.X) + ((double)ray.Origin.Y * _across.Y)
-            + ((((double)ray.Direction.X * _across.X) + ((double)ray.Direction.Y * _across.Y)) * hit.Distance)
-            - plane.RadarAcross;
+        double east = ray.Origin.X + ((double)ray.Direction.X * hit.Distance);
+        double north = ray.Origin.Y + ((double)ray.Direction.Y * hit.Distance);
+        double across = (east * _across.X) + (north * _across.Y) - plane.RadarAcross;
         double range = Math.Sqrt((up * up) + (across * across));
         double cosine = Math.Abs(Vector3.Dot(_mesh.NormalOf(hit.PrimitiveId), ray.Direction));
-        double echo = SurfaceBrightness.PerArea(_mesh.ClassOf(hit.PrimitiveId), cosine);
+        double echo = SurfaceBrightness.PerArea(_mesh.ClassOf(hit.PrimitiveId, east, north), cosine);
         return new Sample(_angles[slot], range, _frame.Column(plane.AcrossAt(range)), hit.PrimitiveId, (float)echo);
     }
 

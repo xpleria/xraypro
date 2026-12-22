@@ -160,7 +160,7 @@ public sealed class SceneMeshTests
     [Fact]
     public async Task RaysMeetRoofYardAndWallsWithTheirNormals()
     {
-        SceneMesh mesh = SceneMesh.Create(Town(Block(Square, Yard)));
+        SceneMesh mesh = SceneMesh.Create(Town(Block(Square, Yard)), 1);
 
         (RayHit roof, Face? onRoof) = await Look(mesh, new(1, 1, 100), new(1, 1, 0));
         Assert.Equal(80, roof.Distance, 3);
@@ -188,7 +188,7 @@ public sealed class SceneMeshTests
     public async Task ARaisedPartIsClosedFromBelow()
     {
         Solid raised = Block(Square) with { UndersideUpMetres = From(8f) };
-        SceneMesh mesh = SceneMesh.Create(Town(raised));
+        SceneMesh mesh = SceneMesh.Create(Town(raised), 1);
         (RayHit hit, Face? face) = await Look(mesh, new(5, 5, 1), new(5, 5, 50));
         Assert.Equal(7, hit.Distance, 3);
         Assert.Equal(new Face(SurfaceClass.Concrete, -Vector3.UnitZ), face);
@@ -201,8 +201,8 @@ public sealed class SceneMeshTests
         PlanePoint[] bow = [new(0, 0), new(4, 0), new(1, 3), new(3, 3)];
         Solid broken = Block(bow);
         Assert.Contains("osm:way/7", Assert.Throws<InvalidRequestException>(
-            () => SceneMesh.Create(Town(Block(Square), broken))).Message, StringComparison.Ordinal);
+            () => SceneMesh.Create(Town(Block(Square), broken), 1)).Message, StringComparison.Ordinal);
         Assert.Contains("entry 1 of the list", Assert.Throws<InvalidRequestException>(
-            () => SceneMesh.Create(Town(Block(Square), broken with { Id = null }))).Message, StringComparison.Ordinal);
+            () => SceneMesh.Create(Town(Block(Square), broken with { Id = null }), 1)).Message, StringComparison.Ordinal);
     }
 }
