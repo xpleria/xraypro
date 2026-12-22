@@ -71,6 +71,7 @@ public sealed class GeoSceneSource : ISceneSource
                 Time = request.Time,
                 SurfacePolicy = request.SurfacePolicy,
                 RequiredElevationSource = built.Terrain.Origin.SourceId,
+                RequiredTerrain = request.RequiredTerrain,
             };
             wide = (await _terrain.BuildAsync(wider, water.Water, ct).ConfigureAwait(false)).Terrain.Terrain;
         }
@@ -198,24 +199,32 @@ public sealed class GeoSceneSource : ISceneSource
                 continue;
             }
 
-            if (source is IElevationExtentSource knows)
+            try
             {
-                if (await knows.GetExtentAsync(around, ct).ConfigureAwait(false) is { } extent)
+                if (source is IElevationExtentSource knows)
                 {
-                    lowest = Math.Min(lowest, extent.LowestMetres);
-                    highest = Math.Max(highest, extent.HighestMetres);
+                    if (await knows.GetExtentAsync(around, ct).ConfigureAwait(false) is { } extent)
+                    {
+                        lowest = Math.Min(lowest, extent.LowestMetres);
+                        highest = Math.Max(highest, extent.HighestMetres);
+                    }
+                }
+                else
+                {
+                    double spacing = Math.Max(request.SmallestDetailMetres, descriptor.NativeSpacingMetres);
+                    ElevationGrid grid = await source.GetElevationAsync(around, spacing, ct).ConfigureAwait(false);
+                    foreach (float height in grid.Heights.Span)
+                    {
+                        // Comparisons with NaN, a cell without data, are false.
+                        lowest = height < lowest ? height : lowest;
+                        highest = height > highest ? height : highest;
+                    }
                 }
             }
-            else
+            catch (DataUnavailableException)
             {
-                double spacing = Math.Max(request.SmallestDetailMetres, descriptor.NativeSpacingMetres);
-                ElevationGrid grid = await source.GetElevationAsync(around, spacing, ct).ConfigureAwait(false);
-                foreach (float height in grid.Heights.Span)
-                {
-                    // Comparisons with NaN, a cell without data, are false.
-                    lowest = height < lowest ? height : lowest;
-                    highest = height > highest ? height : highest;
-                }
+                // This source cannot answer here; a later one may.
+                continue;
             }
 
             foreach (double level in await _terrain
