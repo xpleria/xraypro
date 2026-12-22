@@ -181,13 +181,13 @@ public sealed class SeaBuilderTests
     {
         // 1001 points, so that the runs the cells skip by are used.
         ImmutableArray<GeoPoint> coast = Line([.. Enumerable.Range(0, 1001).Select(i => (i * 0.01, 0.5))]);
-        GeoBounds[] cells = [new(0, 3, 1, 4), new(0, 9, 1, 10), new(2, 5, 3, 6)];
+        GeoBounds[] cells = [new(0, 3, 1, 4), new(0, 8, 1, 9), new(2, 5, 3, 6)];
 
         SeaBuilder.Sea[] seas = SeaBuilder.Build(() => [coast], cells, null);
 
         Assert.True(Water(seas[0], 3.5, 0.25));
         Assert.False(Water(seas[0], 3.5, 0.75));
-        Assert.True(Water(seas[1], 9.5, 0.25));
+        Assert.True(Water(seas[1], 8.5, 0.25));
         Assert.Empty(seas[2].Parts);
     }
 
