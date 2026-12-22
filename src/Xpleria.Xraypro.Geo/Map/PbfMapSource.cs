@@ -29,8 +29,8 @@ public sealed class PbfMapSource : IMapSource
 
     private readonly string _file;
     private readonly string? _cacheFolder;
-    private readonly SemaphoreSlim _gate = new(1, 1);
-    private Prepared? _prepared;
+    private readonly Lock _gate = new();
+    private Preparation? _preparation;
 
     // For tests: called when a sort starts, with the token that stops it.
     internal Action<CancellationToken>? SortStarts { get; set; }
@@ -130,17 +130,58 @@ public sealed class PbfMapSource : IMapSource
         };
     }
 
+    // The file is sorted once; the sort stops only when nobody waits for it any more.
     private async Task<Prepared> PreparedAsync(CancellationToken ct)
     {
-        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
+        Preparation preparation;
+        lock (_gate)
+        {
+            if (_preparation is null || _preparation.Task.IsFaulted || _preparation.Task.IsCanceled)
+            {
+                var cancel = new CancellationTokenSource();
+                _preparation = new Preparation(cancel)
+                {
+                    Task = Task.Run(() => Prepare(cancel.Token), CancellationToken.None),
+                };
+            }
+
+            preparation = _preparation;
+            preparation.Waiting++;
+        }
+
         try
         {
-            return _prepared ??= await Task.Run(() => Prepare(ct), ct).ConfigureAwait(false);
+            return await preparation.Task.WaitAsync(ct).ConfigureAwait(false);
         }
         finally
         {
-            _gate.Release();
+            bool abandoned;
+            lock (_gate)
+            {
+                abandoned = --preparation.Waiting == 0 && !preparation.Task.IsCompleted;
+                if (abandoned)
+                {
+                    _preparation = null;
+                    preparation.Cancel.Cancel();
+                }
+            }
+
+            // The half sorted folder is gone when the caller hears of the cancellation.
+            if (abandoned)
+            {
+                await ((Task)preparation.Task).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            }
         }
+    }
+
+    private sealed class Preparation(CancellationTokenSource cancel)
+    {
+        public CancellationTokenSource Cancel { get; } = cancel;
+
+        public Task<Prepared> Task { get; init; } = null!;
+
+        public int Waiting { get; set; }
     }
 
     private Prepared Prepare(CancellationToken ct)
