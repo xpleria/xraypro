@@ -88,7 +88,10 @@ Open:
   test block, the error of step 3 of the height rule, speed of the first sort of the extract.
 - The check for outlines that cross themselves is in `Geo/Rules/Footprint.cs`. The move to `Core` waits for slice S4.
 - Known limits: features across the 180 degree meridian; the parts of one multipolygon share one id; a cancelled
-  first sort is repeated by the next caller; a self-crossing water outline still sets a level; two overlapping
+  first sort is repeated by the next caller (to be fixed before 0.1.0); a self-crossing water outline still sets a level; two overlapping
   decks whose centre lines do not cross do not lift each other; built-up land areas are left out with a notice.
 
 Pending docs update: the reading rules above and the public types of the map data.
+
+Real-data figures: the measuring run `RealMapMeasurements` (only with `XRAYPRO_DATA` and `XRAYPRO_MEASURE`, run it
+alone) is ready and has not run.

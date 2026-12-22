@@ -125,6 +125,52 @@ public sealed class MapReviewTests
     }
 
     [Fact]
+    public async Task ALowerBridgeCrossedAtACornerOfTheUpperOneIsLoadedWhole()
+    {
+        var map = new Map(
+            Road(1, 2, At(5, 10), At(60, 10), At(80, 10)),
+            Road(2, 1, At(60, 7), At(60, 25)),
+            Road(3, 1, At(60, 25), At(60, 80)));
+        static double Height(double x, double y) => y > 70 ? 510 : 500;
+
+        Scene small = await SceneOf(map, Height, Request());
+        Scene large = await SceneOf(map, Height, Request(100, 100));
+
+        Assert.Equal(Top(large, 1), Top(small, 1), 0.05);
+    }
+
+    [Fact]
+    public async Task TheGroundUnderTheWholeWidthOfADeckIsReadAlsoBeyondTheArea()
+    {
+        // A deck of 100 m width; the road under it rises 10 m, 40 m north of the crossing.
+        var deck = new MapWay
+        {
+            Id = new FeatureId("osm:way/1"),
+            Kind = MapWayKind.Road,
+            Class = "residential",
+            Line = [At(5, 10), At(15, 10)],
+            WidthMetres = 100,
+            Bridge = true,
+            Layer = 1,
+        };
+        var map = new Map(deck, Road(2, 0, At(10, 2), At(10, 18)));
+        static double Height(double x, double y) => y > 13 && y < 14.5 ? 510 : 500;
+        var near = new SceneRequest
+        {
+            Frame = Request().Frame,
+            RequestedArea = SceneFootprint.FromQuad(new GeoQuad(At(2, 2), At(18, 2), At(18, 10), At(2, 10))),
+            LoadedArea = new GeoBounds(48, 9, 48 + (10.5 * Step), 9 + (20 * Step)),
+            SmallestDetailMetres = 4,
+            Time = DateTimeOffset.UnixEpoch,
+        };
+
+        Scene small = await SceneOf(map, Height, near);
+        Scene large = await SceneOf(map, Height, Request());
+
+        Assert.Equal(Top(large, 1), Top(small, 1), 0.05);
+    }
+
+    [Fact]
     public async Task AllBridgesOfOneOutlineAreLoaded()
     {
         // Two bridge ways in one outline; the longer one, outside the area, carries the deck.

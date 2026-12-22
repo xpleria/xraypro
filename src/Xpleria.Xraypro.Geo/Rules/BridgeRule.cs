@@ -116,7 +116,8 @@ internal static class BridgeRule
                 }
 
                 double width = SurfaceRule.Width(way).Width;
-                double clearance = way.MaxPhysicalHeightMetres ?? Clearance(way.Kind, way.Class);
+                double clearance = way.Kind != MapWayKind.Waterway && way.MaxPhysicalHeightMetres is double tagged
+                    ? tagged : Clearance(way.Kind, way.Class);
                 for (int j = 1; j < lower.Length; j++)
                 {
                     // A way that joins the bridge does not pass under it.

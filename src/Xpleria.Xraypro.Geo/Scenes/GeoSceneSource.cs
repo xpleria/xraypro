@@ -349,7 +349,8 @@ public sealed class GeoSceneSource : ISceneSource
                 || wanted.WestDegrees < asked.WestDegrees - 1e-9 || wanted.EastDegrees > asked.EastDegrees + 1e-9;
             if (!grows || round >= BridgeRounds)
             {
-                return (map, asked, grows);
+                // The ground beside a deck counts too, as far as the deck is wide.
+                return (map, Needed(map, area).Any() ? Grow(asked, RoadReachMetres) : asked, grows);
             }
 
             asked = wanted;
@@ -443,12 +444,18 @@ public sealed class GeoSceneSource : ISceneSource
             ((b.LongitudeDegrees - a.LongitudeDegrees) * (c.LatitudeDegrees - a.LatitudeDegrees))
             - ((b.LatitudeDegrees - a.LatitudeDegrees) * (c.LongitudeDegrees - a.LongitudeDegrees));
 
+        static bool Apart(GeoPoint a, GeoPoint b, GeoPoint c, GeoPoint d) =>
+            Math.Max(a.LongitudeDegrees, b.LongitudeDegrees) < Math.Min(c.LongitudeDegrees, d.LongitudeDegrees)
+            || Math.Max(c.LongitudeDegrees, d.LongitudeDegrees) < Math.Min(a.LongitudeDegrees, b.LongitudeDegrees)
+            || Math.Max(a.LatitudeDegrees, b.LatitudeDegrees) < Math.Min(c.LatitudeDegrees, d.LatitudeDegrees)
+            || Math.Max(c.LatitudeDegrees, d.LatitudeDegrees) < Math.Min(a.LatitudeDegrees, b.LatitudeDegrees);
+
         for (int i = 1; i < first.Length; i++)
         {
             for (int j = 1; j < second.Length; j++)
             {
-                if (Side(first[i - 1], first[i], second[j - 1]) * Side(first[i - 1], first[i], second[j]) <= 0
-                    && Side(second[j - 1], second[j], first[i - 1]) * Side(second[j - 1], second[j], first[i]) < 0)
+                if (!Apart(first[i - 1], first[i], second[j - 1], second[j]) && Side(first[i - 1], first[i], second[j - 1]) * Side(first[i - 1], first[i], second[j]) <= 0
+                    && Side(second[j - 1], second[j], first[i - 1]) * Side(second[j - 1], second[j], first[i]) <= 0)
                 {
                     return true;
                 }

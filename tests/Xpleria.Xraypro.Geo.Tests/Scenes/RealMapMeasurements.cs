@@ -18,6 +18,8 @@ public sealed class RealMapMeasurements
 {
     private const string Extract = "tuebingen-regbez-261221.osm.pbf";
 
+    private const string Surface = "Copernicus_DSM_COG_10_N47_00_E009_00_DEM.tif";
+
     private static readonly GeoBounds Place = new(47.645, 9.460, 47.665, 9.500);
 
     [Fact]
@@ -25,9 +27,11 @@ public sealed class RealMapMeasurements
     {
         string? data = Environment.GetEnvironmentVariable("XRAYPRO_DATA");
         string? report = Environment.GetEnvironmentVariable("XRAYPRO_MEASURE");
-        Assert.SkipUnless(
-            !string.IsNullOrEmpty(report) && data is not null && File.Exists(Path.Combine(data, Extract)),
-            "Measuring was not asked for.");
+        Assert.SkipUnless(!string.IsNullOrEmpty(report) && data is not null, "Measuring was not asked for.");
+        Assert.True(
+            File.Exists(Path.Combine(data!, Extract)) && File.Exists(Path.Combine(data!, Surface))
+                && Directory.EnumerateFiles(data!, "dgm1_*.zip").Any(),
+            "The data folder lacks the extract or a tile.");
         CancellationToken ct = TestContext.Current.CancellationToken;
         void Say(string line) => File.AppendAllText(report!, line + Environment.NewLine);
 
@@ -41,7 +45,7 @@ public sealed class RealMapMeasurements
             await map.GetFeaturesAsync(Place, MapLayers.All, ct);
             using (Process process = Process.GetCurrentProcess())
             {
-                Say(F($"first sort: {clock.Elapsed.TotalSeconds:F1} s, peak working set {process.PeakWorkingSet64 >> 20} MB"));
+                Say(F($"first sort with its first request: {clock.Elapsed.TotalSeconds:F1} s, peak working set of the test process {process.PeakWorkingSet64 >> 20} MB"));
             }
 
             clock.Restart();
@@ -185,12 +189,19 @@ public sealed class RealMapMeasurements
                 double run = 0;
                 for (int i = 1; i < at.Length; i++)
                 {
-                    run += Math.Sqrt(Math.Pow(line[at[i]].E - line[at[i - 1]].E, 2)
+                    double step = Math.Sqrt(Math.Pow(line[at[i]].E - line[at[i - 1]].E, 2)
                         + Math.Pow(line[at[i]].N - line[at[i - 1]].N, 2));
-                    if (run >= 5 || i == at.Length - 1)
+                    if (run + step >= 5 || i == at.Length - 1)
                     {
-                        return run > 0 ? (sections[at[i]].UpMetres - sections[at[0]].UpMetres) / run : 0;
+                        // The height 5 m from the end, or at the far end of a shorter deck.
+                        double share = step > 0 ? Math.Min(1, (5 - run) / step) : 0;
+                        double up = sections[at[i - 1]].UpMetres
+                            + ((sections[at[i]].UpMetres - sections[at[i - 1]].UpMetres) * share);
+                        double length = Math.Min(5, run + step);
+                        return length > 0 ? (up - sections[at[0]].UpMetres) / length : 0;
                     }
+
+                    run += step;
                 }
 
                 return 0;
@@ -212,7 +223,8 @@ public sealed class RealMapMeasurements
             }
 
             var under = new HashSet<string>();
-            foreach (MapWay way in map.Ways.Where(w => w.Id.Value != deck.Id!.Value.Value && !w.Tunnel))
+            int layer = map.Ways.FirstOrDefault(w => w.Id.Value == deck.Id!.Value.Value)?.Layer ?? 1;
+            foreach (MapWay way in map.Ways.Where(w => w.Layer < layer && !w.Tunnel))
             {
                 bool counted = way.Kind != MapWayKind.Waterway || way.Class is "river" or "canal";
                 if (counted && Meets(way.Line))
@@ -223,9 +235,16 @@ public sealed class RealMapMeasurements
 
             foreach (WaterBody body in map.Water)
             {
-                if (Meets([.. body.Outline, body.Outline[0]]))
+                (double E, double N)[] ring = [.. body.Outline.Select(Plane)];
+                (double E, double N) middle = line[line.Length / 2];
+                bool over = Enumerable.Range(0, ring.Length).Count(i =>
                 {
-                    (double E, double N)[] ring = [.. body.Outline.Select(Plane)];
+                    (double E, double N) a = ring[i], b = ring[(i + 1) % ring.Length];
+                    return (a.N > middle.N) != (b.N > middle.N)
+                        && middle.E < ((b.E - a.E) * (middle.N - a.N) / (b.N - a.N)) + a.E;
+                }) % 2 == 1;
+                if (over || Meets([.. body.Outline, body.Outline[0]]))
+                {
                     double area = Math.Abs(Enumerable.Range(0, ring.Length).Sum(i =>
                         (ring[i].E * ring[(i + 1) % ring.Length].N) - (ring[(i + 1) % ring.Length].E * ring[i].N))) / 2;
                     under.Add(area < 1000 ? "water under 1000 m2" : "water of 1000 m2 or more");
@@ -265,8 +284,7 @@ public sealed class RealMapMeasurements
         }
 
         string surface = Directory.CreateDirectory(Path.Combine(folder, "surface")).FullName;
-        const string Tile = "Copernicus_DSM_COG_10_N47_00_E009_00_DEM.tif";
-        File.Copy(Path.Combine(data, Tile), Path.Combine(surface, Tile));
+        File.Copy(Path.Combine(data, Surface), Path.Combine(surface, Surface));
         return (
             new ElevationTileSource(ground, new ElevationDescriptor(
                 Credit("dgm1"), ElevationKind.Ground, ElevationCrs.Utm(32, north: true), 1,
