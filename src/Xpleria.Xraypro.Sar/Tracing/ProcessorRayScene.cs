@@ -6,8 +6,8 @@ internal sealed class ProcessorRayScene : IRayScene
 {
     private const int RaysBetweenCancellationChecks = 1024;
 
-    private readonly TriangleTree? _triangles;
-    private readonly HeightPyramid? _terrain;
+    private TriangleTree? _triangles;
+    private HeightPyramid? _terrain;
     private readonly float _extent;
 
     private readonly Lock _gate = new();
@@ -56,10 +56,7 @@ internal sealed class ProcessorRayScene : IRayScene
             lock (_gate)
             {
                 _running--;
-                if (_disposed && _running == 0)
-                {
-                    _idle.TrySetResult();
-                }
+                FreeIfUnused();
             }
         }
     }
@@ -69,23 +66,36 @@ internal sealed class ProcessorRayScene : IRayScene
         lock (_gate)
         {
             _disposed = true;
-            if (_running == 0)
-            {
-                _idle.TrySetResult();
-            }
+            FreeIfUnused();
         }
 
         return new ValueTask(_idle.Task);
     }
 
+    // Called inside the lock. The caller may keep the scene object, so the large arrays are let go here.
+    private void FreeIfUnused()
+    {
+        if (_disposed && _running == 0)
+        {
+            _triangles = null;
+            _terrain = null;
+            _idle.TrySetResult();
+        }
+    }
+
     private bool Trace(ReadOnlySpan<Ray> rays, Span<RayHit> hits, bool any, CancellationToken ct)
     {
+        if (ct.IsCancellationRequested)
+        {
+            return false;
+        }
+
         Span<TriangleTree.Waiting> nodes = stackalloc TriangleTree.Waiting[TriangleTree.GreatestDepth];
         Span<HeightPyramid.Waiting> blocks = stackalloc HeightPyramid.Waiting[HeightPyramid.GreatestStack];
 
         for (int i = 0; i < rays.Length; i++)
         {
-            if (i % RaysBetweenCancellationChecks == 0 && ct.IsCancellationRequested)
+            if (i % RaysBetweenCancellationChecks == RaysBetweenCancellationChecks - 1 && ct.IsCancellationRequested)
             {
                 return false;
             }

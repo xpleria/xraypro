@@ -19,6 +19,19 @@ public sealed class ProcessorRayTracerTests : RayTracerContract
         Assert.Throws<InvalidOperationException>(() => ProcessorRayTracer.ReportLackOfMemory<int>(() => throw new InvalidOperationException()));
     }
 
+    [Fact]
+    public async Task Disposed_scene_lets_go_of_the_geometry()
+    {
+        (IRayScene scene, WeakReference terrain) = await PrepareTerrainAsync();
+        GC.Collect();
+        Assert.True(terrain.IsAlive);
+
+        await scene.DisposeAsync();
+        GC.Collect();
+        Assert.False(terrain.IsAlive);
+        GC.KeepAlive(scene);
+    }
+
     [Theory]
     [InlineData(1, 40, 10)]
     [InlineData(2, 3000, 2)]
@@ -230,6 +243,14 @@ public sealed class ProcessorRayTracerTests : RayTracerContract
 
         Assert.Equal(67.114, hits.Count(hit => !hit.IsMiss) / 100.0, 0.02);
         Assert.True(hits.SkipWhile(hit => !hit.IsMiss).All(hit => hit.IsMiss));
+    }
+
+    // A method of its own, so that no local variable of the test holds the terrain.
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private async Task<(IRayScene Scene, WeakReference Terrain)> PrepareTerrainAsync()
+    {
+        HeightField field = TestScenes.Terrain(4, 4, 1, (_, _) => 0);
+        return (await Tracer.PrepareAsync(new RayGeometry(default, default, field), TestScenes.Token), new WeakReference(field));
     }
 
     private static Ray[] RaysAtAndAroundCorners(Random random, Vector3[] corners, int count)

@@ -18,6 +18,7 @@ namespace Xpleria.Xraypro.Sar.Tracing;
 /// <b>No ray slips between two adjoining triangles.</b> The test is the watertight one of Woop, Benthin and Wald (2013).
 /// Both triangles compute the same value for a shared edge, except for its sign. If it is exactly 0, that edge alone is
 /// computed again in double precision, by both triangles.
+/// A triangle seen exactly edge-on is not hit; in a closed surface its neighbours cover the ray.
 /// </para>
 /// </remarks>
 internal struct TracedRay

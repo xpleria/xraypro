@@ -221,6 +221,8 @@ public abstract class RayTracerContract
         var hits = new RayHit[rays.Length];
         await Assert.ThrowsAnyAsync<OperationCanceledException>(
             async () => await scene.TraceAsync(rays, hits, RayQuery.Nearest, cancelled.Token));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            async () => await scene.TraceAsync(default, default, RayQuery.Nearest, cancelled.Token));
         await scene.TraceAsync(rays, hits, RayQuery.Nearest, TestScenes.Token);
         Assert.Contains(hits, hit => !hit.IsMiss);
     }
