@@ -141,7 +141,7 @@ public sealed class TerrainBuilder
         var key = (source, host.Body.Id, string.Concat(neighbours.Prepend(host).Select(s => Fingerprint(s.Body))));
         if (!_levels.TryGetValue(key, out double? level))
         {
-            string? stored = LevelFolder is not null && source is ElevationTileSource files
+            string? stored = LevelFolder is not null && source is IStampedElevation files
                 ? LevelStore.PathFor(LevelFolder, await files.StampAsync(ct).ConfigureAwait(false), key.Item3)
                 : null;
             if (stored is null || !LevelStore.TryRead(stored, out level))

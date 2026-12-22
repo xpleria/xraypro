@@ -15,7 +15,8 @@ namespace Xpleria.Xraypro.Geo.Tests.Scenes;
 /// <summary>
 /// A measuring run over the real data of the test place, not a check. It runs only where XRAYPRO_DATA
 /// names the data folder and XRAYPRO_MEASURE names the file for the figures. XRAYPRO_TILES may name a
-/// folder that keeps the sorted tiles, so that a later run does not sort again.
+/// folder that keeps the sorted tiles and the found water levels, so that a later run does not sort or
+/// search them again.
 /// </summary>
 public sealed class RealMapMeasurements
 {
@@ -69,7 +70,8 @@ public sealed class RealMapMeasurements
             (IElevationSource ground, IElevationSource surface) = Elevation(data!, folder);
             var timedMap = new TimedMap(map);
             IElevationSource[] sources = [new TimedElevation(ground, Say), new TimedElevation(surface, Say)];
-            var scenes = new GeoSceneSource(timedMap, sources);
+            string? levels = string.IsNullOrEmpty(kept) ? null : kept;
+            var scenes = new GeoSceneSource(timedMap, sources, cacheFolder: levels);
 
             // 3 and 4. The test block: 1 km square around the town hall, with the time of each stage.
             SceneRequest block = Request(new GeoBounds(47.6465, 9.4743, 47.6555, 9.4877), 1);
@@ -82,10 +84,16 @@ public sealed class RealMapMeasurements
             Say(F($"test block, GetSceneAsync: {clock.Elapsed.TotalSeconds:F2} s"));
             map.Rejected = null;
             clock.Restart();
+            await scenes.GetSceneAsync(block, ct);
+            Say(F($"test block, second GetSceneAsync, same scene source: {clock.Elapsed.TotalSeconds:F2} s"));
+            clock.Restart();
+            await new GeoSceneSource(timedMap, sources, cacheFolder: levels) { Trace = scenes.Trace }.GetSceneAsync(block, ct);
+            Say(F($"test block, second GetSceneAsync, new scene source: {clock.Elapsed.TotalSeconds:F2} s"));
+            clock.Restart();
             await scenes.GetHeightExtentAsync(block, ct);
             Say(F($"test block, GetHeightExtentAsync, after GetSceneAsync and with its water levels cached: {clock.Elapsed.TotalSeconds:F2} s"));
             clock.Restart();
-            var fresh = new GeoSceneSource(timedMap, sources) { Trace = scenes.Trace };
+            var fresh = new GeoSceneSource(timedMap, sources, cacheFolder: levels) { Trace = scenes.Trace };
             await fresh.GetHeightExtentAsync(block, ct);
             Say(F($"test block, GetHeightExtentAsync, by a new scene source: {clock.Elapsed.TotalSeconds:F2} s"));
             timedMap.Say = null;
@@ -363,8 +371,10 @@ public sealed class RealMapMeasurements
         }
     }
 
-    private sealed class TimedElevation(IElevationSource inner, Action<string> say) : IElevationSource
+    private sealed class TimedElevation(IElevationSource inner, Action<string> say) : IElevationSource, IStampedElevation
     {
+        public Task<string> StampAsync(CancellationToken ct) => ((IStampedElevation)inner).StampAsync(ct);
+
         public ElevationDescriptor Descriptor => inner.Descriptor;
 
         public async ValueTask<ElevationGrid> GetElevationAsync(GeoBounds bounds, double spacingMetres, CancellationToken ct)
