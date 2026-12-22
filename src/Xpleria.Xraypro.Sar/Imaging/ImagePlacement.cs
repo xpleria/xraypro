@@ -147,9 +147,14 @@ internal sealed class ImagePlacement
     public GeoBounds Loaded(double lowest, double highest, double reflection, double border)
     {
         (double nearEdge, double farEdge, double from, double to) = Seen(border);
-        (double near, double far) = SceneMargins.Around(
-            nearEdge - _view.RadarAcrossMetres, farEdge - _view.RadarAcrossMetres,
-            _view.RadarHeightMetres, _view.ReferenceHeightMetres, lowest, highest);
+        (double near, double far) = (0, 0);
+        foreach (double end in new[] { from, to })
+        {
+            (double before, double behind) = SceneMargins.Around(
+                _view.Plane(end), nearEdge, farEdge, _view.ReferenceHeightMetres, lowest, highest);
+            (near, far) = (Math.Max(near, before), Math.Max(far, behind));
+        }
+
         (double sine, double cosine) = Math.SinCos((_view.LookDirectionDegrees - Grid.OrientationDegrees) * Math.PI / 180);
 
         // The middles as well: a parallel of latitude is not a straight line.

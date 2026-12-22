@@ -153,6 +153,83 @@ internal readonly struct LinePlane
         return _surface * Math.Sin(_radarTurn + (2 * Math.Asin(Math.Min(1, sine))));
     }
 
+    /// <summary>
+    /// Where a height above sea level has this distance from the radar. The answer is the across of the place on the
+    /// reference surface above or below it. Without such a place it is the point below the radar.
+    /// </summary>
+    public double AcrossAt(double range, double height)
+    {
+        if (double.IsInfinity(_earth))
+        {
+            return RadarAcross + Math.Sqrt(Math.Max(0, Square(range) - Square(RadarUp - height)));
+        }
+
+        double shell = Shell(height);
+        double sine = Math.Sqrt(Math.Max(0, (Square(range) - Square(_toCentre - shell)) / (4 * _toCentre * shell)));
+        return _surface * Math.Sin(_radarTurn + (2 * Math.Asin(Math.Min(1, sine))));
+    }
+
+    /// <summary>
+    /// Follows the beam from a place back towards the radar until it is at a greater height. A height that the beam does
+    /// not reach gives the point below the radar.
+    /// </summary>
+    /// <param name="across">Across of the place on the reference surface.</param>
+    /// <param name="height">Height of the place above sea level.</param>
+    /// <param name="higher">The greater height.</param>
+    public double AcrossBefore(double across, double height, double higher)
+    {
+        if (double.IsInfinity(_earth))
+        {
+            return higher >= RadarUp ? RadarAcross : across - ((across - RadarAcross) * (higher - height) / (RadarUp - height));
+        }
+
+        double shell = Shell(height);
+        double top = Shell(higher);
+        double turn = Math.Asin(across / _surface);
+        if (top >= _toCentre)
+        {
+            return _surface * Math.Sin(_radarTurn);
+        }
+
+        // Seen from the Earth's centre, a straight line at radius r is turned by acos(nearest / r) from its nearest point.
+        double half = Math.Sin((turn - _radarTurn) / 2);
+        double length = Math.Sqrt(Square(_toCentre - shell) + (4 * _toCentre * shell * half * half));
+        double nearest = _toCentre * shell * Math.Sin(turn - _radarTurn) / length;
+        double back = Math.Acos(Math.Min(1, nearest / top)) - Math.Acos(Math.Min(1, nearest / shell));
+        return _surface * Math.Sin(Math.Max(_radarTurn, turn - back));
+    }
+
+    /// <summary>
+    /// Where a ray meets the reference surface that passes a place at a distance and a height; null if it does not.
+    /// </summary>
+    /// <param name="range">Distance of the place from the radar.</param>
+    /// <param name="up">Height of the place in the scene's frame.</param>
+    public double? AimAt(double range, double up)
+    {
+        double down = RadarUp - up;
+        if (down <= 0)
+        {
+            return null;
+        }
+
+        double away = Math.Sqrt(Math.Max(0, Square(range) - Square(down)));
+        if (double.IsInfinity(_earth))
+        {
+            return RadarAcross + (away * (RadarUp - _reference) / down);
+        }
+
+        // The first point of the ray on the circle around (0, -earth).
+        double length = Math.Sqrt(Square(away) + Square(down));
+        double middle = ((down * (RadarUp + _earth)) - (away * RadarAcross)) / length;
+        double rest = Square(middle) - ((_toCentre - _surface) * (_toCentre + _surface));
+        return rest < 0 ? null : RadarAcross + (away / length * (middle - Math.Sqrt(rest)));
+    }
+
+    /// <summary>A share of the way from the point below the radar to the horizon.</summary>
+    public double HorizonAcross(double share) => double.IsInfinity(_earth)
+        ? double.PositiveInfinity
+        : _surface * Math.Sin(_radarTurn + (share * Math.Acos(Math.Min(1, _surface / _toCentre))));
+
     /// <summary>Distance from the radar to a place on the reference surface.</summary>
     public double RangeTo(double across) =>
         Math.Sqrt(Square(across - RadarAcross) + Square(RadarUp - SurfaceUp(across)));
@@ -171,6 +248,9 @@ internal readonly struct LinePlane
         double turn = Math.Asin(AcrossAt(range) / _surface) - _radarTurn;
         return range / (_toCentre * Math.Sin(turn));
     }
+
+    // Radius of the circle in which this plane cuts a height above sea level.
+    private double Shell(double height) => Math.Sqrt(Square(_earth + height) - Square(Along));
 
     private static double Square(double value) => value * value;
 }

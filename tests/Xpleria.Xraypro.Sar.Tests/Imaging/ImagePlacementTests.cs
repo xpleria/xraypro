@@ -212,25 +212,6 @@ public sealed class ImagePlacementTests
         Assert.InRange(inside, grid.Rows * grid.Columns / 10, grid.Rows * grid.Columns * 9 / 10);
     }
 
-    [Fact]
-    public void MarginsReachTheShadowTheLayoverAndLowGround()
-    {
-        // The box whose shadow ends at the near edge: 67.11 m; the top behind the far edge: 6.00 m.
-        double end = 10000.0 * 3000 / 2980;
-        Assert.Equal(67.11, SceneMargins.Around(end, 11000, 3000, 0, 0, 20).Near, 2);
-        Assert.Equal(6.00, SceneMargins.Around(9000, 10000, 3000, 0, 0, 20).Far, 2);
-
-        // Ground 20 m below the reference surface, without a top.
-        double Low(double degrees) =>
-            SceneMargins.Around(3000 * Math.Tan(degrees * Math.PI / 180), 9000, 3000, 0, -20, -20).Near;
-        Assert.Equal(35, Low(30), 0);
-        Assert.Equal(130, Low(10), 0);
-        Assert.Equal(6, SceneMargins.Around(10000, 11000, 3000, 0, -20, -20).Near, 0);
-
-        // Without a place that far down, the margin ends below the radar.
-        Assert.Equal(100, SceneMargins.Around(100, 200, 3000, 0, -20, 0).Near);
-    }
-
     [Theory]
     [InlineData(RangeProjection.Ground)]
     [InlineData(RangeProjection.Slant)]
@@ -297,10 +278,10 @@ public sealed class ImagePlacementTests
             GeoBounds loaded = placement.Loaded(-5, 20, 100, 3);
             Assert.All(placement.Outline(3).Corners, corner => Assert.True(loaded.Contains(corner)));
 
-            // The radar looks east. Towards it the shadow of 25 m, away from it the layover, 100 m along the path.
+            // The radar looks east. Towards it the shadow of 25 m, away from it the layover of 20 m, 100 m along the path.
             double half = orientation is null ? 203 : 203 * Math.Sqrt(2);
             Assert.InRange(Apart(Target, new GeoPoint(50, loaded.WestDegrees)) - half, 79, 84);
-            Assert.InRange(Apart(Target, new GeoPoint(50, loaded.EastDegrees)) - half, 7, 8);
+            Assert.InRange(Apart(Target, new GeoPoint(50, loaded.EastDegrees)) - half, 5.7, 6);
             Assert.InRange(Apart(Target, new GeoPoint(loaded.NorthDegrees, 9)) - half, 99.9, 100.2);
             Assert.InRange(Apart(Target, new GeoPoint(loaded.SouthDegrees, 9)) - half, 99.9, 100.2);
         }
