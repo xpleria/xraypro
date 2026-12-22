@@ -85,6 +85,48 @@ The lead engineer fills in "Resolved" with page and section, or objects with a r
 
 **Wording duties in these rows, done:** rounding figure and middle of the hits as an approximation (N-01, N-02, page 55); change across a series (N-03, page 53); pulse rate (N-04, page 57); checks of `Scan` (N-05, page 20); datum and the `float` limit for PPI (N-06, page 20); different terrain sources as a known limit (N-08, page 90).
 
+## Second check
+
+Two independent reviewers checked the corrections at commit `429ca3a`, and the Orchestrator recalculated the figures in dispute. Both reviewers ended with "rework" again. **Ruling: approve after H-01 to H-10.** The corrections of F-01 to F-25 stand, except for what the rows below name. The cost table, the way there and back on the curved Earth, and the filter correlation were recalculated and agree. No third full review follows: the Orchestrator checks the ten rows against the pages.
+
+### Fix before approval
+
+| No. | About | Finding | Required | Resolved |
+| --- | --- | --- | --- | --- |
+| H-01 | F-03, page 50 | The memory table leaves out the rays and hits. With a whole block in one batch, 5 x 5 km at 0.5 m has 2.56 million first rays per block: 123 MB, and 983 MB for 8 blocks, against 426 MB for the whole streamed image (recalculated, block of 64 pixel rows with 2 lines each) | A greatest batch size per block, its memory in the table, also for the rounds of halving. Cancellation within 250 ms must fit that size | |
+| H-02 | F-04, page 50 | The near margin covers shadows only. Ground in front of the area that lies lower than *z₀* appears **farther** away and so inside the area. With 20 m of drop: 6 m in the example, 35 m at 30 degrees from the vertical, 130 m at 10 degrees; the page's rule gives 11.5 m and 3.5 m for the last two (recalculated) | The larger of both margins, with a test | |
+| H-03 | F-15, page 57 | *k = v_max / V* reaches 1.8 at the permitted 20 m/s, and the root has no value. The cut at half the slant range is named but gives no bound | The smaller of the present bound and the one from the cut: far edge *√((4Y² + H²) / 3)*, along the path half the slant range there. For the example 11,676 m and 6,028 m; 400,000 random vehicles at each of six flight speeds stayed inside (recalculated) | |
+| H-04 | F-25, G-07, page 50 | Falling back is allowed until the first row, but `BeginAsync` may already have written a file header. Not stated: what happens if the sink itself fails, and how long it may use the row memory | `BeginAsync` is called once, right before the first row; a restart comes before it. A failing or cancelled sink; row memory valid until the call's task completes | |
+| H-05 | F-22, pages 20 and 35 | `SceneRequest` has one area, but coverage counts only in the requested one while more is loaded. `GetTerrainAsync` returns a bare grid, although `ResolveAsync` must pass on source, version, credits and notices | Requested and loaded area as two values. The border for turning and for the resolution filter belongs to the requested one. A terrain result that names source and version and carries credits and notices; rendering uses the same source | |
+| H-06 | F-18, F-19, page 20 | Notices and seeds of the props have no way from `IPropSource` through the `Scene` into the product. Immutability is stated for the outer lists only | Both in the scene's report; nested geometry and the report are immutable as well | |
+| H-07 | F-24, page 85 | `0.1.0` requires every known-answer test, among them those for moving vehicles, which are built after `0.1.0` | Tests of the slices up to R1; the others belong to M6 and M7 | |
+| H-08 | F-09, page 55 | At a step in the terrain the halving in step 2 never reaches 0.01 m. "Nearest to the radar" does not decide between places at the same slant range | Also end at a smallest step; the smallest distance **on the ground** counts | |
+| H-09 | F-23, page 40 | The bound of *2q* holds for the fastest route, but the table says "shortest path". The period is an option, and one of 60 s would need 68 s (recalculated) | Fastest route by travel time; a check of the options, 100 s being the least for ground targets with the start values | |
+| H-10 | F-24, page 85 | Done-checks need things from later slices: S4 tests a streamed image, but streaming is L1; W0 needs a prop source before `RadarWorld` exists; the scan measured in W2 is an MTI scan | A simple sink in S4, limits and waiting line in L1; name the class that W0 delivers; W2 measures the target query, or needs M1 | |
+
+### State in the named slice
+
+| No. | Slice | Rule or check to add | Resolved |
+| --- | --- | --- | --- |
+| J-01 | S2 | Which diagonal divides a terrain cell, and the order of the corners for `U` and `V`. A failed call throws `RayTracerException`, not a cancellation | |
+| J-02 | S4 | `ImageGrid` there and back on a line 10 km beside the anchor, within 1 mm. An interval of width 0 goes into one pixel. In a slant-range image the requested point is not the middle column | |
+| J-03 | S4 | "At least half a pixel deep" finds an object on level ground only; on a slope facing away the hits lie further apart. The height rule holds everywhere | |
+| J-04 | S7 | A tagged height below an underside that comes from `building:min_level`. A roof tag wins over "flat roof" in the type table. Over a lower bridge, the highest point within the crossing counts. The line of the deck when its height is mapped | |
+| J-05 | E1, P1 | Blocks are limited before memory is taken, states included (up to 30 MB). PPI judges validity by area, not by number of samples. Beams pointing far up end before the region's edge; say so. The advice in the error names beam or block, not pixel spacing | |
+| J-06 | M1, W2 | The test at 5 m/s runs in ground mode with certain detection. "The same point" at a period border has a tolerance | |
+| J-07 | S6, D1 | The library's own readers always fill `DatasetUrl`. Name the serialiser for which numbers as text are promised | |
+
+### Not accepted
+
+| No. | Objection | Reason |
+| --- | --- | --- |
+| N-11 | `ground/1` counts a roof twice, because the estimate is cut to the surface height | The surface is never below the ground, so the cut can only bring the estimate closer to the ground. Without it a building would stand higher still. Only the sentence "It never keeps the surface height" is too strong: it means cells without an estimate |
+| N-12 | Margins can lead beyond 16 km from the anchor | Then `float` resolves 2 mm instead of 1 mm, which does no harm. Correct the figure |
+| N-13 | The search for the slant range can miss two solutions within one terrain step | The enclosing ends still guarantee a correct place; only the count in the notice may be too low |
+| N-14 | The cost table does not say what shadowed slopes cost | They count as one part; the recalculation with that gives the same factors |
+| N-15 | The refusals on page 50 could still apply to ignored inputs | Page 53 states the order: choose the way, then check only its values |
+| N-16 | The largest sum on page 55 is an example, not a bound | It leaves a factor of 100. A test for overflow is in S4 |
+
 ## For the approver
 
 **The graphics-card version (S15, A22): decided.** It belongs to "finished" but not to version `0.1.0`. The order is `0.1.0`, moving vehicles in SAR, graphics-card version. Page 85 has slices C1 and C2, milestone M7 and separate criteria for both.
