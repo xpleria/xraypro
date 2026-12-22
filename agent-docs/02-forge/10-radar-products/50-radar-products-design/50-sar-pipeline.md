@@ -68,7 +68,7 @@ Objects outside the area affect it. Let *z_low* be the lowest ground in and arou
 
 Moving vehicles can appear far from their true place. They have a larger search area of their own, on page 57.
 
-The greatest and the lowest height come from the stored extremes of the map tiles around the area, before the scene is loaded.
+The greatest and the lowest height come from `ISceneSource.GetHeightExtentAsync`, before the scene is loaded. They are heights above sea level; the Earth's curvature within the area is allowed for when they are turned into heights in the scene's frame. `Sar` asks for the area, calculates the margins, and asks again for the enlarged area until the margins fit into the area it asked for. After 8 rounds (start value) the request is refused. Bounds that are too wide cost time and memory, but change no pixel.
 
 *h* includes terrain: a hill is a top like any other.
 
