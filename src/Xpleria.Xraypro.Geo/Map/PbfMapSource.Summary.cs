@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using System.Text;
 using OsmSharp.Streams;
 using Xpleria.Xraypro.Core;
+using Xpleria.Xraypro.Geo.Elevation;
 using Xpleria.Xraypro.Geo.Rules;
 using Xpleria.Xraypro.Geo.Scenes;
 
