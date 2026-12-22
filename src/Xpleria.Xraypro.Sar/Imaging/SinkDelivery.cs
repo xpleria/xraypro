@@ -1,0 +1,133 @@
+using Xpleria.Xraypro.Core;
+
+namespace Xpleria.Xraypro.Sar.Imaging;
+
+/// <summary>
+/// Hands one image to a sink and keeps the order of the calls, whatever goes wrong. One instance serves one image.
+/// </summary>
+internal sealed class SinkDelivery
+{
+    private readonly ISarImageSink _sink;
+    private readonly SarImageHeader _header;
+    private readonly Action<int, Memory<byte>>? _markOutside;
+    private float[] _intensity = [];
+    private byte[] _mask = [];
+
+    /// <param name="sink">Takes the image.</param>
+    /// <param name="header">Given with the first row.</param>
+    /// <param name="markOutside">Sets the pixels of a row that lie outside the polygon to <see cref="SarPixelState.Outside"/>.</param>
+    public SinkDelivery(ISarImageSink sink, SarImageHeader header, Action<int, Memory<byte>>? markOutside = null)
+    {
+        _sink = sink;
+        _header = header;
+        _markOutside = markOutside;
+    }
+
+    /// <summary>Whether the sink was called. From then on the image cannot start again.</summary>
+    public bool HasBegun { get; private set; }
+
+    /// <summary>Makes an image and completes it, or breaks it off.</summary>
+    /// <param name="render">Makes the image with the given receiver of rows. When it ends, nothing may run any more.</param>
+    /// <param name="info">Called after the last row.</param>
+    /// <param name="ct">Cancels the image.</param>
+    public async Task<ProductInfo> RunAsync(
+        Func<BlockRenderer.Deliver, CancellationToken, Task> render, Func<ProductInfo> info, CancellationToken ct)
+    {
+        try
+        {
+            await render(WriteAsync, ct).ConfigureAwait(false);
+            ProductInfo result = info();
+            ct.ThrowIfCancellationRequested();
+            await _sink.CompleteAsync(result, ct).ConfigureAwait(false);
+            return result;
+        }
+        catch (Exception reason) when (HasBegun)
+        {
+            try
+            {
+                await _sink.AbortAsync(reason).ConfigureAwait(false);
+            }
+            catch (Exception)
+            {
+                // The caller needs the first reason, not what followed from it.
+            }
+
+            throw;
+        }
+    }
+
+    private async ValueTask WriteAsync(RowSums sums, int firstRow, int rows, CancellationToken ct)
+    {
+        if (!HasBegun)
+        {
+            HasBegun = true;
+            await _sink.BeginAsync(_header, ct).ConfigureAwait(false);
+        }
+
+        int count = checked(rows * sums.Columns);
+        if (_intensity.Length < count)
+        {
+            _intensity = new float[count];
+            _mask = new byte[count];
+        }
+
+        for (int i = 0; i < rows; i++)
+        {
+            int start = i * sums.Columns;
+            sums.Read(firstRow + i, _intensity.AsSpan(start, sums.Columns), _mask.AsSpan(start, sums.Columns));
+            if (_markOutside is not null)
+            {
+                _markOutside(firstRow + i, _mask.AsMemory(start, sums.Columns));
+                for (int k = start; k < start + sums.Columns; k++)
+                {
+                    if (_mask[k] == (byte)SarPixelState.Outside)
+                    {
+                        _intensity[k] = 0;
+                    }
+                }
+            }
+        }
+
+        await _sink.WriteRowsAsync(firstRow, _intensity.AsMemory(0, count), _mask.AsMemory(0, count), ct).ConfigureAwait(false);
+    }
+}
+
+/// <summary>Collects the rows of an image in memory.</summary>
+internal sealed class ImageCollector : ISarImageSink
+{
+    private SarImageHeader? _header;
+    private float[] _intensity = [];
+    private byte[] _mask = [];
+
+    /// <summary>The image, once it is complete.</summary>
+    public SarImage? Image { get; private set; }
+
+    public ValueTask BeginAsync(SarImageHeader header, CancellationToken ct)
+    {
+        _header = header;
+        _intensity = new float[checked(header.Rows * header.Columns)];
+        _mask = new byte[_intensity.Length];
+        return default;
+    }
+
+    public ValueTask WriteRowsAsync(
+        int firstRow, ReadOnlyMemory<float> intensity, ReadOnlyMemory<byte> mask, CancellationToken ct)
+    {
+        int start = firstRow * _header!.Columns;
+        intensity.CopyTo(_intensity.AsMemory(start));
+        mask.CopyTo(_mask.AsMemory(start));
+        return default;
+    }
+
+    public ValueTask CompleteAsync(ProductInfo info, CancellationToken ct)
+    {
+        Image = new SarImage(_header!, _intensity, _mask, info);
+        return default;
+    }
+
+    public ValueTask AbortAsync(Exception reason)
+    {
+        (_intensity, _mask) = ([], []);
+        return default;
+    }
+}

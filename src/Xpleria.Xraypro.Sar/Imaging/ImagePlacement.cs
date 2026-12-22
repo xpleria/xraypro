@@ -109,6 +109,31 @@ internal sealed class ImagePlacement
         return placement;
     }
 
+    /// <summary>What the result says about its place.</summary>
+    /// <param name="area">The area this was created from.</param>
+    public SarPlacement Describe(SarArea area)
+    {
+        // In slant range the point asked for stays where it is across; only whole rows move it.
+        (double right, _) = Grid.ToPlane(area.Centre);
+        right = Grid.Projection == RangeProjection.Slant ? right : (_left + _right) / 2;
+        double down = (_top + _bottom) / 2;
+        (double sine, double cosine) = Math.SinCos((_view.LookDirectionDegrees - Grid.OrientationDegrees) * Math.PI / 180);
+        double across = (right * sine) - (down * cosine);
+        double along = (right * cosine) + (down * sine);
+        return new SarPlacement
+        {
+            Corners = Grid.Corners,
+            Centre = Grid.ToGeographic(right, down),
+            OrientationDegrees = Grid.OrientationDegrees,
+            LookDirectionDegrees = Grid.LookDirectionDegrees,
+            SlantRangeMetres = _view.Plane(along).RangeTo(across),
+            RequestedSlantRangeMetres = area.RequestedSlantRangeMetres,
+            DirectionDifferenceDegrees = area.DirectionDifferenceDegrees,
+            CentreShiftMetres = CentreShiftMetres,
+            Series = area.Series,
+        };
+    }
+
     /// <summary>The area the picture covers on the ground, made wider by a border on every side.</summary>
     public GeoQuad Outline(double border) => new(
         Grid.ToGeographic(_left - border, _top - border), Grid.ToGeographic(_right + border, _top - border),

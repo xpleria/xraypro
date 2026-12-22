@@ -63,6 +63,18 @@ internal sealed class RowSums
     /// <summary>Whether a lit interval touches the pixel. Without one it is shadow.</summary>
     public bool IsLit(int row, int column) => _lit[Index(row, column)];
 
+    /// <summary>Copies a row out as values and as <see cref="SarPixelState"/>, lit or shadow.</summary>
+    public void Read(int row, Span<float> values, Span<byte> states)
+    {
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual((uint)(row - FirstRow), (uint)Rows, nameof(row));
+        int start = Index(row, 0);
+        for (int column = 0; column < Columns; column++)
+        {
+            values[column] = (float)(_sums[start + column] / Scale);
+            states[column] = (byte)(_lit[start + column] ? SarPixelState.Lit : SarPixelState.Shadow);
+        }
+    }
+
     /// <summary>
     /// Spreads energy evenly between two column coordinates, given in any order. What lies beside the image is left
     /// out. Without a width it all goes into one pixel.
