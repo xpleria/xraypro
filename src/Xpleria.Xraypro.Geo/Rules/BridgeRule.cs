@@ -156,8 +156,8 @@ internal static class BridgeRule
                         double? under = Below(Ground, at, direction, reach, wet);
                         if (under is double h)
                         {
-                            bool tagged = !wet && way.MaxPhysicalHeightMetres.HasValue;
-                            supports.Add(new Support(s - half, s + half, h + clearance + Thickness, h, tagged));
+                            bool measured = !wet && way.MaxPhysicalHeightMetres.HasValue;
+                            supports.Add(new Support(s - half, s + half, h + clearance + Thickness, h, measured));
                             trace?.Invoke(Say($"  support {way.Kind}/{way.Class} {way.Id.Value}, layer {way.Layer}: {s - half:F1} to {s + half:F1} m, ground used {h:F2}, ground at the crossing {Ground(at):F2}, clearance {clearance:F1}, top {h + clearance + Thickness:F2}"));
                         }
                     }

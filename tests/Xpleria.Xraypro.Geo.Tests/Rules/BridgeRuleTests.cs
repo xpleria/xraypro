@@ -184,7 +184,7 @@ public sealed class BridgeRuleTests
     [Theory]
     [InlineData(MapWayKind.Railway, "rail", 400.9)]
     [InlineData(MapWayKind.Road, "residential", 403)]
-    [InlineData(MapWayKind.Road, "footway", 403.5)]
+    [InlineData(MapWayKind.Road, "footway", 404.5)]
     public void TheGreatestSlopeDependsOnWhatTheDeckCarries(MapWayKind kind, string type, double middle)
     {
         BridgeDeck deck = Single(
@@ -192,7 +192,7 @@ public sealed class BridgeRuleTests
             Way("osm:way/2", 30, -20, 30, 20, type: "residential"));
 
         // 30 m from each end at 3, 10 and 20 percent; 404.5 m is all that the road below asks for.
-        Assert.Equal(Math.Min(404.5, middle == 403.5 ? 404.5 : middle), TopAt(deck, 30), 0.01);
+        Assert.Equal(middle, TopAt(deck, 30), 0.01);
     }
 
     [Fact]
@@ -210,29 +210,27 @@ public sealed class BridgeRuleTests
         Assert.Equal(404.5, TopAt(deck, 30), 0.01);
     }
 
-    [Fact]
-    public void ALoweredDeckGetsThinner()
+    // A railway deck over a road: 3 percent gives the deck's top 400.75 m at the edges of the crossing, 25 m
+    // from the ends.
+    [Theory]
+    [InlineData(399.0, 1.0)]
+    [InlineData(400.25, 0.5)]
+    [InlineData(400.6, 0.3)]
+    public void ALoweredDeckGetsThinner(double road, double thickness)
     {
-        // A railway deck over a road that lies only 0.2 m below the ends: 3 percent over 30 m is 0.9 m, so
-        // the deck's top is 400.9 m and 1.1 m lie above the road at 399.8 m. A road at 400.4 m leaves 0.5 m.
-        foreach ((double road, double thickness) in new[] { (399.8, 1.0), (400.4, 0.5), (400.8, 0.3) })
+        double? Terrain(PlanePoint p) => p.EastMetres is <= 1 or >= 59 ? 400 : road;
+        var data = new MapData
         {
-            double? Terrain(PlanePoint p) => p.EastMetres is <= 1 or >= 59 ? 400 : road;
-            var data = new MapData
-            {
-                Ways =
-                [
-                    Way("osm:way/1", 0, 0, 60, 0, bridge: true, kind: MapWayKind.Railway, type: "rail"),
-                    Way("osm:way/2", 30, -20, 30, 20),
-                ],
-            };
+            Ways =
+            [
+                Way("osm:way/1", 0, 0, 60, 0, bridge: true, kind: MapWayKind.Railway, type: "rail"),
+                Way("osm:way/2", 30, -20, 30, 20),
+            ],
+        };
 
-            BridgeDeck deck = Assert.Single(BridgeRule.Build(data, Plane, Terrain, "osm", new NoticeCounts()));
+        BridgeDeck deck = Assert.Single(BridgeRule.Build(data, Plane, Terrain, "osm", new NoticeCounts()));
 
-            // The support is 10 m wide, so its lower ends are 25 m from a bridge end: 400.75 m.
-            Assert.Equal(Math.Clamp(400.75 - road, 0.3, 1), deck.ThicknessMetres.Value, 0.001);
-            Assert.True(thickness >= deck.ThicknessMetres.Value - 0.001);
-        }
+        Assert.Equal(thickness, deck.ThicknessMetres.Value, 0.001);
     }
 
     [Fact]
