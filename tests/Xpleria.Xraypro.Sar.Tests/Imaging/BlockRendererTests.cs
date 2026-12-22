@@ -321,6 +321,46 @@ public sealed class BlockRendererTests
     }
 
     [Fact]
+    public async Task AFailureWhileStoppingNeitherHidesTheFirstNorLeavesWorkBehind()
+    {
+        // The receiver asks to be told of the end, and fails when it is told.
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int working = 0;
+        var renderer = new BlockRenderer(
+            () => new Scripted(async (_, first, _, ct) =>
+            {
+                if (first < 2)
+                {
+                    return;
+                }
+
+                Interlocked.Increment(ref working);
+                started.TrySetResult();
+                try
+                {
+                    await Task.Delay(Timeout.Infinite, ct);
+                }
+                finally
+                {
+                    await Task.Delay(200, CancellationToken.None);
+                    Interlocked.Decrement(ref working);
+                }
+            }),
+            threads: 2, blockRows: 1);
+        var failure = await Assert.ThrowsAsync<IOException>(() => renderer.RenderAsync(
+            4, 1,
+            async (_, _, _, ct) =>
+            {
+                ct.Register(() => throw new InvalidOperationException("told"));
+                await started.Task;
+                throw new IOException("full");
+            },
+            Token));
+        Assert.Equal("full", failure.Message);
+        Assert.Equal(0, Volatile.Read(ref working));
+    }
+
+    [Fact]
     public async Task CancellingEndsWithTheTokenOfTheCaller()
     {
         using var source = CancellationTokenSource.CreateLinkedTokenSource(Token);

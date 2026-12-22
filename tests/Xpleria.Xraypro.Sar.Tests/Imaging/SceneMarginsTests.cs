@@ -52,6 +52,30 @@ public sealed class SceneMarginsTests
         Assert.Equal(67.32, Around(Below(3000, 10000.0 * 3000 / 2980), 0, 500, 0, 20).Near, 2);
     }
 
+    [Fact]
+    public void AHigherTopNeverNeedsASmallerMargin()
+    {
+        // On a flat scene a top at the radar's height reaches farthest: sqrt(505^2 + 100^2) - 505 = 9.81 m.
+        ImageFrame flat = View(100, 0, earth: double.PositiveInfinity);
+        Assert.Equal(9.81, Around(flat, 490, 505, 0, 100).Far, 2);
+        Assert.Equal(9.81, Around(flat, 490, 505, 0, 200).Far, 2);
+
+        // On the curved Earth it is one a little lower. The search tries every height up to the highest.
+        const double Radar = 3000;
+        const double Distance = 40000;
+        const double End = 400;
+        (double Across, double Up) sensor = Place(0, -Distance / Earth, Radar);
+        ImageFrame view = View(Radar, -sensor.Across);
+        double far = Place(0, End / Earth, 0).Across;
+        double range = Apart(sensor, Place(0, End / Earth, 0));
+        double last = End / Earth;
+        for (int top = 0; top <= 6000; top += 5)
+        {
+            last = Math.Max(last, Halve(-Distance / Earth, 0.01, angle => Apart(sensor, Place(0, angle, top)) - range));
+            Assert.InRange(Around(view, 0, far, 0, top).Far - (Place(0, last, 0).Across - far), -0.001, 0.001);
+        }
+    }
+
     // A place in the plane of a line by its angle at the Earth's centre and its height above sea level.
     private static (double Across, double Up) Place(double along, double angle, double height)
     {

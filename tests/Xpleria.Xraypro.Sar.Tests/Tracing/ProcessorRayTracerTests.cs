@@ -216,6 +216,48 @@ public sealed class ProcessorRayTracerTests : RayTracerContract
     }
 
     [Fact]
+    public async Task What_stands_far_away_does_not_change_which_of_two_surfaces_is_hit()
+    {
+        // The second triangle is 7 mm in front of the first, which is long and very thin, so its distance is uncertain.
+        Vector3[] near =
+        [
+            new(100, -971.730712890625f, -962.8761596679688f), new(100, 43.102542877197266f, 460.45245361328125f),
+            new(100, 139.25991821289062f, 595.3154296875f),
+            new(99.995f, -1, 399), new(99.995f, 1, 399), new(99.995f, 0, 402),
+        ];
+        Ray[] rays = [new Ray(new(0, 0, 500), 0, new(0.7071067690849304f, 0, -0.7071067690849304f), 1000)];
+
+        RayHit[] alone = await TestScenes.TraceAsync(Tracer, TestScenes.Triangles(near), rays);
+        RayHit[] withMore = await TestScenes.TraceAsync(Tracer, TestScenes.Triangles([.. near, .. FarAway]), rays);
+
+        Assert.Equal(1u, alone[0].PrimitiveId);
+        Assert.Equal(alone, withMore);
+    }
+
+    [Theory]
+    [InlineData(4, 100)]
+    [InlineData(5, 1)]
+    public async Task What_stands_far_away_does_not_change_a_bit_of_any_hit(int seed, float size)
+    {
+        var random = new Random(seed);
+        var corners = new Vector3[3 * 2000];
+        for (int i = 0; i < corners.Length; i += 3)
+        {
+            // Two corners lie close together, so the triangles are thin.
+            Vector3 first = TestScenes.Point(random, 100);
+            Vector3 second = first + TestScenes.Point(random, size);
+            (corners[i], corners[i + 1], corners[i + 2]) = (first, second, second + TestScenes.Point(random, 0.001f * size));
+        }
+
+        Ray[] rays = RaysAtAndAroundCorners(random, corners, 4000);
+        RayHit[] alone = await TestScenes.TraceAsync(Tracer, TestScenes.Triangles(corners), rays);
+        Assert.Contains(alone, hit => !hit.IsMiss);
+        Assert.Equal(alone, await TestScenes.TraceAsync(Tracer, TestScenes.Triangles([.. corners, .. FarAway]), rays));
+    }
+
+    private static Vector3[] FarAway => [new(14000, 14000, 14000), new(14001, 14000, 14000), new(14000, 14001, 14000)];
+
+    [Fact]
     public async Task Triangles_that_all_lie_in_one_place_are_searched()
     {
         Vector3[] corners = [.. Enumerable.Repeat(TestScenes.Square(10, 0)[..3], 5000).SelectMany(triangle => triangle)];
