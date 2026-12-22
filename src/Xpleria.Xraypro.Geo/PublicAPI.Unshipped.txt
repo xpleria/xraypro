@@ -115,7 +115,7 @@ Xpleria.Xraypro.Geo.Map.MapLayers.LandCover = 16 -> Xpleria.Xraypro.Geo.Map.MapL
 Xpleria.Xraypro.Geo.Map.MapLayers.Parking = 32 -> Xpleria.Xraypro.Geo.Map.MapLayers
 Xpleria.Xraypro.Geo.Map.MapLayers.Trees = 64 -> Xpleria.Xraypro.Geo.Map.MapLayers
 Xpleria.Xraypro.Geo.Map.MapLayers.WindPower = 128 -> Xpleria.Xraypro.Geo.Map.MapLayers
-Xpleria.Xraypro.Geo.Map.MapLayers.All = 255 -> Xpleria.Xraypro.Geo.Map.MapLayers
+Xpleria.Xraypro.Geo.Map.MapLayers.All = Xpleria.Xraypro.Geo.Map.MapLayers.Buildings | Xpleria.Xraypro.Geo.Map.MapLayers.Roads | Xpleria.Xraypro.Geo.Map.MapLayers.Bridges | Xpleria.Xraypro.Geo.Map.MapLayers.Water | Xpleria.Xraypro.Geo.Map.MapLayers.LandCover | Xpleria.Xraypro.Geo.Map.MapLayers.Parking | Xpleria.Xraypro.Geo.Map.MapLayers.Trees | Xpleria.Xraypro.Geo.Map.MapLayers.WindPower -> Xpleria.Xraypro.Geo.Map.MapLayers
 Xpleria.Xraypro.Geo.Map.IMapSource
 Xpleria.Xraypro.Geo.Map.IMapSource.Descriptor.get -> Xpleria.Xraypro.Geo.Elevation.SourceDescriptor!
 Xpleria.Xraypro.Geo.Map.IMapSource.GetFeaturesAsync(Xpleria.Xraypro.Core.GeoBounds bounds, Xpleria.Xraypro.Geo.Map.MapLayers layers, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<Xpleria.Xraypro.Geo.Map.MapData!>
