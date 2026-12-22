@@ -37,5 +37,6 @@ Research is complete and the design is written and independently reviewed. It wa
 | [42-radar-products-sar-geometry.md](42-radar-products-sar-geometry.md) | Which SAR geometry, sampling and image effects should the simulation reproduce? |
 | [43-radar-products-radar-formats.md](43-radar-products-radar-formats.md) | Which measurements, tracks, spokes and image formats should the library model or export? |
 | [44-radar-products-graphics-card.md](44-radar-products-graphics-card.md) | Which graphics-card backends fit the SAR ray tracer, and what must its interface guarantee? |
+| [45-radar-products-test-references.md](45-radar-products-test-references.md) | Which published coordinate, geodesic and random-stream values can be used as test expectations? |
 | [50-radar-products-design/](50-radar-products-design/00-radar-products-design-index.md) | How is the library built, module by module? |
 | [60-radar-products-design-review.md](60-radar-products-design-review.md) | What did the independent review of the design find, and what has to change before approval? |
