@@ -20,11 +20,15 @@ This page is normative. It changes only by owner decision.
 - One or more aircraft carrying radars are always flying. The simulated world is a radius around each of them.
 - The requesting application sets the region per aircraft.
 
+## Request inputs
+
+- For its radar modes, the application supplies slant range, swath width, sector angle and scan sector beam width. How each mode uses them is set by the design.
+
 ## SAR images
 
 - An image is made only on request, for an area given as a four-point polygon.
 - OpenStreetMap (OSM) data says what the area contains: buildings, trees, streets, cars and so on.
-- Buildings with their heights, streets, bridges and props such as windmills match the OSM data exactly. Where OSM has no building height, an estimate is allowed.
+- OSM is the authority for buildings. Buildings with their heights, streets, bridges and props such as windmills match the OSM data exactly. Where OSM has no building height, an estimate is allowed and is marked as estimated.
 - Trees and cars do not have to be exact.
 - The position of the radar relative to the area (altitude, distance, bearing) determines the radar shadows.
 - Realism level: correct geometry with simplified reflections.
@@ -54,5 +58,6 @@ This page is normative. It changes only by owner decision.
 - **Platforms:** Windows and Linux.
 - **Modules:** Core (shared types and interfaces), Geo (OSM, terrain, height estimates), World (the simulation around each aircraft, and props), Weather, Mti, Ppi and Sar, plus a small demo program. Each module is usable on its own.
 - **SAR ray tracing** sits behind an interface, so a graphics-card version can be added later.
-- **Elevation data** must be free for commercial use.
+- **Elevation data** must be free for commercial use. Its source is replaceable.
+- **Finished** means a tagged version on GitHub with the demo program and documentation. Publishing a package needs a separate owner decision.
 - **First test place:** Friedrichshafen, Germany.

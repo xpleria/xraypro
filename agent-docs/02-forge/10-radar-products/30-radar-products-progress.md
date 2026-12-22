@@ -24,7 +24,7 @@ This file is the single source of status for the topic.
 
 ## Blockers
 
-- None. Module code waits for the owner's approval of the design, as planned.
+- None. Module code waits for approval of the design, as planned.
 
 ## Standing list
 
@@ -39,7 +39,7 @@ This file is the single source of status for the topic.
 
 ## Findings that shape the design
 
-- **OSM has almost no building heights at the test place.** In the box 47.645 to 47.665 north, 9.460 to 9.500 east, 4942 buildings are mapped: 2 have `height`, 769 have only `building:levels`, 4171 have neither. Source: Overpass API, data of 2026-12-22 03:47 UTC, ways and relations tagged `building`. So most heights there would be estimates unless a second source such as LGL LoD2 supplies them.
+- **OSM has almost no building heights at the test place.** In the box 47.645 to 47.665 north, 9.460 to 9.500 east, 4942 buildings are mapped: 2 have `height`, 769 have only `building:levels`, 4171 have neither. Source: Overpass API, data of 2026-12-22 03:47 UTC, ways and relations tagged `building`. So most heights there will be estimates. The first version accepts this and marks them.
 
 ## Pending docs update
 

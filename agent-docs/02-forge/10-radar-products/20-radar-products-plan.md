@@ -10,7 +10,7 @@ classification: [ATTN-PUBLIC]
 
 ## Order
 
-Steps 1 and 2 overlap: the design starts with what research does not decide. No module code is written before the owner approves the design. After that, steps 3 and 4 may overlap.
+Steps 1 and 2 overlap: the design starts with what research does not decide. No module code is written before the design is approved. The owner has delegated that approval, and the other project decisions, to a representative (2026-12-22); "owner approval" below and in `AGENTS.md` includes it. After that, steps 3 and 4 may overlap.
 
 ## Step 1: research (Researcher)
 
@@ -48,7 +48,8 @@ Three notes in this folder, each delivered as soon as it is ready, in this order
 
 - the module map: each module's job, public API and allowed dependencies, and how each one is used on its own;
 - shared types: coordinate frames, units, sectors, polygons, spokes, plots and tracks, and image results with their metadata;
-- data sources as replaceable parts: map, elevation and building heights, with caching, licence and attribution carried along with the data, and each height marked as tagged or estimated;
+- data sources as replaceable parts: map, elevation and building heights, with caching, licence and attribution carried along with the data, and each height marked as tagged or estimated. The first version takes buildings from OSM only, with room for a further height source. Elevation: LGL DGM1 for the test place and Copernicus GLO-30 worldwide, once both licences are confirmed;
+- the request inputs: slant range, swath width, sector angle and scan sector beam width. Working reading, isolated in one place so it is easy to change: SAR uses slant range and swath width, with the four-point polygon still accepted; MTI, weather and PPI use the sector angle as the direction of the sector's centre and the scan sector beam width as its angular opening, with range limits where given;
 - the simulation: a radius per aircraft, overlapping radii, time steps, repeatable results from a seed, and use by concurrent requests;
 - SAR: the chain from polygon to image, the ray-tracing interface shaped for a processor version first and a graphics-card version later, the reflection model, speckle, output formats and cost estimates;
 - weather, MTI and PPI: the models, sampling a sector, and the exact result types;
@@ -56,6 +57,7 @@ Three notes in this folder, each delivered as soon as it is ready, in this order
 - target framework, package layout, third-party packages with licences, and support for Windows and Linux;
 - testing: reference cases with known answers, repeatability checks and performance measurement;
 - a build order for steps 3 and 4 in slices, each with files, interfaces and a done-check;
+- a milestone plan with a check for each milestone, and the criteria for a finished first version;
 - rejected alternatives with reasons, risks, and the choices left to the owner, each with options and a recommendation.
 
 **Done when** an independent review has no open blocking findings and the owner has approved the design.
