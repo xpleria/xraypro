@@ -58,19 +58,31 @@ A request is refused, with the reason and the nearest valid value, if:
 
 ### Margins around the area
 
-Objects outside the area affect it. Let *z_low* be the lowest ground in and around the area, *h* the height of the highest top in and around it above *z_low*, and *H* the radar's height above *z_low*. *H₀* is the radar's height above the reference height *z₀* of the image, and *e = z₀ − z_low*, at least 0. The distances count on the ground from the point below the radar.
+Objects outside the area affect it. Let *z_low* be the lowest ground and *z_top* the highest top in and around the area, and *z₀* the reference height of the image. The distances count on the ground from the point below the radar.
 
-- **Towards the radar, the larger of two:**
-  - **Shadows:** *h · d_near / H*, with *d_near* the distance of the area's near edge. The angle is thus taken where the shadow ends, not at the object. For the box of [80-testing.md](80-testing.md) and an area that starts at the end of its shadow, this gives 67.11 m, exactly the shadow's length; with the angle at the box it would be 66.67 m, too short.
-  - **Low ground:** *d_near − √(d_near² − 2 · H₀ · e − e²)*. Ground below *z₀* is farther from the radar than the reference surface at the same place, so it appears farther away. Ground in front of the area can thus appear inside it. With *H₀* = 3,000 m and 20 m of drop: 6 m in the example, 35 m at 30 degrees from the vertical and 130 m at 10 degrees, where the shadow rule gives only 11.5 m and 3.5 m. If the root has no value, the margin reaches to the point below the radar.
-- **Away from the radar:** *h · H / d_far*, with *d_far* the distance of the far edge. Tops up to that far behind the edge appear inside, because they are nearer to the radar than the ground below them. (The box: 6.00 m, needed are 5.98 m.)
+**The margins are calculated on the curved Earth,** in the vertical plane of the line and with the radius of [55-sar-image-formation.md](55-sar-image-formation.md). Far away the beam meets the ground at a flatter angle than on a flat Earth, so shadows are longer: 1,086 m instead of 1,000 m for a top of 100 m, seen from 10,000 m height at 100 km.
+
+- **Towards the radar, two steps, one after the other:**
+  1. **Low ground:** ground below *z₀* is farther from the radar than the reference surface at the same place, so it appears farther away. Ground in front of the area can thus appear inside it. Find the place nearest to the radar where ground at *z_low* appears at the near edge. If *z_low* is not below *z₀*, that is the near edge itself; if there is no such place, the margin reaches to the point below the radar.
+  2. **Shadows:** from that place, follow the beam back towards the radar until it is at the height *z_top*. An object there can still put the place into shadow. The margin reaches to that point. If *z_top* is not below the radar, it reaches to the point below the radar.
+- **Away from the radar:** to the place where a top at *z_top* is as far from the radar as the reference surface at the far edge. Tops up to there appear inside, because they are nearer to the radar than the ground below them.
 - **Along the path:** the greatest distance over which a reflection between two surfaces is followed.
 
 Moving vehicles can appear far from their true place. They have a larger search area of their own, on page 57.
 
-The greatest and the lowest height come from the stored extremes of the map tiles around the area, before the scene is loaded.
+The greatest and the lowest height come from `ISceneSource.GetHeightExtentAsync`, before the scene is loaded. They are heights above sea level; the Earth's curvature within the area is allowed for when they are turned into heights in the scene's frame. `Sar` asks for the area, calculates the margins, and asks again for the enlarged area until the margins fit into the area it asked for. After 8 rounds (start value) the request is refused. Bounds that are too wide cost time and memory, but change no pixel.
 
-*h* includes terrain: a hill is a top like any other.
+The highest top includes terrain: a hill is a top like any other.
+
+**The two steps must be added.** Taking the larger one is not enough, because an object can put low ground in front of the area into shadow. Radar 3,000 m high, near edge at 1,732 m, lowest ground 20 m below *z₀*, highest top 30 m above it: the low ground reaches 35.1 m in front of the edge and the shadow there 28.1 m further, together 63.2 m.
+
+**For a flat Earth, as an approximation for the reader.** With *H₀* the radar's height above *z₀*, *H* its height above *z_low*, *e = z₀ − z_low* and *h = z_top − z_low*:
+
+- low ground: *d_low = √(d_near² − 2 · H₀ · e − e²)*. With *H₀* = 3,000 m and 20 m of drop that is 6 m in front of the edge in the example of [80-testing.md](80-testing.md), 35 m at 30 degrees from the vertical and 130 m at 10 degrees.
+- shadow: *h · d_low / H*. The angle is taken where the shadow ends, not at the object. For the box of page 80 and an area that starts at the end of its shadow, this gives 67.11 m, exactly the shadow's length; on the curved Earth it is 67.32 m.
+- away from the radar: about *(z_top − z₀) · H₀ / d_far*, a little too much on the curved Earth.
+
+**The rays reach as far as the places they must hit.** The same holds for them: how far in front of or behind a place a ray meets the reference surface is calculated on the curved Earth.
 
 ## Coverage: no false shadows
 
