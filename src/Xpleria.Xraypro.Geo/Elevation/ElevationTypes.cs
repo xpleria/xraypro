@@ -3,14 +3,6 @@ using Xpleria.Xraypro.Core;
 
 namespace Xpleria.Xraypro.Geo.Elevation;
 
-/// <summary>A data source and its credit.</summary>
-/// <param name="Credit">The credit as if the data were unchanged.</param>
-public sealed record SourceDescriptor(DataCredit Credit)
-{
-    /// <summary>Identity of the source.</summary>
-    public string Id => Credit.SourceId;
-}
-
 /// <summary>
 /// Horizontal system of an elevation source: WGS 84 degrees, or metres in a UTM zone. ETRS89 is
 /// treated as WGS 84; the two differ by less than about 1 m, which is a known limit.
@@ -125,54 +117,6 @@ public interface IElevationSource
     /// at most as coarse as asked for; block edges lie at fixed multiples in its own system.
     /// </summary>
     ValueTask<ElevationGrid> GetElevationAsync(GeoBounds bounds, double spacingMetres, CancellationToken ct);
-}
-
-/// <summary>Kind of a water body.</summary>
-public enum WaterKind
-{
-    /// <summary>Lake, pond, basin, harbour or sea: one level.</summary>
-    Standing = 1,
-
-    /// <summary>River: the level follows the banks.</summary>
-    River = 2,
-}
-
-/// <summary>A water area of the map.</summary>
-public sealed class WaterBody
-{
-    /// <summary>Creates a water body; the outlines are copied and not closed by repeating a point.</summary>
-    public WaterBody(
-        FeatureId id, WaterKind kind, IEnumerable<GeoPoint> outline, IEnumerable<IEnumerable<GeoPoint>>? islands = null)
-    {
-        ArgumentNullException.ThrowIfNull(outline);
-        if (kind is not (WaterKind.Standing or WaterKind.River))
-        {
-            throw new InvalidRequestException(nameof(kind), "standing water or a river is expected.");
-        }
-
-        Id = id;
-        Kind = kind;
-        Outline = Ring(outline, nameof(outline));
-        Islands = [.. (islands ?? []).Select(ring => Ring(ring, nameof(islands)))];
-    }
-
-    /// <summary>Identity in the map.</summary>
-    public FeatureId Id { get; }
-
-    /// <summary>Kind of the water.</summary>
-    public WaterKind Kind { get; }
-
-    /// <summary>Outline.</summary>
-    public ImmutableArray<GeoPoint> Outline { get; }
-
-    /// <summary>Outlines of the islands.</summary>
-    public ImmutableArray<ImmutableArray<GeoPoint>> Islands { get; }
-
-    private static ImmutableArray<GeoPoint> Ring(IEnumerable<GeoPoint> points, string field)
-    {
-        ImmutableArray<GeoPoint> ring = [.. points];
-        return ring.Length >= 3 ? ring : throw new InvalidRequestException(field, "at least three points are expected.");
-    }
 }
 
 /// <summary>Terrain of a scene and what a report needs besides.</summary>

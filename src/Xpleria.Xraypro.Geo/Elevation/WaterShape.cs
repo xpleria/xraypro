@@ -1,3 +1,5 @@
+using Xpleria.Xraypro.Core;
+
 namespace Xpleria.Xraypro.Geo.Elevation;
 
 /// <summary>A water body in the X and Y of one source, with its edges sorted into bands of Y.</summary>

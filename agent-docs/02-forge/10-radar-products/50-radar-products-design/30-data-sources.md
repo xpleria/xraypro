@@ -12,6 +12,8 @@ Approved on 2026-12-22. Licence statements here come from [note 41](../41-radar-
 
 ## Sources are parts the application plugs in
 
+The map contract (`IMapSource`, `MapLayers`, `MapData` and its feature types, `WaterBody`, `WaterKind`, `SourceDescriptor`) lives in `Core`, because `World` uses it too. Readers and rules stay in `Geo`.
+
 ```csharp
 public sealed record SourceDescriptor(DataCredit Credit) {      // the credit as if the data were unchanged
     public string Id => Credit.SourceId;
