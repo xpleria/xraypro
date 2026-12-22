@@ -27,6 +27,7 @@ internal static class SurfaceBrightness
             SurfaceClass.Roof => (0.2, 1, 40),
             SurfaceClass.Metal => (0.3, 5, 60),
             SurfaceClass.Vegetation => (0.12, 0, 1),
+            SurfaceClass.Tree => (0.25, 0, 1),
             _ => (0.08, 0.1, 10),
         };
         return Math.Clamp((diffuse * cosine) + (facing * Math.Pow(cosine, sharpness - 1)), 0, Greatest);

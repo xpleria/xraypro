@@ -60,8 +60,8 @@ internal static class BuildingShapes
         {
             (Vector3 leftA, Vector3 rightA, Vector3 lowLeftA, Vector3 lowRightA) = Corners(sections[i]);
             (Vector3 leftB, Vector3 rightB, Vector3 lowLeftB, Vector3 lowRightB) = Corners(sections[i + 1]);
-            builder.Polygon(SurfaceClass.Concrete, leftA, rightA, rightB);
-            builder.Polygon(SurfaceClass.Concrete, leftA, rightB, leftB);
+            builder.Polygon(bridge.Class, leftA, rightA, rightB);
+            builder.Polygon(bridge.Class, leftA, rightB, leftB);
             builder.Polygon(SurfaceClass.Concrete, lowLeftA, lowRightB, lowRightA);
             builder.Polygon(SurfaceClass.Concrete, lowLeftA, lowLeftB, lowRightB);
             builder.Polygon(SurfaceClass.Concrete, lowRightA, lowRightB, rightB, rightA);

@@ -147,6 +147,7 @@ public sealed class SceneShapeTests
                 new(new(-4, 0), new(4, 0), 5), new(new(-4, 20), new(4, 20), 7), new(new(16, 40), new(24, 40), 7),
             ]),
             ThicknessMetres = From(1f),
+            Class = SurfaceClass.Asphalt,
         };
         SceneMesh mesh = Mesh(parts => parts.Bridges.Add(deck));
         Assert.Equal([5.5, 6, 7, 7, 0], (await Heights(mesh, (0, 5), (3, 10), (0, 20), (10, 30), (10, 5))).Select(h => Math.Round(h, 3)));
@@ -165,6 +166,11 @@ public sealed class SceneShapeTests
         Assert.Equal(4, looks[3].At.X, 3);
         Assert.Equal(0, looks[4].At.Y, 3);
         Assert.Equal(40, looks[5].At.Y, 3);
+
+        // The top has the material of the way, everything else is concrete.
+        SurfaceClass Material(RayHit hit) => mesh.ClassOf(hit.PrimitiveId, 0, 0);
+        Assert.Equal(SurfaceClass.Asphalt, Material((await Look(mesh, (new(0, 10, 50), new(0, 10, 0))))[0].Hit));
+        Assert.All(looks.Where(look => !look.Hit.IsMiss), look => Assert.Equal(SurfaceClass.Concrete, Material(look.Hit)));
 
         // Every normal points away from the deck.
         Vector3[] outward = [-Vector3.UnitZ, -Vector3.UnitX, Vector3.UnitX, -Vector3.UnitY, Vector3.UnitY];
@@ -230,6 +236,7 @@ public sealed class SceneShapeTests
                 Vector3 centre = (vertices[i] + vertices[i + 1] + vertices[i + 2]) / 3;
                 Vector3 normal = mesh.NormalOf((uint)i / 3);
                 Assert.Equal(1, normal.Length(), 4);
+                Assert.Equal(kind == PropKind.Tree ? SurfaceClass.Tree : SurfaceClass.Metal, mesh.ClassOf((uint)i / 3, 0, 0));
                 Vector3 outward = normal.Z > 0.99f ? Vector3.UnitZ : centre with { Z = 0 };
                 Assert.True(Vector3.Dot(normal, outward) > 0, $"{kind}, triangle {i / 3}");
             }

@@ -236,6 +236,8 @@ Xpleria.Xraypro.Core.BlockState.Valid = 0 -> Xpleria.Xraypro.Core.BlockState
 Xpleria.Xraypro.Core.BridgeDeck
 Xpleria.Xraypro.Core.BridgeDeck.<Clone>$() -> Xpleria.Xraypro.Core.BridgeDeck!
 Xpleria.Xraypro.Core.BridgeDeck.BridgeDeck() -> void
+Xpleria.Xraypro.Core.BridgeDeck.Class.get -> Xpleria.Xraypro.Core.SurfaceClass
+Xpleria.Xraypro.Core.BridgeDeck.Class.init -> void
 Xpleria.Xraypro.Core.BridgeDeck.Equals(Xpleria.Xraypro.Core.BridgeDeck? other) -> bool
 Xpleria.Xraypro.Core.BridgeDeck.Id.get -> Xpleria.Xraypro.Core.FeatureId?
 Xpleria.Xraypro.Core.BridgeDeck.Id.init -> void
@@ -889,6 +891,7 @@ Xpleria.Xraypro.Core.SurfaceClass.Concrete = 5 -> Xpleria.Xraypro.Core.SurfaceCl
 Xpleria.Xraypro.Core.SurfaceClass.Metal = 7 -> Xpleria.Xraypro.Core.SurfaceClass
 Xpleria.Xraypro.Core.SurfaceClass.Roof = 6 -> Xpleria.Xraypro.Core.SurfaceClass
 Xpleria.Xraypro.Core.SurfaceClass.Soil = 1 -> Xpleria.Xraypro.Core.SurfaceClass
+Xpleria.Xraypro.Core.SurfaceClass.Tree = 9 -> Xpleria.Xraypro.Core.SurfaceClass
 Xpleria.Xraypro.Core.SurfaceClass.UnknownGround = 0 -> Xpleria.Xraypro.Core.SurfaceClass
 Xpleria.Xraypro.Core.SurfaceClass.Vegetation = 2 -> Xpleria.Xraypro.Core.SurfaceClass
 Xpleria.Xraypro.Core.SurfaceClass.Water = 3 -> Xpleria.Xraypro.Core.SurfaceClass

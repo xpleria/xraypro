@@ -70,7 +70,7 @@ public enum SurfaceClass : byte
     /// <summary>Soil.</summary>
     Soil,
 
-    /// <summary>Vegetation.</summary>
+    /// <summary>Grass and other low growth, also the ground of a wood whose trees stand in the scene.</summary>
     Vegetation,
 
     /// <summary>Water.</summary>
@@ -90,6 +90,9 @@ public enum SurfaceClass : byte
 
     /// <summary>A built-up area whose single objects are merged.</summary>
     BuiltUp,
+
+    /// <summary>Trees, and a wood whose trees are not in the scene one by one.</summary>
+    Tree,
 }
 
 /// <summary>Form of a roof.</summary>
@@ -189,6 +192,9 @@ public sealed record BridgeDeck
 
     /// <summary>Thickness of the deck.</summary>
     public required Sourced<float> ThicknessMetres { get; init; }
+
+    /// <summary>Material of the top; sides and underside are concrete.</summary>
+    public required SurfaceClass Class { get; init; }
 }
 
 /// <summary>An area of one material on the terrain. Later patches of the scene win.</summary>

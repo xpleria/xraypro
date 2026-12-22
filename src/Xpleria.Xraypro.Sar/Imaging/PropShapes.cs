@@ -43,9 +43,9 @@ internal static class PropShapes
     // A trunk, and a crown of two pyramids with six sides, widest a little below the middle.
     private static void AddTree(in Body body)
     {
-        body.Box(SurfaceClass.Vegetation, 0.1, -body.Sink, 0.35 * body.Height);
-        body.Round(SurfaceClass.Vegetation, 6, 0, 0.2 * body.Height, 1, 0.45 * body.Height);
-        body.Round(SurfaceClass.Vegetation, 6, 1, 0.45 * body.Height, 0, body.Height);
+        body.Box(SurfaceClass.Tree, 0.1, -body.Sink, 0.35 * body.Height);
+        body.Round(SurfaceClass.Tree, 6, 0, 0.2 * body.Height, 1, 0.45 * body.Height);
+        body.Round(SurfaceClass.Tree, 6, 1, 0.45 * body.Height, 0, body.Height);
     }
 
     // Width is the rotor's diameter, height its highest point, length the depth of the housing.
