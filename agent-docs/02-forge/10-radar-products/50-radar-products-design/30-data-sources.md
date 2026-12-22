@@ -137,7 +137,7 @@ The required texts differ, which is why they are data and not code:
 | DGM1 | Datenquelle: LGL, www.lgl-bw.de, dl-de/by-2-0 | Same, with the change marked |
 | GLO-30 | The publisher's notice for original data | A different notice for adapted data; passing on the elevation data also needs a liability sentence |
 
-Resampling, cutting out and estimating ground all count as changes here. The step that makes the change sets `ChangeNote`; the display text then uses the adapted wording. If one source enters a product both changed and unchanged, the changed form is kept.
+Resampling, cutting out and estimating ground all count as changes here. The step that makes the change sets `ChangeNote`; the display text then uses the adapted wording. If one source enters a product both changed and unchanged, the changed form is kept. If two credits for the same source, version and licence differ in their duties or change notes, the set keeps all duties and all notes; slice S6 adds that.
 
 A `CreditSet` is an immutable set without duplicates. Loading data creates a credit, combining data unites the sets, and every product holds the union of everything that went into it.
 

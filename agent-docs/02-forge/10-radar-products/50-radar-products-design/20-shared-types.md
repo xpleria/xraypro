@@ -198,7 +198,8 @@ public sealed record SceneReport {
 public sealed record TerrainOrigin(string SourceId, string DatasetVersion, string? Method);  // "ground/1", or null
 
 public sealed record TerrainResult(
-    TerrainGrid Terrain, TerrainOrigin Origin, CreditSet Credits, ImmutableArray<Notice> Notices);
+    LocalFrame Frame, TerrainGrid Terrain, TerrainOrigin Origin,    // Frame: the one the grid is in
+    CreditSet Credits, ImmutableArray<Notice> Notices);
 
 public sealed class SceneRequest {
     public required LocalFrame Frame { get; init; }                 // of the scene and its terrain grid
@@ -226,6 +227,8 @@ public interface ISceneSource {
 **Requested and loaded area are two things.** Whether a source covers the scene is decided on `RequestedArea` alone; gaps in the rest are filled or left open (see [35-height-and-terrain-rules.md](35-height-and-terrain-rules.md)). For a SAR image the requested area is its rectangle **plus the border that finished pixels need**: the reach of the resolution filter, and 2 pixels more if the image is turned. Margins for shadows, layover, reflections and vehicles belong to the loaded area only.
 
 **The request names the frame.** `Scene.Frame` and the grid of a `TerrainResult` use exactly this frame, and the corners of the grid lie at whole multiples of the spacing from its origin. If the source chose the frame, two images of a series would get differently placed grids. `Sar` passes the frame at the series' anchor, `Ppi` the one at the point below the radar, both with their origin at height 0 above mean sea level. While `ResolveAsync` still looks for the ground height, there is no anchor yet; it uses a frame at the expected centre, and the series keeps the results as numbers.
+
+**A hand-built scene keeps its own frame.** `FixedSceneSource` answers in the frame of its scene, whatever the request names. So the answer always says which frame it is in, and the products check it: `ResolveAsync` reads the ground height through `TerrainResult.Frame`, and `RenderAsync` refuses a scene whose frame differs from the requested one. Without that check, terrain and buildings would silently end up in the wrong place.
 
 **The same terrain from resolving to rendering.** `ResolveAsync` puts the `TerrainOrigin` of its answer into the `SarArea`, and its credits and notices into the `Resolved` result. `RenderAsync` passes it back as `RequiredTerrain`. If that source or version is no longer available, the request fails with `DataUnavailableException`; it never changes to another source silently.
 
@@ -279,7 +282,7 @@ public sealed record Prop {
 ```
 
 - **`UpMetres` is the height in the scene's frame, not above sea level.** That holds for the terrain grid, solids and bridge decks. 5 km from the origin the two differ by 2 m, at 50 km by 196 m. The scene source converts once, while it resamples; the ray tracer then uses the numbers as they are, and a flat hand-built scene stays exactly flat. Sizes such as a roof height or a thickness are plain lengths. A prop has a geographic position, so its base height is above mean sea level.
-- **Outlines:** the first point is not repeated at the end. Seen from above, outer outlines run counter-clockwise and holes clockwise. That holds for solids and surfaces; `Scene.Create` refuses anything else.
+- **Outlines:** the first point is not repeated at the end. Seen from above, outer outlines run counter-clockwise and holes clockwise. That holds for solids and surfaces; `Scene.Create` refuses anything else. It does not check whether an outline crosses itself: the scene source repairs or drops such an outline, and the triangulation in `Sar` refuses it, naming the object.
 - **Identity decides the order.** A scene source lists solids, bridges and, within one step of the order on page 35, surfaces by `FeatureId` (ordinal comparison), and props by kind, latitude and longitude. So the order does not depend on the loaded area. `Scene.Create` keeps the order it is given. In a hand-built scene the identity may be missing.
 - **A deck is a row of cross-sections.** Between two sections lie two triangles, split from the left point of the first to the right point of the second. A list of heights around an outline would leave open where the deck bends. The width follows the sections; a wider part gets its own.
 - `Scene.Create` also refuses: an underside below the base; a top that is not above underside or base; a roof height below 0 or greater than the body; a flat roof with a height; a thickness, or a size of a prop, that is not above 0; a prop without a base height; a mean object height that is missing for `BuiltUp`, present for another class, or placed on a `SurfaceGrid`, where it would count twice; enum values that are not defined.
@@ -358,5 +361,6 @@ public sealed record ProductInfo {
 - Products contain no map identities, road names or road geometry, also not in notices. The reason is in [30-data-sources.md](30-data-sources.md), "Keeping licences apart".
 - `Credits` is required and has no default. A product made only from synthetic input says so with `CreditSet.None`.
 - A `Notice` has a stable code and a text, for example `heights.estimated` with the counts, `ground.estimated-from-surface`, `roads.unavailable` or `input.defaulted`. Notices report limits of a valid result; a failure is an exception (see [70-backend-use.md](70-backend-use.md)).
+- **`GeoQuad` in JSON is its four corners.** Reading goes through the constructor, so a bad quadrangle is refused there too, and a backend can take `SarInputs` straight from a web request.
 - **64-bit numbers are text in JSON:** target and track numbers and seeds. JavaScript holds whole numbers exactly only up to 2^53 and would silently change larger ones. The types carry the attribute for `System.Text.Json`, so any setting of that serialiser gives the same result. Other serialisers ignore the attribute, and nothing is promised for them.
 - Time, seeds, profiles, library version, request and the data versions in the credits are together what is needed to make the product again.
