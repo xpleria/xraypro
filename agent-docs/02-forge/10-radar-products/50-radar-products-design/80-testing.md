@@ -117,6 +117,8 @@ The scene is flat by construction, so Earth curvature plays no part. The box sta
 | Spokes | Blocks half and mostly outside the region | Valid; `OutsideCoverage` |
 | PPI | Even ground, walked with 1 and with 8 steps per block | The same value |
 | JSON | Target number and seed above 2^53, written and read by a JavaScript reader | Unchanged |
+| JSON | `SarInputs` with a polygon, written and read; a quadrangle that crosses itself | Unchanged; refused |
+| Scene | Hand-built scene whose frame is not the requested one | The terrain names the scene's frame; `RenderAsync` refuses the scene |
 | Random numbers | The three [published vectors](https://github.com/DEShawResearch/random123/blob/main/tests/kat_vectors) for Philox 4x32-10 | Exact match |
 
 ## Repeatability and concurrency

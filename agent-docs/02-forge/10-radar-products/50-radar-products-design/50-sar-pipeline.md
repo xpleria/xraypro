@@ -154,7 +154,8 @@ These rules bind every implementation of `IRayTracer`. One set of contract tests
 
 - Coordinates are metres in the scene's `LocalFrame`: east, north, up. `Vertices`, terrain and rays use the same frame.
 - The caller supplies directions of length 1, within one part in a million. The tracer does not normalise; `Distance` is therefore in metres.
-- A hit counts if *MinimumDistance < distance < MaximumDistance*. **Both limits are exclusive**, because the triangle tests of common graphics-card interfaces are understood to work that way. That is **not verified**; [note 44](../44-radar-products-graphics-card.md) only asks for a clear rule. Slice C1 checks it for the chosen technology. The caller must not rely on a surface exactly at a limit: return rays start a small distance off their surface.
+- A hit counts if *MinimumDistance < distance < MaximumDistance*. **Both limits are exclusive**, because the triangle tests of common graphics-card interfaces are understood to work that way. That is **not verified**; [note 44](../44-radar-products-graphics-card.md) only asks for a clear rule. Slice C1 checks it for the chosen technology. The caller must not rely on a surface exactly at a limit.
+- **Reflected and return rays start 4 mm off their surface,** along its normal, on the side the ray came from. That is about twice the step of a `float` between 16 and 32 km from the origin. A larger distance moves the ray past nearby edges; a smaller one lets a surface block its own rays. In a test scene with 60 buildings, 9 of about 12,200 double reflections were lost at 4 mm and 24 counted wrongly, all close to edges (measured by the lead engineer in slice S2).
 - Triangles are hit from both sides. Terrain cells without data are not hit.
 - Values that are not finite are a fault of the caller. Checked versions of the build throw, the released one does not promise a result.
 
