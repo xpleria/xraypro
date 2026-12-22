@@ -50,6 +50,25 @@ internal sealed class GroundSearch
     public static Result Find(TerrainResult terrain, GeoPosition radar, double azimuthDegrees, double slantRange) =>
         new GroundSearch(terrain, radar, azimuthDegrees, slantRange).Find();
 
+    /// <summary>Height of the ground at a place above mean sea level; NaN without data.</summary>
+    public static double HeightAt(TerrainResult terrain, GeoPoint place)
+    {
+        (GeoPosition ground, LocalPoint point) = new GroundSearch(
+            terrain, new GeoPosition(place.LatitudeDegrees, place.LongitudeDegrees, 0, VerticalReference.MeanSeaLevel), 0, 0).Ground(place);
+        return double.IsNaN(point.UpMetres) ? double.NaN : ground.HeightMetres;
+    }
+
+    /// <summary>
+    /// Distance on the ground at which level ground of a height has the slant range; 0 if all of it is farther away.
+    /// </summary>
+    public static double OnLevel(GeoPosition radar, double azimuth, double range, double height)
+    {
+        double radius = Geodesy.RadiusOfCurvatureMetres(radar.Point, azimuth);
+        double above = radar.HeightMetres - height;
+        double squared = ((range * range) - (above * above)) / (4 * (radius + radar.HeightMetres) * (radius + height));
+        return 2 * radius * Math.Asin(Math.Sqrt(Math.Clamp(squared, 0, 1)));
+    }
+
     private Result Find()
     {
         double lowest = double.PositiveInfinity;
@@ -170,9 +189,11 @@ internal sealed class GroundSearch
     }
 
     // The ground at a distance from the point below the radar.
-    private (GeoPosition Position, LocalPoint Point) Ground(double distance)
+    private (GeoPosition Position, LocalPoint Point) Ground(double distance) =>
+        Ground(Geodesy.From(_radar.Point, _azimuth, distance).Point);
+
+    private (GeoPosition Position, LocalPoint Point) Ground(GeoPoint place)
     {
-        GeoPoint place = Geodesy.From(_radar.Point, _azimuth, distance).Point;
         var position = new GeoPosition(place.LatitudeDegrees, place.LongitudeDegrees, 0, VerticalReference.MeanSeaLevel);
         LocalPoint point = default;
 
@@ -217,14 +238,7 @@ internal sealed class GroundSearch
         return double.IsNaN(southEast + northWest) ? double.NaN : height;
     }
 
-    // Distance on the ground at which level ground of a height has the slant range; 0 if all of it is farther away.
-    private double OnLevel(double height)
-    {
-        double radius = Geodesy.RadiusOfCurvatureMetres(_radar.Point, _azimuth);
-        double above = _radar.HeightMetres - height;
-        double squared = ((_range * _range) - (above * above)) / (4 * (radius + _radar.HeightMetres) * (radius + height));
-        return 2 * radius * Math.Asin(Math.Sqrt(Math.Clamp(squared, 0, 1)));
-    }
+    private double OnLevel(double height) => OnLevel(_radar, _azimuth, _range, height);
 
     private static InvalidRequestException Refused(string reason) => new(nameof(SarInputs.SlantRangeMetres), reason);
 }

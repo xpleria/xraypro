@@ -189,7 +189,7 @@ public sealed class SarImagerTests
             Terrain = GroundGrid.Create(new TerrainLayout(-300, -300, 600, 2, 2), [0, 0, 0, 0], new VerticalDatum("test")),
         };
         parts.Solids.Add(LineTracerTests.Box(-20, 0, -15, 15, 20));
-        SarImage image = await new SarImager(new FixedSceneSource(Scene.Create(parts)), new SarOptions { MaxDegreeOfParallelism = 2 })
+        SarImage image = await new SarImager(new FixedSceneSource(Scene.Create(parts)), options: new SarOptions { MaxDegreeOfParallelism = 2 })
             .RenderAsync(Request(200, Radar(10000, 3000)), Token);
         Assert.Equal((400, 400), (image.Grid.Rows, image.Grid.Columns));
         ReadOnlySpan<byte> middle = image.Mask.Span.Slice(200 * 400, 400);

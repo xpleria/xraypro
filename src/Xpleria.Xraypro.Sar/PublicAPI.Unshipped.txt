@@ -80,9 +80,14 @@ Xpleria.Xraypro.Sar.SarImageHeader.SarImageHeader() -> void
 Xpleria.Xraypro.Sar.SarImager
 Xpleria.Xraypro.Sar.SarImager.RenderAsync(Xpleria.Xraypro.Sar.SarRequest! request, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Xpleria.Xraypro.Sar.SarImage!>!
 Xpleria.Xraypro.Sar.SarImager.RenderAsync(Xpleria.Xraypro.Sar.SarRequest! request, Xpleria.Xraypro.Sar.ISarImageSink! sink, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Xpleria.Xraypro.Core.ProductInfo!>!
-Xpleria.Xraypro.Sar.SarImager.SarImager(Xpleria.Xraypro.Core.ISceneSource! scenes, Xpleria.Xraypro.Sar.SarOptions? options = null, Xpleria.Xraypro.Sar.Tracing.IRayTracer? tracer = null) -> void
+Xpleria.Xraypro.Sar.SarImager.ResolveAsync(Xpleria.Xraypro.Core.SarInputs! inputs, string! platformId, System.DateTimeOffset? time = null, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Xpleria.Xraypro.Core.Resolved<Xpleria.Xraypro.Core.SarArea!>!>!
+Xpleria.Xraypro.Sar.SarImager.ResolveAsync(Xpleria.Xraypro.Core.SarInputs! inputs, Xpleria.Xraypro.Core.PlatformState! radar, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Xpleria.Xraypro.Core.Resolved<Xpleria.Xraypro.Core.SarArea!>!>!
+Xpleria.Xraypro.Sar.SarImager.ResolveAsync(Xpleria.Xraypro.Core.SarInputs! inputs, Xpleria.Xraypro.Core.SarSeries! series, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Xpleria.Xraypro.Core.Resolved<Xpleria.Xraypro.Core.SarArea!>!>!
+Xpleria.Xraypro.Sar.SarImager.SarImager(Xpleria.Xraypro.Core.ISceneSource! scenes, Xpleria.Xraypro.Core.IPlatformSource? platforms = null, Xpleria.Xraypro.Sar.SarOptions? options = null, Xpleria.Xraypro.Sar.Tracing.IRayTracer? tracer = null) -> void
 Xpleria.Xraypro.Sar.SarOptions
 Xpleria.Xraypro.Sar.SarOptions.<Clone>$() -> Xpleria.Xraypro.Sar.SarOptions!
+Xpleria.Xraypro.Sar.SarOptions.Clock.get -> System.TimeProvider!
+Xpleria.Xraypro.Sar.SarOptions.Clock.init -> void
 Xpleria.Xraypro.Sar.SarOptions.Equals(Xpleria.Xraypro.Sar.SarOptions? other) -> bool
 Xpleria.Xraypro.Sar.SarOptions.MaxDegreeOfParallelism.get -> int?
 Xpleria.Xraypro.Sar.SarOptions.MaxDegreeOfParallelism.init -> void

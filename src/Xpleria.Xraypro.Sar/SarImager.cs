@@ -24,6 +24,9 @@ public sealed record SarOptions
 {
     /// <summary>Cores for one image; null means all but one.</summary>
     public int? MaxDegreeOfParallelism { get; init; }
+
+    /// <summary>Gives the time of a request that names none.</summary>
+    public TimeProvider Clock { get; init; } = TimeProvider.System;
 }
 
 /// <summary>Makes radar images. It may be used by several threads at once.</summary>
@@ -36,18 +39,26 @@ public sealed class SarImager
         typeof(SarImager).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion;
 
     private readonly ISceneSource _scenes;
+    private readonly AreaResolver _resolver;
+    private readonly IPlatformSource? _platforms;
+    private readonly TimeProvider _clock;
     private readonly IRayTracer _tracer;
     private readonly int _threads;
 
     /// <summary>Creates the service.</summary>
     /// <param name="scenes">Gives terrain and scenes.</param>
+    /// <param name="platforms">Gives the state of an aircraft by its name; null if no request names one.</param>
     /// <param name="options">Settings.</param>
     /// <param name="tracer">Finds what the rays hit; null means the processor.</param>
     /// <exception cref="InvalidRequestException">A setting is out of range.</exception>
-    public SarImager(ISceneSource scenes, SarOptions? options = null, IRayTracer? tracer = null)
+    public SarImager(
+        ISceneSource scenes, IPlatformSource? platforms = null, SarOptions? options = null, IRayTracer? tracer = null)
     {
         ArgumentNullException.ThrowIfNull(scenes);
         _scenes = scenes;
+        _resolver = new AreaResolver(scenes);
+        _platforms = platforms;
+        _clock = options?.Clock ?? TimeProvider.System;
         _tracer = tracer ?? new ProcessorRayTracer();
         _threads = options?.MaxDegreeOfParallelism ?? Math.Max(1, Environment.ProcessorCount - 1);
         if (_threads < 1)
@@ -56,8 +67,42 @@ public sealed class SarImager
         }
     }
 
-    // The two differ in a parameter that is not optional, so no call can mean both.
+    // The variants differ in a parameter that is not optional, so no call can mean two of them.
 #pragma warning disable RS0026
+
+    /// <summary>Places an area on the ground and chooses its terrain.</summary>
+    /// <param name="inputs">A point, a polygon or a slant range.</param>
+    /// <param name="radar">The radar.</param>
+    /// <param name="ct">Cancels the work.</param>
+    /// <exception cref="InvalidRequestException">An input is missing, or the area cannot be seen.</exception>
+    /// <exception cref="DataUnavailableException">No terrain covers the area.</exception>
+    public Task<Resolved<SarArea>> ResolveAsync(SarInputs inputs, PlatformState radar, CancellationToken ct = default) =>
+        _resolver.ResolveAsync(inputs, radar, ct);
+
+    /// <summary>Places an area seen from a known aircraft.</summary>
+    /// <param name="inputs">A point, a polygon or a slant range.</param>
+    /// <param name="platformId">Name of the aircraft.</param>
+    /// <param name="time">Time of the image; null means now.</param>
+    /// <param name="ct">Cancels the work.</param>
+    /// <exception cref="InvalidRequestException">The aircraft is not known, an input is missing, or the area cannot be seen.</exception>
+    /// <exception cref="DataUnavailableException">No terrain covers the area.</exception>
+    public Task<Resolved<SarArea>> ResolveAsync(
+        SarInputs inputs, string platformId, DateTimeOffset? time = null, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(platformId);
+        return _platforms is null
+            ? throw new InvalidRequestException(nameof(platformId), "a source of aircraft is expected; there is none.")
+            : _resolver.ResolveAsync(inputs, _platforms.GetState(platformId, time ?? _clock.GetUtcNow()), ct);
+    }
+
+    /// <summary>Places a further area of a series, so that its image matches the others.</summary>
+    /// <param name="inputs">A point or a polygon.</param>
+    /// <param name="series">The series of an area resolved before.</param>
+    /// <param name="ct">Cancels the work.</param>
+    /// <exception cref="InvalidRequestException">The area does not fit the series.</exception>
+    /// <exception cref="DataUnavailableException">The terrain of the series does not cover the area.</exception>
+    public Task<Resolved<SarArea>> ResolveAsync(SarInputs inputs, SarSeries series, CancellationToken ct = default) =>
+        _resolver.ResolveAsync(inputs, series, ct);
 
     /// <summary>Makes an image in memory.</summary>
     /// <exception cref="InvalidRequestException">The request cannot be met.</exception>
