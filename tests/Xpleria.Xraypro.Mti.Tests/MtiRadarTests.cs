@@ -320,7 +320,10 @@ public sealed class MtiRadarTests
             {
                 for (int column = 0; column < 281; column++)
                 {
-                    builder.Set(column, row, (float)height((column * 500) - 70_000, (row * 500) - 70_000));
+                    // As Geo gives them: heights from the plane of the frame, not from sea level.
+                    double east = (column * 500) - 70_000, north = (row * 500) - 70_000;
+                    double sea = request.Frame.ToGeographic(new LocalPoint(east, north, 0)).HeightMetres;
+                    builder.Set(column, row, (float)(height(east, north) - sea));
                 }
             }
 

@@ -295,16 +295,16 @@ public sealed class RealMapMeasurements
         say(F($"  terrain files cover {100.0 * with / places:F1} % of that area"));
     }
 
-    // One wide MTI sector over real terrain: 120 degrees out to 50 km, around the middle of the 100 x 100 km.
+    // One wide MTI sector over real terrain: 120 degrees out to 50 km, looking east, inside one degree tile.
     private static async Task WideSector(
         PbfMapSource map, IReadOnlyList<IElevationSource> sources, Action<string> say, CancellationToken ct)
     {
-        var below = new GeoPoint(47.6, 9.48);
+        var below = new GeoPoint(47.5, 9.15);
         Target[] targets =
         [
             .. Enumerable.Range(0, 200).Select(i =>
             {
-                GeoPoint at = Geodesy.From(below, i * 0.6 - 60, 2_000 + (i * 239)).Point;
+                GeoPoint at = Geodesy.From(below, 30 + (i * 0.6), 2_000 + (i * 239)).Point;
                 return new Target((ulong)i + 1, TargetType.Air, new TargetSize(20, 20, 5),
                 [
                     new TargetState(
@@ -321,7 +321,7 @@ public sealed class RealMapMeasurements
         {
             Type = TargetType.Air,
             Radar = radar,
-            Scan = Scan.Create(new Sector(0, 120, 0, 180, 0, 50_000), 2),
+            Scan = Scan.Create(new Sector(90, 120, 0, 180, 0, 50_000), 2),
         };
         foreach (string time in new[] { "first", "second" })
         {

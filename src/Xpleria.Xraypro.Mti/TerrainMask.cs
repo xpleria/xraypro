@@ -12,11 +12,21 @@ internal sealed class TerrainMask
     private readonly TerrainLayout _layout;
     private readonly ReadOnlyMemory<float> _heights;
 
+    // The grid's heights count from the flat plane of the frame. Level ground at sea level lies below that
+    // plane by about the square of the distance over twice the Earth's radius, which differs between east and
+    // north: both are taken from the frame itself.
+    private const double Probe = 100_000;
+    private readonly double _eastBend;
+    private readonly double _northBend;
+
     public TerrainMask(TerrainResult terrain)
     {
         _frame = terrain.Frame;
         _layout = terrain.Terrain.Layout;
         _heights = terrain.Terrain.Heights;
+        double plane = _frame.Origin.HeightMetres;
+        _eastBend = (_frame.ToGeographic(new LocalPoint(Probe, 0, 0)).HeightMetres - plane) / (Probe * Probe);
+        _northBend = (_frame.ToGeographic(new LocalPoint(0, Probe, 0)).HeightMetres - plane) / (Probe * Probe);
     }
 
     // Set when a line of sight crossed a place without a height.
@@ -60,7 +70,8 @@ internal sealed class TerrainMask
         return (point.EastMetres, point.NorthMetres);
     }
 
-    // The height between the four corners around a place; NaN, which hides nothing, where there is none.
+    // The height above sea level between the four corners around a place; NaN, which hides nothing, where there is
+    // none.
     private double Ground(double east, double north)
     {
         double x = (east - _layout.WestMetres) / _layout.SpacingMetres;
@@ -79,6 +90,6 @@ internal sealed class TerrainMask
         }
 
         HasGaps |= double.IsNaN(height);
-        return height;
+        return height + _frame.Origin.HeightMetres + (_eastBend * east * east) + (_northBend * north * north);
     }
 }
