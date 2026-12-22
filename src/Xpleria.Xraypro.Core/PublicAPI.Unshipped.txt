@@ -16,6 +16,9 @@ override Xpleria.Xraypro.Core.GeoPoint.GetHashCode() -> int
 override Xpleria.Xraypro.Core.GeoPosition.GetHashCode() -> int
 override Xpleria.Xraypro.Core.GroundDestination.GetHashCode() -> int
 override Xpleria.Xraypro.Core.GroundPath.GetHashCode() -> int
+override Xpleria.Xraypro.Core.HeightExtent.Equals(object? obj) -> bool
+override Xpleria.Xraypro.Core.HeightExtent.GetHashCode() -> int
+override Xpleria.Xraypro.Core.HeightExtent.ToString() -> string!
 override Xpleria.Xraypro.Core.HeightShares.Equals(object? obj) -> bool
 override Xpleria.Xraypro.Core.HeightShares.GetHashCode() -> int
 override Xpleria.Xraypro.Core.HeightShares.ToString() -> string!
@@ -134,6 +137,8 @@ static Xpleria.Xraypro.Core.GroundDestination.operator ==(Xpleria.Xraypro.Core.G
 static Xpleria.Xraypro.Core.GroundGrid.Create(Xpleria.Xraypro.Core.TerrainLayout! layout, System.ReadOnlySpan<float> heights, Xpleria.Xraypro.Core.VerticalDatum! datum) -> Xpleria.Xraypro.Core.GroundGrid!
 static Xpleria.Xraypro.Core.GroundPath.operator !=(Xpleria.Xraypro.Core.GroundPath left, Xpleria.Xraypro.Core.GroundPath right) -> bool
 static Xpleria.Xraypro.Core.GroundPath.operator ==(Xpleria.Xraypro.Core.GroundPath left, Xpleria.Xraypro.Core.GroundPath right) -> bool
+static Xpleria.Xraypro.Core.HeightExtent.operator !=(Xpleria.Xraypro.Core.HeightExtent? left, Xpleria.Xraypro.Core.HeightExtent? right) -> bool
+static Xpleria.Xraypro.Core.HeightExtent.operator ==(Xpleria.Xraypro.Core.HeightExtent? left, Xpleria.Xraypro.Core.HeightExtent? right) -> bool
 static Xpleria.Xraypro.Core.HeightShares.operator !=(Xpleria.Xraypro.Core.HeightShares? left, Xpleria.Xraypro.Core.HeightShares? right) -> bool
 static Xpleria.Xraypro.Core.HeightShares.operator ==(Xpleria.Xraypro.Core.HeightShares? left, Xpleria.Xraypro.Core.HeightShares? right) -> bool
 static Xpleria.Xraypro.Core.LocalPoint.operator !=(Xpleria.Xraypro.Core.LocalPoint left, Xpleria.Xraypro.Core.LocalPoint right) -> bool
@@ -314,6 +319,7 @@ Xpleria.Xraypro.Core.FeatureId.Value.get -> string!
 Xpleria.Xraypro.Core.FeatureId.Value.init -> void
 Xpleria.Xraypro.Core.FixedSceneSource
 Xpleria.Xraypro.Core.FixedSceneSource.FixedSceneSource(Xpleria.Xraypro.Core.Scene! scene) -> void
+Xpleria.Xraypro.Core.FixedSceneSource.GetHeightExtentAsync(Xpleria.Xraypro.Core.SceneRequest! request, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<Xpleria.Xraypro.Core.HeightExtent!>
 Xpleria.Xraypro.Core.FixedSceneSource.GetSceneAsync(Xpleria.Xraypro.Core.SceneRequest! request, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<Xpleria.Xraypro.Core.Scene!>
 Xpleria.Xraypro.Core.FixedSceneSource.GetTerrainAsync(Xpleria.Xraypro.Core.SceneRequest! request, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<Xpleria.Xraypro.Core.TerrainResult!>
 Xpleria.Xraypro.Core.GeoBounds
@@ -380,6 +386,17 @@ Xpleria.Xraypro.Core.GroundPath.GroundPath() -> void
 Xpleria.Xraypro.Core.GroundPath.GroundPath(double DistanceMetres, double StartAzimuthDegrees, double EndAzimuthDegrees) -> void
 Xpleria.Xraypro.Core.GroundPath.StartAzimuthDegrees.get -> double
 Xpleria.Xraypro.Core.GroundPath.StartAzimuthDegrees.init -> void
+Xpleria.Xraypro.Core.HeightExtent
+Xpleria.Xraypro.Core.HeightExtent.<Clone>$() -> Xpleria.Xraypro.Core.HeightExtent!
+Xpleria.Xraypro.Core.HeightExtent.Deconstruct(out double LowestGroundMetres, out double HighestGroundMetres, out double HighestTopMetres) -> void
+Xpleria.Xraypro.Core.HeightExtent.Equals(Xpleria.Xraypro.Core.HeightExtent? other) -> bool
+Xpleria.Xraypro.Core.HeightExtent.HeightExtent(double LowestGroundMetres, double HighestGroundMetres, double HighestTopMetres) -> void
+Xpleria.Xraypro.Core.HeightExtent.HighestGroundMetres.get -> double
+Xpleria.Xraypro.Core.HeightExtent.HighestGroundMetres.init -> void
+Xpleria.Xraypro.Core.HeightExtent.HighestTopMetres.get -> double
+Xpleria.Xraypro.Core.HeightExtent.HighestTopMetres.init -> void
+Xpleria.Xraypro.Core.HeightExtent.LowestGroundMetres.get -> double
+Xpleria.Xraypro.Core.HeightExtent.LowestGroundMetres.init -> void
 Xpleria.Xraypro.Core.HeightShares
 Xpleria.Xraypro.Core.HeightShares.<Clone>$() -> Xpleria.Xraypro.Core.HeightShares!
 Xpleria.Xraypro.Core.HeightShares.Deconstruct(out int Tagged, out int Surveyed, out int FromLevels, out int Estimated) -> void
@@ -404,6 +421,7 @@ Xpleria.Xraypro.Core.IPropSource.Seeds.get -> System.Collections.Generic.IReadOn
 Xpleria.Xraypro.Core.IRadarProduct
 Xpleria.Xraypro.Core.IRadarProduct.Info.get -> Xpleria.Xraypro.Core.ProductInfo!
 Xpleria.Xraypro.Core.ISceneSource
+Xpleria.Xraypro.Core.ISceneSource.GetHeightExtentAsync(Xpleria.Xraypro.Core.SceneRequest! request, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<Xpleria.Xraypro.Core.HeightExtent!>
 Xpleria.Xraypro.Core.ISceneSource.GetSceneAsync(Xpleria.Xraypro.Core.SceneRequest! request, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<Xpleria.Xraypro.Core.Scene!>
 Xpleria.Xraypro.Core.ISceneSource.GetTerrainAsync(Xpleria.Xraypro.Core.SceneRequest! request, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<Xpleria.Xraypro.Core.TerrainResult!>
 Xpleria.Xraypro.Core.ITargetSource
