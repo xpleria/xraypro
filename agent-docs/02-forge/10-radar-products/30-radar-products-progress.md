@@ -25,7 +25,7 @@ This file is the single source of status for the topic.
 
 - The approved design, on paper only: [50-radar-products-design/](50-radar-products-design/00-radar-products-design-index.md). The Orchestrator accepted the structure of its first part and asked for corrections, which are included. The independent review of the whole design asked for changes. They are written, and so are the ten corrections from the second check, which the Orchestrator compared with the pages; findings, rulings and answers: [60-radar-products-design-review.md](60-radar-products-design-review.md).
 
-- Slice S3, part A (frames, geodesy, random numbers), on its branch. Reviewed by the lead engineer and tested by the Orchestrator with a million random lines and a separate calculation of the keys. Small corrections are being made; it is merged together with part B after the review.
+- Slice S3 (`Core`), parts A and B, on branch `slice/s3-core`: 143 tests. Reviewed by the lead engineer, his findings corrected; ready for the merge once CI is green. Accepted as they are: a rectangle around a polygon can cut it by about 1 cm; a quadrangle edge between two corners just below 85 degrees can pass the limit; a slant-range placement is about 0.1 m short at 300 km. Credits with different duties or notes are united in S6.
 
 ## Broken
 
