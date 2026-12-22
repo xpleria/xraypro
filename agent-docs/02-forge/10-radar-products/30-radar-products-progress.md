@@ -25,7 +25,7 @@ This file is the single source of status for the topic.
 
 - The approved design, on paper only: [50-radar-products-design/](50-radar-products-design/00-radar-products-design-index.md). The Orchestrator accepted the structure of its first part and asked for corrections, which are included. The independent review of the whole design asked for changes. They are written, and so are the ten corrections from the second check, which the Orchestrator compared with the pages; findings, rulings and answers: [60-radar-products-design-review.md](60-radar-products-design-review.md).
 
-- Slice S3, part A (frames, geodesy, random numbers), on its branch. Reviewed by the lead engineer and tested by the Orchestrator with a million random lines and a separate calculation of the keys. Small corrections are being made; the merge waits for the .NET version.
+- Slice S3, part A (frames, geodesy, random numbers), on its branch. Reviewed by the lead engineer and tested by the Orchestrator with a million random lines and a separate calculation of the keys. Small corrections are being made; it is merged together with part B after the review.
 
 ## Broken
 
@@ -33,7 +33,7 @@ This file is the single source of status for the topic.
 
 ## Blockers
 
-- None. One answer is awaited: which .NET version the first user's backend runs on. It is needed before slice S3 fixes the public types.
+- None. One answer is awaited: which .NET version the first user's backend runs on. It is needed before `0.1.0` is tagged; until then the work continues on `net10.0` (decided 2026-12-22).
 
 ## Standing list
 

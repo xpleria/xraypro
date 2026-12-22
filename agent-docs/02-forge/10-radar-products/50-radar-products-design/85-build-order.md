@@ -22,7 +22,7 @@ Approved on 2026-12-22. Building has started.
 
 ### Conditions of the approval
 
-1. `net10.0` as the only target is provisional. If the first user's backend needs an older version, the approver decides again before S3 fixes the public types.
+1. `net10.0` as the only target is provisional. If the first user's backend needs an older version, the approver decides again, with an estimate of the change. The answer must be there before `0.1.0` is tagged; S3 does not wait for it (changed on 2026-12-22).
 2. The rays per second measured in S2 go to the approver at once, whatever the result. The measurement runs on a machine that is otherwise idle.
 3. The independent reviewer gets the code of S4 with rows H-01 to H-10 of the [design review](../60-radar-products-design-review.md) as a checklist, because no independent reviewer has seen those corrections.
 4. The first real image (M2) goes to the approver together with the map section, before it counts as accepted. Earlier pictures are marked as test images.
