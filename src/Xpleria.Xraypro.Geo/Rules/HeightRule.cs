@@ -17,6 +17,17 @@ internal static class HeightRule
 {
     private const string Method = "height/1";
 
+    // Tagged as lying wholly in the ground: no floor above it, floors below, no height and no roof.
+    public static bool Underground(MapBuilding building) =>
+        building is { Levels: 0, UndergroundLevels: > 0 }
+        && building.HeightMetres is not (> 0 and <= 1000) && !HasRoof(building);
+
+    // A roof that is tagged: a pitched shape, or a measure of one without a shape.
+    private static bool HasRoof(MapBuilding building) =>
+        building.RoofHeightMetres != 0 && building.Roof != RoofShape.Flat
+        && (building.Roof.HasValue || building.RoofHeightMetres > 0 || building.RoofAngleDegrees is > 0 and < 80
+            || building.RoofLevels is > 0 and <= 200);
+
     public static HeightResult Apply(MapBuilding building, string type, ImmutableArray<PlanePoint> outline,
         float baseUp, string sourceId, NoticeCounts counts)
     {
@@ -72,7 +83,7 @@ internal static class HeightRule
             : roofLevels ? building.RoofLevels!.Value * 3 : Math.Clamp(shorter * 0.5 * Math.Tan(35 * Math.PI / 180), 1, 6);
         ValueOrigin roofOrigin = noRoof || (shape != RoofShape.Flat && anyRoofMeasure) ? ValueOrigin.Tagged : ValueOrigin.Estimated;
 
-        bool validLevels = building.Levels is >= 1 and <= 200;
+        bool validLevels = building.Levels is >= 1 and <= 200 || (building.Levels == 0 && HasRoof(building));
         double height;
         ValueOrigin heightOrigin;
         if (validHeight)
