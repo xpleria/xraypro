@@ -272,14 +272,27 @@ public sealed class RealMapMeasurements
         await WideSector(map, sources, say, ct);
 
         // How much of the area the terrain files cover: the share of places that have a height.
-        ElevationGrid grid = await sources[0].GetElevationAsync(bounds, 250, ct);
-        int with = 0;
-        foreach (float height in grid.Heights.Span)
+        // In tenths of each side: one request for the whole area is refused as too large.
+        int with = 0, places = 0;
+        double height10 = (bounds.NorthDegrees - bounds.SouthDegrees) / 10;
+        double width10 = (bounds.EastDegrees - bounds.WestDegrees) / 10;
+        for (int row = 0; row < 10; row++)
         {
-            with += float.IsFinite(height) ? 1 : 0;
+            for (int column = 0; column < 10; column++)
+            {
+                double south = bounds.SouthDegrees + (row * height10), west = bounds.WestDegrees + (column * width10);
+                ElevationGrid grid = await sources[0].GetElevationAsync(
+                    new GeoBounds(south, west, south + height10, west + width10), 250, ct);
+                foreach (float height in grid.Heights.Span)
+                {
+                    with += float.IsFinite(height) ? 1 : 0;
+                }
+
+                places += grid.Heights.Length;
+            }
         }
 
-        say(F($"  terrain files cover {100.0 * with / grid.Heights.Length:F1} % of that area"));
+        say(F($"  terrain files cover {100.0 * with / places:F1} % of that area"));
     }
 
     // One wide MTI sector over real terrain: 120 degrees out to 50 km, around the middle of the 100 x 100 km.
