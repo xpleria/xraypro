@@ -1,0 +1,68 @@
+# The demo with real map and terrain data on Windows and Linux, and how much the two systems differ.
+# Started by hand. The data come from their publishers in each run; nothing of them is kept.
+name: Real data
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: real-data
+jobs:
+  choose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      extract: ${{ steps.choose.outputs.extract }}
+      md5: ${{ steps.choose.outputs.md5 }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: python3 -m unittest discover -s tools/realdata/tests -v
+      - id: choose
+        shell: bash # stops if the first of the two programs fails
+        run: python3 tools/realdata/real_data.py choose | tee -a "$GITHUB_OUTPUT"
+  demo:
+    needs: choose
+    strategy:
+      # One after the other: the publishers get one load at a time, and none after a failure.
+      max-parallel: 1
+      fail-fast: true
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    env:
+      DOTNET_NOLOGO: true
+      DOTNET_CLI_TELEMETRY_OPTOUT: true
+      PYTHONUTF8: 1
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - run: dotnet build samples/Xpleria.Xraypro.Demo -c Release
+      - run: dotnet build samples/Xpleria.Xraypro.Sar.Demo -c Release
+      # Below "data", which Git ignores.
+      - run: python tools/realdata/real_data.py load "${{ needs.choose.outputs.extract }}" "${{ needs.choose.outputs.md5 }}" data/files
+      - run: python tools/realdata/real_data.py ask data/files data/cache out/answers
+      # Only what the demo answered, for the comparison below.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: answers-${{ matrix.os }}
+          path: out/answers
+          retention-days: 1
+  compare:
+    needs: demo
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: out
+      - run: python3 tools/realdata/real_data.py compare out/answers-windows-latest out/answers-ubuntu-latest
