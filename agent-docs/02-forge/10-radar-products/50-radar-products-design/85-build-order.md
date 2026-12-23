@@ -5,7 +5,7 @@ classification: [ATTN-PUBLIC]
 - **Scope:** In which slices is the library built, how is each one checked, and when are version `0.1.0` and the project finished?
 - **Keywords:** build order, slices, milestones, done-check, first SAR image, release, criteria, demo program
 - **Status:** forge: active
-- **Updated:** 2026-12-22
+- **Updated:** 2026-12-23
 - **Sources:** [plan, steps 3 to 6](../20-radar-products-plan.md); [requirements, "Constraints"](../../../../docs/02-requirements.md); the other pages of this design
 
 Approved on 2026-12-22. Building has started.
@@ -86,6 +86,8 @@ It follows `0.1.0`, although S8 and W2 would be enough to start: it changes fini
 
 The interface has been checked on paper against six technologies ([note 44](../44-radar-products-graphics-card.md)) and needs no change. Nothing has been run on a card yet.
 
+**Decided on 2026-12-23:** a small trial comes first, after `0.1.0` is tagged. Only then is it decided whether C1 and C2 are built. The trial, its limits and the measured ceiling are on [page 65](../65-radar-products-graphics-card-gain.md).
+
 ## Milestones
 
 | Milestone | Reached with | Check |
@@ -96,7 +98,7 @@ The interface has been checked on paper against six technologies ([note 44](../4
 | M4 All products | G1, P1, L1 | Each product module works without `Geo` and `World`; a SAR image somewhere without a ground model, with its marks |
 | M5 Version `0.1.0` | D1, R1 | The criteria for `0.1.0` below |
 | M6 Moving vehicles | V1, V2 | A vehicle with known speed and direction appears at the calculated displacement and smear, a standing one in its true place, and an image and an MTI scan of one moment show the same vehicles. All rows "SAR, moving" and "SAR and MTI" of [80-testing.md](80-testing.md) pass |
-| M7 Graphics card | C1, C2 | All reference tests pass. The image of the test block agrees with the processor version within the tolerance recorded at M2, and it is measurably faster from request to finished image, scene upload included, on a named configuration with processor and card |
+| M7 Graphics card | C1, C2 | All reference tests pass. The image of the test block agrees with the processor version within the tolerance recorded at M2, and from request to finished image, scene upload included, it is at least **1.15 times** as fast for 1 x 1 km and **1.3 times** for 2 x 2 km, both with real data, on a named configuration with processor and card |
 
 **The tolerance for M7** is fixed at M2, before any graphics-card code exists: the processor version makes the test block twice, the second time with its rays shifted by half their spacing along the line. What differs between the two is what sampling leaves open. The limits are **0.13 dB** for the 99th percentile of the difference per pixel, over the pixels above the noise floor, and **0.001 %** of the pixels for the shadow mask (see [50-sar-pipeline.md](50-sar-pipeline.md)).
 

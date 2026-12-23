@@ -5,7 +5,7 @@ classification: [ATTN-PUBLIC]
 - **Scope:** What is this workstream's goal and scope, and which file answers which question?
 - **Keywords:** radar products, SAR, MTI, weather, PPI, forge, index, goal, scope, reading guide, map
 - **Status:** forge: active
-- **Updated:** 2026-12-22
+- **Updated:** 2026-12-23
 - **Sources:** the plan and progress files in this folder
 - **Sign-off:** commenced by the owner on 2026-12-22; reference: owner decision of that date; design approved on 2026-12-22 by the owner's representative
 

@@ -4,7 +4,7 @@ classification: [ATTN-PUBLIC]
 
 - **Scope:** How much faster can a graphics card make a SAR image, what does the traffic to the card cost, which technology fits, and which small trial decides before `Sar.Gpu` is built?
 - **Keywords:** graphics card, GPU, ray tracing, Vulkan, Silk.NET, batches, transfer, LineTracer, M7, P-41, trial
-- **Status:** forge: proposal, not decided. No code written, no package installed
+- **Status:** forge: active. The trial is approved and waits for the tag of `0.1.0`; whether `Sar.Gpu` is built is not decided. No code written, no package installed
 - **Updated:** 2026-12-23
 - **Sources:** own measurements of 2026-12-23 on the code of `8a253a5`, described below; [note 44](44-radar-products-graphics-card.md); [page 50](50-radar-products-design/50-sar-pipeline.md); published measurements linked in the text, read 2026-12-23
 
@@ -12,9 +12,9 @@ classification: [ATTN-PUBLIC]
 
 - **The gain has a low ceiling.** If every ray cost nothing, the test block (1 x 1 km, real data) would be **1.5 times** as fast, a 2 x 2 km image of the same place 1.8 times.
 - **Expected with a real card:** about **1.1 to 1.3 times** for the test block and 1.3 to 1.6 times for 2 x 2 km. This is a calculation, not a measurement.
-- **M7 can probably be met as it is worded** ("measurably faster"), but on the test block only just.
+- **The goal of M7** is now 1.15 times for the test block and 1.3 times for 2 x 2 km with real data. The expected range starts at about these numbers, so meeting it is not certain.
 - **Small batches must stay on the processor.** They are 86 % of the calls and 6 % of the rays. If all go to the card, the image can become slower than today.
-- **Proposal:** do not build `Sar.Gpu` yet. After `0.1.0`, make a trial in two stages, with the limits below at which it stops.
+- **Decided on 2026-12-23:** `Sar.Gpu` is not built yet. After `0.1.0` is tagged comes a trial in two stages, then a new decision.
 
 ## 1. What can be gained at most
 
@@ -49,7 +49,7 @@ PC: i7-12700K, 19 threads, Windows power throttling switched off, below-normal p
 - **Power throttling.** Where Windows keeps the process on its slow cores, the test block takes 9.8 s instead of 2.1 s. Free rays would bring that to 4.0 to 4.5 s; switching the throttling off brings 2.1 s. [Page 70](50-radar-products-design/70-backend-use.md) tells applications about it.
 - **Keeping the prepared scene** between two images of the same area would save up to 0.8 s of 2.07 s on the test block, 1.6 times as fast. It helps only repeated requests and costs memory. An idea, not examined.
 
-**What a card would also give:** a free processor. Without rays the test block needs 11 s of processor time instead of 21 s, the town 8 s instead of 23 s. That matters to a server that makes several images at once.
+**What a card would also give:** a free processor. Without rays the test block needs 11 s of processor time instead of 21 s, the town 8 s instead of 23 s. That matters to a server that makes several images at once; the trial measures it (section 4).
 
 ## 2. What the traffic costs
 
@@ -113,7 +113,9 @@ PC: i7-12700K, 19 threads, Windows power throttling switched off, below-normal p
 
 ## 4. The smallest trial
 
-Outside the repository, thrown away afterwards. It uses the unchanged library through `IRayTracer`, in the current process, with batches up to 1,024 rays answered by `ProcessorRayTracer`. It needs leave to load the two packages and a shader compiler.
+Outside the repository, thrown away afterwards. It uses the unchanged library through `IRayTracer`, in the same process, with batches up to 1,024 rays answered by `ProcessorRayTracer`.
+
+**Allowed, for the trial only:** Silk.NET and a shader compiler, stored outside the repository and off the system drive, the NuGet package folder of the trial included. Nothing is installed system-wide, no driver is changed, and nothing goes into `main`.
 
 | Stage | Contents | Stop if |
 | --- | --- | --- |
@@ -122,11 +124,36 @@ Outside the repository, thrown away afterwards. It uses the unchanged library th
 
 - Both measured from request to last row, median of five repeated images, throttling off for both versions, on this PC.
 - Stage A is much smaller than B and answers the question that is most open: what a call costs here.
-- The limits are my proposal. Below them the gain does not justify a second tracer, a native dependency and tests on several makers' cards.
-- **My working time:** about half an hour for A and about an hour for B, builds and short runs included, waiting for the machine not. A rough estimate; finding faults in B is the uncertain part.
+- **The limits hold for single images.** Below them the gain does not justify a second tracer, a native dependency and tests on several makers' cards.
+- **Exception:** if a single image misses its limit but the images per minute are clearly better, the trial does not end there. Both numbers go to the approver's side, who decides.
+- **My working time:** about an hour for each stage, builds and the runs for images per minute included, waiting for the machine not. A rough estimate; finding faults in B is the uncertain part.
 
-## To decide
+### Images per minute, several at once
 
-1. Is a gain of about 1.1 to 1.3 times on the test block, and 1.3 to 1.6 times on larger real images, worth a graphics-card version? If not, step 6 and M7 are dropped or postponed, which changes the approved plan.
-2. If it may be worth it: stage A after `0.1.0`, with the limits above and leave to load the packages. **This is what I recommend.**
-3. Should M7 name a number instead of "measurably faster"? I suggest the limits of stage B.
+The first user asks for one image after another along a line. There the free processor may count for more than the time of one image. So both stages also measure how many images are finished per minute, with and without the card.
+
+**What to expect at most,** calculated from the processor time in section 1, small batches on the processor, if only the processor limits: about 1.6 times as many images per minute for the test block and 2 times for 2 x 2 km. The card, the memory bus and loading can lower that.
+
+**How stage A measures it fairly.** Its hits come from memory, so without care the card would look better than it is. Rules:
+
+1. **Exactly one copy of the hits.** The card returns 16 bytes for every ray, as it would with real hits. The kept hits are then copied into the result in place of the returned ones, because a real version copies the same amount out of the staging memory. Looking up and copying took less than 0.1 s of processor time per test block, of about 11 s, so an error here is small.
+2. **The card is kept busy for as long as tracing would take.** With an empty compute step, several images would never wait for each other on the card. So the step runs for a set time per ray, once for 1 billion and once for 300 million rays per second. The slower one counts; the empty step is given as the upper limit only.
+3. **Waiting threads sleep** and do not ask the card in a loop. Otherwise the waiting would use up the processor time that is to be shown as free.
+4. **Each image loads its own scene** and sends its triangles to the card, although the hits belong to the same few areas. Building the tree on the card is missing in stage A and comes with stage B.
+5. **Each version runs at its best.** One, two and four images at once, with the 19 threads shared among them; the best result of the version without the card is compared with the best of the one with it.
+6. **Same work, same conditions:** the same areas in the same order, side by side along a line, throttling off. Images are counted over a fixed time after a warm-up, and the two versions take turns.
+7. **Memory sets the limit:** the kept hits take 0.4 GB per test block and 1.4 GB per 2 x 2 km area, and all runs together stay below 4 GB. So the line has few different areas, repeated. If four images of 2 x 2 km do not fit, both versions run with fewer.
+
+Processor time per image is recorded next to the images per minute. Stage B repeats the measurement with real hits; only that number counts for the decision to build.
+
+### Adding up on the card, estimate only
+
+The trial also gives a rough estimate, without building it, of what adding up the image on the card would gain as well. Its ceiling is known: the last row of the table in section 1, 19 % of the time for the test block and 22 % for 2 x 2 km with real data. That row also holds making the rays, coverage, filter and speckle, so the estimate first has to split it.
+
+## Decided on 2026-12-23
+
+1. The small trial after `0.1.0` is tagged, then a new decision on whether `Sar.Gpu` is built.
+2. M7 gets numbers, see [page 85](50-radar-products-design/85-build-order.md#milestones): 1.15 times for 1 x 1 km and 1.3 times for 2 x 2 km with real data.
+3. The trial also measures images per minute and estimates adding up on the card.
+
+The technology (P-41 on [page 90](50-radar-products-design/90-choices-and-risks.md)) stays open until the decision after the trial.
