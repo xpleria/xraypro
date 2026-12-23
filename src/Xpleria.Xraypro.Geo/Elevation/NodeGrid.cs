@@ -5,8 +5,8 @@ namespace Xpleria.Xraypro.Geo.Elevation;
 
 /// <summary>
 /// The way from the frame to a source's X, Y and height, exact at fixed nodes and linear between
-/// them (page 35). A grid whose corners lie
-/// a block or more apart converts every place exactly. Nodes count from the frame's origin, so a place gets the same answer whatever
+/// them (page 35). A grid whose corners lie more than
+/// half a block apart converts every place exactly. Nodes count from the frame's origin, so a place gets the same answer whatever
 /// area is built. A block of nodes that misses the exact way by too much is not used.
 /// </summary>
 internal sealed class NodeGrid(LocalFrame frame, SourcePlane plane, double spacingMetres = 0)
@@ -18,10 +18,32 @@ internal sealed class NodeGrid(LocalFrame frame, SourcePlane plane, double spaci
     // which is what a slope of 45 degrees turns into height.
     private const double ToleranceMetres = 0.45e-3;
 
-    private readonly ConcurrentDictionary<(long East, long North, long Level), Block> _blocks = new();
+    // By band, the blocks between two rows of nodes, so that a band can be let go as a whole.
+    private readonly ConcurrentDictionary<long, ConcurrentDictionary<(long East, long Level), Block>> _bands = new();
+    private long _held;
+    private long _most;
 
-    // Corners this far apart lie in a block each, so nodes would cost more conversions than they save.
-    private readonly bool _exact = spacingMetres >= GroundMetres;
+    // A block costs nine conversions and a corner three, so with fewer than about four corners in a block the
+    // nodes cost more than they save.
+    private readonly bool _exact = spacingMetres > GroundMetres / 2;
+
+    /// <summary>How many blocks are held now.</summary>
+    internal long Held => Interlocked.Read(ref _held);
+
+    /// <summary>The most blocks that were held at once.</summary>
+    internal long Most => Interlocked.Read(ref _most);
+
+    /// <summary>The band of blocks in which a place lies.</summary>
+    internal static long BandOf(double north) => (long)Math.Floor(north / GroundMetres);
+
+    /// <summary>Lets the blocks of a band go. One that is asked for again is made again, with the same values.</summary>
+    internal void Release(long band)
+    {
+        if (_bands.TryRemove(band, out var blocks))
+        {
+            Interlocked.Add(ref _held, -blocks.Count);
+        }
+    }
 
     /// <summary>The way for places above one point of the frame's plane. One per thread.</summary>
     internal Column Above(double east, double north, ref Block? last) => new(this, east, north, ref last);
@@ -37,7 +59,29 @@ internal sealed class NodeGrid(LocalFrame frame, SourcePlane plane, double spaci
     private Block Find(long east, long north, long level, Block? last) =>
         last is not null && last.East == east && last.North == north && last.Level == level
             ? last
-            : _blocks.GetOrAdd((east, north, level), static (key, grid) => grid.Make(key), this);
+            : FindInBand(east, north, level);
+
+    private Block FindInBand(long east, long north, long level)
+    {
+        ConcurrentDictionary<(long, long), Block> band = _bands.GetOrAdd(north, static _ => new());
+        if (band.TryGetValue((east, level), out Block? known))
+        {
+            return known;
+        }
+
+        Block made = Make((east, north, level));
+        if (!band.TryAdd((east, level), made))
+        {
+            return band[(east, level)];
+        }
+
+        long held = Interlocked.Increment(ref _held), most;
+        while (held > (most = Interlocked.Read(ref _most)) && Interlocked.CompareExchange(ref _most, held, most) != most)
+        {
+        }
+
+        return made;
+    }
 
     private Block Make((long East, long North, long Level) key)
     {

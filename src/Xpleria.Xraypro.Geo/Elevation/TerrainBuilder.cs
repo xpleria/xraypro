@@ -273,6 +273,8 @@ public sealed class TerrainBuilder
         }
 
         laps.Done("elevation");
+        Trace?.Invoke(FormattableString.Invariant(
+            $"  terrain of {columns} x {rows} corners, {spacing} m apart; {grid.Columns} x {grid.Rows} cells of the source"));
         var filler = new CellFiller(grid, plane, shapes);
         var lattice = Lattice.Of(grid);
 
@@ -292,6 +294,15 @@ public sealed class TerrainBuilder
         var parallel = new ParallelOptions { CancellationToken = ct, MaxDegreeOfParallelism = Threads };
         var total = new Tally();
         var nodes = new NodeGrid(request.Frame, plane, spacing);
+
+        // How many rows of each band of nodes are still to be done.
+        long firstBand = NodeGrid.BandOf(south * spacing);
+        var open = new int[NodeGrid.BandOf((south + rows - 1) * spacing) - firstBand + 1];
+        for (int row = 0; row < rows; row++)
+        {
+            open[NodeGrid.BandOf((south + row) * spacing) - firstBand]++;
+        }
+
         bool covered = Parallel.For(0, rows, parallel, () => new Tally(), (row, loop, tally) =>
         {
             NodeGrid.Block? last = null;
@@ -322,6 +333,12 @@ public sealed class TerrainBuilder
                 }
             }
 
+            long band = NodeGrid.BandOf((south + row) * spacing);
+            if (Interlocked.Decrement(ref open[band - firstBand]) == 0)
+            {
+                nodes.Release(band);
+            }
+
             return tally;
         }, tally =>
         {
@@ -345,6 +362,7 @@ public sealed class TerrainBuilder
         }
 
         laps.Done("grid");
+        Trace?.Invoke(FormattableString.Invariant($"  node blocks: {nodes.Most} at most, {nodes.Held} left"));
         TerrainBuildResult result = Result(
             request, descriptor, estimate, builder, shapes, levelled, gaps || river, margin, filled, empty);
         laps.Done("result");

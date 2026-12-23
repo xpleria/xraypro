@@ -18,6 +18,41 @@ internal static class OsmFeatures
         return reader.Read(relations);
     }
 
+    /// <summary>
+    /// The objects of a tile that <see cref="Read"/> can use for these layers. A tile holds the members and the nodes
+    /// of its objects, so each can be looked at by itself.
+    /// </summary>
+    internal static OsmGeo[] Needed(OsmGeo[] tile, MapLayers layers)
+    {
+        var ways = new HashSet<long>();
+        foreach (OsmGeo item in tile)
+        {
+            if (item is Relation relation && Reader.Uses(relation, layers))
+            {
+                ways.UnionWith((relation.Members ?? []).Where(m => m.Type == OsmGeoType.Way).Select(m => m.Id));
+            }
+        }
+
+        var nodes = new HashSet<long>();
+        foreach (OsmGeo item in tile)
+        {
+            if (item is Way { Id: long id } way && (ways.Contains(id) || Reader.Uses(way, layers)))
+            {
+                ways.Add(id);
+                nodes.UnionWith(way.Nodes ?? []);
+            }
+        }
+
+        bool points = (layers & Reader.PointLayers) != 0;
+        return [.. tile.Where(item => item switch
+        {
+            Node { Id: long id } node => nodes.Contains(id) || (points && node.Tags is { Count: > 0 }),
+            Way { Id: long id } => ways.Contains(id),
+            Relation relation => Reader.Uses(relation, layers),
+            _ => false,
+        })];
+    }
+
     internal static MapLayers LayerOf(MapAreaKind kind) => kind switch
     {
         MapAreaKind.Parking => MapLayers.Parking,
@@ -40,7 +75,14 @@ internal static class OsmFeatures
         private readonly List<(string Id, ImmutableArray<GeoPoint> Line)> coasts = [];
         private readonly HashSet<long> areaMembers = [];
 
+        internal const MapLayers PointLayers = MapLayers.Trees | MapLayers.WindPower;
+
         private bool Has(MapLayers layer) => (layers & layer) != 0;
+
+        internal static bool Uses(Relation relation, MapLayers layers) =>
+            Tag(relation, "type") == "multipolygon" && AsArea(relation, layers);
+
+        internal static bool Uses(Way way, MapLayers layers) => (ShownAsLine(way) & layers) != 0 || AsArea(way, layers);
 
         // The layers an area feature can show in; one that shows in none is read with the land cover.
         private static MapLayers Shown(OsmGeo o)
@@ -64,13 +106,13 @@ internal static class OsmFeatures
                 : shown | line | (Yes(Tag(way, "bridge")) ? MapLayers.Bridges : MapLayers.None);
         }
 
-        private bool AsArea(OsmGeo o) => IsAreaFeature(o) && Has(Shown(o));
+        private static bool AsArea(OsmGeo o, MapLayers layers) => IsAreaFeature(o) && (Shown(o) & layers) != 0;
 
         internal MapData Read(IReadOnlyCollection<Relation> relations)
         {
             foreach (Relation relation in relations.OrderBy(r => r.Id))
             {
-                if (relation.Id is not long id || Tag(relation, "type") != "multipolygon" || !AsArea(relation)) continue;
+                if (relation.Id is not long id || !Uses(relation, layers)) continue;
                 string key = Id("relation", id).Value;
                 bool isWater = WaterType(relation) is not null;
                 List<MapPolygon> polygons = RelationPolygons(relation, key, isWater);
@@ -82,13 +124,13 @@ internal static class OsmFeatures
                         areaMembers.Add(member.Id);
             }
 
-            foreach (var pair in ways.Where(p => Has(ShownAsLine(p.Value)) || AsArea(p.Value)).OrderBy(p => p.Key))
+            foreach (var pair in ways.Where(p => Uses(p.Value, layers)).OrderBy(p => p.Key))
             {
                 Way way = pair.Value;
                 string key = Id("way", pair.Key).Value;
                 if (Has(MapLayers.Water) && Tag(way, "natural") == "coastline" && TryLine(way.Nodes, out var coast)) coasts.Add((key, coast));
                 if (Has(ShownAsLine(way))) AddWay(way, key);
-                if (!areaMembers.Contains(pair.Key) && AsArea(way))
+                if (!areaMembers.Contains(pair.Key) && AsArea(way, layers))
                 {
                     List<GeoPoint> ring = Coordinates(way.Nodes, key);
                     if (FinishRing(ring, key, WaterType(way) is not null, Tag(way, "name")))
@@ -96,7 +138,7 @@ internal static class OsmFeatures
                 }
             }
 
-            if (Has(MapLayers.Trees | MapLayers.WindPower))
+            if (Has(PointLayers))
                 foreach (var pair in nodes.Where(p => p.Value.Tags is { Count: > 0 }).OrderBy(p => p.Key)) AddPoint(pair.Value, Id("node", pair.Key).Value);
             var assigned = new HashSet<MapBuilding>();
             var index = new PartIndex(parts);
