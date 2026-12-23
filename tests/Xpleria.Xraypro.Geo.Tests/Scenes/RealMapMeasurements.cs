@@ -217,6 +217,169 @@ public sealed class RealMapMeasurements
         }
     }
 
+    // An MTI scan of ground targets from the roads over real terrain: 120 degrees, looking east, in growing ranges.
+    // Every line is written at once, and a scan stops by itself above 4 GB.
+    [Fact]
+    public async Task MeasureGroundScan()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        (PbfMapSource map, Action<string> say, string folder) = await RoadMapAsync();
+        try
+        {
+            string data = Environment.GetEnvironmentVariable("XRAYPRO_DATA")!;
+            Assert.True(
+                File.Exists(Path.Combine(data, Surface)) && Directory.EnumerateFiles(data, "dgm1_*.zip").Any(),
+                "The data folder lacks a terrain tile.");
+            string? kept = Environment.GetEnvironmentVariable("XRAYPRO_TILES");
+            string levels = string.IsNullOrEmpty(kept) ? Path.Combine(folder, "levels") : kept;
+            string tiles = Path.GetDirectoryName(map.TileFolder()!)!;
+            (IElevationSource ground, IElevationSource surface) = Elevation(data, folder);
+            IElevationSource[] sources = [ground, surface];
+            var noon = new DateTimeOffset(2026, 6, 1, 12, 0, 0, TimeSpan.Zero);
+
+            // The radar of the wide scan of the test place stands south of the extract, so that a short range
+            // finds few roads or none. The second radar stands inside it.
+            (string Name, GeoPoint Below)[] radars =
+            [
+                ("radar of the wide scan, 47.50 9.15", new GeoPoint(47.5, 9.15)),
+                ("radar inside the extract, 47.60 9.20", new GeoPoint(47.6, 9.2)),
+            ];
+            MtiRequest Scanning(GeoPoint below, double range, DateTimeOffset time) => new()
+            {
+                Type = TargetType.Ground,
+                Radar = new PlatformState(
+                    new GeoPosition(below.LatitudeDegrees, below.LongitudeDegrees, 3_000, VerticalReference.MeanSeaLevel),
+                    new Velocity(0, 0, 0), 0, noon),
+                Time = time,
+                Scan = Scan.Create(new Sector(90, 120, 0, 180, 0, range), 2),
+            };
+
+            // The terrain files are unpacked above; a short scan of each radar opens them.
+            var opening = Stopwatch.StartNew();
+            foreach ((_, GeoPoint below) in radars)
+            {
+                await new MtiRadar(new FixedTargets([]), terrain: new GeoSceneSource(map, sources, cacheFolder: levels))
+                    .ScanAsync(Scanning(below, 1_000, noon), ct);
+            }
+
+            say(F($"ground scan: map tiles sorted and terrain opened before the first range, {opening.Elapsed.TotalSeconds:F1} s for the latter. Each world has its own map source and scene source; water levels are kept in a folder."));
+
+            foreach ((string name, GeoPoint below) in radars)
+            {
+                say(name);
+                foreach (double range in new double[] { 10_000, 25_000, 50_000 })
+                {
+                    async Task<GroundScanner> Fresh(TimeSpan timeout)
+                    {
+                        var own = new PbfMapSource(Path.Combine(data, Extract), Credit("osm"), tiles);
+                        await own.PrepareAsync(ct);
+                        var targets = new TimedTargets(
+                            new World.RadarWorld(new World.WorldOptions { Seed = 1, RouteTimeout = timeout }, own));
+                        var radar = new MtiRadar(targets, terrain: new GeoSceneSource(own, sources, cacheFolder: levels))
+                        {
+                            Trace = line => say("      " + line),
+                        };
+                        return new GroundScanner(radar, targets);
+                    }
+
+                    string at = F($"{range / 1000} km");
+                    GroundScanner usual = await Fresh(TimeSpan.FromSeconds(30));
+                    for (int attempt = 1; attempt <= 10; attempt++)
+                    {
+                        if (await usual.Run(Scanning(below, range, noon), F($"{at}, timeout 30 s, attempt {attempt}"), say, ct) != Outcome.Refused)
+                        {
+                            break;
+                        }
+                    }
+
+                    GroundScanner patient = await Fresh(TimeSpan.FromMinutes(10));
+                    foreach ((string what, DateTimeOffset time) in new[] { ("first", noon), ("repeated", noon), ("10 s later", noon.AddSeconds(10)) })
+                    {
+                        if (await patient.Run(Scanning(below, range, time), $"{at}, timeout 10 min, {what}", say, ct) != Outcome.Scanned)
+                        {
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    private enum Outcome
+    {
+        Scanned,
+        Refused,
+        Stopped,
+    }
+
+    private sealed record GroundScanner(MtiRadar Radar, TimedTargets Targets)
+    {
+        public async Task<Outcome> Run(MtiRequest request, string what, Action<string> say, CancellationToken ct)
+        {
+            using var guard = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            Targets.Reset();
+            var clock = Stopwatch.StartNew();
+            Task<MtiScan> asked = Radar.ScanAsync(request, guard.Token).AsTask();
+            long most = Environment.WorkingSet;
+            while (await Task.WhenAny(asked, Task.Delay(200, CancellationToken.None)) != asked)
+            {
+                most = Math.Max(most, Environment.WorkingSet);
+                if (most > 4L << 30)
+                {
+                    say(F($"{what}: stopped above 4 GB after {clock.Elapsed.TotalSeconds:F1} s"));
+                    await guard.CancelAsync();
+                    await Task.WhenAny(asked);
+                    return Outcome.Stopped;
+                }
+            }
+
+            try
+            {
+                MtiScan scan = await asked;
+                double seconds = clock.Elapsed.TotalSeconds;
+                most = Math.Max(most, Environment.WorkingSet);
+                say(F($"{what}: {seconds:F1} s, of it targets {Targets.Seconds:F1} s and the scan itself {seconds - Targets.Seconds:F1} s; {Targets.Found} targets, {scan.Plots.Count} plots, {scan.Tracks.Count} tracks; working set at the most {most >> 20} MB"));
+                foreach (Notice notice in scan.Info.Notices)
+                {
+                    say(F($"      notice {notice.Code}: {notice.Text}"));
+                }
+
+                return Outcome.Scanned;
+            }
+            catch (DataUnavailableException error)
+            {
+                say(F($"{what}: refused after {clock.Elapsed.TotalSeconds:F1} s: {error.Message}; working set at the most {most >> 20} MB"));
+
+                // Missing data stays missing; only a refusal that may pass is worth another attempt.
+                return error.MayRetry ? Outcome.Refused : Outcome.Stopped;
+            }
+        }
+    }
+
+    // Notes how long the targets take and how many there are.
+    private sealed class TimedTargets(ITargetSource inner) : ITargetSource
+    {
+        public IReadOnlyList<SeedUse> Seeds => inner.Seeds;
+
+        public double Seconds { get; private set; }
+
+        public int Found { get; private set; }
+
+        public void Reset() => (Seconds, Found) = (0, 0);
+
+        public async ValueTask<SourceResult<Target>> GetTargetsAsync(TargetQuery query, CancellationToken ct)
+        {
+            var clock = Stopwatch.StartNew();
+            SourceResult<Target> found = await inner.GetTargetsAsync(query, ct);
+            (Seconds, Found) = (clock.Elapsed.TotalSeconds, found.Items.Length);
+            return found;
+        }
+    }
+
     // Maritime targets of three waters, in growing steps: a lake, a sea with islands and an open sea made up here.
     // Every line is written at once, and a step stops by itself above 4 GB.
     [Fact]
