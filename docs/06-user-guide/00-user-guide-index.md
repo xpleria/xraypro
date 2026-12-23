@@ -26,6 +26,19 @@ To run the example of a module page, make a console program as the README does a
 | [80-web-backend.md](80-web-backend.md) | How do I use the library in a C# backend with a web frontend? |
 | [90-known-limits.md](90-known-limits.md) | What can the library not do? |
 
+## Words
+
+- **Azimuth:** the direction on the map, in degrees clockwise from true north.
+- **Elevation angle:** the direction up or down, in degrees from the horizontal; up counts positive.
+- **Sector:** the part of the surroundings a scan covers: azimuth, elevation and distance, each with its limits.
+- **Swath:** the strip or square of ground that a SAR image covers; its width is `SwathWidthMetres`.
+- **PPI** (plan position indicator): the ground picture around the radar, as seen on a round radar screen.
+- **Line of sight:** the straight line from the radar to a point.
+- **dB:** a ratio on a logarithmic scale; 10 dB is ten times the power, -10 dB a tenth.
+- **dBZ:** the usual scale of weather radar for how strongly rain echoes; more is heavier rain.
+- **False alarm:** a plot where there is no target.
+- **Double reflection:** an echo that bounces twice, for example from the ground to a wall and back; it shows as a bright line at the foot of the wall.
+
 ## New to radar
 
 - **A radar sends a short signal and times the echo.** So it measures the straight distance from itself, the **slant range**, not the distance on the map.

@@ -4,7 +4,7 @@
 classification: [ATTN-PUBLIC]
 -->
 
-Xraypro is a C# library that makes the pictures and reports of an airborne radar: SAR images, moving targets, weather and ground pictures. It takes real places from OpenStreetMap and free elevation data, and simulates the aircraft, vehicles, vessels and rain around them.
+Xraypro is a C# library that makes the pictures and reports of an airborne radar: SAR (synthetic aperture radar) images, moving targets, weather and ground pictures. Weather and ground pictures come as spokes, one for each direction of the beam; moving targets come as plots (single measurements) and tracks (targets followed over time). The [user guide](docs/06-user-guide/00-user-guide-index.md#words) explains the words. It takes real places from OpenStreetMap and free elevation data, and simulates the aircraft, vehicles, vessels and rain around them.
 
 It is meant for programs that need believable radar products without a radar, such as simulations and demonstrations. The geometry is calculated; how bright things look is simplified.
 
@@ -103,7 +103,7 @@ Then run it:
 dotnet run -c Release --project ../FirstImage
 ```
 
-`first-image.png` has 400 x 400 pixels. The radar looks from left to right. To the right of the building is a dark strip, about 54.5 m long. 50 m of it is the shadow on the ground: 15 m of height, and the beam falls 3 m on every 10 m. The other 4.5 m come from the roof, which a radar shows nearer to itself than the foot of the building.
+`first-image.png` is written to the folder that you run the command in, and has 400 x 400 pixels. The radar looks from left to right. The bright line is the wall that faces the radar; the grain is normal for radar pictures. To the right of the building is a dark strip, about 54.5 m long. 50 m of it is the shadow on the ground: 15 m of height, and the beam falls 3 m on every 10 m. The other 4.5 m come from the roof, which a radar shows nearer to itself than the foot of the building.
 
 **The code above is compiled and run by the tests,** so it fits the version you see here.
 

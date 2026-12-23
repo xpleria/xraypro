@@ -1,5 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
+  <!-- The examples of the web page are a web server. -->
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
   <ItemGroup>
     <!-- The guide is not a module; its examples refer to several. -->
     <Compile Remove="$(MSBuildProjectDirectory)/../Shared/ModuleAssemblyTests.cs" />

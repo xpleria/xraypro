@@ -23,7 +23,9 @@ var start = new DateTimeOffset(2026, 6, 1, 12, 0, 0, TimeSpan.Zero);
 var world = new RadarWorld(new WorldOptions { Seed = 1 });
 world.AddOrUpdate(new RadarPlatform(
     "radar-1",
-    new RacetrackTrajectory(new GeoPoint(47.6, 9.4), 8000, 150, 90, 60_000, 10_000, start),
+    new RacetrackTrajectory(
+        centre: new GeoPoint(47.6, 9.4), heightMetres: 8000, speedMetresPerSecond: 150, legHeadingDegrees: 90,
+        legLengthMetres: 60_000, turnRadiusMetres: 10_000, start: start),
     RegionRadiusMetres: 200_000));
 
 // Ten minutes later it is on the other leg and flies west.

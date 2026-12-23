@@ -39,7 +39,8 @@ internal static class GeoExample
                 DatasetVersion = "2021",
                 Duties = LicenceDuties.Attribution | LicenceDuties.NoteChanges,
             }),
-            ElevationKind.Surface, ElevationCrs.Wgs84, 30, new VerticalDatum("EGM2008"), null), new ElevationCacheOptions("cache"));
+            Kind: ElevationKind.Surface, Crs: ElevationCrs.Wgs84, NativeSpacingMetres: 30,
+            Datum: new VerticalDatum("EGM2008"), StandardErrorMetres: null), new ElevationCacheOptions("cache"));
 
         // Once after the start: sort the map and list the tiles.
         await map.PrepareAsync(ct);

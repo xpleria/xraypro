@@ -143,6 +143,10 @@ public sealed class ExampleTests : IDisposable
         Assert.Contains(targets.Info.Notices, notice => notice.Code == "mti.terrain");
         Assert.True(png.Length > 1_000);
         Assert.Contains("Test data map", image.Credits.ToDisplayText(), StringComparison.Ordinal);
+
+        // 8000 m above the sea, over ground at 400 m.
+        PlatformState state = service.World.GetState("radar-1", new DateTimeOffset(2026, 6, 1, 12, 0, 0, TimeSpan.Zero));
+        Assert.Equal(7600, await Heights.AboveGroundAsync(elevation, state, ct), 0.01);
     }
 
     [Fact]

@@ -10,7 +10,7 @@ classification: [ATTN-PUBLIC]
 
 `Mti` reports moving targets of one kind: air, ground or maritime.
 
-- **A plot** is a measurement: distance, direction and speed along the line of sight, with errors.
+- **A plot** is a measurement: distance, direction and speed along the line of sight, with errors. The speed is positive when the target comes closer and negative when it moves away (`-65 m/s`: away at 65 m/s); the radar's own motion is taken out.
 - **A track** is a target over time: a number that stays the same, position, speed and course. Today's tracks come straight from the simulation and are exact; `Origin` says so.
 
 ## Example
@@ -24,7 +24,9 @@ var start = new DateTimeOffset(2026, 6, 1, 12, 0, 0, TimeSpan.Zero);
 var world = new RadarWorld(new WorldOptions { Seed = 1 });
 world.AddOrUpdate(new RadarPlatform(
     "radar-1",
-    new RacetrackTrajectory(new GeoPoint(47.6, 9.4), 8000, 150, 90, 60_000, 10_000, start),
+    new RacetrackTrajectory(
+        centre: new GeoPoint(47.6, 9.4), heightMetres: 8000, speedMetresPerSecond: 150, legHeadingDegrees: 90,
+        legLengthMetres: 60_000, turnRadiusMetres: 10_000, start: start),
     RegionRadiusMetres: 200_000));
 
 // The world gives both the targets and the radar aircraft.
@@ -33,7 +35,11 @@ MtiScan result = await radar.ScanAsync(new MtiRequest
 {
     PlatformId = "radar-1",
     Type = TargetType.Air,
-    Scan = Scan.Create(new Sector(0, 360, 0, 60, 0, 200_000), 2),
+    // A full circle; in elevation from 30 degrees below the horizontal to 30 above it (up counts positive).
+    Scan = Scan.Create(new Sector(
+        CentreAzimuthDegrees: 0, AzimuthOpeningDegrees: 360,
+        CentreElevationDegrees: 0, ElevationOpeningDegrees: 60,
+        MinimumRangeMetres: 0, MaximumRangeMetres: 200_000), 2),
     Time = start,
     MeasurementSeed = 7,
 });
@@ -41,6 +47,12 @@ MtiScan result = await radar.ScanAsync(new MtiRequest
 foreach (Plot plot in result.Plots)
 {
     Console.WriteLine($"{plot.AzimuthDegrees:0.0} degrees, {plot.SlantRangeMetres:0} m, {plot.LineOfSightSpeedMetresPerSecond:0} m/s");
+}
+
+// The first few tracks: the targets themselves, followed over time.
+foreach (Track track in result.Tracks.Take(5))
+{
+    Console.WriteLine($"track {track.Number}: {track.Position.HeightMetres:0} m high, {track.GroundSpeedMetresPerSecond:0} m/s on course {track.CourseDegrees:0}");
 }
 ```
 

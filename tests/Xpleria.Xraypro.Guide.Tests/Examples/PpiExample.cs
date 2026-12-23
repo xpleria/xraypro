@@ -34,7 +34,10 @@ internal static class PpiExample
         SpokeSet spokes = await ground.ScanAsync(new PpiRequest
         {
             Radar = radar,
-            Scan = PpiRequest.TallBeam(0, 360, 1, 0, 1_000),
+            // The beam of TallBeam reaches from straight down (-90 degrees) to 10 degrees above the horizontal.
+            Scan = PpiRequest.TallBeam(
+                centreAzimuthDegrees: 0, azimuthOpeningDegrees: 360, beamWidthDegrees: 1,
+                minimumRangeMetres: 0, maximumRangeMetres: 1_000),
             BlockLengthMetres = 10,
         });
 
@@ -55,9 +58,9 @@ internal static class PpiExample
             {
                 hidden.Add(onGround);
             }
+}
 
-            Console.WriteLine($"{onGround:0} m on the ground: {east.Blocks.Span[i]}");
-        }
+        Console.WriteLine($"no echo in {hidden.Count} blocks, from {hidden.Min():0} to {hidden.Max():0} m on the ground: the shadow");
 
         // Every value says where it comes from; these are made up.
         static Sourced<T> Assumed<T>(T value) => new(value, ValueOrigin.Estimated, "example", "example", null);

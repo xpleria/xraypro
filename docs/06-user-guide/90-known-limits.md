@@ -43,6 +43,6 @@ classification: [ATTN-PUBLIC]
 - A wide ground picture has no bridges, and has towns as areas of one height, 5 m. Buildings outside mapped built-up land are missing, and woods on a ground model hide nothing.
 - Mountains do not block the weather beam, and rain does not weaken it.
 - Tracks come from the simulation and are exact. There is no tracker.
-- A wide ground picture takes long: first picture 48 s, the same again 36 s, at most 2.3 GB of memory (full circle to 50 km, blocks of 50 m, real data, Intel Core i7-12700K, Windows 11, measured 2026-12-23). Sorting the map comes once on top. A radar that has moved needs the time of a repeat or more, because the scene is built anew for each place.
+- A wide ground picture takes long: first picture 26 s, the same again 16 s, at most 2.2 GB of memory (full circle to 50 km, blocks of 50 m, real data, Intel Core i7-12700K, Windows 11, shared with other work, measured 2026-12-23). Sorting the map comes once on top. A radar that has moved needs the time of a repeat or more, because the scene is built anew for each place.
 - A scan is one moment; the turning of the antenna is not simulated.
 - The first request for ground or maritime targets in a wide area can be refused once ([ask again](80-web-backend.md#ask-again)).
