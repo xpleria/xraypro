@@ -156,7 +156,14 @@ public sealed class PngWriter : ISarImageSink
     }
 
     /// <inheritdoc/>
-    public ValueTask AbortAsync(Exception reason) => default;
+    public async ValueTask AbortAsync(Exception reason)
+    {
+        // Frees the packer's own memory. What it still held goes into the buffer here, not to the caller's stream.
+        if (_packer is not null)
+        {
+            await _packer.DisposeAsync().ConfigureAwait(false);
+        }
+    }
 
     // Everything a licence asks for: text, changes, licence, and where the data are.
     private static string Details(DataCredit credit) => string.Join(" | ", new[]

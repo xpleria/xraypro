@@ -20,7 +20,7 @@ Approved on 2026-12-22. Values marked **start value** have no source; the slices
 
 ## Building height: `height/1`
 
-If a building has `building:part` areas, the parts are drawn and the outline is not, as [Simple 3D Buildings](https://wiki.openstreetmap.org/wiki/Simple_3D_Buildings) defines. A part without a building type takes that of its outline. The steps run for each building or part.
+If the `building:part` areas of a building cover at least 90 % of its outline seen from above (holes taken off, overlaps counted once, measured along 256 lines), the parts are drawn and the outline is not, as [Simple 3D Buildings](https://wiki.openstreetmap.org/wiki/Simple_3D_Buildings) defines. Mappers often enter a single part, so where they cover less, the outline is drawn as well and the parts stand in it or rise above it. Its `height` may then mean the highest part: if it is not lower than the top of that part, the outline takes its `building:levels`, and without them the estimate for its kind and size, but not more than its `height`. A part without a building type takes that of its outline. The steps run for each building or part.
 
 **Step 1: tagged height.** `height` is the total, roof included.
 
@@ -69,7 +69,8 @@ If a building has `building:part` areas, the parts are drawn and the outline is 
 | Not tagged; living type or last group of the table, over 30 to 400 m² | Gabled, ridge along the longer side | From 35 degrees |
 | Not tagged, all others | Flat | 0 |
 
-- **Direction:** `roof:direction` is the azimuth towards which a skillion roof falls, or one of the two slopes of a gabled or hipped roof. Without it the slopes run across the shorter side of the smallest enclosing rectangle, and a skillion roof falls towards the side whose azimuth is at least 90 and below 270 degrees (start value).
+- **Direction:** `roof:direction` is the azimuth towards which a skillion roof falls, or one of the two slopes of a gabled or hipped roof. Without it the slopes run across the shorter side of the smallest enclosing rectangle, and a skillion roof falls towards the side whose azimuth is at least 89 and below 269 degrees (start value). These ends keep away from 90 and 270, where the turn between two scenes' frames could change the side.
+- **Several smallest rectangles:** many outlines have two of the same area, and a square has two directions. Areas and sides that differ by less than a part of 0.0003 count as equal; between two scenes' frames the ratio of two areas moved by up to 0.0002 on 1,704 real outlines. The rectangle with the shortest side counts, then the direction that comes first counter-clockwise from the outline's first side in the map's order. So rounding in a scene's frame does not choose. The height and the direction of a roof use the same rectangle.
 - **Outlines that are not rectangles:** the slopes rise from the sides of the smallest enclosing rectangle. If the highest point inside the outline then stays below the top, as with a pyramidal roof on an L-shaped house, all heights above the eaves are stretched by one factor until it reaches the top. The top of a building is what its shadow is measured by.
 - From an angle: half the shorter side of the smallest enclosing rectangle times the tangent. A tagged angle must lie above 0 and below 80 degrees.
 - **Tagged values win,** also over "flat roof" in the table of step 3: a garage with `roof:shape=gabled` gets a gabled roof. A tagged roof height or angle is limited only by the building: with a tagged `height`, the roof can take at most all of it above the underside.

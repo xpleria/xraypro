@@ -2,6 +2,9 @@
   <Folder Name="/benchmarks/">
     <Project Path="benchmarks/Xpleria.Xraypro.Benchmarks/Xpleria.Xraypro.Benchmarks.csproj" />
   </Folder>
+  <Folder Name="/samples/">
+    <Project Path="samples/Xpleria.Xraypro.Sar.Demo/Xpleria.Xraypro.Sar.Demo.csproj" />
+  </Folder>
   <Folder Name="/src/">
     <Project Path="src/Xpleria.Xraypro.Core/Xpleria.Xraypro.Core.csproj" />
     <Project Path="src/Xpleria.Xraypro.Geo/Xpleria.Xraypro.Geo.csproj" />
