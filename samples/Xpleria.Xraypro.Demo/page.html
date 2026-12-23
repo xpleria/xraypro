@@ -6,6 +6,7 @@
 <title>Xraypro demo</title>
 <style>
   * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
   body { margin: 0; font: 14px system-ui, sans-serif; color: #e6e9ee; background: #14171c; }
   header { padding: 10px 16px; border-bottom: 1px solid #2c323c; }
   h1 { margin: 0; font-size: 18px; }
@@ -22,17 +23,17 @@
   .error { color: #ff9b8a; }
   .key { display: flex; gap: 8px; align-items: center; margin: 4px 0; }
   .key svg { flex: none; }
+  label.row { flex-wrap: nowrap; align-items: center; }
   ul { margin: 4px 0; padding-left: 18px; }
   select { font: inherit; color: inherit; background: #2a303a; border: 1px solid #444c59; border-radius: 6px; padding: 5px; }
   input[type=number] { width: 6em; }
   .pictures { display: flex; gap: 8px; flex-wrap: wrap; }
-  .pictures[hidden] { display: none; }
   figure { flex: 1 1 320px; margin: 0; }
   figure img { display: block; width: 100%; height: auto; }
 </style>
 </head>
 <body>
-<header><h1>Xraypro demo</h1><div class="muted">A radar aircraft flies over a region: see the moving targets in the air, on the ground and on water and the rain its radar picks up, and step through time. Everything shown is simulated. Directions count from true north; north is up.</div></header>
+<header><h1>Xraypro demo</h1><div class="muted">Aircraft, vehicles, ships, rain and radar are simulated; map and terrain are real. A radar aircraft flies over a region: see the moving targets in the air, on the ground and on water and the rain its radar picks up, and step through time. Directions count from true north; north is up.</div><p id="nodata" class="error" role="status" hidden></p></header>
 <main>
   <div>
     <section>
@@ -52,8 +53,10 @@
       <div class="key"><svg width="16" height="16"><path d="M8 2 13 13 3 13Z" fill="#5ce1ff"/></svg>Track: position and course. Its line shows the direction only, not the speed.</div>
       <div class="key"><svg width="16" height="16"><path d="M8 2 13 13 3 13Z" fill="#7dff8a"/></svg>The same, on the ground</div>
       <div class="key"><svg width="16" height="16"><path d="M8 2 13 13 3 13Z" fill="#ff9be0"/></svg>The same, on water</div>
+      <div class="key"><svg width="16" height="16"><circle cx="8" cy="8" r="3" fill="#7dff8a"/></svg>A dot: a track that stands still (in the colour of its kind)</div>
       <div class="key"><svg width="16" height="16"><path d="M8 1 10 7 15 9 10 10 9 14 7 14 6 10 1 9 6 7Z" fill="#fff"/></svg>Radar aircraft</div>
       <div class="key"><svg width="16" height="16"><rect width="16" height="16" fill="#3c78d8"/></svg>Rain, brighter is heavier</div>
+      <div class="key"><svg width="16" height="16"><rect width="16" height="16" fill="#1f4a45"/></svg>Water of the map</div>
       <div class="key"><svg width="16" height="16"><path d="M0 8H16" stroke="#c9d1dd" stroke-width="2" stroke-dasharray="4 3"/></svg>Flight path of the radar aircraft</div>
       <div class="key"><svg width="16" height="16"><circle cx="8" cy="8" r="6" fill="none" stroke="#8d97a8" stroke-width="2"/></svg>Edge of its region</div>
       <p class="muted">A track without a plot is normal: the radar does not measure every target in every scan, for instance one that hardly moves towards it or away from it.</p>
@@ -62,7 +65,7 @@
   <div>
     <canvas id="map" width="900" height="900"></canvas>
     <p id="where" class="muted"></p>
-    <section>
+    <section id="sarSection">
       <h2>Radar image (SAR)</h2>
       <p class="muted">A picture of the ground, as a radar makes it from the side: 3 km up and 10 km away from the place.</p>
       <div class="row">
@@ -73,7 +76,7 @@
       <div class="row"><button id="sarMake">Make radar image</button><button id="sarCancel" disabled>Cancel image</button></div>
       <p id="sarState" class="muted" role="status"></p>
       <div id="sarPictures" class="pictures" hidden>
-        <figure><img id="sarImage" alt="Radar image"><figcaption>Radar image. North and the direction of the radar are marked.</figcaption></figure>
+        <figure><img id="sarImage" alt="Radar image"><figcaption id="sarCaption"></figcaption></figure>
         <figure><img id="sarMap" alt="Map of the same area"><figcaption>Map of the same area. Map data © OpenStreetMap contributors, ODbL 1.0.</figcaption></figure>
       </div>
     </section>
@@ -100,8 +103,8 @@ const products = {
   weather: { url: "/api/weather?", box: "weather" },
   mti: { url: "/api/mti?type=air&", box: "mti" },
   ground: { url: "/api/mti?type=ground&", box: "ground", needsMap: true },
-  sea: { url: "/api/mti?type=sea&", box: "sea", needsMap: true },
-  water: { url: "/api/water?", box: "water", needsMap: true, once: true },
+  sea: { url: "/api/mti?type=sea&", box: "sea", needsMap: true, after: "ground" },
+  water: { url: "/api/water?", box: "water", needsMap: true, once: true, after: "ground" },
 };
 
 const radians = degrees => degrees * Math.PI / 180;
@@ -135,6 +138,7 @@ function stop() {
     clearTimeout(product.retry);
     if (product.request) product.request.abort();
     product.request = product.retry = null;
+    product.held = false;
   }
   $("cancel").disabled = true;
 }
@@ -174,8 +178,24 @@ async function ask(name) {
     if (error.retry) product.retry = setTimeout(() => ask(name), 3000);
   }
   product.request = null;
+  if (!product.retry) release(name);
   paint();
   settle();
+}
+
+// Asks for a product, unless it comes after one that has neither answered nor failed for good yet.
+function want(name) {
+  const product = products[name], first = products[product.after];
+  product.held = Boolean(first && !first.answer && !first.failed);
+  if (!product.held) ask(name);
+}
+
+function release(first) {
+  for (const [name, product] of Object.entries(products)) {
+    if (product.after !== first || !product.held) continue;
+    product.held = false;
+    ask(name);
+  }
 }
 
 function show() {
@@ -190,7 +210,16 @@ function show() {
     if (!waiting) wanted.push(name);
   }
   paint();
-  wanted.forEach(ask);
+  wanted.forEach(want);
+}
+
+function missing() {
+  const gone = status.data.state === "None" || status.data.state === "Failed";
+  $("nodata").hidden = !gone;
+  if (gone) $("nodata").textContent =
+    status.data.message + " So there are no ground targets, ships, water or radar images.";
+  for (const id of ["ground", "sea", "water", "sar"]) $(id).closest("section").hidden = gone;
+  $("sarSection").hidden = gone;
 }
 
 // While the map data are being prepared, the page stays usable and looks again now and then.
@@ -205,9 +234,10 @@ async function watch() {
   const state = status.data.state;
   for (const [name, product] of Object.entries(products)) {
     if (!product.needsMap) continue;
-    if (state === "Ready") ask(name);
+    if (state === "Ready") want(name);
     else note(product.box, [status.data.message], state === "Failed");
   }
+  missing();
   if (state === "Preparing") setTimeout(watch, 3000);
 }
 
@@ -217,7 +247,7 @@ function follow() {
   if (!$("live").checked) return;
   setTime(Date.now());
   for (const [name, product] of Object.entries(products)) {
-    if (product.once || product.request || product.retry) continue;
+    if (product.once || product.request || product.retry || product.held) continue;
     if (product.needsMap && status.data.state !== "Ready") continue;
     product.failed = false;
     ask(name);
@@ -230,6 +260,46 @@ function credits(id, answer, count) {
   lines.push("Credits: " + (answer.credits || "none; no outside data used"));
   for (const notice of answer.product.info.notices) lines.push("Note: " + notice.text);
   note(id, lines);
+}
+
+const waterPictures = new Map();
+
+// The picture of all water at one scale; left and top are its corner as seen from the example's place.
+function waterPicture(outlines, perMetre, offset) {
+  const known = waterPictures.get(perMetre);
+  if (known?.outlines === outlines) return known;
+
+  const bodies = outlines.map(body => [body.outline, ...body.islands].map(ring => {
+    const points = [];
+    for (const position of ring) {
+      const [east, north] = offset(status.place, position);
+      const x = east * perMetre, y = -north * perMetre, last = points.at(-1);
+      if (!last || Math.hypot(x - last[0], y - last[1]) >= 1.5) points.push([x, y]);
+    }
+    return points;
+  }).filter(points => points.length > 2));
+  let left = 0, top = 0, right = 1, bottom = 1;
+  for (const rings of bodies) for (const points of rings) for (const [x, y] of points) {
+    left = Math.min(left, x); top = Math.min(top, y); right = Math.max(right, x); bottom = Math.max(bottom, y);
+  }
+  left = Math.floor(left); top = Math.floor(top);
+  // A large water area reaches far beyond what is asked for; the picture stays within a canvas's limits.
+  const picture = Object.assign(document.createElement("canvas"),
+    { width: Math.min(4096, Math.ceil(right) - left), height: Math.min(4096, Math.ceil(bottom) - top) });
+  const pen = picture.getContext("2d");
+  pen.translate(-left, -top);
+  pen.fillStyle = "#1f4a45";
+  for (const rings of bodies) {
+    pen.beginPath();
+    for (const points of rings) {
+      points.forEach(([x, y], i) => i ? pen.lineTo(x, y) : pen.moveTo(x, y));
+      pen.closePath();
+    }
+    pen.fill("evenodd");
+  }
+  const made = { outlines, canvas: picture, left, top };
+  waterPictures.set(perMetre, made);
+  return made;
 }
 
 function paint() {
@@ -254,14 +324,11 @@ function paint() {
   const at = position => place(around, position);
   draw.clearRect(0, 0, size, size);
 
-  draw.fillStyle = "#16324f";
-  for (const body of products.water.answer?.outlines ?? []) {
-    draw.beginPath();
-    for (const ring of [body.outline, ...body.islands]) {
-      ring.forEach((position, i) => i ? draw.lineTo(...at(position)) : draw.moveTo(...at(position)));
-      draw.closePath();
-    }
-    draw.fill("evenodd");
+  const water = products.water.answer?.outlines;
+  if (water?.length) {
+    const picture = waterPicture(water, perMetre, offset);
+    const [x, y] = at(status.place);
+    draw.drawImage(picture.canvas, x + picture.left, y + picture.top);
   }
 
   if (aircraft) {
@@ -297,6 +364,12 @@ function paint() {
   for (const [name, colour] of kinds) for (const track of products[name].answer?.product.tracks ?? []) {
     draw.fillStyle = draw.strokeStyle = colour;
     const [x, y] = at(track.position);
+    if (track.groundSpeedMetresPerSecond === 0) {
+      draw.beginPath();
+      draw.arc(x, y, 3, 0, 2 * Math.PI);
+      draw.fill();
+      continue;
+    }
     draw.save();
     draw.translate(x, y);
     draw.rotate(radians(track.courseDegrees));
@@ -371,7 +444,7 @@ $("live").onchange = () => $("live").checked ? follow() : clearTimeout(timer);
 $("cancel").onclick = () => {
   $("live").checked = false;
   for (const product of Object.values(products)) {
-    if (!product.request && !product.retry) continue;
+    if (!product.request && !product.retry && !product.held) continue;
     product.answer = null;
     note(product.box, ["Cancelled"]);
   }
@@ -381,7 +454,7 @@ $("cancel").onclick = () => {
 };
 
 // One radar image at a time for this page. Closing the page does not stop it; the button does.
-let sarJob, sarTimer;
+let sarJob, sarTimer, sarCaption;
 
 function sarSay(text, error) {
   $("sarState").textContent = text;
@@ -417,6 +490,7 @@ async function sarLook(id) {
   if (job.state !== "done") return;
   $("sarImage").src = `/api/sar/${id}/image`;
   $("sarMap").src = `/api/sar/${id}/map`;
+  $("sarCaption").textContent = sarCaption;
   $("sarPictures").hidden = false;
   note("sar", ["Credits: " + job.credits, ...job.notices.map(text => "Note: " + text)]);
 }
@@ -433,6 +507,8 @@ $("sarMake").onclick = async () => {
     const body = await response.json();
     if (!response.ok) throw new Error(body.message);
     sarJob = body.id;
+    sarCaption = `Simulated radar image of ${query.get("place")}, looking towards ${query.get("look")}°, `
+      + `side ${$("sarSize").selectedOptions[0].text}. The arrow shows where the radar looks; north is marked.`;
     $("sarCancel").disabled = false;
     sarLook(sarJob);
   } catch (error) {
@@ -450,6 +526,7 @@ $("sarCancel").onclick = async () => {
 get("/api/status").then(answer => {
   status = answer;
   setTime(status.time);
+  missing();
   show();
   if (status.data.state === "Preparing") setTimeout(watch, 3000);
 }).catch(error => say(error.message, true));
