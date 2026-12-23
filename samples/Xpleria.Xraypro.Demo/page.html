@@ -104,13 +104,13 @@ let status, time, timer;
 
 // Each product is asked for, refused, asked again and drawn on its own.
 const products = {
-  aircraft: { url: "/api/aircraft?", box: "where" },
-  weather: { url: "/api/weather?", box: "weather" },
-  mti: { url: "/api/mti?type=air&", box: "mti" },
-  ground: { url: "/api/mti?type=ground&", box: "ground", needsMap: true },
-  sea: { url: "/api/mti?type=sea&", box: "sea", needsMap: true, after: "ground" },
-  water: { url: "/api/water?", box: "water", needsMap: true, once: true, after: "sea" },
-  ppi: { url: "/api/ppi?", box: "ppi", needsMap: true, after: "sea" },
+  aircraft: { name: "radar aircraft", url: "/api/aircraft?", box: "where" },
+  weather: { name: "weather", url: "/api/weather?", box: "weather" },
+  mti: { name: "air targets", url: "/api/mti?type=air&", box: "mti" },
+  ground: { name: "ground targets", url: "/api/mti?type=ground&", box: "ground", needsMap: true },
+  sea: { name: "ships", url: "/api/mti?type=sea&", box: "sea", needsMap: true, after: "ground" },
+  water: { name: "water", url: "/api/water?", box: "water", needsMap: true, once: true, after: "sea" },
+  ppi: { name: "round picture", url: "/api/ppi?", box: "ppi", needsMap: true, after: "sea" },
 };
 
 const radians = degrees => degrees * Math.PI / 180;
@@ -118,7 +118,7 @@ const radians = degrees => degrees * Math.PI / 180;
 async function get(url, options) {
   const response = await fetch(url, options).catch(error => {
     if (error.name === "AbortError") throw error;
-    throw new Error("The program does not answer. Is it still running?");
+    throw new Error("The program does not answer. Start it again, then load this page again.");
   });
   const body = await response.json().catch(() => ({ message: "The program gave no readable answer." }));
   if (!response.ok) throw Object.assign(new Error(body.message), { retry: response.status === 503 });
@@ -155,17 +155,21 @@ function stop() {
 // The state of the whole page, after one product has changed.
 function settle() {
   const all = Object.values(products);
-  const busy = all.some(product => product.request || product.retry);
-  $("cancel").disabled = !busy;
-  if (busy) {
-    say(all.some(product => product.retry) ? "Still preparing. Asking again in a moment…" : "Computing…");
+  const busy = all.filter(product => product.request || product.retry || product.held);
+  // What needs the map waits, without a request, while the map is being prepared.
+  const waiting = all.filter(product => busy.includes(product) || product.needsMap && status.data.state === "Preparing");
+  $("cancel").disabled = !busy.length;
+  const failed = all.some(product => product.failed);
+  const at = time.toISOString().slice(11, 19) + " UTC";
+  const names = list => list.map(product => product.name).join(", ");
+  if (!waiting.length) {
+    say((failed ? "Not everything could be shown: " : "Shown: ") + at, failed);
     return;
   }
 
-  const failed = all.some(product => product.failed);
-  // What needs the map is still to come while the map is being prepared.
-  const shown = status.data.state === "Preparing" ? "Shown without the map so far: " : "Shown: ";
-  say((failed ? "Not everything could be shown: " : shown) + time.toISOString().slice(11, 19) + " UTC", failed);
+  const shown = all.filter(product => !waiting.includes(product) && product.answer);
+  say(`${at}. ${shown.length ? `Shown: ${names(shown)}. ` : ""}Still waiting for: ${names(waiting)}.`
+    + (failed ? " Not everything could be shown." : ""), failed);
 }
 
 async function ask(name) {
