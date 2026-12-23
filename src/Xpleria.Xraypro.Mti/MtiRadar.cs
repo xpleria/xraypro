@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Diagnostics;
 using System.Reflection;
 using Xpleria.Xraypro.Core;
 
@@ -20,6 +21,9 @@ public sealed class MtiRadar
     private readonly IPlatformSource? _platforms;
     private readonly ISceneSource? _terrain;
     private readonly MtiOptions _options;
+
+    // For a measuring run: stage times.
+    internal Action<string>? Trace { get; set; }
 
     /// <summary>Creates the radar.</summary>
     /// <param name="targets">What there is to detect.</param>
@@ -98,9 +102,13 @@ public sealed class MtiRadar
         }
         else
         {
+            long from = Stopwatch.GetTimestamp();
             TerrainResult terrain = await _terrain.GetTerrainAsync(
                 TerrainRequest(radar.Position.Point, sector, farthest, time), ct).ConfigureAwait(false);
+            Lap("terrain, all of it", from);
+            from = Stopwatch.GetTimestamp();
             mask = new TerrainMask(terrain);
+            Lap("mask", from);
             datum = terrain.Terrain.Datum.Name;
             credits = new CreditSet([.. found.Credits, .. terrain.Credits]);
             notices.AddRange(terrain.Notices);
@@ -108,6 +116,7 @@ public sealed class MtiRadar
                 $"the terrain comes from {terrain.Origin.SourceId}, {terrain.Origin.DatasetVersion}")));
         }
 
+        long targetsFrom = Stopwatch.GetTimestamp();
         PhiloxKey key = RandomKeys.ForMeasurement(request.MeasurementSeed, Purpose, radar.Position, time);
         var plots = ImmutableArray.CreateBuilder<Plot>();
         var seen = ImmutableArray.CreateBuilder<Target>();
@@ -171,6 +180,7 @@ public sealed class MtiRadar
             });
         }
 
+        Lap("targets, with visibility", targetsFrom);
         FalseAlarms(plots, key, frame, radar, time, scan, farthest, profile);
 
         IReadOnlyList<Track> tracks = await _options.TrackSource.GetTracksAsync(
@@ -206,6 +216,9 @@ public sealed class MtiRadar
             },
         };
     }
+
+    private void Lap(string stage, long from) => Trace?.Invoke(FormattableString.Invariant(
+        $"  stage mti {stage}: {Stopwatch.GetElapsedTime(from).TotalSeconds:F3} s"));
 
     private (PlatformState Radar, DateTimeOffset Time) Radar(MtiRequest request)
     {
