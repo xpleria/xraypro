@@ -30,6 +30,13 @@ public sealed class TerrainBuilder
     // A water level is found once per body and source; a changed outline is a new body.
     private readonly ConcurrentDictionary<(IElevationSource Source, FeatureId Water, string Shapes), double?> _levels = new();
 
+    // Shapes and levels of the water of the last builds.
+    private readonly WaterSets _waters = new();
+
+    internal long MaxCachedWaterBytes { get => _waters.Limit; set => _waters.Limit = value; }
+
+    internal long CachedWaterBytes => _waters.Bytes;
+
     // Where finished levels are kept from one run to the next; only for sources that can say what their
     // heights depend on.
     internal string? LevelFolder { get; init; }
@@ -108,14 +115,14 @@ public sealed class TerrainBuilder
         IElevationSource source, IReadOnlyList<WaterBody> water, GeoBounds area, CancellationToken ct)
     {
         var plane = new SourcePlane(source.Descriptor.Crs);
-        WaterShape[] all = [.. water.OrderBy(body => body.Kind == WaterKind.Sea).ThenBy(body => body.Id.Value, StringComparer.Ordinal)
-            .Select(body => new WaterShape(body, plane))];
+        WaterSet set = _waters.Of(source, plane, water);
+        WaterShape[] all = set.Shapes;
         var levels = new List<double>();
         foreach (WaterShape shape in all)
         {
             if (shape.Body.Kind != WaterKind.River
                 && Touches(shape, plane.Envelope(area), plane, CellFiller.MarginReachMetres)
-                && await LevelAsync(source, plane, shape, all, ct).ConfigureAwait(false) is double level)
+                && await LevelAsync(source, plane, shape, set, ct).ConfigureAwait(false) is double level)
             {
                 levels.Add(level);
             }
@@ -125,13 +132,20 @@ public sealed class TerrainBuilder
     }
 
     private async ValueTask<double?> LevelAsync(
-        IElevationSource source, SourcePlane plane, WaterShape shape, WaterShape[] all, CancellationToken ct)
+        IElevationSource source, SourcePlane plane, WaterShape shape, WaterSet set, CancellationToken ct)
     {
         // The sea has no shore to read: it lies at 0 of the source's datum, the same everywhere.
         if (shape.Body.Kind == WaterKind.Sea)
         {
             return 0;
         }
+
+        if (set.Levels.TryGetValue(shape, out double? known))
+        {
+            return known;
+        }
+
+        WaterShape[] all = set.Shapes;
 
         // A body wholly inside another of standing water takes the outer one's level: no step between them.
         // The largest comes first, then the smallest id, so that two equal outlines agree.
@@ -144,7 +158,7 @@ public sealed class TerrainBuilder
         // Other water beside the shore is not land, so it belongs to what the level depends on.
         WaterShape[] neighbours = [.. all.Where(other => other != host
             && Touches(other, (host.West, host.South, host.East, host.North), plane, WaterReachMetres))];
-        var key = (source, host.Body.Id, string.Concat(neighbours.Prepend(host).Select(s => Fingerprint(s.Body))));
+        var key = (source, host.Body.Id, string.Concat(neighbours.Prepend(host).Select(set.Fingerprint)));
         if (!_levels.TryGetValue(key, out double? level))
         {
             string? stored = LevelFolder is not null && source is IStampedElevation files
@@ -162,6 +176,7 @@ public sealed class TerrainBuilder
             _levels[key] = level;
         }
 
+        set.Levels[shape] = level;
         return level;
     }
 
@@ -193,8 +208,8 @@ public sealed class TerrainBuilder
         GeoBounds near = Around(request.Frame, west, south, columns, rows, spacing, 2 * spacing + 10);
         (double, double, double, double) envelope = plane.Envelope(near);
         var shapes = new List<(WaterShape, double?)>();
-        WaterShape[] all = [.. water.OrderBy(body => body.Kind == WaterKind.Sea).ThenBy(body => body.Id.Value, StringComparer.Ordinal)
-            .Select(body => new WaterShape(body, plane))];
+        WaterSet set = _waters.Of(source, plane, water);
+        WaterShape[] all = set.Shapes;
 
         // Before the levels, which cost many requests, and the grid, which may be refused for its size.
         if (source is IElevationCoverageSource knows
@@ -216,7 +231,7 @@ public sealed class TerrainBuilder
             double? level = null;
             if (body.Kind != WaterKind.River)
             {
-                level = await LevelAsync(source, plane, shape, all, ct).ConfigureAwait(false);
+                level = await LevelAsync(source, plane, shape, set, ct).ConfigureAwait(false);
             }
 
             shapes.Add((shape, level));
@@ -252,7 +267,7 @@ public sealed class TerrainBuilder
         // Rows are independent of each other; the counts are sums and do not depend on their order.
         var parallel = new ParallelOptions { CancellationToken = ct, MaxDegreeOfParallelism = Threads };
         var total = new Tally();
-        var nodes = new NodeGrid(request.Frame, plane);
+        var nodes = new NodeGrid(request.Frame, plane, spacing);
         bool covered = Parallel.For(0, rows, parallel, () => new Tally(), (row, loop, tally) =>
         {
             NodeGrid.Block? last = null;
@@ -532,18 +547,6 @@ public sealed class TerrainBuilder
 
         // Only a centre that was left out changes the sum of the weights.
         return used > 1 - (2 * near) ? (used < 1 - 1e-6 ? sum / used : sum, state) : (double.NaN, CellState.None);
-    }
-
-    private static string Fingerprint(WaterBody body)
-    {
-        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        foreach (ImmutableArray<GeoPoint> ring in body.Islands.Prepend(body.Outline))
-        {
-            hash.AppendData(BitConverter.GetBytes(ring.Length));
-            hash.AppendData(MemoryMarshal.AsBytes(ring.AsSpan()));
-        }
-
-        return Convert.ToHexString(hash.GetHashAndReset());
     }
 
     private static bool OnWater(CellFiller filler, SourcePlane plane, GeoPoint place)
