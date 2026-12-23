@@ -97,7 +97,7 @@ Two images show the same buildings with the same heights and roofs, the same bri
 | Height of a building's base | From the ground under the whole footprint, also outside the scene, with the source, spacing and corner heights of the scene's terrain (see [35-height-and-terrain-rules.md](35-height-and-terrain-rules.md)). Scenes with different frames or spacings can therefore differ slightly in the base |
 | Water level | From the whole water body's shore, as far as the source has data, not from the visible part. Calculated once per water body and source |
 | Bridges | From both ends of the whole bridge and from everything it crosses, also outside the scene |
-| Ground estimated from a surface model | In fixed tiles of the source's own grid, each with a margin as wide as the normal search; wider searches read whole neighbouring tiles |
+| Ground estimated from a surface model | On the source's own cells, with a margin as wide as the search; cells far from open ground read a second, wider margin |
 | Parked cars depending on time | They do not. Time affects targets and weather only |
 | Data refreshed between two requests | Only by an explicit refresh; every result names its data versions |
 

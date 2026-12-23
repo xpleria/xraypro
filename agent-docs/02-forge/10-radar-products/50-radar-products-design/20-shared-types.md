@@ -195,7 +195,7 @@ public sealed record SceneReport {
     public required ImmutableArray<Notice> Notices { get; init; }
 }
 
-public sealed record TerrainOrigin(string SourceId, string DatasetVersion, string? Method);  // "ground/1", or null
+public sealed record TerrainOrigin(string SourceId, string DatasetVersion, string? Method);  // "ground/2", or null
 
 public sealed record TerrainResult(
     LocalFrame Frame, TerrainGrid Terrain, TerrainOrigin Origin,    // Frame: the one the grid is in
@@ -316,7 +316,7 @@ public sealed record Prop {
 The policy for surface models is explained in [30-data-sources.md](30-data-sources.md). **How objects arrive** is an explicit setting of the request, `Objects`:
 
 - `Single`, the default: each building, road, tree and car by itself.
-- `AsAreas`: no roads, tracks, railways, trees or cars, and mapped built-up areas as a `SurfacePatch` with one assumed height instead of buildings (see [35-height-and-terrain-rules.md](35-height-and-terrain-rules.md)). Water, land cover, bridges and wind machines stay. A notice, `scene.objects-as-areas`, says what is missing. Without this, a PPI picture with a radius of 50 km would have to load every building in 7,850 square kilometres.
+- `AsAreas`: no roads, tracks, railways, bridges, trees or cars, and mapped built-up areas as a `SurfacePatch` with one assumed height instead of buildings (see [35-height-and-terrain-rules.md](35-height-and-terrain-rules.md)). Water, land cover and wind machines stay. A notice, `scene.objects-as-areas`, says what is missing. Without this, a PPI picture with a radius of 50 km would have to load every building in 7,850 square kilometres.
 
 Rejected: choosing it from `SmallestDetailMetres` (changed on 2026-12-23). A SAR image with pixels of 30 m would lose its roads and buildings, and one with 29 m would not. `SmallestDetailMetres` sets the spacing of the terrain and nothing else.
 

@@ -63,12 +63,15 @@ public sealed class GroundEstimateMeasurements
             clock.Restart();
             await new GroundEstimator(surface, map).EstimateAsync(Place, 30, -1, Token);
             Say($"estimate of the test place, again: {clock.Elapsed.TotalSeconds:F2} s");
-            Say($"cells {estimate.Cells}, near {estimate.Near}, far {estimate.Far}, none {estimate.None}");
+            Say($"cells {estimate.Cells}, near {estimate.Near}, far {estimate.Far}, of them mostly the usual difference {estimate.Usual}, estimates cut to the limit {estimate.Limited}");
 
             estimate = await new GroundEstimator(surface, map).EstimateAsync(Wide, 30, -1, Token);
             ElevationGrid grid = estimate.Grid;
             ElevationGrid raw = await surface.GetElevationAsync(Wide, 30, Token);
             Assert.Equal((grid.Columns, grid.Rows, grid.WestX, grid.SouthY), (raw.Columns, raw.Rows, raw.WestX, raw.SouthY));
+            double[] taken = [.. Enumerable.Range(0, estimate.Marked.Length).Where(i => estimate.Marked[i] && !estimate.Distant[i])
+                .Select(i => (double)(raw.Heights.Span[i] - grid.Heights.Span[i])).Where(double.IsFinite)];
+            Say($"taken off by the {taken.Length} near estimates: middle {Percentile(taken, 0.5):F2} m, mean {taken.Average():F2} m, 90 % below {Percentile(taken, 0.9):F2} m, greatest {taken.Max():F1} m, above the limit {taken.Count(t => t > GroundEstimator.MostCoverMetres)}");
             (double[] real, bool[] water) = await RealAsync(ground, map, grid);
 
             // The two height datums differ by a constant here; it is taken from the open cells.
@@ -79,7 +82,7 @@ public sealed class GroundEstimateMeasurements
             void Kinds(string where, int[] some)
             {
                 Errors($"{where}, surface as it is", [.. some.Select(i => raw.Heights.Span[i] - real[i] - datum)]);
-                Errors($"{where}, ground/1", [.. some.Select(i => grid.Heights.Span[i] - real[i] - datum)]);
+                Errors($"{where}, {GroundEstimator.Method}", [.. some.Select(i => grid.Heights.Span[i] - real[i] - datum)]);
             }
 
             void Errors(string what, double[] errors) => Say(
@@ -106,7 +109,7 @@ public sealed class GroundEstimateMeasurements
             Classes("open cells near", [.. marked.Where(i => !estimate.Distant[i])]);
             if (marked.Any(i => estimate.Distant[i]))
             {
-                Kinds("only fixed tiles", [.. marked.Where(i => estimate.Distant[i])]);
+                Kinds("far from open cells", [.. marked.Where(i => estimate.Distant[i])]);
             }
 
             // The scene of the test block as an application would ask for it.

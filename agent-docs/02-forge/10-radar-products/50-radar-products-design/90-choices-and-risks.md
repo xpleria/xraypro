@@ -116,7 +116,6 @@ The approver chose (a), the recommendation, for all four on 2026-12-22.
 ## Possible improvements after 0.1.0
 
 - **Vehicles stand for much of each 20-minute period;** more traffic on the move is a possible change after `0.1.0`.
-- **Ground without steps in large woods** (`ground/2`): more than 20 cells from open ground, `ground/1` gives every cell of a fixed tile one height, so the ground has a step at the edge of two tiles ([35-height-and-terrain-rules.md](35-height-and-terrain-rules.md)). Heights that run smoothly from tile to tile would remove it, at the price of a new rule and new measurements against a ground model. A known limit for `0.1.0`, decided on 2026-12-23, provided that the typical step is not above 5 m; `PpiMeasurements` measures it.
 
 ## Open licence questions
 
