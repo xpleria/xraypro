@@ -56,13 +56,15 @@ public sealed class GuideTests
             Assert.Equal((400, 400), (image.Grid.Rows, image.Grid.Columns));
             Assert.True(new FileInfo(Path.Combine(folder, "first-image.png")).Length > 10_000);
 
-            // The middle row: 15 m x 10 / 3 = 50 m of shadow, 100 pixels, which begin at the far wall, 10 m to the right
-            // of the centre. The curvature of the Earth and the change of the angle move the end by less than a metre.
+            // The middle row, in metres to the right of the centre. The far edge of the roof stands at 10 and appears
+            // 15 x 0.3 = 4.5 nearer to the radar, at 5.5. The shadow on the ground ends at 10 + (15 / 0.3) = 60. So the
+            // strip goes from pixel 211 to pixel 319. The curvature of the Earth moves both by less than a pixel.
             byte[] row = image.Mask.Slice(200 * 400, 400).ToArray();
             int first = Array.IndexOf(row, (byte)SarPixelState.Shadow);
             int last = Array.LastIndexOf(row, (byte)SarPixelState.Shadow);
-            Assert.InRange(first, 218, 222);
-            Assert.InRange(last - first + 1, 97, 103);
+            Assert.InRange(first, 210, 212);
+            Assert.InRange(last, 318, 320);
+            Assert.Equal(-1, row.AsSpan(first, last - first + 1).IndexOfAnyExcept((byte)SarPixelState.Shadow));
         }
         finally
         {

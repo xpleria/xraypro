@@ -101,7 +101,7 @@ Then run it:
 dotnet run -c Release --project ../FirstImage
 ```
 
-`first-image.png` has 400 x 400 pixels. The radar looks from left to right. To the right of the building lies its shadow, 50 m long: 15 m of height at a slope of 3 to 10.
+`first-image.png` has 400 x 400 pixels. The radar looks from left to right. To the right of the building is a dark strip, about 54.5 m long. 50 m of it is the shadow on the ground: 15 m of height, and the beam falls 3 m on every 10 m. The other 4.5 m come from the roof, which a radar shows nearer to itself than the foot of the building.
 
 **The code above is compiled and run by the tests,** so it fits the version you see here.
 
