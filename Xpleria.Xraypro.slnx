@@ -3,6 +3,7 @@
     <Project Path="benchmarks/Xpleria.Xraypro.Benchmarks/Xpleria.Xraypro.Benchmarks.csproj" />
   </Folder>
   <Folder Name="/samples/">
+    <Project Path="samples/Xpleria.Xraypro.Demo/Xpleria.Xraypro.Demo.csproj" />
     <Project Path="samples/Xpleria.Xraypro.Sar.Demo/Xpleria.Xraypro.Sar.Demo.csproj" />
   </Folder>
   <Folder Name="/src/">
@@ -17,6 +18,7 @@
   <Folder Name="/tests/">
     <Project Path="tests/Xpleria.Xraypro.Core.Tests/Xpleria.Xraypro.Core.Tests.csproj" />
     <Project Path="tests/Xpleria.Xraypro.Geo.Tests/Xpleria.Xraypro.Geo.Tests.csproj" />
+    <Project Path="tests/Xpleria.Xraypro.Demo.Tests/Xpleria.Xraypro.Demo.Tests.csproj" />
     <Project Path="tests/Xpleria.Xraypro.World.Tests/Xpleria.Xraypro.World.Tests.csproj" />
     <Project Path="tests/Xpleria.Xraypro.Weather.Tests/Xpleria.Xraypro.Weather.Tests.csproj" />
     <Project Path="tests/Xpleria.Xraypro.Mti.Tests/Xpleria.Xraypro.Mti.Tests.csproj" />
