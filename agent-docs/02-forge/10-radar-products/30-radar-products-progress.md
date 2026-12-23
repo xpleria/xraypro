@@ -5,7 +5,7 @@ classification: [ATTN-PUBLIC]
 - **Scope:** What is the current state of this workstream, and what are the next actions?
 - **Keywords:** radar products, progress, status, verified, blockers, next actions, awaiting owner check
 - **Status:** forge: active
-- **Updated:** 2026-12-22
+- **Updated:** 2026-12-23
 - **Sources:** [plan](20-radar-products-plan.md)
 
 This file is the single source of status for the topic.
@@ -30,8 +30,22 @@ This file is the single source of status for the topic.
 ## Built but unverified
 
 - The approved design, on paper only: [50-radar-products-design/](50-radar-products-design/00-radar-products-design-index.md). The Orchestrator accepted the structure of its first part and asked for corrections, which are included. The independent review of the whole design asked for changes. They are written, and so are the ten corrections from the second check, which the Orchestrator compared with the pages; findings, rulings and answers: [60-radar-products-design-review.md](60-radar-products-design-review.md).
-- Slice S4, steps 1 to 3 (triangles, one image line, first picture), on its branch at `9fd6a67`. The Orchestrator counted the dark strip behind the box in the picture: 145 fully dark pixels of 0.5 m and two partly dark ones, which fits the calculated 73.10 m. The code is not reviewed yet.
 
+**State of `main` at `92c2335`.** "Independent review" means the two reviewers who did not build the library. They have seen the design and slice S4, nothing else.
+
+- **S4, image geometry** (`e98348b`): both reviewers read `dab97f1` and asked for changes ([page 61](61-radar-products-s4-code-review.md)). The changes are made and were checked by reviewers of the implementer's own model family. **The verdict of the two reviewers on them is open.** The Orchestrator counted the dark strip behind the box in the first picture (`9fd6a67`): 145 fully dark pixels of 0.5 m and two partly dark ones, which fits the calculated 73.10 m.
+- **No independent review yet,** each named with its merge into `main`:
+  - S7, map data (`637aa64`), with its follow-ups: `05a801b`, roof levels `a6cb95c`, stored water levels `c14bebd`, buildings without a floor above ground `16f782d`, bridge rule, sort on disk and water tiles `2aee15a`, bridges in several pieces `f1aced8`, map tiles in memory `39580de`, index of building parts `bb33c75`, outline beside small parts `4d7f445`, early removal of the sort's files `1fb1974`
+  - S7b, height bounds, and W0, trees and parked cars (`ff63918`)
+  - W1, radar aircraft and air targets (`a3461d8`)
+  - M1, MTI (`f0afe31`)
+  - S5, look of the image (`eba6892`)
+  - E1, weather (`0a29f58`)
+  - Early coverage check (`37e6f09`), and the water index for the terrain grid (`910ebe6`)
+  - C1, sea from coast lines (`a4cb3c3`, `80259cc`)
+  - S8, first real image, and the roof rule (`0591888`); terrain border test and marks in the picture (`92c2335`)
+- **Under "Verified done", but without an independent review either:** S2 (`1683114`), S3 (`52bcd0e`), S6 (`4a352aa`) and the faster terrain grid (`e9bc6d4`). What was checked there, and by whom, is in their entries.
+- **Not merged:** W2, ground targets. Its goals are met and it is accepted at `65615a7`, on `slice/w2-ground`. No independent review.
 
 ## Broken
 
@@ -39,15 +53,17 @@ This file is the single source of status for the topic.
 
 ## Blockers
 
-- None. One answer is awaited: which .NET version the first user's backend runs on. It is needed before `0.1.0` is tagged; until then the work continues on `net10.0` (decided 2026-12-22).
+- None for the work in progress. Before `0.1.0` is tagged, the two independent reviewers must judge the corrections of S4; they are available again after 2026-12-26. One answer is awaited: which .NET version the first user's backend runs on. It is needed before `0.1.0` is tagged; until then the work continues on `net10.0` (decided 2026-12-22).
 
 ## Standing list
 
-- **Accepted:** the design, 2026-12-22, with conditions on [the build order page](50-radar-products-design/85-build-order.md); slice S1 (skeleton), checked and merged by the Orchestrator on 2026-12-22: seven empty modules with test projects, the build workflow, the module rule and the public API files
+- **Accepted:** the design, 2026-12-22, with conditions on [the build order page](50-radar-products-design/85-build-order.md); slice S1 (skeleton), checked and merged by the Orchestrator on 2026-12-22: seven empty modules with test projects, the build workflow, the module rule and the public API files (`bbf8def`); the first real image (milestone M2), 2026-12-23
+- **Merged into `main`:** S1 to S8, S7b, W0, W1, M1, E1 and C1; commits under "Built but unverified"
+- **Accepted, not merged:** W2 (`65615a7`)
 - **Implemented, awaiting owner check:** none yet
 - **Blocked on an owner answer:** none yet
-- **In work:** S4 (geometry of the image), step 9: the [independent review](61-radar-products-s4-code-review.md) asked for changes. They are made. A second look from the implementer's own model family found one of them incomplete (J-23) and five smaller points; these are corrected too, and the two reviewers have not judged them yet; W0 (trees and parked cars)
-- **Queued:** S5, and beside S4 and W0 the free slices E1, W1 and M1; the rest of steps 3 to 6
+- **In work:** L1 (large images), first the greatest height per image line; a faster repeated MTI scan, on `slice/mti-repeat`
+- **Queued:** W3, G1, P1, D1 and R1, then steps 5 and 6
 
 ## Notes for S5
 
@@ -64,7 +80,7 @@ This file is the single source of status for the topic.
 
 ## Notes for S8
 
-**State, 2026-12-23:** the sample and the first image of the test block exist. [Page 62](62-radar-products-first-image.md) has the positions of eleven walls with the cause of every difference, the way to the look `visual/2`, and loading and imaging measured apart. Adjoining squares match, the tolerance for the graphics card is set, and the roof rule gives equal heights in every scene. Open: what `ResolveAsync` spends its first seconds on.
+**State, 2026-12-23:** the sample and the first image of the test block exist. [Page 62](62-radar-products-first-image.md) has the positions of eleven walls with the cause of every difference, the way to the look `visual/2`, and loading and imaging measured apart. Adjoining squares match, the tolerance for the graphics card is set, and the roof rule gives equal heights in every scene. What `ResolveAsync` spends its first seconds on is on page 62 as well; a warm-up is enough.
 
 Two tests of [page 53](50-radar-products-design/53-sar-area-and-neighbours.md) need real map data and terrain, so they belong to S8 and not to S4:
 
@@ -101,7 +117,7 @@ Two tests of [page 53](50-radar-products-design/53-sar-area-and-neighbours.md) n
 ## Next actions
 
 1. Research (step 1) is complete.
-2. S1 to S3 and S6 are merged. Next: S4 and S7 side by side, then S5. E1 (weather) and W1 (aircraft) are free to start as soon as somebody is.
+2. L1, and the merge of W2. The rest is in the standing list.
 3. Test block, approved 2026-12-22: the lakefront block around the town hall and the K42 media centre, near 47.651 north, 9.481 east. Report the share of tagged, level-based and otherwise estimated building heights with the first image.
 
 ## Slice S7, map data
