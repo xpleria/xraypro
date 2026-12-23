@@ -22,15 +22,13 @@ public sealed class PpiMeasurements
 
     /// <summary>
     /// Buildings one by one against built-up areas, both on the estimated ground, radius 10 km: how many blocks are
-    /// hidden in one and visible in the other, for several assumed heights; how much brighter towns are; and how high
-    /// the steps of the estimated ground in large woods are.
+    /// hidden in one and visible in the other, for several assumed heights; and how much brighter towns are.
     /// </summary>
     [Fact]
     public async Task MeasureAreasAgainstSingleBuildings()
     {
         await RunAsync(async (map, surface, say, folder, ct) =>
         {
-            await StepsAsync(map, surface, say, ct);
             var scenes = new GeoSceneSource(map, [surface]);
             var single = new Held(scenes, SceneObjects.Single);
             var areas = new Held(scenes, SceneObjects.AsAreas);
@@ -67,6 +65,11 @@ public sealed class PpiMeasurements
             }
         });
     }
+
+    /// <summary>How high the steps of the estimated ground in large woods are, 20 x 20 km around the test place.</summary>
+    [Fact]
+    public Task MeasureTheStepsOfTheEstimatedGround() =>
+        RunAsync((map, surface, say, _, ct) => StepsAsync(map, surface, say, ct));
 
     /// <summary>A whole turn out to 50 km on the plain surface model: time and memory, first and repeated.</summary>
     [Fact]
