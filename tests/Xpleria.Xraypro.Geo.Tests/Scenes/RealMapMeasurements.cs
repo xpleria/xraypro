@@ -279,7 +279,7 @@ public sealed class RealMapMeasurements
                     return;
                 }
 
-                var now = world.Maritime.Spent;
+                var now = world.Maritime!.Spent;
                 say(F($"    summed over what runs at once: map requests {(now.Map - spent.Map).TotalSeconds:F1} s, grids {(now.Grid - spent.Grid).TotalSeconds:F1} s, allowed places {(now.Allowed - spent.Allowed).TotalSeconds:F1} s, routes {(now.Routes - spent.Routes).TotalSeconds:F1} s"));
                 spent = now;
                 (int cells, int vessels) = world.Maritime.Loaded;
