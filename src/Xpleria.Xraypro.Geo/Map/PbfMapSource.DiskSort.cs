@@ -211,6 +211,7 @@ public sealed partial class PbfMapSource
         string memberFile = Path.Combine(temporary, "members");
         var memberWays = new HashSet<long>();
         var coasts = new List<ImmutableArray<GeoPoint>>();
+        long looking = 0;
         using (var nodes = new Records(nodeFile, BlockRecords, CacheBytes))
         using (var index = new Records(tagIndex, BlockRecords, BlockRecords * 16L * 16))
         using (var tags = new BinaryReader(File.OpenRead(tagFile), Encoding.UTF8))
@@ -238,7 +239,9 @@ public sealed partial class PbfMapSource
                         ? new GeoPoint(Degrees((int)at), Degrees((int)(at >> 32))) : null);
                 }
 
+                long asked = Stopwatch.GetTimestamp();
                 (byte[] chunk, Box? box) = Chunk(way, id, nodes, index, tags);
+                looking += Stopwatch.GetTimestamp() - asked;
                 if (relevant && box is Box own)
                 {
                     foreach (string key in TileKeys(own, way.Tags))
@@ -258,6 +261,8 @@ public sealed partial class PbfMapSource
         }
 
         laps.Done("ways");
+        Trace?.Invoke(FormattableString.Invariant(
+            $"  in the ways: node look-ups and way records {(double)looking / Stopwatch.Frequency:F2} s; so far {spool.Cost}"));
         Size("the ways");
         Used(nodeFile, tagFile, tagIndex);
         File.WriteAllBytes(Path.Combine(work, CoastFile), CoastBytes(coasts, header));
@@ -265,6 +270,7 @@ public sealed partial class PbfMapSource
         PlaceRelations(relations, memberBoxes, spool, memberFile, ct);
         spool.Flush();
         laps.Done("relations into the spools");
+        Trace?.Invoke(FormattableString.Invariant($"  after the relations: {spool.Cost}"));
         Size("the relations");
         Used(memberFile);
         now = Trace is null ? 0 : new DirectoryInfo(work).EnumerateFiles("*", SearchOption.AllDirectories).Sum(file => file.Length);
@@ -595,6 +601,12 @@ public sealed partial class PbfMapSource
 
         public SortedSet<string> Keys { get; } = new(StringComparer.Ordinal);
 
+        // For a measuring run.
+        private long _ticks, _flushes, _opened, _written;
+
+        public string Cost => FormattableString.Invariant(
+            $"{_flushes} flushes, {_opened} files opened, {_written} bytes written, {(double)_ticks / Stopwatch.Frequency:F2} s");
+
         public void Add(string key, byte[] record)
         {
             if (!_waiting.TryGetValue(key, out List<byte[]>? records))
@@ -613,6 +625,10 @@ public sealed partial class PbfMapSource
 
         public void Flush()
         {
+            long from = Stopwatch.GetTimestamp();
+            _flushes++;
+            _opened += _waiting.Count;
+            _written += _size;
             foreach ((string key, List<byte[]> records) in _waiting)
             {
                 using var file = new FileStream(Path.Combine(folder, key), FileMode.Append, FileAccess.Write);
@@ -624,6 +640,7 @@ public sealed partial class PbfMapSource
 
             _waiting.Clear();
             _size = 0;
+            _ticks += Stopwatch.GetTimestamp() - from;
         }
     }
 
