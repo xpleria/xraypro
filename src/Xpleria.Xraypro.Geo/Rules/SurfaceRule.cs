@@ -78,9 +78,9 @@ internal static class SurfaceRule
                 return;
             }
 
+            // Without the areas only the buildings themselves are there.
             if (surface == SurfaceClass.BuiltUp)
             {
-                counts.Add("surface.builtup-skipped", "Left out: {0} built-up areas with no height for their buildings", "Left out: {0} built-up area with no height for its buildings", example: id.Value);
                 return;
             }
 

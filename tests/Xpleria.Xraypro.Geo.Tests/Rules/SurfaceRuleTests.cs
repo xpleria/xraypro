@@ -29,5 +29,18 @@ public sealed class SurfaceRuleTests
         Assert.Empty(SurfaceRule.Build(new MapData { Ways = [bridge, tunnel] }, Convert, new NoticeCounts()));
     }
 
+    [Fact]
+    public void ABuiltUpAreaMakesNoPatchAmongSingleObjects()
+    {
+        MapArea town = new()
+        {
+            Id = new("town"), Kind = MapAreaKind.LandCover, Class = SurfaceClass.BuiltUp,
+            Area = new() { Outer = [new(0, 0), new(0, 10), new(10, 10), new(10, 0)] },
+        };
+        var counts = new NoticeCounts();
+        Assert.Empty(SurfaceRule.Build(new MapData { Areas = [town] }, Convert, counts));
+        Assert.Empty(counts.ToNotices());
+    }
+
     private static PlanePoint Convert(GeoPoint p) => new((float)p.LongitudeDegrees, (float)p.LatitudeDegrees);
 }
