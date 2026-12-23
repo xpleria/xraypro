@@ -68,8 +68,8 @@ public enum SceneObjects
     Single = 1,
 
     /// <summary>
-    /// Built-up areas with one assumed height instead of buildings; no roads, tracks, railways, trees or cars.
-    /// Water, land cover, bridges and wind machines stay. For wide areas. Where the ground is estimated from a
+    /// Built-up areas with one assumed height instead of buildings; no roads, tracks, railways, bridges, trees or cars.
+    /// Water, land cover and wind machines stay. For wide areas. Where the ground is estimated from a
     /// surface model, that estimate still reads the buildings.
     /// </summary>
     AsAreas = 2,

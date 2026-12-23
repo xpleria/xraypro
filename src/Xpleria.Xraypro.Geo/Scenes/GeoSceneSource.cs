@@ -18,7 +18,7 @@ public sealed class GeoSceneSource : ISceneSource
     private const double RoadReachMetres = 60;
 
     private const MapLayers LayersForAreas =
-        MapLayers.Bridges | MapLayers.LandCover | MapLayers.Parking | MapLayers.WindPower;
+        MapLayers.LandCover | MapLayers.Parking | MapLayers.WindPower;
 
     private readonly IMapSource _map;
     private readonly ImmutableArray<IElevationSource> _sources;
@@ -238,9 +238,9 @@ public sealed class GeoSceneSource : ISceneSource
         if (asAreas)
         {
             notices.Add(new Notice("scene.objects-as-areas", surfaceModel
-                ? "roads, railways, trees and cars are left out; towns are areas on the surface model"
+                ? "roads, railways, bridges, trees and cars are left out; towns are areas on the surface model"
                 : FormattableString.Invariant(
-                    $"roads, railways, trees and cars are left out; built-up areas with an assumed height of {SurfaceRule.BuiltUpHeightMetres} m stand for the buildings, and buildings outside them are missing")));
+                    $"roads, railways, bridges, trees and cars are left out; built-up areas with an assumed height of {SurfaceRule.BuiltUpHeightMetres} m stand for the buildings, and buildings outside them are missing")));
         }
         else if (_props is not null)
         {

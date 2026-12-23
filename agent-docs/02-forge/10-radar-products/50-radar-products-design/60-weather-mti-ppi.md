@@ -164,6 +164,7 @@ public sealed class PpiRadar {
   - One assumed height, 5 m, for village and city alike.
   - Buildings outside mapped built-up areas are missing.
   - On a ground model woods have no height, so they hide nothing.
+  - Bridge decks are missing. A deck is 3 to 13 m wide, a block here at least 30 m long and at 50 km about 870 m across. A plain surface model partly holds the larger bridges already. Building the decks took 35 to 45 s of a traced picture of 50 km (measured 2026-12-23, about 2,500 decks).
 
 **Areas against single buildings, measured on real data** (2026-12-23, test place, range 10 km, blocks of 30 m, ground estimated with the earlier `ground/1`, `PpiMeasurements`): with 5 m, 0.03 to 0.04 percent of all blocks are hidden in one picture and visible in the other from 1,500 m, and none from 3,000 m. The limit was 5 percent, so 5 m stays. This says little about a low radar: from these heights only 0.15 to 0.2 percent of the blocks are hidden at all. How low a radar can be before the difference matters is not measured.
 

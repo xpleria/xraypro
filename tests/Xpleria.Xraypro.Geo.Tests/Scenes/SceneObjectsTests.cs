@@ -153,21 +153,23 @@ public sealed class SceneObjectsTests
     [Theory]
     [InlineData(ElevationKind.Ground)]
     [InlineData(ElevationKind.Surface)]
-    public async Task AsAreasATownIsOnePatchAndNoBuildingOrRoadIsAskedFor(ElevationKind kind)
+    public async Task AsAreasATownIsOnePatchAndNoBuildingRoadOrBridgeIsAskedFor(ElevationKind kind)
     {
         var map = new Map(Town());
         Scene scene = await SceneAsync(map, kind, Request(SceneObjects.AsAreas));
         HeightExtent extent = await new GeoSceneSource(map, [new Slope(kind)])
             .GetHeightExtentAsync(Request(SceneObjects.AsAreas), TestContext.Current.CancellationToken);
 
-        Assert.Equal(MapLayers.None, map.Asked & (MapLayers.Buildings | MapLayers.Roads | MapLayers.Trees));
+        Assert.Equal(MapLayers.None, map.Asked & (MapLayers.Buildings | MapLayers.Roads | MapLayers.Bridges | MapLayers.Trees));
         Assert.Empty(scene.Solids);
+        Assert.Empty(scene.Bridges);
 
         // The town lies below the park in it, and the pond is still there.
         Assert.Equal(
             [SurfaceClass.BuiltUp, SurfaceClass.Vegetation, SurfaceClass.Water], scene.Surfaces.Select(patch => patch.Class));
         Assert.Equal(kind == ElevationKind.Ground ? 5f : (float?)null, scene.Surfaces[0].MeanObjectHeightMetres);
         Notice notice = Assert.Single(scene.Report.Notices, n => n.Code == "scene.objects-as-areas");
+        Assert.Contains("bridges", notice.Text, StringComparison.Ordinal);
         Assert.Equal(kind == ElevationKind.Ground, notice.Text.Contains("assumed height of 5 m", StringComparison.Ordinal));
         Assert.True(extent.HighestTopMetres >= extent.HighestGroundMetres + 5);
     }
