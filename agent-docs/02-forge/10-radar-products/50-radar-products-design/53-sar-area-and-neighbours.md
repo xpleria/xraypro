@@ -5,7 +5,7 @@ classification: [ATTN-PUBLIC]
 - **Scope:** How is a SAR area placed and turned on the ground, and what makes neighbouring images match?
 - **Keywords:** geo point, image centre, corners, orientation, look direction, neighbouring images, seam, series, fixed geometry, scene content, speckle at the edge
 - **Status:** forge: active
-- **Updated:** 2026-12-22
+- **Updated:** 2026-12-23
 - **Sources:** [requirements, "SAR images"](../../../../docs/02-requirements.md); [50-sar-pipeline.md](50-sar-pipeline.md); [55-sar-image-formation.md](55-sar-image-formation.md); arithmetic on this page
 
 **Decided:** the three ways to give an area, the square default, the returned corners and orientation, the optional orientation in the request, and that neighbouring images show the same things. How this is done was approved with this page on 2026-12-22.
@@ -183,7 +183,7 @@ Imaging a line stays the application's task; the library offers no such function
 | The same two squares, **with the same series**, requested in the opposite order, and at the same time | The same pixels |
 | Two squares of a series that overlap by 20 m | Equal values in the overlap |
 | The same image, with a mast of 200, 600 and 1,200 m outside it that casts no shadow into it | The same pixels as without the mast |
-| Two adjoining squares without a series, a building and a wood across the shared edge | The same objects, heights, trees and cars in both scenes; pixels are not compared |
+| Two adjoining squares without a series, a building and a wood across the shared edge | The same objects, heights, trees and cars in both scenes; the ground under trees and cars within 1 cm, because each scene has a terrain grid of its own; pixels are not compared |
 | The same, aircraft moved between the requests | The same content; shadow directions differ by the calculated angle |
 | One square on each side of the border of the detailed terrain | Without a series: notice. With a series: refused |
 | Lake that extends beyond both squares | The same water level |

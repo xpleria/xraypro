@@ -54,3 +54,4 @@ Xpleria.Xraypro.Ppi.EchoStrength.Of(Xpleria.Xraypro.Core.SurfaceClass material) 
 Xpleria.Xraypro.Ppi.PpiRadar
 Xpleria.Xraypro.Ppi.PpiRadar.PpiRadar(Xpleria.Xraypro.Core.ISceneSource! scenes, Xpleria.Xraypro.Core.IPlatformSource? platforms = null, Xpleria.Xraypro.Ppi.PpiOptions? options = null) -> void
 Xpleria.Xraypro.Ppi.PpiRadar.ScanAsync(Xpleria.Xraypro.Ppi.PpiRequest! request, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<Xpleria.Xraypro.Core.SpokeSet!>
+static Xpleria.Xraypro.Ppi.PpiRadar.Defaults.get -> Xpleria.Xraypro.Core.ScanDefaults!

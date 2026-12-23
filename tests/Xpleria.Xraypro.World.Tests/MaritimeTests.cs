@@ -56,7 +56,8 @@ public sealed class MaritimeTests
     }
 
     private static RadarWorld World() => new(
-        new WorldOptions { Seed = 7, MaritimeTargetsPerSquareKilometre = 0.5 }, new Map(Water));
+        new WorldOptions { Seed = 7, MaritimeTargetsPerSquareKilometre = 0.5, RouteTimeout = TimeSpan.FromMinutes(5) },
+        new Map(Water));
 
     private static async Task<SourceResult<Target>> Vessels(RadarWorld world, params DateTimeOffset[] times) =>
         await world.GetTargetsAsync(

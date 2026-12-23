@@ -56,3 +56,4 @@ Xpleria.Xraypro.Weather.WeatherField.Seed.get -> ulong?
 Xpleria.Xraypro.Weather.WeatherRadar
 Xpleria.Xraypro.Weather.WeatherRadar.WeatherRadar(Xpleria.Xraypro.Weather.IWeatherField! field, Xpleria.Xraypro.Core.IPlatformSource? platforms = null, Xpleria.Xraypro.Weather.WeatherRadarOptions? options = null) -> void
 Xpleria.Xraypro.Weather.WeatherRadar.ScanAsync(Xpleria.Xraypro.Weather.WeatherRequest! request, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<Xpleria.Xraypro.Core.SpokeSet!>
+static Xpleria.Xraypro.Weather.WeatherRadar.Defaults.get -> Xpleria.Xraypro.Core.ScanDefaults!

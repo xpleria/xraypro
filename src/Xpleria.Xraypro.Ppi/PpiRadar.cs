@@ -38,6 +38,11 @@ public sealed class PpiRadar
         }
     }
 
+    /// <summary>
+    /// The usual elevation for <see cref="RequestConvention.ToScan"/>: from straight down to 10 degrees above the horizontal, as <see cref="PpiRequest.TallBeam"/>.
+    /// </summary>
+    public static ScanDefaults Defaults { get; } = new(-40, 100);
+
     /// <summary>Steps of the walk in one cell of the terrain or the surface, whichever is smaller.</summary>
     internal double StepsPerCell { get; init; } = 2;
 

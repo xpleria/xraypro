@@ -5,7 +5,7 @@ classification: [ATTN-PUBLIC]
 - **Scope:** How do map, elevation and building data enter the library, with their type, origin and licence?
 - **Keywords:** OSM, elevation, ground model, surface model, DGM1, GLO-30, building height, roof, origin, estimate, licence, attribution, credits, cache
 - **Status:** forge: active
-- **Updated:** 2026-12-22
+- **Updated:** 2026-12-23
 - **Sources:** [requirements](../../../../docs/02-requirements.md); [note 41](../41-radar-products-data-sources.md) for licences, datums and data properties; [progress, "Findings that shape the design"](../30-radar-products-progress.md); OpenStreetMap wiki, linked in place, read 2026-12-22
 
 Approved on 2026-12-22. Licence statements here come from [note 41](../41-radar-products-data-sources.md) and are a reading, not legal advice.
@@ -75,8 +75,8 @@ The estimator ignores cells touched by buildings and woodland and fills them fro
 DGM1 heights refer to DHHN2016, GLO-30 heights to EGM2008. Joined without conversion they would leave a step at the seam that looks like terrain.
 
 - The datum belongs to the `ElevationGrid` and passes to the `Scene` and the product.
-- Combining two grids, or subtracting one from the other, throws if their datums differ.
-- An application that needs a seam configures an `IVerticalTransform` for that pair. The first version ships none, so each scene uses one source.
+- One source serves a scene whole, so heights of two datums never meet in one grid.
+- A seam between two sources would need a conversion between their datums. The first version has none.
 
 ## Building heights and roofs
 

@@ -14,6 +14,7 @@ public sealed class HeightRuleTests
 
     [Theory]
     [InlineData("house", 10, 14, 3, 12.5, ValueOrigin.Tagged, 12.5)]
+    [InlineData("house", 10, 14, 3, 20.0, ValueOrigin.Tagged, 20.0)]
     [InlineData("house", 10, 14, 3, null, ValueOrigin.DerivedFromLevels, 12.5)]
     [InlineData("house", 10, 14, null, null, ValueOrigin.Estimated, 9.5)]
     [InlineData("office", 20, 30, 4, null, ValueOrigin.DerivedFromLevels, 14.0)]
@@ -35,7 +36,7 @@ public sealed class HeightRuleTests
     {
         MapBuilding b = new() { Id = new("test"), Area = Area, Levels = 2, RoofHeightMetres = 4 };
         HeightResult r = HeightRule.Apply(b, "house", Rectangle(10, 14), 0, "test", new NoticeCounts());
-        Assert.Equal(10, r.TopUpMetres.Value);
+        Assert.Equal((10f, ValueOrigin.DerivedFromLevels), (r.TopUpMetres.Value, r.TopUpMetres.Origin));
         Assert.Equal(RoofShape.Gabled, r.Roof.Value);
         Assert.Equal(ValueOrigin.Estimated, r.Roof.Origin);
     }
@@ -45,7 +46,7 @@ public sealed class HeightRuleTests
     {
         MapBuilding b = new() { Id = new("test"), Area = Area, HeightMetres = 10, Roof = RoofShape.Gabled, RoofHeightMetres = 7 };
         HeightResult r = HeightRule.Apply(b, "house", Rectangle(10, 14), 0, "test", new NoticeCounts());
-        Assert.Equal(10, r.TopUpMetres.Value);
+        Assert.Equal((10f, ValueOrigin.Tagged), (r.TopUpMetres.Value, r.TopUpMetres.Origin));
         Assert.Equal(7, r.RoofHeightMetres.Value);
     }
 
@@ -54,7 +55,7 @@ public sealed class HeightRuleTests
     {
         MapBuilding b = new() { Id = new("test"), Area = Area, HeightMetres = 9, MinHeightMetres = 6 };
         HeightResult r = HeightRule.Apply(b, "house", Rectangle(10, 14), 100, "test", new NoticeCounts());
-        Assert.Equal(109, r.TopUpMetres.Value);
+        Assert.Equal((109f, ValueOrigin.Tagged), (r.TopUpMetres.Value, r.TopUpMetres.Origin));
         Assert.Equal(106, r.UndersideUpMetres!.Value.Value);
     }
 

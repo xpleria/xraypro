@@ -167,3 +167,4 @@ static Xpleria.Xraypro.Mti.Track.operator !=(Xpleria.Xraypro.Mti.Track? left, Xp
 static Xpleria.Xraypro.Mti.Track.operator ==(Xpleria.Xraypro.Mti.Track? left, Xpleria.Xraypro.Mti.Track? right) -> bool
 static Xpleria.Xraypro.Mti.TrackContext.operator !=(Xpleria.Xraypro.Mti.TrackContext? left, Xpleria.Xraypro.Mti.TrackContext? right) -> bool
 static Xpleria.Xraypro.Mti.TrackContext.operator ==(Xpleria.Xraypro.Mti.TrackContext? left, Xpleria.Xraypro.Mti.TrackContext? right) -> bool
+static Xpleria.Xraypro.Mti.MtiRadar.Defaults.get -> Xpleria.Xraypro.Core.ScanDefaults!
