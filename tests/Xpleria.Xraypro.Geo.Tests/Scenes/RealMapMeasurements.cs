@@ -157,6 +157,47 @@ public sealed class RealMapMeasurements
         }
     }
 
+    // How much of their outline the parts of buildings cover, at the test place and in the whole extract.
+    [Fact]
+    public async Task MeasureBuildingParts()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        (PbfMapSource map, Action<string> say, string folder) = await RoadMapAsync();
+        string path = Path.Combine(Environment.GetEnvironmentVariable("XRAYPRO_DATA")!, Extract);
+        GeoBounds whole;
+        using (ExtractStream stream = ExtractStream.Open(path, "osm"))
+        {
+            whole = PbfHeader.ReadBounds(stream)!.Value;
+        }
+
+        await Shares("test place", [new GeoBounds(47.645, 9.460, 47.665, 9.500)]);
+        const double side = 0.1;
+        await Shares("whole extract", Enumerable.Range(0, (int)Math.Ceiling((whole.NorthDegrees - whole.SouthDegrees) / side))
+            .SelectMany(y => Enumerable.Range(0, (int)Math.Ceiling((whole.EastDegrees - whole.WestDegrees) / side))
+                .Select(x => new GeoBounds(
+                    whole.SouthDegrees + (y * side), whole.WestDegrees + (x * side),
+                    whole.SouthDegrees + ((y + 1) * side), whole.WestDegrees + ((x + 1) * side)))));
+        Directory.Delete(folder, true);
+
+        async Task Shares(string name, IEnumerable<GeoBounds> areas)
+        {
+            var seen = new HashSet<FeatureId>();
+            double[] limits = [0.1, 0.25, 0.5, 0.7, 0.8, 0.85, 0.9, 0.95, double.PositiveInfinity];
+            int[] counts = new int[limits.Length];
+            foreach (GeoBounds area in areas)
+            {
+                MapData data = await map.GetFeaturesAsync(area, MapLayers.Buildings, ct);
+                foreach (MapBuilding building in data.Buildings.Where(b => !b.Parts.IsEmpty && seen.Add(b.Id)))
+                {
+                    double share = PartCover.Share(building.Area, building.Parts.Where(p => p.Id != building.Id));
+                    counts[Array.FindIndex(limits, limit => share < limit)]++;
+                }
+            }
+
+            say(F($"parts, {name}: {seen.Count} buildings with parts, {counts.Take(7).Sum()} below 90 %; shares below {string.Join(" / ", limits)}: {string.Join(" / ", counts)}"));
+        }
+    }
+
     // 3b. The error of step 3: hide the level count and compare the estimate with the height from levels.
     private static void StepThree(MapData place, Action<string> say)
     {

@@ -57,7 +57,7 @@ public sealed class PartIndexTests
 
         foreach ((string building, List<string> parts) in expected)
         {
-            Assert.Equal(parts, data.Buildings.Single(b => b.Id.Value == building).Parts.Select(p => p.Id.Value));
+            Assert.Equal(parts, data.Buildings.Single(b => b.Id.Value == building).Parts.Select(p => p.Id.Value).Where(id => id != building));
         }
 
         Assert.NotEmpty(taken);
