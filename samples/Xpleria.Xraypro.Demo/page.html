@@ -75,7 +75,7 @@
     </section>
     <section id="sarSection">
       <h2>Radar image (SAR)</h2>
-      <p class="muted">A picture of the ground, as a radar makes it from the side: 3 km up and 10 km away from the place.</p>
+      <p class="muted">A picture of the ground, as a radar makes it from the side: 3 km up and 10 km away from the place. It is a separate view, not taken from the aircraft on the map.</p>
       <div class="row">
         <label>Place (latitude, longitude) <input id="sarPlace" type="text" value="47.651,9.481" spellcheck="false"></label>
         <label>Looking towards (degrees, 90 = east) <input id="sarLook" type="number" value="90" min="0" max="359"></label>
@@ -91,7 +91,7 @@
   </div>
   <div>
     <section><h2>Air targets (MTI)</h2><div id="mti" class="muted"></div></section>
-    <section><h2>Weather</h2><div id="weather" class="muted"></div><p class="muted">The radar looks from level down to 6° below. Close to the aircraft the beam passes above the rain.</p></section>
+    <section><h2>Weather</h2><div id="weather" class="muted"></div><p class="muted">The radar looks from level down to 6° below. Close to the aircraft the beam passes above the rain. Rain has stepped, straight edges because the radar reports it in blocks: 1 km long and as wide as its beam, 3°, which is about 5 km at 100 km from the aircraft.</p></section>
     <section><h2>Ground targets (MTI)</h2><div id="ground" class="muted"></div></section>
     <section><h2>Ships (MTI)</h2><div id="sea" class="muted"></div></section>
     <section><h2>Map</h2><div id="water" class="muted"></div></section>
@@ -280,7 +280,7 @@ function folded(id, lines, notes) {
   if (!notes.length) return;
   const details = Object.assign(document.createElement("details"), { open: Boolean(open) });
   details.append(Object.assign(document.createElement("summary"), { textContent: `Notes (${notes.length})` }),
-    ...notes.map(text => Object.assign(document.createElement("p"), { textContent: text })));
+    ...notes.map(text => Object.assign(document.createElement("p"), { textContent: text.replace("cop-dem-glo30", "Copernicus height data, 30 m (cop-dem-glo30)") })));
   $(id).append(details);
 }
 

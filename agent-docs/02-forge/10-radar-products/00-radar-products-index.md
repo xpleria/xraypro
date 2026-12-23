@@ -42,3 +42,4 @@ Research is complete and the design is written and independently reviewed. It wa
 | [60-radar-products-design-review.md](60-radar-products-design-review.md) | What did the independent review of the design find, and what has to change before approval? |
 | [61-radar-products-s4-code-review.md](61-radar-products-s4-code-review.md) | What did the independent review of the image geometry (S4) find, which findings hold, and what is proposed for each? |
 | [62-radar-products-first-image.md](62-radar-products-first-image.md) | Does the first image of a real place show things where the map has them, how long does it take, and which brightness values change after it? |
+| [63-radar-products-first-ground-request.md](63-radar-products-first-ground-request.md) | Why does the first request for ground targets take so long, and what could shorten it? |
