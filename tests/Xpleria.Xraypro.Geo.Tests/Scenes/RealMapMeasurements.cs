@@ -883,6 +883,18 @@ public sealed class RealMapMeasurements
         await map.PrepareAsync(ct);
         File.AppendAllText(report!, FormattableString.Invariant(
             $"sort, PrepareAsync: {clock.Elapsed.TotalSeconds:F1} s{Environment.NewLine}"));
+
+        // One value for the names and bytes of all files, to compare two states of the code.
+        using var all = System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256);
+        string[] files = [.. Directory.GetFiles(folder, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal)];
+        foreach (string file in files)
+        {
+            all.AppendData(System.Text.Encoding.UTF8.GetBytes(Path.GetFileName(file)));
+            all.AppendData(File.ReadAllBytes(file));
+        }
+
+        File.AppendAllText(report!, FormattableString.Invariant(
+            $"sort, {files.Length} files: {Convert.ToHexString(all.GetHashAndReset())}{Environment.NewLine}"));
         Directory.Delete(folder, true);
     }
 

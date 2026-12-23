@@ -404,7 +404,7 @@ public sealed partial class PbfMapSource : IMapSource
         return header;
     }
 
-    private static byte[] Tile(
+    private byte[] Tile(
         Members members, Dictionary<long, Relation> relations, Dictionary<long, Way> ways,
         Dictionary<long, (double North, double East)> nodes, Dictionary<long, TagsCollectionBase> points,
         Objects? written = null)
@@ -432,46 +432,48 @@ public sealed partial class PbfMapSource : IMapSource
             }
         }
 
-        using var bytes = new MemoryStream();
-        var target = new PBFOsmStreamTarget(bytes);
-        target.Initialize();
-        foreach (long id in nodeIds)
-        {
-            (double north, double east) = nodes[id];
-            var node = new Node
-            {
-                Id = id,
-                Latitude = north,
-                Longitude = east,
-                Tags = points.TryGetValue(id, out TagsCollectionBase? tags) ? tags : null,
-            };
-            Name(node);
-            target.AddNode(node);
-            written?.Nodes.Add(id, node);
-        }
-
-        foreach (long id in wayIds)
-        {
-            Name(ways[id]);
-            target.AddWay(ways[id]);
-            written?.Ways.Add(id, ways[id]);
-        }
-
-        foreach (long id in members.Relations.Order())
-        {
-            Name(relations[id]);
-            target.AddRelation(relations[id]);
-            written?.Relations.Add(id, relations[id]);
-        }
-
-        target.Flush();
-        target.Close();
+        // A writer that failed is not put back.
+        PbfTileWriter writer = _writers.TryTake(out PbfTileWriter? free) ? free : new PbfTileWriter();
+        byte[] bytes = writer.Write(InOrder());
+        _writers.Add(writer);
         if (written is not null)
         {
             AsRead(written);
         }
 
-        return bytes.ToArray();
+        return bytes;
+
+        IEnumerable<OsmGeo> InOrder()
+        {
+            foreach (long id in nodeIds)
+            {
+                (double north, double east) = nodes[id];
+                var node = new Node
+                {
+                    Id = id,
+                    Latitude = north,
+                    Longitude = east,
+                    Tags = points.TryGetValue(id, out TagsCollectionBase? tags) ? tags : null,
+                };
+                Name(node);
+                written?.Nodes.Add(id, node);
+                yield return node;
+            }
+
+            foreach (long id in wayIds)
+            {
+                Name(ways[id]);
+                written?.Ways.Add(id, ways[id]);
+                yield return ways[id];
+            }
+
+            foreach (long id in members.Relations.Order())
+            {
+                Name(relations[id]);
+                written?.Relations.Add(id, relations[id]);
+                yield return relations[id];
+            }
+        }
     }
 
     // Makes the objects of a written tile into what reading it gives: coordinates in the steps of the
