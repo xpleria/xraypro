@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using System.Reflection;
 using Xpleria.Xraypro.Core;
+using Xpleria.Xraypro.Shared;
 
 namespace Xpleria.Xraypro.Weather;
 
@@ -81,7 +82,7 @@ public sealed class WeatherRadar
 
             double height = radar.Position.HeightMetres;
             double edge = Math.Max(
-                Math.Sqrt((region * region) + (height * height)), ReachOfTheHighestSample(sector, beam, region, height));
+                RegionEdge.SlantRangeMetres(region, height), ReachOfTheHighestSample(sector, beam, region, height));
             if (farthest > edge)
             {
                 farthest = edge;

@@ -35,6 +35,10 @@ public sealed class PartBContractTests
         Refused("SectorBeamWidthDegrees", () => Convention.ToScan(ScanInput with { SectorBeamWidthDegrees = angle }, Defaults, Radar));
     }
 
+    // The slant range from 3,000 m up to a region's edge 4,000 m away: 5,000 m on a flat Earth. On a sphere of 6,371 km the
+    // square of the 4,000 m grows by the part 3,000 / 6,371,000, and the curve takes 0.5 from it: the root of 25,007,533.6.
+    private const double EdgeOf4000 = 5000.7533;
+
     [Fact]
     public void ScanDefaultsClippingSpokesAndElevation()
     {
@@ -42,7 +46,7 @@ public sealed class PartBContractTests
         Assert.Equal(350, result.Value.Sector.CentreAzimuthDegrees);
         Assert.Equal(1, result.Value.SpokeCount);
         Assert.Equal(0, result.Value.Sector.MinimumRangeMetres);
-        Assert.Equal(5000, result.Value.Sector.MaximumRangeMetres, 6);
+        Assert.Equal(EdgeOf4000, result.Value.Sector.MaximumRangeMetres, 4);
         Assert.Equal(10, result.Value.Sector.ElevationOpeningDegrees);
         Assert.Contains(result.Notices, n => n.Code == "beam.wider-than-sector");
         Assert.Contains(result.Notices, n => n.Code == "input.defaulted");
@@ -63,7 +67,7 @@ public sealed class PartBContractTests
         Assert.True(radar.IsInRegion(Geodesy.From(new GeoPoint(0, 0), 90, 3500).Point));
         Assert.False(radar.IsInRegion(Geodesy.From(new GeoPoint(0, 0), 90, 4500).Point));
         var scan = Convention.ToScan(ScanInput with { MaximumRangeMetres = null }, Defaults, radar).Value;
-        Assert.Equal(5000, scan.Sector.MaximumRangeMetres, 6);
+        Assert.Equal(EdgeOf4000, scan.Sector.MaximumRangeMetres, 4);
     }
 
     [Fact]

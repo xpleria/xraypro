@@ -50,9 +50,9 @@ public sealed class InputTableTests
     [Fact]
     public void MinimumAtTheClippedMaximumIsRefused()
     {
-        // A region of 4000 m seen from 3000 m up ends at a slant range of 5000 m.
+        // A region of 4000 m seen from 3000 m up ends at a slant range of 5000.75 m.
         Refused("MinimumRangeMetres", () => RequestConvention.Default.ToScan(
-            Scan() with { MinimumRangeMetres = 5000, MaximumRangeMetres = 9000 },
+            Scan() with { MinimumRangeMetres = 5000.76, MaximumRangeMetres = 9000 },
             new ScanDefaults(0, null),
             Radar(heading: 0, region: 4000)));
     }

@@ -4,4 +4,8 @@
     <Description>Shared types, frames, request conventions and the interfaces between the Xraypro modules.</Description>
   </PropertyGroup>
 
+  <ItemGroup>
+    <Compile Include="../Shared/RegionEdge.cs" Link="Shared/RegionEdge.cs" />
+  </ItemGroup>
+
 </Project>

@@ -8,4 +8,8 @@
     <ProjectReference Include="../Xpleria.Xraypro.Core/Xpleria.Xraypro.Core.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Compile Include="../Shared/RegionEdge.cs" Link="Shared/RegionEdge.cs" />
+  </ItemGroup>
+
 </Project>

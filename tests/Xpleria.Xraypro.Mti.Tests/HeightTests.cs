@@ -22,6 +22,18 @@ public sealed class HeightTests
             ValueTask.FromResult(new SourceResult<Target>([], new CreditSet([]), []));
     }
 
+    // A region of 100 km from 10 km up ends at a slant range of 100,576 m; on a flat Earth it would be 100,499 m.
+    [Fact]
+    public async Task TheRangeEndsAtTheRegionsEdge()
+    {
+        PlatformState radar = Radar(10_000, region: 100_000);
+        MtiScan scan = await FalsePlots(TargetType.Ground, radar, new Sector(0, 360, 0, 180, 100_520, 110_000));
+        Assert.InRange(scan.Plots.Max(plot => plot.SlantRangeMetres), 100_570, 100_580);
+
+        // Not refused: a target high above the radar can be in the region and farther away.
+        Assert.Empty((await FalsePlots(TargetType.Ground, radar, new Sector(0, 360, 0, 180, 100_585, 110_000))).Plots);
+    }
+
     [Theory]
     [InlineData(TargetType.Ground, 3_000, 0, 0)]
     [InlineData(TargetType.Ground, 12_000, 0, 0)]
@@ -90,9 +102,17 @@ public sealed class HeightTests
 
         Assert.Empty((await FalsePlots(TargetType.Ground, Radar(9_000), new Sector(0, 360, 10, 20, 0, 400_000))).Plots);
 
-        PlatformState bounded = Radar(9_000, region: 1_000_000);
-        MtiScan near = await FalsePlots(TargetType.Ground, bounded, new Sector(0, 360, 0, 180, 990_000, 1_000_000));
-        Assert.InRange(near.Plots.Count, 850, 999);
+        // The range ends at the region's edge on a sphere. To the north of the equator the real Earth is more curved, so
+        // the edge is some metres nearer there.
+        PlatformState bounded = Radar(9_000, region: 1_000_000) with
+        {
+            Position = new GeoPosition(0, 9, 9_000, VerticalReference.MeanSeaLevel),
+        };
+        GeoPoint border = Geodesy.From(new GeoPoint(0, 9), 0, 1_000_000).Point;
+        double edge = PolarPoint.Between(default, new LocalFrame(bounded.Position).ToLocal(new GeoPosition(
+            border.LatitudeDegrees, border.LongitudeDegrees, 0, VerticalReference.MeanSeaLevel))).RangeMetres;
+        MtiScan near = await FalsePlots(TargetType.Ground, bounded, new Sector(0, 2, 0, 180, edge - 20, 1_100_000));
+        Assert.InRange(near.Plots.Count, 500, 950);
         Assert.All(near.Plots, plot => Assert.True(bounded.IsInRegion(plot.Position.Point)));
     }
 

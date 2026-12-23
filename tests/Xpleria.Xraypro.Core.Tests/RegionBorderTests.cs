@@ -26,4 +26,37 @@ public sealed class RegionBorderTests
             Assert.True(Radar(7_300).IsInRegion(RequestConvention.Default.ToSarArea(inputs, Radar(9_000), 0).Value.Centre));
         }
     }
+    // Without a farthest range a scan ends at the region's edge: the slant range to sea level there, in every direction.
+    [Theory]
+    [InlineData(100_000, 1)]
+    [InlineData(400_000, 3)]
+    [InlineData(1_000_000, 15)]
+    public void AScanEndsAtTheSlantRangeOfTheRegionsEdge(double region, double tolerance)
+    {
+        var inputs = new ScanInputs
+        {
+            CentreDirectionDegrees = 0, DirectionReference = DirectionReference.TrueNorth,
+            SectorAngleDegrees = 60, SectorBeamWidthDegrees = 10,
+        };
+        foreach (double latitude in new[] { 0.0, 48, 70 })
+        {
+            foreach (double height in new[] { 3_000.0, 12_000 })
+            {
+                var radar = new PlatformState(
+                    new GeoPosition(latitude, 9, height, VerticalReference.MeanSeaLevel), null, null, DateTimeOffset.UnixEpoch)
+                { RegionRadiusMetres = region };
+                double range = RequestConvention.Default
+                    .ToScan(inputs, new ScanDefaults(-1.5, null), radar).Value.Sector.MaximumRangeMetres;
+
+                var frame = new LocalFrame(radar.Position);
+                for (int azimuth = 0; azimuth < 360; azimuth += 45)
+                {
+                    GeoPoint edge = Geodesy.From(radar.Position.Point, azimuth, region).Point;
+                    double expected = PolarPoint.Between(default, frame.ToLocal(new GeoPosition(
+                        edge.LatitudeDegrees, edge.LongitudeDegrees, 0, VerticalReference.MeanSeaLevel))).RangeMetres;
+                    Assert.Equal(expected, range, tolerance);
+                }
+            }
+        }
+    }
 }

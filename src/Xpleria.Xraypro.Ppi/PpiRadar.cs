@@ -1,5 +1,6 @@
 using System.Reflection;
 using Xpleria.Xraypro.Core;
+using Xpleria.Xraypro.Shared;
 
 namespace Xpleria.Xraypro.Ppi;
 
@@ -84,7 +85,7 @@ public sealed class PpiRadar
                 throw new InvalidRequestException(nameof(request.Radar), "a region radius above 0 is expected.");
             }
 
-            double edge = Math.Sqrt((region * region) + (height * height));
+            double edge = RegionEdge.SlantRangeMetres(region, height);
             if (farthest > edge)
             {
                 (farthest, cut) = (edge, true);

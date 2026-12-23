@@ -71,6 +71,22 @@ public sealed class PpiRadarTests
 
     private static double Expected(double echo) => 1 + (1022 * (1 + (Math.Log10(echo) / 4)));
 
+    // A region of 100 km from 10 km up ends at a slant range of 100,576 m; on a flat Earth it would be 100,499 m.
+    [Fact]
+    public async Task TheRangeEndsAtTheRegionsEdge()
+    {
+        ValueTask<SpokeSet> From(double nearest) => new PpiRadar(new FixedSceneSource(Place(102_000, 2_000))).ScanAsync(
+            new PpiRequest
+            {
+                Radar = Radar(10_000, 100_000),
+                Scan = PpiRequest.TallBeam(90, 2, 2, nearest, 110_000),
+                BlockLengthMetres = 10,
+            },
+            TestContext.Current.CancellationToken);
+        Assert.InRange((await From(100_520)).Spokes[0].Blocks.Length, 5, 6);
+        await Assert.ThrowsAsync<InvalidRequestException>(async () => await From(100_585));
+    }
+
     [Fact]
     public async Task FlatGroundIsAsBrightAsTheSineOfTheAngle()
     {

@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using System.Diagnostics;
 using System.Reflection;
 using Xpleria.Xraypro.Core;
+using Xpleria.Xraypro.Shared;
 
 namespace Xpleria.Xraypro.Mti;
 
@@ -78,8 +79,7 @@ public sealed class MtiRadar
                 throw new InvalidRequestException(nameof(request.Radar), "a region radius above 0 is expected.");
             }
 
-            double height = radar.Position.HeightMetres;
-            double edge = Math.Sqrt((region * region) + (height * height));
+            double edge = RegionEdge.SlantRangeMetres(region, radar.Position.HeightMetres);
             if (farthest > edge)
             {
                 farthest = edge;

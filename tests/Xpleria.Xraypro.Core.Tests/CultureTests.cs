@@ -54,7 +54,9 @@ public sealed class CultureTests
         string[] texts = In(culture, () => RequestConvention.Default
             .ToScan(inputs, new ScanDefaults(-1.5, null), radar).Notices.Select(n => n.Text).ToArray());
         Assert.Contains("Elevation angles that were not given were filled in: centre -1.5, opening 10 degrees.", texts);
-        Assert.Contains("The range ends at the edge of the aircraft's region, 5000 m away.", texts);
+
+        // 5,000 m on a flat Earth. A point 3,000 m up is farther from the Earth's centre, which adds 0.75 m.
+        Assert.Contains("The range ends at the edge of the aircraft's region, 5001 m away.", texts);
     }
 
     [Fact]
