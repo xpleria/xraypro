@@ -31,6 +31,9 @@ public sealed class WeatherRadar
         _options = options ?? new WeatherRadarOptions();
     }
 
+    /// <summary>Threads for one picture; -1 is as many as there are processors. The result is the same.</summary>
+    internal int Threads { get; init; } = -1;
+
     /// <summary>
     /// Scans a sector. Terrain does not block the beams, and rain does not weaken the beam behind it.
     /// </summary>
@@ -103,7 +106,7 @@ public sealed class WeatherRadar
         var spokes = new Spoke[rows * columns];
         try
         {
-            Parallel.For(0, spokes.Length, new ParallelOptions { CancellationToken = ct }, index =>
+            Parallel.For(0, spokes.Length, new ParallelOptions { CancellationToken = ct, MaxDegreeOfParallelism = Threads }, index =>
             {
                 double azimuth = scan.SpokeAzimuthDegrees(index % columns);
                 double elevation = lowest + ((index / columns) * spacing);

@@ -41,6 +41,9 @@ public sealed class PpiRadar
     /// <summary>Steps of the walk in one cell of the terrain or the surface, whichever is smaller.</summary>
     internal double StepsPerCell { get; init; } = 2;
 
+    /// <summary>Threads for one picture; -1 is as many as there are processors. The result is the same.</summary>
+    internal int Threads { get; init; } = -1;
+
     /// <summary>Scans a sector. Terrain and objects hide what lies behind them.</summary>
     /// <exception cref="InvalidRequestException">The request is incomplete or impossible.</exception>
     /// <exception cref="RequestTooLargeException">Too many spokes or blocks, or too great a range.</exception>
@@ -125,7 +128,7 @@ public sealed class PpiRadar
 
         var spokes = new Spoke[scan.SpokeCount];
         bool gaps = false;
-        Parallel.For(0, spokes.Length, new ParallelOptions { CancellationToken = ct }, index =>
+        Parallel.For(0, spokes.Length, new ParallelOptions { CancellationToken = ct, MaxDegreeOfParallelism = Threads }, index =>
         {
             double azimuth = scan.SpokeAzimuthDegrees(index);
             var sums = new SightWalk.BlockSums(blocks);

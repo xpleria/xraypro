@@ -44,6 +44,12 @@ public sealed class GeoSceneSource : ISceneSource
         _terrain = new TerrainBuilder(_sources, defaultPolicy, map) { LevelFolder = cacheFolder };
     }
 
+    /// <summary>Threads for one terrain; -1 is as many as there are processors. The result is the same.</summary>
+    internal int Threads
+    {
+        init => _terrain.Threads = value;
+    }
+
     /// <summary>
     /// The most bytes of water shapes and water levels kept from one request to the next; 64 MB. They are
     /// used again only for the same water and elevation source.
