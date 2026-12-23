@@ -270,7 +270,8 @@ public sealed class SarImager
 
         // For another tracer this is only an estimate; its real size is checked as well.
         limits.Check(mesh.SizeBytes, ProcessorRayScene.GreatestBytes(mesh.Geometry));
-        ImageFrame frame = picture.ToFrame(mesh.LowestMetres, mesh.HighestMetres, _reflection);
+        ImageFrame frame = picture.ToFrame(
+            mesh.LowestMetres, mesh.HighestMetres, _reflection, aimed => LineTops.Of(mesh, aimed, ct));
 
         var notices = new List<Notice>(scene.Report.Notices);
         if (VirtualPath(geometry, scene.Frame) is Notice notice)

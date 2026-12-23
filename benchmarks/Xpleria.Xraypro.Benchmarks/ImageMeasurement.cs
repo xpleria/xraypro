@@ -12,7 +12,10 @@ namespace Xpleria.Xraypro.Benchmarks;
 /// </summary>
 internal static class ImageMeasurement
 {
-    /// <summary>Arguments: side in metres, pixel in metres, threads, number of images.</summary>
+    /// <summary>
+    /// Arguments: side in metres, pixel in metres, threads, number of images, top of a mast in metres (0 for none), how far
+    /// north of the middle it stands, and the direction of the picture's upper edge in degrees (left out: that of the radar).
+    /// </summary>
     public static async Task RunAsync(string[] args)
     {
         double side = Number(0, 1000);
@@ -26,13 +29,17 @@ internal static class ImageMeasurement
         var radar = new PlatformState(
             new GeoPosition(below.LatitudeDegrees, below.LongitudeDegrees, 3000, VerticalReference.MeanSeaLevel),
             null, null, DateTimeOffset.UnixEpoch);
-        var inputs = new SarInputs { CentrePoint = centre, SwathWidthMetres = side };
+        var inputs = new SarInputs
+        {
+            CentrePoint = centre, SwathWidthMetres = side, AlongTrackLengthMetres = side,
+            OrientationDegrees = args.Length > 6 ? Number(6, 0) : null,
+        };
 
         Say($"{side} m, pixel {pixel} m, {threads} threads, {Environment.ProcessorCount} logical processors, .NET {Environment.Version}");
         Say($"image,resolve_ms,source_ms,mesh_ms,trees_ms,trace_ms,first_rows_ms,total_ms,rays_million,mrays_per_s,calls,in_tracer_ms,check");
         for (int image = 1; image <= images; image++)
         {
-            var source = new TimedSource(new TownSource());
+            var source = new TimedSource(new TownSource((float)Number(4, 0), Number(5, 0)));
             var tracer = new TimedTracer(new ProcessorRayTracer());
             var sink = new TimedSink();
             var options = new SarOptions

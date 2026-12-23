@@ -260,11 +260,15 @@ internal sealed class ImagePlacement
     /// <param name="lowest">Lowest height in the scene's frame.</param>
     /// <param name="highest">Greatest height in the scene's frame.</param>
     /// <param name="reflection">Greatest distance over which a reflection is followed.</param>
-    public ImageFrame ToFrame(double lowest, double highest, double reflection = 0)
+    /// <param name="tops">
+    /// Gives the greatest height of each line, as in <see cref="ImageFrame.Tops"/>. Then no line has more rays behind the
+    /// image than its own height needs. Null means the greatest height of the scene for all.
+    /// </param>
+    public ImageFrame ToFrame(double lowest, double highest, double reflection = 0, Func<ImageFrame, double[]>? tops = null)
     {
         if (IsTurned)
         {
-            return Around(lowest, highest, reflection);
+            return Around(lowest, highest, reflection, tops);
         }
 
         ImageFrame frame = _view with
@@ -277,7 +281,21 @@ internal sealed class ImagePlacement
             Rows = Grid.Rows,
             ReflectionMetres = reflection,
         };
-        return SceneMargins.Aim(frame, lowest, highest);
+        frame = SceneMargins.Aim(frame, lowest, highest);
+        if (tops is null)
+        {
+            return frame;
+        }
+
+        double[] heights = tops(frame);
+        int border = frame.BorderRows * ImageFrame.Density;
+        var sections = new (int First, int End)[heights.Length];
+        for (int i = 0; i < sections.Length; i++)
+        {
+            sections[i] = (0, SceneMargins.Section(frame, i - border, _left, _right, lowest, heights[i]).End);
+        }
+
+        return frame with { Sections = sections, Tops = heights };
 
         double Range(double column) => _view.Plane(_top).RangeTo(Grid.ToPlane(new PixelPosition(0, column)).Right);
     }
@@ -314,7 +332,7 @@ internal sealed class ImagePlacement
     }
 
     // The part of the radar's grid around a turned picture. Its pixels too are whole multiples from the anchor.
-    private ImageFrame Around(double lowest, double highest, double reflection)
+    private ImageFrame Around(double lowest, double highest, double reflection, Func<ImageFrame, double[]>? tops)
     {
         double spacing = Grid.PixelSpacingMetres;
         (double near, double far, double from, double to) = Seen(BorderMetres);
@@ -329,6 +347,8 @@ internal sealed class ImagePlacement
                 ReflectionMetres = reflection,
             },
             lowest, highest);
+
+        double[]? heights = tops?.Invoke(frame);
 
         // A line also needs the rays whose reflections land in the lines around it.
         int border = frame.BorderRows * ImageFrame.Density;
@@ -346,10 +366,10 @@ internal sealed class ImagePlacement
                 }
             }
 
-            sections[i] = start < end ? SceneMargins.Section(frame, line, start, end, lowest, highest) : (0, 0);
+            sections[i] = start < end ? SceneMargins.Section(frame, line, start, end, lowest, heights?[i] ?? highest) : (0, 0);
         }
 
-        return frame with { Sections = sections };
+        return frame with { Sections = sections, Tops = heights };
     }
 
     // The part of a line that a turned picture covers with its border, null if it covers none.

@@ -5,7 +5,7 @@ classification: [ATTN-PUBLIC]
 - **Scope:** How does an area become a SAR image, through which stages and interfaces, and what does it cost?
 - **Keywords:** SAR, ray tracing, BVH, height field, virtual path, margins, coverage, tiling, memory, cancellation, cost, graphics card, IRayTracer
 - **Status:** forge: active
-- **Updated:** 2026-12-22
+- **Updated:** 2026-12-23
 - **Sources:** [requirements, "SAR images"](../../../../docs/02-requirements.md); [note 42](../42-radar-products-sar-geometry.md); papers linked in place, read 2026-12-22 (abstracts and the parts quoted by the search service, not every full text); arithmetic on this page
 
 Approved on 2026-12-22. What a hit contributes to the image is on [55-sar-image-formation.md](55-sar-image-formation.md).
@@ -233,7 +233,7 @@ Device handles, buffer types and a fixed memory layout are deliberately not part
 | Speed | Vector instructions from .NET, wider tree nodes | Second step, only if the measured speed calls for it |
 
 - **Precision:** first rays do not start at a radar 100 km away, where a `float` is too coarse, but above the ground, computed in `double`.
-- **First rays run through fixed layers.** The layers are 500 m high (start value) and counted from the reference height; the lowest one reaches down to the lowest ground. In each layer the ray starts anew at the layer's upper limit, or at the radar if that is lower, and ends 0.1 m below the layer's lower limit, so that no gap opens. The first layer from above with a hit counts. Layers above the scene's highest place are left out.
+- **First rays run through fixed layers.** The layers are 500 m high (start value) and counted from the reference height; the lowest one reaches down to the lowest ground. In each layer the ray starts anew at the layer's upper limit, or at the radar if that is lower, and ends 0.1 m below the layer's lower limit, so that no gap opens. The first layer from above with a hit counts. Layers above the highest place that a line can meet are left out, see "Large areas".
   - Why: the start is rounded to `float`. If it depended on the scene's highest place, a mast or mountain outside the image would move the rays, and at edges some would hit another surface. In a test with two start heights, 1 % of the pixels differed by more than a series allows.
   - The 0.1 m must stay below the 1 m that is added to the highest place when layers are left out. Then whatever a layer can hit is also found when another scene has more layers.
   - A scene that rises less than 500 m above the reference height has one layer and costs nothing extra.
@@ -273,9 +273,22 @@ Planning figures: 4 first rays per pixel, on flat ground 2.5 rays in total per f
 
 - **Grid of ground materials:** 4.3 MB and 0.03 to 0.09 s to build for 1 x 1 km, 88 MB and 0.9 to 1.1 s for 5 x 5 km. One value per cell would take 5.0 and 104 MB, so with this many small patches the grid saves only about 15 %. Building it allocates 930 MB in passing for 5 x 5 km. One question takes 15 to 18 ns. With patches, a 1 x 1 km image takes 0.10 s longer on average (1.14 instead of 1.04 s), and 0.01 s of that is tracing.
 - **A turned picture** of 1 x 1 km takes 17 % longer at 30° and 19 % at 45°, with 9 % more rays.
-- **A mast outside the image** costs time but changes no pixel: 1.7 s with 600 m and 3.2 s with 1,200 m, instead of 1.0 s. Before the ray layers it was 1.3 and 1.8 s, and the mast changed the picture.
-  - **Why it costs time:** one greatest height holds for the whole scene. Every line therefore aims far enough behind the image to find a top of that height there, and traces each ray once per 500 m layer. Rays in millions: 21.4 without a mast, 128.5 with 600 m, 417.1 with 1,200 m. Only lines whose plane meets the mast need them, about 24 of 4,000 for one 6 m wide.
-  - **Planned for L1: a greatest height per image line.** A first ray stays in the plane of its line, so only what crosses that plane can be hit. Layers and the reach behind the image then follow from that height. The starting points stay fixed, so no pixel may change. The height must be an upper bound for everything that can cross the plane, terrain included, with the width of the ray fan and the rounding at the line's edge; if in doubt, the neighbouring lines count too. Reflected rays leave the plane and are not covered by it.
+- **A mast costs almost nothing, in the image or outside it,** since slice L1 gives every image line its own greatest height. Before, one height held for the whole scene: every line aimed far enough behind the image to find a top of that height there, and traced each ray once per 500 m layer.
+  - **How:** a first ray stays in the plane of its line, so only what crosses that plane can be hit. The layers and the reach behind the image follow from the greatest height there. The starting points stay fixed, so no pixel changes. Reflected rays leave the plane and are not covered by it.
+  - **The height is an upper bound.** Every triangle counts with its highest corner for all lines it touches and one more on each side. Terrain corners are collected in strips along the path, at least one cell wide, and a line takes all strips that a cell crossing it can touch.
+  - **Measured on 2026-12-23,** artificial town, 1 x 1 km, 0.5 m pixels, 19 threads, with double reflections; the mast is 6 m wide. The check value over all pixel values is the same before and after in each row, and with the mast outside it is that of the image without a mast:
+
+    | Scene | Million rays before | after | Tracing before | after |
+    | --- | --- | --- | --- | --- |
+    | No mast | 30.5 | 29.4 | 8.3 s | 7.7 s |
+    | Mast of 600 m in the image | 150.2 | 31.0 | 14.0 s | 8.8 s |
+    | 600 m, outside | 150.0 | 30.1 | 13.1 s | 8.9 s |
+    | 1,200 m, outside (first image) | 469.7 | 30.1 | 26.9 s | 11.2 s |
+    | Turned by 25° | 34.4 | 32.5 | 8.9 s | 8.8 s |
+    | Turned by 25°, 600 m in the image | 185.9 | 33.6 | 17.1 s | 9.8 s |
+
+  - **Compare these times only with each other.** The runs had a lower priority than other programs, which makes them several times slower than the other tables on this page. Unless stated, it is the second image of a process, one run each.
+  - The test block of milestone M2 has the same pixels as before and takes the same time within the spread of the runs. It has no high tops.
 - **The corrections after the first review,** among them the wider test against boxes, cost about 4 % of the tracing time (0.89 instead of 0.86 s; single images spread by 6 to 10 %).
 
 **The finished image, with double reflections, resolution and speckle, measured on 2026-12-22** in slice S5 at `76aacda` (same machine and settings, ground patches, 0.5 m pixels, 19 threads, usual limits, each time the first image of a process):
