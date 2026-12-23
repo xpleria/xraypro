@@ -24,8 +24,8 @@ classification: [ATTN-PUBLIC]
 - Elevation models have no vertical walls. One terrain source serves a whole scene. The sea lies at height 0.
 - The ground estimate is compared with a ground model at one real place only. Coasts, lakes, bridges and buildings made of parts are tested with made-up map data, not against reality.
 - Folders with thousands of elevation files are not measured.
-- Two questions about the ODbL, the licence of OpenStreetMap, are open: how exported MTI tracks and raw Ppi spokes are classed, and whether the published height and bridge rules are enough for public images (section 4.6 b). The reading is that they may be; it is not settled.
-- The licence of one package, OsmSharp, is contradictory: some of its source files name the GPL ([notices](../../THIRD-PARTY-NOTICES.md#osmsharp)).
+- Two questions about the ODbL, the licence of OpenStreetMap, are open: how exported MTI tracks and raw Ppi spokes are classed, and whether the published height and bridge rules are enough for public images (section 4.6 b). The reading is that they may be; it is not settled. [Geo](20-geo.md#duties-that-come-with-the-data) says what to avoid until then.
+- The licence of one package, OsmSharp, is contradictory: some of its source files name the GPL ([notices](../../THIRD-PARTY-NOTICES.md#osmsharp)). If you cannot accept that, leave out `Geo`, the only module that uses it, and bring scenes and maps of your own through the interfaces of `Core`.
 
 ## SAR
 

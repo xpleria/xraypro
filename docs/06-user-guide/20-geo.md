@@ -104,7 +104,8 @@ This section names the duties; it is not legal advice.
 - **Show the credits.** `ToDisplayText()` gives the line, from the texts you put into the `DataCredit`. Copy those texts from the publisher.
 - **`Duties` is information for your program.** The library passes it on and enforces nothing.
 - **OpenStreetMap is under the [ODbL](https://opendatacommons.org/licenses/odbl/1-0/).** Data derived from it can fall under the same licence when you pass it on.
-- **Two questions are open:** how tracks of ground and maritime targets that you export are classed under the ODbL, and whether the published height and bridge rules are enough for its section 4.6(b) when you publish images. If you depend on the answer, ask a lawyer.
+- **Two questions are open:** how exported tracks of ground and maritime targets and raw Ppi spokes are classed under the ODbL, and whether the published height and bridge rules are enough for its section 4.6(b) when you publish images.
+- **Until they are answered, avoid** passing on such tracks or spokes under terms of your own, and publishing images without the credit line and the version of the library, whose height and bridge rules were used. If you depend on the answer, ask a lawyer.
 
 ## Known limits
 

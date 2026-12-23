@@ -116,6 +116,17 @@ If the 1 km image with 0.5 m pixels takes more than 50 seconds at M1, work stops
 8. The approver has accepted the first image and the demo program.
 9. The version is tagged on GitHub with a change list and the third-party notices.
 
+### Steps of the release
+
+Proposed on 2026-12-23. Everything but the tag is one commit, merged like any other:
+
+1. `Directory.Build.props`: `0.1.0-dev` becomes `0.1.0`. It is the only place with the number; every product and PNG file then names `0.1.0` and the commit.
+2. The lines of each `PublicAPI.Unshipped.txt` move to `PublicAPI.Shipped.txt`.
+3. `CHANGELOG.md`: the date instead of "not released yet". `README.md`, section "State", and the guide's index: there is a version now.
+4. The sentence that the review is not finished goes from `README.md`, `CHANGELOG.md` and the guide's page of limits, if the review is finished.
+5. When the build is green on both systems: the tag `v0.1.0` on the merge commit, and a release on GitHub with the change list and a link to the third-party notices.
+6. The next commit sets `0.2.0-dev`.
+
 ## The project is finished when
 
 **Decided,** in this order:

@@ -29,7 +29,7 @@ This tree holds settled facts only. Requirements and accepted decisions are norm
 | `03-architecture` | How the library is built | yes, one page |
 | `04-development` | How code is written, built, checked and released | yes, one page |
 | `05-testing` | How correctness is shown | planned |
-| `06-user-guide` | How an application uses the library | yes; the page on `Ppi` is missing |
+| `06-user-guide` | How an application uses the library | yes |
 
 ## Documentation conventions
 
