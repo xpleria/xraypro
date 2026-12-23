@@ -67,6 +67,19 @@ public sealed class DemoAppTests
     }
 
     [Fact]
+    public async Task WithoutDataNoRadarImageIsStarted()
+    {
+        (int status, string body) = await WithApp(async client =>
+        {
+            using HttpResponseMessage response = await client.PostAsync("/api/sar", null, TestContext.Current.CancellationToken);
+            return ((int)response.StatusCode, await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+        });
+
+        Assert.Equal(404, status);
+        Assert.Contains("No map data", body, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task AWrongRequestIsAnsweredInPlainWords()
     {
         (int status, string body) = await WithApp(async client =>

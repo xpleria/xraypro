@@ -23,6 +23,12 @@
   .key { display: flex; gap: 8px; align-items: center; margin: 4px 0; }
   .key svg { flex: none; }
   ul { margin: 4px 0; padding-left: 18px; }
+  select { font: inherit; color: inherit; background: #2a303a; border: 1px solid #444c59; border-radius: 6px; padding: 5px; }
+  input[type=number] { width: 6em; }
+  .pictures { display: flex; gap: 8px; flex-wrap: wrap; }
+  .pictures[hidden] { display: none; }
+  figure { flex: 1 1 320px; margin: 0; }
+  figure img { display: block; width: 100%; height: auto; }
 </style>
 </head>
 <body>
@@ -56,6 +62,21 @@
   <div>
     <canvas id="map" width="900" height="900"></canvas>
     <p id="where" class="muted"></p>
+    <section>
+      <h2>Radar image (SAR)</h2>
+      <p class="muted">A picture of the ground, as a radar makes it from the side: 3 km up and 10 km away from the place.</p>
+      <div class="row">
+        <label>Place (latitude, longitude) <input id="sarPlace" type="text" value="47.651,9.481" spellcheck="false"></label>
+        <label>Looking towards (degrees) <input id="sarLook" type="number" value="90" min="0" max="359"></label>
+        <label>Side <select id="sarSize"><option value="500">500 m</option><option value="1000" selected>1 km</option><option value="2000">2 km</option></select></label>
+      </div>
+      <div class="row"><button id="sarMake">Make radar image</button><button id="sarCancel" disabled>Cancel image</button></div>
+      <p id="sarState" class="muted" role="status"></p>
+      <div id="sarPictures" class="pictures" hidden>
+        <figure><img id="sarImage" alt="Radar image"><figcaption>Radar image. North and the direction of the radar are marked.</figcaption></figure>
+        <figure><img id="sarMap" alt="Map of the same area"><figcaption>Map of the same area. Map data © OpenStreetMap contributors, ODbL 1.0.</figcaption></figure>
+      </div>
+    </section>
   </div>
   <div>
     <section><h2>Air targets (MTI)</h2><div id="mti" class="muted"></div></section>
@@ -63,7 +84,7 @@
     <section><h2>Ground targets (MTI)</h2><div id="ground" class="muted"></div></section>
     <section><h2>Ships (MTI)</h2><div id="sea" class="muted"></div></section>
     <section><h2>Map</h2><div id="water" class="muted"></div></section>
-    <section><h2>Radar image (SAR)</h2><div class="muted">Not built yet.</div></section>
+    <section><h2>Radar image: credits and notes</h2><div id="sar" class="muted"></div></section>
     <section><h2>Round radar picture (PPI)</h2><div class="muted">Not built yet.</div></section>
   </div>
 </main>
@@ -130,8 +151,6 @@ function settle() {
 
   const failed = all.some(product => product.failed);
   say((failed ? "Not everything could be shown: " : "Shown: ") + time.toISOString().slice(11, 19) + " UTC", failed);
-  clearTimeout(timer);
-  if ($("live").checked) timer = setTimeout(follow, 2000);
 }
 
 async function ask(name) {
@@ -148,6 +167,8 @@ async function ask(name) {
       ? null : `${answer.product.plots.length} plots, ${answer.product.tracks.length} tracks`);
   } catch (error) {
     if (mine !== product.request) return;
+    // Nothing old is shown as new.
+    product.answer = null;
     product.failed = !error.retry;
     note(product.box, [error.retry ? "Still preparing…" : error.message], !error.retry);
     if (error.retry) product.retry = setTimeout(() => ask(name), 3000);
@@ -163,9 +184,9 @@ function show() {
   for (const [name, product] of Object.entries(products)) {
     product.failed = false;
     if (product.once && product.answer) continue;
-    product.answer = null;
+    // The old picture stays until the new answer of this product is there.
     const waiting = product.needsMap && status.data.state !== "Ready";
-    note(product.box, [waiting ? status.data.message : "Computing…"]);
+    if (waiting || !product.answer) note(product.box, [waiting ? status.data.message : "Computing…"]);
     if (!waiting) wanted.push(name);
   }
   paint();
@@ -190,7 +211,19 @@ async function watch() {
   if (state === "Preparing") setTimeout(watch, 3000);
 }
 
-function follow() { setTime(Date.now()); show(); }
+// Live: the clock goes on; a product that is still computing or preparing is left to finish.
+function follow() {
+  clearTimeout(timer);
+  if (!$("live").checked) return;
+  setTime(Date.now());
+  for (const [name, product] of Object.entries(products)) {
+    if (product.once || product.request || product.retry) continue;
+    if (product.needsMap && status.data.state !== "Ready") continue;
+    product.failed = false;
+    ask(name);
+  }
+  timer = setTimeout(follow, 2000);
+}
 
 function credits(id, answer, count) {
   const lines = count ? [count] : [];
@@ -337,8 +370,81 @@ $("close").onchange = paint;
 $("live").onchange = () => $("live").checked ? follow() : clearTimeout(timer);
 $("cancel").onclick = () => {
   $("live").checked = false;
+  for (const product of Object.values(products)) {
+    if (!product.request && !product.retry) continue;
+    product.answer = null;
+    note(product.box, ["Cancelled"]);
+  }
   stop();
+  paint();
   say("Cancelled.");
+};
+
+// One radar image at a time for this page. Closing the page does not stop it; the button does.
+let sarJob, sarTimer;
+
+function sarSay(text, error) {
+  $("sarState").textContent = text;
+  $("sarState").className = error ? "error" : "muted";
+}
+
+function sarEnd() {
+  clearTimeout(sarTimer);
+  sarJob = null;
+  $("sarCancel").disabled = true;
+}
+
+async function sarLook(id) {
+  let job;
+  try {
+    job = await get("/api/sar/" + id);
+  } catch (error) {
+    if (id !== sarJob) return;
+    sarEnd();
+    sarSay(error.message, true);
+    return;
+  }
+
+  if (id !== sarJob) return;
+  if (job.state === "waiting" || job.state === "running") {
+    sarSay(job.message + (job.done > 0 ? ` ${Math.round(job.done * 100)} %` : ""));
+    sarTimer = setTimeout(() => sarLook(id), 1000);
+    return;
+  }
+
+  sarEnd();
+  sarSay(job.message, job.state === "failed");
+  if (job.state !== "done") return;
+  $("sarImage").src = `/api/sar/${id}/image`;
+  $("sarMap").src = `/api/sar/${id}/map`;
+  $("sarPictures").hidden = false;
+  note("sar", ["Credits: " + job.credits, ...job.notices.map(text => "Note: " + text)]);
+}
+
+$("sarMake").onclick = async () => {
+  if (sarJob) await fetch("/api/sar/" + sarJob, { method: "DELETE" });
+  sarEnd();
+  $("sarPictures").hidden = true;
+  note("sar", []);
+  const query = new URLSearchParams({
+    place: $("sarPlace").value, look: $("sarLook").value, size: $("sarSize").value, time: time.toISOString() });
+  try {
+    const response = await fetch("/api/sar?" + query, { method: "POST" });
+    const body = await response.json();
+    if (!response.ok) throw new Error(body.message);
+    sarJob = body.id;
+    $("sarCancel").disabled = false;
+    sarLook(sarJob);
+  } catch (error) {
+    sarSay(error.message, true);
+  }
+};
+
+$("sarCancel").onclick = async () => {
+  const id = sarJob;
+  sarEnd();
+  if (id) await fetch("/api/sar/" + id, { method: "DELETE" });
+  sarSay("Cancelled.");
 };
 
 get("/api/status").then(answer => {

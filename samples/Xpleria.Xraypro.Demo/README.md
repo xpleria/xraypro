@@ -35,4 +35,9 @@ The first start sorts the map, which takes several minutes; the page works meanw
 
 ## What it shows so far
 
-A radar aircraft on its track, air targets as plots and tracks, and weather, with the credits and notices of each; these need no data. With data also ground targets, ships and the outlines of water areas. Radar images and PPI are not built yet.
+A radar aircraft on its track, air targets as plots and tracks, and weather, with the credits and notices of each; these need no data. With data also ground targets, ships, the outlines of water areas, and radar images (SAR) of a chosen place with a map of the same area. The round radar picture (PPI) is not built yet.
+
+## Known limits
+
+- **The sea has no outline:** only water areas of the map are drawn, not coastlines.
+- **A radar image is made one at a time;** finished ones are kept for 15 minutes at most, five at most.

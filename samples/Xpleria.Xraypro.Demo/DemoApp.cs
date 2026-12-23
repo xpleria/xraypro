@@ -28,7 +28,7 @@ public static class DemoApp
         builder.Services.ConfigureHttpJsonOptions(
             json => json.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
         WebApplication app = builder.Build();
-        var scene = new Example(Place(builder.Configuration["place"]));
+        var scene = new Example(builder.Configuration["place"] is { Length: > 0 } chosen ? ParsePlace(chosen) : new GeoPoint(47.65, 9.48));
         string cache = builder.Configuration["cache"] is { Length: > 0 } named
             ? named
             : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "xraypro-demo");
@@ -36,6 +36,7 @@ public static class DemoApp
         app.Lifetime.ApplicationStarted.Register(
             () => _ = Task.Run(() => PrepareAsync(data, scene, app.Logger, app.Lifetime.ApplicationStopping)));
         (IReadOnlyList<object> Outlines, string Credits)? water = null;
+        var images = new SarJobs(data, app.Logger, app.Lifetime.ApplicationStopping);
 
         app.Use(async (context, next) =>
         {
@@ -120,6 +121,43 @@ public static class DemoApp
             return new { outlines = water.Value.Outlines, credits = water.Value.Credits };
         });
 
+        app.MapPost("/api/sar", (string? place, double? look, double? size, string? time) =>
+        {
+            SarJobs.Job job = images.Start(
+                string.IsNullOrEmpty(place) ? scene.Place : ParsePlace(place), look ?? 90, size ?? 1_000, Time(time));
+            return new { id = job.Id };
+        });
+
+        app.MapGet("/api/sar/{id:guid}", (Guid id) => images.Find(id) is { } job
+            ? Results.Ok(new
+            {
+                state = job.State,
+                message = job.Message,
+                done = job.Done,
+                credits = job.Result?.Credits,
+                notices = job.Result?.Notices,
+            })
+            : Gone());
+
+        app.MapGet("/api/sar/{id:guid}/image", (Guid id) => images.Find(id)?.Result is { } result
+            ? Results.Bytes(result.Image, "image/png")
+            : Gone());
+
+        app.MapGet("/api/sar/{id:guid}/map", (Guid id) => images.Find(id)?.Result is { } result
+            ? Results.Text(result.Map, "image/svg+xml", System.Text.Encoding.UTF8)
+            : Gone());
+
+        app.MapDelete("/api/sar/{id:guid}", (Guid id) =>
+        {
+            if (images.Find(id) is not { } job)
+            {
+                return Gone();
+            }
+
+            job.Cancel.Cancel();
+            return Results.NoContent();
+        });
+
         app.MapGet("/api/weather", async (string? time, CancellationToken ct) =>
         {
             SpokeSet spokes = await scene.Weather.ScanAsync(
@@ -173,19 +211,17 @@ public static class DemoApp
         && (ring.Max(p => p.LatitudeDegrees) - ring.Min(p => p.LatitudeDegrees) > 0.005
             || ring.Max(p => p.LongitudeDegrees) - ring.Min(p => p.LongitudeDegrees) > 0.007);
 
-    private static GeoPoint Place(string? text)
-    {
-        if (string.IsNullOrEmpty(text))
-        {
-            return new GeoPoint(47.65, 9.48);
-        }
+    private static IResult Gone() =>
+        Results.NotFound(new { message = "This radar image is not kept any more. Please make it again." });
 
+    private static GeoPoint ParsePlace(string text)
+    {
         string[] parts = text.Split(',');
         return parts.Length == 2
             && double.TryParse(parts[0], CultureInfo.InvariantCulture, out double latitude)
             && double.TryParse(parts[1], CultureInfo.InvariantCulture, out double longitude)
             ? new GeoPoint(latitude, longitude)
-            : throw new ArgumentException("--place expects latitude,longitude, such as 47.65,9.48.");
+            : throw new InvalidRequestException("place", "latitude,longitude is expected, such as 47.65,9.48.");
     }
 
     private static DateTimeOffset Time(string? text)

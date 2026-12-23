@@ -1,6 +1,7 @@
 using Xpleria.Xraypro.Core;
 using Xpleria.Xraypro.Geo.Scenes;
 using Xpleria.Xraypro.Mti;
+using Xpleria.Xraypro.Sar;
 using Xpleria.Xraypro.Sar.Demo;
 using Xpleria.Xraypro.World;
 
@@ -44,7 +45,8 @@ internal sealed class MapFiles(string? folder, string cache, ILogger logger)
             await data.Map.PrepareAsync(ct);
             RadarWorld world = createWorld(data.Map);
             var terrain = new GeoSceneSource(data.Map, data.Elevation, cacheFolder: cache);
-            _loaded = new Loaded(data.Map, world, new MtiRadar(world, world, terrain));
+            var scenes = new GeoSceneSource(data.Map, data.Elevation, props: world, cacheFolder: cache);
+            _loaded = new Loaded(data.Map, world, new MtiRadar(world, world, terrain), new SarImager(scenes));
             (State, Message) = (DataState.Ready, "Map data are ready.");
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -60,5 +62,5 @@ internal sealed class MapFiles(string? folder, string cache, ILogger logger)
         }
     }
 
-    internal sealed record Loaded(IMapSource Map, RadarWorld World, MtiRadar Mti);
+    internal sealed record Loaded(IMapSource Map, RadarWorld World, MtiRadar Mti, SarImager Imager);
 }
