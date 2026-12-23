@@ -51,8 +51,8 @@ await using (FileStream file = File.Create("second.png"))
 ```
 
 - **`ResolveAsync` places the area** on the ground, and `RenderAsync` makes the image.
-- **Place it by a point, a polygon, or a direction and slant range.** Only one of them. `SwathWidthMetres` is the size across the flight path; the length along it is the same unless you give `AlongTrackLengthMetres`.
-- **For a further image, pass the `Series` of the first** instead of the radar. The radar then stands where it was for the first one, and brightness, heights and pixels fit together.
+- **Place it by a point, a polygon, or a direction and slant range.** A point together with a polygon is refused. A slant range beside one of them is accepted, does not place the image and is only kept as `RequestedSlantRangeMetres`; in a series it is refused. `SwathWidthMetres` is the size across the flight path; the length along it is the same unless you give `AlongTrackLengthMetres`.
+- **For a further image, pass the `Series` of the first** instead of the radar. The radar then stands where it was for the first one, and brightness, heights and pixels fit together. A further image must lie within 14 km of the first one's point.
 - **For the pixels in memory,** call `RenderAsync(request)` without a sink. It returns a `SarImage` with intensities and a mask.
 
 ## Options you need
@@ -81,6 +81,6 @@ The first request for a real place takes longer, because its data has to be load
 - **Moving vehicles are missing.** Parked cars are there.
 - **Brightness is invented,** chosen to look right. Do not read materials from it.
 - **Thin things can be missing.** Posts and masts narrower than half a pixel along the flight path appear or not; a finer pixel helps.
-- **The image is made from a straight path** past the area at the aircraft's height. If the real course differs by more than 5 degrees, the notice `sar.virtual-path` says so.
+- **The image is made from a straight path** past the area at the aircraft's height. If the radar state has a `Velocity` above 0.1 m/s and the real course differs by more than 5 degrees, the notice `sar.virtual-path` says so.
 - **The beam must fall at an angle** between 10 and 85 degrees from the vertical everywhere in the area. Otherwise the request is refused.
 - **Steep terrain takes longer** than `Estimate` says before the scene is loaded. `MaxRays` stops an image that gets out of hand.

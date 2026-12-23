@@ -117,7 +117,28 @@ Then run it with `dotnet run -c Release --project ../RadarWeb --urls http://127.
 
 ## What comes back
 
-ANSWER
+`SpokeSet` and `MtiScan` can be returned as they are; `System.Text.Json`, which ASP.NET Core uses, writes all of it. Shortened, from `/weather/radar-1`:
+
+```json
+{"quantity": 1, "sectorAngleDegrees": 360, "beamWidthDegrees": 2, "spokeSpacingDegrees": 2,
+ "spokes": [{"azimuthDegrees": 0, "elevationDegrees": 0, "azimuthOpeningDegrees": 2, "elevationOpeningDegrees": 2,
+             "startRangeMetres": 0, "blockLengthMetres": 500, "blocks": [0, 0], "states": null}],
+ "info": {"time": "2026-06-01T12:00:00+00:00", "seeds": [{"purpose": "weather", "value": "1"}],
+          "radar": {"platformId": "radar-1", "headingDegrees": 90},
+          "credits": [], "profiles": [], "notices": []}}
+```
+
+`blocks` is an array of numbers. Kinds such as `quantity`, `type` or `reference` are written as numbers; add `JsonStringEnumConverter` if the frontend should get names. An unknown aircraft gets 400: `{"message":"platformId: the identity of an aircraft in the world is expected."}`.
+
+Sizes measured with the two programs on 2026-12-23, without and with gzip:
+
+| Request | Content | JSON | gzip |
+| --- | --- | --- | --- |
+| Weather, as above | 180 spokes of 300 blocks | 140 KB | 5 KB |
+| Air targets, as above | 60 plots, 65 tracks | 47 KB | 11 KB |
+| Ground, 20 km, blocks of 50 m | 360 spokes of 400 blocks | 532 KB | 101 KB |
+
+The size follows the number of spokes and blocks, and of targets. ASP.NET Core does not compress by itself; switch on response compression if the line is slow.
 
 ## With map and terrain
 
@@ -316,6 +337,8 @@ In a web application it is often better to answer 503 with `Retry-After` and let
 | `DataUnavailableException`, `MayRetry` true | 503 |
 | `DataUnavailableException`, `MayRetry` false | 404 |
 | `OperationCanceledException` | none; nobody is waiting |
+
+Wrong options and flight paths (`WorldOptions`, `RadarPlatform`, the trajectories, `PpiOptions`, `MtiOptions`) throw `ArgumentException`, which is no `XrayproException`. They are mistakes of the program, not of a request; let the server fail at its start. `SarOptions` throws `InvalidRequestException`.
 
 ## Send numbers to JavaScript
 

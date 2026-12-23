@@ -57,7 +57,7 @@ The aircraft flies east, so 45 degrees to the left of its nose is north-east: th
 
 - **`Credits`:** who must be named. Show `Info.Credits.ToDisplayText()` with every product.
 - **`Notices`:** what was assumed, estimated or missing. A product with notices is valid. Test for the `Code`; the text can change.
-- **`Seeds`, `Time`, `Radar`, `LibraryVersion`:** what is needed to make the same product again.
+- **`Seeds`, `Time`, `Radar`, `LibraryVersion`, `Profiles`, `VerticalDatum`, `BuildingHeights`:** what was used. To make the same product again you also need your request and the same data; `Info` does not hold the request.
 
 ## Errors
 
@@ -67,9 +67,9 @@ The aircraft flies east, so 45 degrees to the left of its nose is north-east: th
 | `RequestTooLargeException` | It exceeds a limit; the `Fitting…` properties say what would fit, where that is known |
 | `DataUnavailableException` | Data is missing or not ready; `MayRetry` says whether asking again can help |
 
-All derive from `XrayproException`. A cancelled call throws `OperationCanceledException`.
+All derive from `XrayproException`. A cancelled call throws `OperationCanceledException`. Wrong options and flight paths of `World`, `Ppi` and `Mti` throw `ArgumentException`, which is no `XrayproException`; wrong `SarOptions` throw `InvalidRequestException`.
 
 ## Known limits
 
-- One image reaches at most 14 km from its anchor, the point it was placed by, to each corner. A side is at most 28 km long.
-- The same inputs give the same product with the same library version and the same data. Another version may give another picture.
+- One image reaches at most 14 km from its anchor, the point it was placed by, to each corner. A side is at most 28 km long. In a series the anchor stays that of the first image, so every further image must lie within 14 km of the first one's point.
+- The same inputs give the same product with the same library version and the same data. Another version may give another picture. Across systems this holds only within a tolerance.

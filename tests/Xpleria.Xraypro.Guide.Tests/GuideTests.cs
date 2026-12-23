@@ -33,6 +33,13 @@ public sealed class GuideTests
         Assert.All(examples, example => Assert.Contains(example, blocks));
     }
 
+    // docs/README.md: the folder of the readers never links into the working folder.
+    [Fact]
+    public void NoPageLinksIntoTheWorkingDocuments() =>
+        Assert.All(
+            Directory.GetFiles(Path.Combine(Pages, "docs"), "*.md", SearchOption.AllDirectories),
+            page => Assert.DoesNotMatch(@"\]\([^)]*agent-docs/", File.ReadAllText(page)));
+
     [Fact]
     public void AChangedLineOnThePageIsNoticed()
     {

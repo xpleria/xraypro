@@ -58,4 +58,4 @@ A radar aircraft flies a `RacetrackTrajectory` or a `WaypointTrajectory`, or you
 
 - **All numbers are invented** for a plausible picture. They are no traffic statistics, and defaults can change between versions.
 - **The first request for ground or maritime targets in a new area is slow,** because their routes are built then. If it exceeds `RouteTimeout`, it fails with `MayRetry`, and the next attempt goes on from there. See [Ask again](80-web-backend.md#ask-again).
-- Both flight patterns reach at most 1,000 km from their centre.
+- A racetrack takes a leg and a turn radius of up to 1,000 km each, so it can reach 1,500 km from its centre. Waypoints must lie within 1,000 km of the first one.

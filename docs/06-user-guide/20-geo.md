@@ -8,7 +8,7 @@ classification: [ATTN-PUBLIC]
 - **Updated:** 2026-12-23
 - **Sources:** `src/Xpleria.Xraypro.Geo/Map/PbfMapSource.cs`, `src/Xpleria.Xraypro.Geo/Elevation/ElevationTileSource.cs`, `src/Xpleria.Xraypro.Geo/Elevation/ElevationTypes.cs`, `src/Xpleria.Xraypro.Geo/Scenes/GeoSceneSource.cs`, `samples/Xpleria.Xraypro.Sar.Demo/DataFolder.cs`
 
-`Geo` reads an OpenStreetMap extract and elevation files and builds the scene from them: terrain, buildings, bridges, roads, land cover and water. SAR images and the terrain for MTI come from here. It downloads nothing.
+`Geo` reads an OpenStreetMap extract and elevation files and builds the scene from them: terrain, buildings, bridges, roads, land cover and water. SAR images, the ground picture of Ppi and the terrain for MTI come from here. It downloads nothing.
 
 ## Data
 
@@ -84,7 +84,7 @@ Console.WriteLine($"{scene.Solids.Length} buildings; {scene.Credits.ToDisplayTex
 - **Cache folders.** Give one to `PbfMapSource`, `ElevationCacheOptions` and `GeoSceneSource`; they can share it. Without one, the whole map is held in memory, which suits small extracts only, and XYZ files are read again at every start.
 - **The order of elevation sources.** The first one that covers the whole area is used; two are never mixed. Put bare ground first.
 - **`ElevationKind`:** `Ground` for bare ground, `Surface` for heights with roofs and trees. A wrong value gives wrong buildings.
-- **`SurfaceModelPolicy`,** for places that only a surface model covers: `EstimateGround` (default) takes roofs and trees out and puts the buildings of the map on the result. `UseWithoutObjects` takes the surface as it is. `Refuse` fails.
+- **`SurfaceModelPolicy`,** for places that only a surface model covers: `EstimateGround` (default) takes roofs and trees out and puts the buildings of the map on the result. `UseWithoutObjects` takes the surface as it is. `Refuse` goes on to a further source in the list and fails if none is left. The setting of `GeoSceneSource` counts only for products that set none, which is SAR. MTI always uses a surface model as it is, and Ppi chooses by block length (30 m and more: as it is). So `Refuse` does not stop MTI or Ppi from using a surface model.
 - **`props`:** trees and parked cars, from [World](30-world.md). Without it there are none.
 
 ## Heights that the map does not know
@@ -95,7 +95,7 @@ Few buildings in OpenStreetMap have a height. The library takes the first of the
 2. the number of floors times 3 m (3.5 m for offices, shops and public buildings), plus the roof;
 3. an estimate from type and footprint: a house has 2 floors, a garage 1, a church is 15 m high.
 
-The deck of a bridge follows a mapped height if there is one. Otherwise it runs from bank to bank and rises over what it crosses: 4.5 m clear above a road, 6 m above a railway, 3 m above water, as far as its greatest slope allows. Estimated values are marked in the scene and named in the notices.
+The deck of a bridge follows a mapped height if there is one. Otherwise it runs from bank to bank and rises over what it crosses: 4.5 m clear above a road (2.5 m above a foot or cycle path), 6 m above a railway, 3 m above water, as far as its greatest slope allows. Estimated values are marked in the scene. A notice names them for bridges only (`bridge.estimated`). For buildings the scene counts them (`SceneReport.BuildingHeights`), and of the products only SAR passes the counts on (`Info.BuildingHeights`).
 
 ## Duties that come with the data
 
