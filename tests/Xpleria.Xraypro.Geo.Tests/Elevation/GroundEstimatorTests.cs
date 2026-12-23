@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using System.Globalization;
+using System.Text.RegularExpressions;
 using Xpleria.Xraypro.Core;
 using Xpleria.Xraypro.Geo.Elevation;
 using Xpleria.Xraypro.Geo.Scenes;
@@ -31,13 +32,10 @@ public sealed class GroundEstimatorTests
         Assert.Contains("one place only", notice.Text, StringComparison.Ordinal);
         Assert.Contains("slopes", notice.Text, StringComparison.Ordinal);
         Assert.Contains("With a ground model", notice.Text, StringComparison.Ordinal);
-        GroundEstimate counted = await Estimate(town, 85, 85, 115, 115);
-        double share = 100.0 * (counted.Near + counted.Far) / counted.Cells;
-        Assert.InRange(share, 0.1, 100);
-        Assert.Contains(
-            string.Create(CultureInfo.InvariantCulture, $" {share:0.#} percent of the cells are estimated. "),
-            notice.Text,
-            StringComparison.Ordinal);
+        // The share of the area the source loads, which is wider than the one asked for, so only its range is known here.
+        Match share = Regex.Match(notice.Text, @" ([0-9]+(\.[0-9])?) percent of the cells are estimated\. ");
+        Assert.True(share.Success, notice.Text);
+        Assert.InRange(double.Parse(share.Groups[1].Value, CultureInfo.InvariantCulture), 0.1, 100);
         Assert.Contains(scene.Credits, c => c.SourceId == "map");
         Assert.NotEmpty(scene.Solids);
 
