@@ -153,22 +153,25 @@ internal sealed class MaritimeTargets
             south, RoadPoint.Turned(centre.LongitudeDegrees - east),
             top, RoadPoint.Turned(centre.LongitudeDegrees + east));
 
+        // Only the map requests are limited here; the grids are limited by the cells worked on at once.
+        MapData data;
         await _loading.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            long began = Stopwatch.GetTimestamp();
-            MapData data = await _map.GetFeaturesAsync(bounds, MapLayers.Water, ct).ConfigureAwait(false);
-            Interlocked.Add(ref _mapTime, Stopwatch.GetElapsedTime(began).Ticks);
-            began = Stopwatch.GetTimestamp();
-            WaterNetwork network = WaterNetwork.Build(RoadPlane.At(centre), data.Water, reach, ct);
-            Interlocked.Add(ref _gridTime, Stopwatch.GetElapsedTime(began).Ticks);
-            _cache.Add(CacheKey.Network(cell), network, network.Bytes);
-            return (network, new CreditSet([_map.Descriptor.Credit, .. data.Credits]), data.Notices);
+            long asked = Stopwatch.GetTimestamp();
+            data = await _map.GetFeaturesAsync(bounds, MapLayers.Water, ct).ConfigureAwait(false);
+            Interlocked.Add(ref _mapTime, Stopwatch.GetElapsedTime(asked).Ticks);
         }
         finally
         {
             _loading.Release();
         }
+
+        long began = Stopwatch.GetTimestamp();
+        WaterNetwork network = WaterNetwork.Build(RoadPlane.At(centre), data.Water, reach, ct);
+        Interlocked.Add(ref _gridTime, Stopwatch.GetElapsedTime(began).Ticks);
+        _cache.Add(CacheKey.Network(cell), network, network.Bytes);
+        return (network, new CreditSet([_map.Descriptor.Credit, .. data.Credits]), data.Notices);
     }
 
     // The vessels that a cell is the home of, by the water inside it.

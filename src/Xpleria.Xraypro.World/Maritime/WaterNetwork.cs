@@ -39,6 +39,7 @@ internal sealed class WaterNetwork
     private readonly bool[] _open;
     private readonly byte[] _links;
     private long _pieces;
+    private bool _noShore;
 
     private WaterNetwork(RoadPlane plane, double reach)
     {
@@ -61,7 +62,8 @@ internal sealed class WaterNetwork
 
     public Place At(int node) => new(-_reach + (node % Side * Spacing), -_reach + (node / Side * Spacing));
 
-    public static WaterNetwork Build(RoadPlane plane, IEnumerable<WaterBody> water, double reach, CancellationToken ct)
+    public static WaterNetwork Build(RoadPlane plane, IEnumerable<WaterBody> water, double reach, CancellationToken ct,
+        bool testWithoutShore = false)
     {
         var network = new WaterNetwork(plane, reach);
         Body[] bodies = [.. water.Select(body => new Body(body, plane))];
@@ -81,6 +83,8 @@ internal sealed class WaterNetwork
             }
         }
 
+        // With no shore in reach every place is clear of it; a test can ask for the long way to compare.
+        network._noShore = network._shore.Count == 0 && !testWithoutShore;
         for (int node = 0; node < wet.Length; node++)
         {
             Place at = network.At(node);
@@ -113,6 +117,11 @@ internal sealed class WaterNetwork
     // Whether no shore comes nearer to the line than the distance.
     public bool Clear(Place from, Place to, double distance)
     {
+        if (_noShore)
+        {
+            return true;
+        }
+
         int parts = Math.Max(1, (int)Math.Ceiling((to - from).Length / Bucket));
         Place step = (to - from) * (1.0 / parts);
         for (int i = 0; i < parts; i++)
@@ -133,6 +142,10 @@ internal sealed class WaterNetwork
 
         return true;
     }
+
+    // Whether another network has the same open places and links.
+    public bool SameAs(WaterNetwork other) =>
+        _open.AsSpan().SequenceEqual(other._open) && _links.AsSpan().SequenceEqual(other._links);
 
     // Every node within so many metres of water way from a node, in the order of the nodes.
     public int[] Reachable(int from, double metres, CancellationToken ct)

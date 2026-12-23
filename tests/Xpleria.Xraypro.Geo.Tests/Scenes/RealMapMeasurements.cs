@@ -242,6 +242,7 @@ public sealed class RealMapMeasurements
                 }
 
                 await Vessels(malta, new GeoPoint(35.92, 14.42), [25_000, 50_000], true, say, ct);
+                await HardWaters(malta, say, ct);
             }
             else
             {
@@ -268,14 +269,7 @@ public sealed class RealMapMeasurements
                 Geodesy.From(centre, 0, radius).Point.LatitudeDegrees, Geodesy.From(centre, 90, radius).Point.LongitudeDegrees);
             long before = GC.GetTotalMemory(true);
             var world = new World.RadarWorld(new World.WorldOptions { Seed = 1, RouteTimeout = TimeSpan.FromMinutes(10) }, map);
-            var routes = new List<(double Degrees, double Seconds)[]>();
-            world.Maritime!.Planned = route =>
-            {
-                lock (routes)
-                {
-                    routes.Add([.. route.Turns()]);
-                }
-            };
+            List<(double Degrees, double Seconds)[]> routes = Collect(world);
 
             (TimeSpan Map, TimeSpan Grid, TimeSpan Allowed, TimeSpan Routes) spent = default;
             foreach (string what in new[] { "first", "repeated" })
@@ -297,40 +291,164 @@ public sealed class RealMapMeasurements
                 return;
             }
 
-            // One turn is a run of short lines that turn.
-            double highest = 0;
-            int turns = 0, fast = 0;
-            foreach ((double Degrees, double Seconds)[] route in routes)
-            {
-                double rate = 0;
-                bool turning = false;
-                foreach ((double degrees, double seconds) in route.Append((0, 1)))
-                {
-                    if (degrees > 0.01)
-                    {
-                        turning = true;
-                        rate = Math.Max(rate, degrees / seconds);
-                    }
-                    else if (turning)
-                    {
-                        turns++;
-                        fast += rate > 10 ? 1 : 0;
-                        highest = Math.Max(highest, rate);
-                        (turning, rate) = (false, 0);
-                    }
-                }
-            }
-
-            say(F($"radius {radius / 1000} km: {routes.Count} routes planned, {turns} turns, {fast} above 10 degrees/s, highest {highest:F1} degrees/s"));
+            TurnFigures(F($"radius {radius / 1000} km"), routes, say);
 
             // The lake and the island hold few vessels; a denser world tries the land check on more of them.
             if (checkLand && radius == radii[0])
             {
                 var dense = new World.RadarWorld(
                     new World.WorldOptions { Seed = 1, RouteTimeout = TimeSpan.FromMinutes(10), MaritimeTargetsPerSquareKilometre = 0.1 }, map);
+                List<(double Degrees, double Seconds)[]> denseRoutes = Collect(dense);
                 await Land(dense, map, area, noon, F($"radius {radius / 1000} km, ten times as many vessels"), say, ct);
+                TurnFigures(F($"radius {radius / 1000} km, ten times as many vessels"), denseRoutes, say);
             }
         }
+    }
+
+    private static List<(double Degrees, double Seconds)[]> Collect(World.RadarWorld world)
+    {
+        var routes = new List<(double Degrees, double Seconds)[]>();
+        world.Maritime!.Planned = route =>
+        {
+            lock (routes)
+            {
+                routes.Add([.. route.Turns()]);
+            }
+        };
+        return routes;
+    }
+
+    // One turn is a run of short lines that turn.
+    private static void TurnFigures(string what, List<(double Degrees, double Seconds)[]> routes, Action<string> say)
+    {
+        double highest = 0;
+        int turns = 0, fast = 0, turned = 0;
+        foreach ((double Degrees, double Seconds)[] route in routes)
+        {
+            double rate = 0;
+            bool turning = false;
+            int before = turns;
+            foreach ((double degrees, double seconds) in route.Append((0, 1)))
+            {
+                if (degrees > 0.01)
+                {
+                    turning = true;
+                    rate = Math.Max(rate, degrees / seconds);
+                }
+                else if (turning)
+                {
+                    turns++;
+                    fast += rate > 10 ? 1 : 0;
+                    highest = Math.Max(highest, rate);
+                    (turning, rate) = (false, 0);
+                }
+            }
+
+            turned += turns > before ? 1 : 0;
+        }
+
+        say(F($"{what}: {routes.Count} routes planned, {turned} of them turn, {turns} turns, {fast} above 10 degrees/s, highest {highest:F1} degrees/s"));
+    }
+
+    // Routes between places where a vessel has to turn, at three speeds, through the same network and route code.
+    private static async Task HardWaters(PbfMapSource map, Action<string> say, CancellationToken ct)
+    {
+        (string Name, GeoPoint From, GeoPoint To)[] trips =
+        [
+            ("Grand Harbour to the open sea", new(35.8890, 14.5200), new(35.9100, 14.5500)),
+            ("Marsamxett to the Grand Harbour", new(35.9010, 14.5050), new(35.8890, 14.5200)),
+            ("Marsaxlokk harbour to the east", new(35.8350, 14.5450), new(35.8600, 14.6000)),
+            ("Mgarr harbour to Cirkewwa, through the channel", new(36.0240, 14.2990), new(35.9900, 14.3270)),
+            ("Mgarr harbour past Comino", new(36.0240, 14.2990), new(36.0050, 14.3600)),
+            ("the Grand Harbour to Mgarr harbour", new(35.8890, 14.5200), new(36.0240, 14.2990)),
+        ];
+        var all = new List<(double Degrees, double Seconds)[]>();
+        foreach ((string name, GeoPoint from, GeoPoint to) in trips)
+        {
+            var centre = new GeoPoint(
+                (from.LatitudeDegrees + to.LatitudeDegrees) / 2, (from.LongitudeDegrees + to.LongitudeDegrees) / 2);
+            var around = new GeoBounds(
+                centre.LatitudeDegrees - 0.25, centre.LongitudeDegrees - 0.3,
+                centre.LatitudeDegrees + 0.25, centre.LongitudeDegrees + 0.3);
+            MapData data = await map.GetFeaturesAsync(around, MapLayers.Water, ct);
+            var plane = World.Ground.RoadPlane.At(centre);
+            var network = World.Maritime.WaterNetwork.Build(plane, data.Water, 20_000, ct);
+
+            // The open place of the network nearest to the wanted one.
+            (int Node, double Metres) Nearest(GeoPoint wanted)
+            {
+                (double east, double north) = plane.Offset(plane.Centre, World.Ground.RoadPoint.Of(wanted));
+                var at = new World.Maritime.Place(east, north);
+                (int node, double metres) = (-1, double.PositiveInfinity);
+                for (int i = 0; i < network.Nodes; i++)
+                {
+                    if (network.IsOpen(i) && (network.At(i) - at).Length < metres)
+                    {
+                        (node, metres) = (i, (network.At(i) - at).Length);
+                    }
+                }
+
+                return (node, metres);
+            }
+
+            (int first, double off) = Nearest(from);
+            (int last, double offEnd) = Nearest(to);
+            List<World.Maritime.Place>? way = first < 0 || last < 0 || first == last ? null : network.Route(first, last, ct);
+            if (way is null)
+            {
+                say(F($"{name}: no way; the nearest water is {off:F0} and {offEnd:F0} m from the places"));
+                continue;
+            }
+
+            foreach (double speed in new double[] { 2, 8, 15 })
+            {
+                var route = World.Maritime.VesselRoute.Along(network, way, speed, ct);
+                (double Degrees, double Seconds)[] lines = [.. route.Turns()];
+                all.Add(lines);
+                double seconds = lines.Sum(line => line.Seconds) + 60;
+                TargetState[] states = [.. Enumerable.Range(0, (int)(seconds / 2) + 2).Select(i => route.At(i * 2))];
+                Func<GeoPoint, bool> wet = Wet(data);
+                int ashore = states.Count(state => !wet(state.Position.Point));
+                TurnFigures(F($"{name}, {speed} m/s, {seconds:F0} s, ends {off:F0} and {offEnd:F0} m off, {ashore} of {states.Length} places on land"), [lines], say);
+            }
+        }
+
+        TurnFigures("all routes through hard waters", all, say);
+    }
+
+    // Whether a place is inside the outline and outside the islands of some water area of the map.
+    private static Func<GeoPoint, bool> Wet(MapData data)
+    {
+        var water = data.Water.Select(body => (
+            Rings: body.Islands.Prepend(body.Outline).ToArray(),
+            South: body.Outline.Min(p => p.LatitudeDegrees), North: body.Outline.Max(p => p.LatitudeDegrees),
+            West: body.Outline.Min(p => p.LongitudeDegrees), East: body.Outline.Max(p => p.LongitudeDegrees))).ToArray();
+        return at => water.Any(body =>
+        {
+            if (at.LatitudeDegrees < body.South || at.LatitudeDegrees > body.North
+                || at.LongitudeDegrees < body.West || at.LongitudeDegrees > body.East)
+            {
+                return false;
+            }
+
+            // Inside the outline and outside the islands: an odd number of edges to the east.
+            bool inside = false;
+            foreach (var ring in body.Rings)
+            {
+                for (int i = 0, j = ring.Length - 1; i < ring.Length; j = i++)
+                {
+                    GeoPoint a = ring[i], b = ring[j];
+                    if (a.LatitudeDegrees > at.LatitudeDegrees != b.LatitudeDegrees > at.LatitudeDegrees
+                        && at.LongitudeDegrees < a.LongitudeDegrees + ((at.LatitudeDegrees - a.LatitudeDegrees)
+                            / (b.LatitudeDegrees - a.LatitudeDegrees) * (b.LongitudeDegrees - a.LongitudeDegrees)))
+                    {
+                        inside = !inside;
+                    }
+                }
+            }
+
+            return inside;
+        });
     }
 
     // One request, with the most memory seen while it ran; null if it was stopped or refused.
@@ -392,40 +510,12 @@ public sealed class RealMapMeasurements
 
         // A vessel that is in the box once is never farther than 40 km from it.
         MapData data = await map.GetFeaturesAsync(Grow(area, 0.6), MapLayers.Water, ct);
-        var water = data.Water.Select(body => (
-            Rings: body.Islands.Prepend(body.Outline).ToArray(),
-            South: body.Outline.Min(p => p.LatitudeDegrees), North: body.Outline.Max(p => p.LatitudeDegrees),
-            West: body.Outline.Min(p => p.LongitudeDegrees), East: body.Outline.Max(p => p.LongitudeDegrees))).ToArray();
-        bool Wet(GeoPoint at) => water.Any(body =>
-        {
-            if (at.LatitudeDegrees < body.South || at.LatitudeDegrees > body.North
-                || at.LongitudeDegrees < body.West || at.LongitudeDegrees > body.East)
-            {
-                return false;
-            }
-
-            // Inside the outline and outside the islands: an odd number of edges to the east.
-            bool inside = false;
-            foreach (var ring in body.Rings)
-            {
-                for (int i = 0, j = ring.Length - 1; i < ring.Length; j = i++)
-                {
-                    GeoPoint a = ring[i], b = ring[j];
-                    if (a.LatitudeDegrees > at.LatitudeDegrees != b.LatitudeDegrees > at.LatitudeDegrees
-                        && at.LongitudeDegrees < a.LongitudeDegrees + ((at.LatitudeDegrees - a.LatitudeDegrees)
-                            / (b.LatitudeDegrees - a.LatitudeDegrees) * (b.LongitudeDegrees - a.LongitudeDegrees)))
-                    {
-                        inside = !inside;
-                    }
-                }
-            }
-
-            return inside;
-        });
+        Func<GeoPoint, bool> wet = Wet(data);
+        var rings = data.Water.SelectMany(body => body.Islands.Prepend(body.Outline)).ToArray();
         double Shore(GeoPoint at)
         {
             double east = 111_320 * Math.Cos(at.LatitudeDegrees * Math.PI / 180), nearest = double.PositiveInfinity;
-            foreach (var ring in water.SelectMany(body => body.Rings))
+            foreach (var ring in rings)
             {
                 for (int i = 0, j = ring.Length - 1; i < ring.Length; j = i++)
                 {
@@ -449,7 +539,7 @@ public sealed class RealMapMeasurements
             for (int i = 0; i < times.Length; i++)
             {
                 GeoPoint at = vessel.States[i].Position.Point;
-                if (!Wet(at) && ++ashore <= 50)
+                if (!wet(at) && ++ashore <= 50)
                 {
                     say(F($"    ON LAND: {times[i]:HH:mm:ss}, {at.LatitudeDegrees:F6} {at.LongitudeDegrees:F6}, {Shore(at):F1} m from the shore"));
                 }

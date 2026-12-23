@@ -141,6 +141,21 @@ public sealed class MaritimeTests
     }
 
     [Fact]
+    public void WithoutShoreInReachTheNetworkIsTheSameAsWithEveryPlaceTested()
+    {
+        WaterBody[] sea = [Area("sea", Box(-50_000, -50_000, 50_000, 50_000))];
+        var plane = Ground.RoadPlane.At(At(0, 0));
+        CancellationToken ct = TestContext.Current.CancellationToken;
+
+        var quick = Maritime.WaterNetwork.Build(plane, sea, 5_000, ct);
+        var tested = Maritime.WaterNetwork.Build(plane, sea, 5_000, ct, testWithoutShore: true);
+        var shored = Maritime.WaterNetwork.Build(plane, Water, 5_000, ct);
+
+        Assert.True(quick.SameAs(tested));
+        Assert.False(quick.SameAs(shored));
+    }
+
+    [Fact]
     public void APeriodTooShortForATripIsRefused()
     {
         Assert.Throws<ArgumentException>(() => new RadarWorld(
