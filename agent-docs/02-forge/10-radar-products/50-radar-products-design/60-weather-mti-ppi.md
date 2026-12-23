@@ -5,7 +5,7 @@ classification: [ATTN-PUBLIC]
 - **Scope:** How do weather, MTI and PPI sample a sector, and what do they return?
 - **Keywords:** weather, MTI, GMTI, PPI, plots, tracks, tracker, spokes, beam width, blocks, visibility, horizon, sector
 - **Status:** forge: active
-- **Updated:** 2026-12-22
+- **Updated:** 2026-12-23
 - **Sources:** [requirements](../../../../docs/02-requirements.md); [20-shared-types.md](20-shared-types.md); [40-simulation.md](40-simulation.md); [note 43](../43-radar-products-radar-formats.md)
 
 Approved on 2026-12-22.
@@ -152,9 +152,14 @@ public sealed class PpiRadar {
 - Each spoke walks outward over the terrain and keeps the steepest angle seen so far. Ground or an object below that angle is hidden. This is the standard line-of-sight walk for terrain visibility; it costs one pass per spoke and needs no ray tracer.
 - Several walks per spoke (start value 4) cover the beam's width, and their mean goes into the blocks. Blocks count slant range.
 - **Value:** the sum over the visible pieces of surface in a block of *strength by class x sine of the angle between beam and surface x area of the piece*, divided by the block's own area (*range x beam width in radians x block length*). Weighting by area means that finer steps along a walk do not change the brightness. The result goes on a logarithmic scale from −40 to 0 dB onto 1 to 1023; 0 means no echo, also where terrain or a building hides the ground, because a radar measures nothing there either. Blocks beyond the region or the loaded terrain are `OutsideCoverage`. The strengths are a small invented table, `ppi/1`, for the same surface classes as in SAR. Each module keeps its own table, because modules do not depend on each other.
-- The block length sets the detail asked of the scene. At long range a beam 1 degree wide is about 870 m across at 50 km, so towns arrive as built-up areas, not as single buildings.
+- The block length sets the detail asked of the scene, which is the spacing of the terrain.
+- **Refraction:** the walk uses an Earth radius enlarged by 4/3, as MTI does, so that both agree on what is hidden when one is drawn over the other.
+- **Towns:** for blocks of 30 m and longer (start value, an option) PPI asks for objects as areas (`Objects = AsAreas`, see [20-shared-types.md](20-shared-types.md)). At 50 km a beam 1 degree wide is about 870 m across, and single buildings and roads do not show. Shorter blocks get single objects. Known limits of the areas:
+  - One assumed height, 5 m, for village and city alike.
+  - Buildings outside mapped built-up areas are missing.
+  - On a ground model woods have no height, so they hide nothing.
 
-**Which terrain.** A wide picture is better served by the surface itself than by estimated ground with mean town heights on top. So PPI chooses its policy by detail (see [30-data-sources.md](30-data-sources.md)): for blocks of 30 m and longer a surface model is used as it is, without buildings; for finer blocks the ground is estimated and buildings are added. A ground model always gets its buildings or built-up areas.
+**Which terrain.** A wide picture is better served by the surface itself than by estimated ground with mean town heights on top. So PPI chooses its policy by detail (see [30-data-sources.md](30-data-sources.md)): for blocks of 30 m and longer a surface model is used as it is, without buildings; for finer blocks the ground is estimated and buildings are added. A ground model always gets its buildings (short blocks) or built-up areas (long blocks).
 
 ## Exchange formats
 

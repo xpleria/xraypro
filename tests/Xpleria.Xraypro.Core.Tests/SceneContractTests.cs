@@ -200,6 +200,12 @@ public sealed class SceneContractTests
         builtUp.Terrain = SurfaceGrid.Create(Layout, [0, 0, 0, 0], Datum);
         builtUp.Surfaces.Add(Patch(SurfaceClass.BuiltUp, 6));
         Refused("Surfaces", () => Scene.Create(builtUp));
+
+        // The town itself may be there, as a material without a height of its own.
+        SceneParts town = Parts();
+        town.Terrain = SurfaceGrid.Create(Layout, [0, 0, 0, 0], Datum);
+        town.Surfaces.Add(Patch(SurfaceClass.BuiltUp));
+        Assert.Null(Assert.Single(Scene.Create(town).Surfaces).MeanObjectHeightMetres);
     }
 
     [Fact]

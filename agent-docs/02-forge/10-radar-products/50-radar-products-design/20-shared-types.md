@@ -5,7 +5,7 @@ classification: [ATTN-PUBLIC]
 - **Scope:** Which types, coordinate frames, units and request conventions do all modules share?
 - **Keywords:** Core, WGS84, ENU, vertical datum, units, sector, polygon, spoke, request inputs, slant range, swath width, credits, provenance
 - **Status:** forge: active
-- **Updated:** 2026-12-22
+- **Updated:** 2026-12-23
 - **Sources:** [requirements](../../../../docs/02-requirements.md); [plan, step 2](../20-radar-products-plan.md); [note 43](../43-radar-products-radar-formats.md), "Request terminology"; arithmetic on this page
 
 Approved on 2026-12-22.
@@ -208,6 +208,7 @@ public sealed class SceneRequest {
     public required double SmallestDetailMetres { get; init; }      // also the finest useful terrain spacing
     public required DateTimeOffset Time { get; init; }
     public SurfaceModelPolicy? SurfacePolicy { get; init; }
+    public SceneObjects Objects { get; init; }                     // Single (default) or AsAreas
     public string? RequiredElevationSource { get; init; }           // chosen by the application
     public TerrainOrigin? RequiredTerrain { get; init; }            // fixed by an earlier answer
 }
@@ -278,7 +279,7 @@ public sealed record SurfacePatch {
     public required ImmutableArray<PlanePoint> Outline { get; init; }
     public ImmutableArray<ImmutableArray<PlanePoint>> Holes { get; init; } = [];
     public required ValueOrigin OutlineOrigin { get; init; }                 // Estimated if a width was assumed
-    public float? MeanObjectHeightMetres { get; init; }                      // exactly for BuiltUp
+    public float? MeanObjectHeightMetres { get; init; }                      // exactly for BuiltUp on ground
 }
 
 public sealed record Prop {
@@ -312,7 +313,14 @@ public sealed record Prop {
 
 **Roads, water and land cover** change no heights, except for the level of standing water. They give the terrain a surface class; where they overlap, a fixed order decides. **Bridge decks** are bodies above the terrain with their own height and clearance, and their origin is recorded as for buildings. Both rules are in [35-height-and-terrain-rules.md](35-height-and-terrain-rules.md).
 
-The policy for surface models is explained in [30-data-sources.md](30-data-sources.md). A source may merge objects below `SmallestDetailMetres` into a built-up `SurfacePatch` with a mean height; without this, a PPI picture with a radius of 50 km would have to load every building in 7,850 square kilometres.
+The policy for surface models is explained in [30-data-sources.md](30-data-sources.md). **How objects arrive** is an explicit setting of the request, `Objects`:
+
+- `Single`, the default: each building, road, tree and car by itself.
+- `AsAreas`: no roads, tracks, railways, trees or cars, and mapped built-up areas as a `SurfacePatch` with one assumed height instead of buildings (see [35-height-and-terrain-rules.md](35-height-and-terrain-rules.md)). Water, land cover, bridges and wind machines stay. A notice, `scene.objects-as-areas`, says what is missing. Without this, a PPI picture with a radius of 50 km would have to load every building in 7,850 square kilometres.
+
+Rejected: choosing it from `SmallestDetailMetres` (changed on 2026-12-23). A SAR image with pixels of 30 m would lose its roads and buildings, and one with 29 m would not. `SmallestDetailMetres` sets the spacing of the terrain and nothing else.
+
+With a surface model used as it is, no building is asked of the map, in either setting: the model holds them already.
 
 `SurfaceClass` names the material (asphalt, concrete, roof, metal, vegetation, tree, soil, water and so on). `Vegetation` is grass and other low growth, also the ground of a wood whose trees stand in the scene as props. `Tree` is for the trees themselves, and for a wood whose trees are not in the scene one by one. It holds no radar values. Those belong to `Sar` and `Ppi`, in replaceable tables.
 

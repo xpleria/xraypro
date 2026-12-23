@@ -17,6 +17,9 @@ public sealed class GeoSceneSource : ISceneSource
     private const int BridgeRounds = 32;
     private const double RoadReachMetres = 60;
 
+    private const MapLayers LayersForAreas =
+        MapLayers.Bridges | MapLayers.LandCover | MapLayers.Parking | MapLayers.WindPower;
+
     private readonly IMapSource _map;
     private readonly ImmutableArray<IElevationSource> _sources;
     private readonly SurfaceModelPolicy _policy;
@@ -84,15 +87,41 @@ public sealed class GeoSceneSource : ISceneSource
     {
         ArgumentNullException.ThrowIfNull(request);
         var laps = new Laps(Trace, "scene");
-        (MapData map, GeoBounds reach, bool cut) = await ObjectsAsync(request.LoadedArea, ct).ConfigureAwait(false);
+        bool asAreas = AsAreas(request);
+        MapLayers layers = asAreas ? LayersForAreas : MapLayers.All & ~MapLayers.Water;
+
+        // A surface model used as it is holds the buildings. Whether it is used shows only once the terrain is built,
+        // so that comes first here; the buildings of a wide area are by far the largest part of the map.
+        MapData? water = null;
+        TerrainBuildResult? built = null;
+        if (!asAreas && (request.SurfacePolicy ?? _policy) == SurfaceModelPolicy.UseWithoutObjects
+            && _sources.Any(source => source.Descriptor.Kind == ElevationKind.Surface))
+        {
+            water = await WaterAsync(request.LoadedArea, ct).ConfigureAwait(false);
+            built = await _terrain.BuildAsync(request, water.Water, ct).ConfigureAwait(false);
+            if (built.Terrain.Terrain is SurfaceGrid)
+            {
+                layers &= ~MapLayers.Buildings;
+            }
+
+            laps.Done("terrain before the objects");
+        }
+
+        (MapData map, GeoBounds reach, bool cut) = await ObjectsAsync(request.LoadedArea, layers, ct).ConfigureAwait(false);
         laps.Done("map objects");
-        MapData water = await WaterAsync(reach, ct).ConfigureAwait(false);
+        if (water is null || reach != request.LoadedArea)
+        {
+            water = await WaterAsync(reach, ct).ConfigureAwait(false);
+        }
+
         laps.Done("map water");
         // A way just outside the area still covers ground inside it with its width.
         GeoBounds roads = Grow(request.LoadedArea, RoadReachMetres);
-        MapData nearRoads = await _map.GetFeaturesAsync(roads, MapLayers.Roads, ct).ConfigureAwait(false);
+        MapData nearRoads = asAreas
+            ? new MapData()
+            : await _map.GetFeaturesAsync(roads, MapLayers.Roads, ct).ConfigureAwait(false);
         laps.Done("map roads");
-        TerrainBuildResult built = await _terrain.BuildAsync(request, water.Water, ct).ConfigureAwait(false);
+        built ??= await _terrain.BuildAsync(request, water.Water, ct).ConfigureAwait(false);
         TerrainGrid terrain = built.Terrain.Terrain;
 
         laps.Done("terrain");
@@ -108,6 +137,7 @@ public sealed class GeoSceneSource : ISceneSource
                 SmallestDetailMetres = request.SmallestDetailMetres,
                 Time = request.Time,
                 SurfacePolicy = request.SurfacePolicy,
+                Objects = request.Objects,
                 RequiredElevationSource = built.Terrain.Origin.SourceId,
                 RequiredTerrain = request.RequiredTerrain,
             };
@@ -140,7 +170,7 @@ public sealed class GeoSceneSource : ISceneSource
         {
             counts.Add("scene.surface-model", "buildings are part of the surface model and are not added again");
         }
-        else
+        else if (!asAreas)
         {
             foreach (MapBuilding building in map.Buildings.Where(b => Touches(request.LoadedArea, b.Area.Outer))
                 .OrderBy(b => b.Id.Value, StringComparer.Ordinal))
@@ -179,7 +209,7 @@ public sealed class GeoSceneSource : ISceneSource
             Ways = [.. nearRoads.Ways.Where(w => Touches(roads, w.Line))],
             Water = [.. water.Water.Where(w => Touches(request.LoadedArea, w.Outline))],
         };
-        foreach (SurfacePatch patch in SurfaceRule.Build(surfaceData, Plane, counts))
+        foreach (SurfacePatch patch in SurfaceRule.Build(surfaceData, Plane, counts, asAreas, surfaceModel))
         {
             if (Footprint.CrossesItself(patch.Outline) || patch.Holes.Any(h => Footprint.CrossesItself(h)))
             {
@@ -203,7 +233,14 @@ public sealed class GeoSceneSource : ISceneSource
 
         AddWind(parts.Props, map.Points.Where(p => request.LoadedArea.Contains(p.Position)), Plane, Ground, request.Frame, counts);
         ImmutableArray<SeedUse> seeds = [];
-        if (_props is not null)
+        if (asAreas)
+        {
+            notices.Add(new Notice("scene.objects-as-areas", surfaceModel
+                ? "roads, railways, trees and cars are left out; towns are areas on the surface model"
+                : FormattableString.Invariant(
+                    $"roads, railways, trees and cars are left out; built-up areas with an assumed height of {SurfaceRule.BuiltUpHeightMetres} m stand for the buildings, and buildings outside them are missing")));
+        }
+        else if (_props is not null)
         {
             SourceResult<Prop> props = await _props.GetPropsAsync(request.LoadedArea, ct).ConfigureAwait(false);
             seeds = [.. _props.Seeds];
@@ -237,6 +274,7 @@ public sealed class GeoSceneSource : ISceneSource
     public async ValueTask<HeightExtent> GetHeightExtentAsync(SceneRequest request, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(request);
+        bool asAreas = AsAreas(request);
         var laps = new Laps(Trace, "extent");
         GeoBounds around = Grow(request.LoadedArea, GroundReachMetres);
         ImmutableArray<WaterBody> water = [];
@@ -253,7 +291,8 @@ public sealed class GeoSceneSource : ISceneSource
         {
             water = (await WaterAsync(request.LoadedArea, ct).ConfigureAwait(false)).Water;
             laps.Done("map water");
-            (map, reach, _) = await ObjectsAsync(around, ct).ConfigureAwait(false);
+            (map, reach, _) = await ObjectsAsync(
+                around, asAreas ? LayersForAreas : MapLayers.All & ~MapLayers.Water, ct).ConfigureAwait(false);
             laps.Done("map objects");
         }
 
@@ -355,7 +394,11 @@ public sealed class GeoSceneSource : ISceneSource
             ? HighestObject(map!, request.Frame)
             : Math.Max(summary.ObjectHeightMetres, DeckRise(
                 summary.BridgeLayers, summary.PhysicalHeightMetres, summary.MappedDeckHeightMetres)));
-        if (_props is IPropExtentSource stated)
+        if (asAreas)
+        {
+            top = Math.Max(top, highest + SurfaceRule.BuiltUpHeightMetres);
+        }
+        else if (_props is IPropExtentSource stated)
         {
             PropExtent props = await stated.GetExtentAsync(request.LoadedArea, ct).ConfigureAwait(false);
             top = Math.Max(top, Math.Max(highest + props.GreatestHeightMetres, props.GreatestTopMetres ?? top));
@@ -412,6 +455,13 @@ public sealed class GeoSceneSource : ISceneSource
     private static double DeckRise(int layers, double physical, double mapped) =>
         layers > 0 ? ((layers + 1) * (Math.Max(6, physical) + 1)) + mapped : 0;
 
+    private static bool AsAreas(SceneRequest request) => request.Objects switch
+    {
+        SceneObjects.Single => false,
+        SceneObjects.AsAreas => true,
+        _ => throw new InvalidRequestException(nameof(request.Objects), "single objects or areas are expected."),
+    };
+
     // Every body that reaches the area or 1 km around it, whole, and every body beside those.
     private async ValueTask<MapData> WaterAsync(GeoBounds area, CancellationToken ct)
     {
@@ -434,9 +484,9 @@ public sealed class GeoSceneSource : ISceneSource
     }
 
     // A bridge crosses what lies under it along its whole length, also outside the area.
-    private async ValueTask<(MapData Map, GeoBounds Reach, bool Cut)> ObjectsAsync(GeoBounds area, CancellationToken ct)
+    private async ValueTask<(MapData Map, GeoBounds Reach, bool Cut)> ObjectsAsync(
+        GeoBounds area, MapLayers layers, CancellationToken ct)
     {
-        const MapLayers layers = MapLayers.All & ~MapLayers.Water;
         GeoBounds asked = area;
         for (int round = 0; ; round++)
         {
