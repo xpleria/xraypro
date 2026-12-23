@@ -759,11 +759,16 @@ Xpleria.Xraypro.Core.SceneReport.Seeds.get -> System.Collections.Immutable.Immut
 Xpleria.Xraypro.Core.SceneReport.Seeds.init -> void
 Xpleria.Xraypro.Core.SceneReport.Terrain.get -> Xpleria.Xraypro.Core.TerrainOrigin!
 Xpleria.Xraypro.Core.SceneReport.Terrain.init -> void
+Xpleria.Xraypro.Core.SceneObjects
+Xpleria.Xraypro.Core.SceneObjects.AsAreas = 2 -> Xpleria.Xraypro.Core.SceneObjects
+Xpleria.Xraypro.Core.SceneObjects.Single = 1 -> Xpleria.Xraypro.Core.SceneObjects
 Xpleria.Xraypro.Core.SceneRequest
 Xpleria.Xraypro.Core.SceneRequest.Frame.get -> Xpleria.Xraypro.Core.LocalFrame!
 Xpleria.Xraypro.Core.SceneRequest.Frame.init -> void
 Xpleria.Xraypro.Core.SceneRequest.LoadedArea.get -> Xpleria.Xraypro.Core.GeoBounds
 Xpleria.Xraypro.Core.SceneRequest.LoadedArea.init -> void
+Xpleria.Xraypro.Core.SceneRequest.Objects.get -> Xpleria.Xraypro.Core.SceneObjects
+Xpleria.Xraypro.Core.SceneRequest.Objects.init -> void
 Xpleria.Xraypro.Core.SceneRequest.RequestedArea.get -> Xpleria.Xraypro.Core.SceneFootprint!
 Xpleria.Xraypro.Core.SceneRequest.RequestedArea.init -> void
 Xpleria.Xraypro.Core.SceneRequest.RequiredElevationSource.get -> string?

@@ -61,6 +61,20 @@ public enum SurfaceModelPolicy
     UseWithoutObjects = 3,
 }
 
+/// <summary>How buildings, roads and small objects arrive in a scene. 0 is refused.</summary>
+public enum SceneObjects
+{
+    /// <summary>Each building, road, tree and car by itself.</summary>
+    Single = 1,
+
+    /// <summary>
+    /// Built-up areas with one assumed height instead of buildings; no roads, tracks, railways, trees or cars.
+    /// Water, land cover, bridges and wind machines stay. For wide areas. Where the ground is estimated from a
+    /// surface model, that estimate still reads the buildings.
+    /// </summary>
+    AsAreas = 2,
+}
+
 /// <summary>Material of a surface. It holds no radar values.</summary>
 public enum SurfaceClass : byte
 {
@@ -218,7 +232,10 @@ public sealed record SurfacePatch
     /// <summary>Where the outline comes from; estimated if a width was assumed.</summary>
     public required ValueOrigin OutlineOrigin { get; init; }
 
-    /// <summary>Mean height of the objects of a built-up area, and of no other class.</summary>
+    /// <summary>
+    /// Mean height of the objects of a built-up area, and of no other class. On a surface model, which holds the
+    /// objects already, it is null.
+    /// </summary>
     public float? MeanObjectHeightMetres { get; init; }
 }
 

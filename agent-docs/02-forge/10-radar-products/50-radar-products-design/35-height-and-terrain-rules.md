@@ -156,6 +156,16 @@ Roads, water and land cover do not change the shape of the terrain, except for w
 - **Unmapped ground** has the class `UnknownGround`, not a guess.
 - `Surfaces` in the scene is a list of areas in this order. `Sar` turns it into a grid of class numbers, one byte per cell; the class of a hit on the terrain is read from there. `Ppi` does the same with its own cell size.
 
+## Built-up areas instead of buildings
+
+Only for a request with `Objects = AsAreas` (see [20-shared-types.md](20-shared-types.md)). Mapped areas of the kinds `residential`, `commercial` and `industrial` become surfaces of the class `BuiltUp`. They lie below all other land cover, so that a park, a wood or a lake in a town is seen.
+
+- **Height above ground: 5 m, estimated** (start value, invented). It is the same for a village and a city. A notice names it.
+- Buildings outside the mapped built-up areas are missing.
+- On a surface model used as it is, the area has no height of its own: the model holds the town already.
+- With `Objects = Single`, the default, built-up areas are left out, as before, because the buildings are there.
+- Where the ground is estimated from a surface model (`ground/1`), that estimate still reads the buildings.
+
 ## Wind turbines and windmills
 
 The requirements name windmills among the things that match the map. The position is exact; sizes come from the tags, else from start values with origin `Estimated`.
