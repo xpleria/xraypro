@@ -218,10 +218,17 @@ A water body may be cut off at the edge of a map extract. If both open ends lie 
 For places with only a surface model:
 
 1. Mark cells that buildings or woodland touch, and their direct neighbours.
-2. For each marked cell take the 20th percentile of the unmarked cells within 5 cells; widen the search until at least 8 are found, up to 20 cells (start values). If there are still fewer, take the 20th percentile of all unmarked cells of the fixed tile of 64 x 64 cells that contains the cell, then of the 3 x 3 tiles around it, again with at least 8. If that fails as well, the cell has **no data**. A cell without an estimate never keeps the surface height, because a building on it would be counted twice. The notice counts the cells of each kind.
+2. For each marked cell take the unmarked cells within 5 cells; widen the search until at least 8 are found, up to 20 cells (start values). Fit a plane to them (least squares), take the 20th percentile of their heights above or below it, and add the height of the plane at the marked cell. The result is never below the lowest of the cells found. If the cells lie almost on one line, take the plain 20th percentile of their heights instead: their spread across the line is then less than 5 percent of the spread along it, as variances counted in cells (start value). If fewer than 8 are found, take the plain 20th percentile of all unmarked cells of the fixed tile of 64 x 64 cells that contains the cell, then of the 3 x 3 tiles around it, again with at least 8. If that fails as well, the cell has **no data**. A cell without an estimate never keeps the surface height, because a building on it would be counted twice. The notice counts the cells of each kind.
 3. Smooth the seam over 2 cells. Never raise a cell above its original height, and never smooth across cells without data.
 4. Work in fixed tiles of the source's own grid with a margin of 22 cells, the reach of the normal search and the smoothing; the wider search reads the neighbouring tiles. The result then does not depend on the requested area.
 
 Published filters for laser scans work on dense points and expect bare ground between buildings; a 30 m grid does not show that. A trained correction was not considered for the first version: the known worldwide result of that kind excludes commercial use (note 41).
 
-**Test of the error:** at the test place both a ground model and the worldwide surface model exist. The estimate is compared with the ground model after removing the constant difference between the two height datums. The measured error goes into the notice text.
+**Why a plane:** the plain percentile of cells around a place on a slope is a height from its downhill side, so the estimate is always too low there. At the test place it was worse than the untouched surface on slopes of 5 to 10 percent. The wider search in tiles keeps the plain percentile: cells kilometres away do not show the slope at the marked cell.
+
+**Known limits:**
+
+- On slopes above 10 percent the result can be worse than the untouched surface. There is no special case for that: the test place has too few such cells to choose a limit from.
+- The error is measured at one place only.
+
+**Test of the error:** at the test place both a ground model and the worldwide surface model exist. The estimate is compared with the ground model after removing the constant difference between the two height datums. The measured error goes into the notice text, which says that it comes from one place and names the slopes.
