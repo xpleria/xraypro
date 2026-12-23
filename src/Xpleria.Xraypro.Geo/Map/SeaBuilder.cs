@@ -669,9 +669,11 @@ internal static class SeaBuilder
                 continue;
             }
 
-            // Rounding must not put a point outside.
+            // A crossing lies exactly on the edge: rounding must not leave it a hair inside or outside.
+            static double Snap(double v, double low, double high) =>
+                v - low < 1e-9 ? low : high - v < 1e-9 ? high : v;
             Point At(double share) => new(
-                Math.Clamp(a.X + (share * dx), r.West, r.East), Math.Clamp(a.Y + (share * dy), r.South, r.North));
+                Snap(a.X + (share * dx), r.West, r.East), Snap(a.Y + (share * dy), r.South, r.North));
 
             Point enter = from == 0 ? a : At(from);
             Point leave = to == 1 ? b : At(to);
