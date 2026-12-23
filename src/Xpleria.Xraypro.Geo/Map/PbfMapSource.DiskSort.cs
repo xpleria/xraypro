@@ -526,7 +526,7 @@ public sealed partial class PbfMapSource
         }
     }
 
-    private static byte[] BuildTile(byte[] spooled, Objects objects)
+    private byte[] BuildTile(byte[] spooled, Objects objects)
     {
         var members = new Members();
         var relations = new Dictionary<long, Relation>();

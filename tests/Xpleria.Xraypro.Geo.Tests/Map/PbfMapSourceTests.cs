@@ -417,6 +417,33 @@ public sealed class PbfMapSourceTests : IDisposable
     }
 
     [Fact]
+    public async Task AWriterUsedAgainWritesTheSameBytesAsANewOne()
+    {
+        string cache = Path.Combine(_folder, "cache");
+        foreach (string file in new[] { WaterExtract(), RoadExtract() })
+        {
+            await new PbfMapSource(file, Source(), cache).PrepareAsync(TestContext.Current.CancellationToken);
+        }
+
+        string[] tiles = Directory.GetFiles(cache, "*.pbf", SearchOption.AllDirectories);
+        Assert.True(tiles.Length > 2);
+        using var reader = new PbfTileReader();
+        var writer = new PbfTileWriter();
+        foreach (string path in tiles.Concat(tiles.Reverse()))
+        {
+            List<OsmGeo> objects = reader.Read(File.ReadAllBytes(path));
+            using var bytes = new MemoryStream();
+            var target = new PBFOsmStreamTarget(bytes);
+            target.RegisterSource(objects);
+            target.Pull();
+            Assert.Equal(bytes.ToArray(), writer.Write(objects));
+        }
+
+        // Nothing of the tile before may be left in an empty one.
+        Assert.Equal(new PbfTileWriter().Write([]), writer.Write([]));
+    }
+
+    [Fact]
     public async Task ADamagedTileDoesNotSpoilTheNextOnes()
     {
         CancellationToken ct = TestContext.Current.CancellationToken;
