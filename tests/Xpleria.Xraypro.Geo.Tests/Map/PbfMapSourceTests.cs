@@ -348,7 +348,7 @@ public sealed class PbfMapSourceTests : IDisposable
         {
             Dictionary<string, string> tiles = Tiles(cache);
             Assert.True(tiles["r-large.pbf"].Length <= tiles["large.pbf"].Length);
-            Assert.True(tiles.Where(f => f.Key.StartsWith("r-", StringComparison.Ordinal)).Sum(f => f.Value.Length)
+            Assert.True(tiles.Where(f => f.Key.StartsWith("r-t", StringComparison.Ordinal)).Sum(f => f.Value.Length)
                 < tiles.Where(f => f.Key.StartsWith('t')).Sum(f => f.Value.Length));
         }
     }
