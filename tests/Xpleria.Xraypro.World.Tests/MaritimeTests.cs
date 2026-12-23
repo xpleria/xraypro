@@ -40,8 +40,16 @@ public sealed class MaritimeTests
 
     private sealed class Map(params WaterBody[] water) : IMapSource
     {
-        public SourceDescriptor Descriptor { get; } = new(new DataCredit(
-            "test", "made for this test", "test", "test", new Uri("https://example.org"), new Uri("https://example.org")));
+        public SourceDescriptor Descriptor { get; } = new(new DataCredit
+        {
+            SourceId = "map",
+            AttributionText = "Test data",
+            LicenceName = "test",
+            LicenceUrl = new Uri("https://example.org/licence"),
+            DatasetUrl = new Uri("https://example.org/data"),
+            DatasetVersion = "1",
+            Duties = LicenceDuties.Attribution,
+        });
 
         public ValueTask<MapData> GetFeaturesAsync(GeoBounds bounds, MapLayers layers, CancellationToken ct) =>
             ValueTask.FromResult(new MapData { Water = [.. water] });
