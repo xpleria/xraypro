@@ -39,9 +39,11 @@ public sealed class CancelledImageTests
             await Assert.ThrowsAnyAsync<OperationCanceledException>(
                 () => stopped.RenderAsync(SarImagerTests.Request(200), source.Token));
 
-            // Each thread may have been on its way into one more call.
+            // Until the cancelling has taken effect the others go on. After that each thread may have been on its way
+            // into one more call.
             int calls = watch.Calls;
-            Assert.InRange(calls, at, at + Threads);
+            Assert.InRange(watch.CallsWhenCancelled, at, int.MaxValue);
+            Assert.InRange(calls, watch.CallsWhenCancelled, watch.CallsWhenCancelled + Threads);
             Assert.Equal(0, watch.Working);
             Assert.True(watch.Disposed, $"cancelled in call {at}: the tracer's scene is still open");
 
@@ -61,6 +63,8 @@ public sealed class CancelledImageTests
         private int _working;
 
         public int Calls => Volatile.Read(ref _calls);
+
+        public int CallsWhenCancelled { get; private set; }
 
         public int Working => Volatile.Read(ref _working);
 
@@ -126,7 +130,11 @@ public sealed class CancelledImageTests
 
         private int CancelAt => cancelAt;
 
-        private void Cancel() => source!.Cancel();
+        private void Cancel()
+        {
+            source!.Cancel();
+            CallsWhenCancelled = Calls;
+        }
 
         private void Note(ReadOnlyMemory<Ray> rays, ReadOnlyMemory<RayHit> hits)
         {
