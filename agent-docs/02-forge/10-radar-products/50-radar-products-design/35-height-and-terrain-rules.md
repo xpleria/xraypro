@@ -5,7 +5,7 @@ classification: [ATTN-PUBLIC]
 - **Scope:** By which fixed rules does the library fill in heights and shapes that the map does not give?
 - **Keywords:** height rule, floor height, roof allowance, building type, footprint, bridge deck, clearance, road width, water level, no-data, coverage, ground estimate
 - **Status:** forge: active
-- **Updated:** 2026-12-22
+- **Updated:** 2026-12-23
 - **Sources:** [note 41](../41-radar-products-data-sources.md); [progress, "Findings that shape the design"](../30-radar-products-progress.md); OpenStreetMap wiki, linked in place, read 2026-12-22
 
 Approved on 2026-12-22. Values marked **start value** have no source; the slices in [85-build-order.md](85-build-order.md) check them.
@@ -217,11 +217,38 @@ A water body may be cut off at the edge of a map extract. If both open ends lie 
 
 For places with only a surface model:
 
-1. Mark cells that buildings or woodland touch, and their direct neighbours.
-2. For each marked cell take the 20th percentile of the unmarked cells within 5 cells; widen the search until at least 8 are found, up to 20 cells (start values). If there are still fewer, take the 20th percentile of all unmarked cells of the fixed tile of 64 x 64 cells that contains the cell, then of the 3 x 3 tiles around it, again with at least 8. If that fails as well, the cell has **no data**. A cell without an estimate never keeps the surface height, because a building on it would be counted twice. The notice counts the cells of each kind.
-3. Smooth the seam over 2 cells. Never raise a cell above its original height, and never smooth across cells without data.
+1. Mark cells that buildings or woodland touch, and their direct neighbours. An unmarked cell is open, unless water touches it: the surface model is flattened there. Such a cell keeps its height, but no estimate reads it.
+2. For each marked cell take the open cells within 5 cells; widen the search until at least 8 are found, up to 20 cells (start values). Fit a plane to them (least squares), take the 20th percentile of their heights above or below it, and add the height of the plane at the marked cell. The result is never below the lowest of the cells found. If the cells lie almost on one line, the plane has only the slope along that line and none across it: their spread across the line is then less than 5 percent of the spread along it, as variances counted in cells (start value). If fewer than 8 are found, take the plain 20th percentile of all open cells of the fixed tile of 64 x 64 cells that contains the cell, then of the 3 x 3 tiles around it, again with at least 8. If that fails as well, the cell has **no data**. A cell without an estimate never keeps the surface height, because a building on it would be counted twice. The notice counts the cells of each kind.
+3. Smooth the seam over 2 cells. Never raise a cell above its original height, and never smooth across cells without data or cells that touch water.
 4. Work in fixed tiles of the source's own grid with a margin of 22 cells, the reach of the normal search and the smoothing; the wider search reads the neighbouring tiles. The result then does not depend on the requested area.
 
 Published filters for laser scans work on dense points and expect bare ground between buildings; a 30 m grid does not show that. A trained correction was not considered for the first version: the known worldwide result of that kind excludes commercial use (note 41).
 
-**Test of the error:** at the test place both a ground model and the worldwide surface model exist. The estimate is compared with the ground model after removing the constant difference between the two height datums. The measured error goes into the notice text.
+**Why a plane:** the plain percentile of cells around a place on a slope is a height from its downhill side, so the estimate is always too low there. At the test place it was worse than the untouched surface on slopes of 5 to 10 percent. The wider search in tiles keeps the plain percentile: cells kilometres away do not show the slope at the marked cell.
+
+**Why the slope along a line:** beside a straight block of buildings the search often finds just two columns of open cells. That is the usual case, not a rare one. They show the slope along the block well. The slope across it would come from two neighbouring cells and be carried several cells further, so it is not used.
+
+**Known limits:**
+
+- On slopes above 10 percent the result can be worse than the untouched surface (3.56 against 2.66 m). There is no special case for that: the test place has too few such cells to choose a limit from.
+- Beside a long straight block on a slope that rises across it, the estimate has no slope in that direction. Five cells from the open ground on a slope of 7 percent it is then about 7 m too low or too high, and never above the surface.
+- Where open cells are found only in the fixed tiles, the estimate is poor: on average 2.7 m too low.
+- The error is measured at one place only, with a constant difference of 0.56 m between the two height datums removed.
+
+**Test of the error:** at the test place both a ground model and the worldwide surface model exist. The estimate is compared with the ground model after removing the constant difference between the two height datums. The measured error goes into the notice text, which says that it comes from one place and names the slopes.
+
+**Measured on 2026-12-23** with the library itself, smoothing included (`GroundEstimateMeasurements`). Error against DGM1 in metres, as mean and root mean square (rms). "All" are the cells at buildings and woodland, 96 percent of the land cells there. "Near" are those with enough open cells within 20 cells. 208 cells at the edge of the ground model have no slope and are in no slope class.
+
+| Cells | Number, all | Surface, mean / rms | `ground/1`, mean / rms | Number, near | Surface, mean / rms | `ground/1`, mean / rms |
+|---|---|---|---|---|---|---|
+| Together | 7,309 | +2.76 / 5.06 | -0.35 / 2.48 | 7,054 | +2.75 / 5.05 | -0.26 / 2.37 |
+| Western half | 3,654 | +3.63 / 6.56 | -0.58 / 2.96 | 3,527 | +3.64 / 6.57 | -0.46 / 2.89 |
+| Eastern half | 3,655 | +1.90 / 2.87 | -0.11 / 1.89 | 3,527 | +1.87 / 2.79 | -0.06 / 1.69 |
+| Slope 0 to 2 % | 4,273 | +2.78 / 5.00 | -0.16 / 2.24 | 4,088 | +2.78 / 5.02 | -0.05 / 2.06 |
+| Slope 2 to 5 % | 1,886 | +3.16 / 6.00 | -0.43 / 2.63 | 1,821 | +3.16 / 6.01 | -0.35 / 2.55 |
+| Slope 5 to 10 % | 798 | +2.24 / 3.41 | -0.70 / 3.04 | 793 | +2.17 / 3.15 | -0.67 / 3.01 |
+| Slope 10 to 20 % | 139 | +1.50 / 2.66 | -1.64 / 3.56 | 139 | +1.50 / 2.66 | -1.64 / 3.56 |
+| Slope above 20 % | 5 | +1.83 / 2.55 | -3.17 / 3.73 | 5 | +1.83 / 2.55 | -3.17 / 3.73 |
+| Only fixed tiles | 255 | +3.04 / 5.40 | -2.69 / 4.64 | | | |
+
+This table replaces all earlier figures for `ground/1`. Those came from a trial calculation (rms 2.55 m) and from earlier forms of the rule: 3.94 m with the plain percentile, 3.14 m with a plane but the plain percentile for cells on one line.

@@ -70,7 +70,7 @@ Xpleria.Xraypro.Geo.Elevation.IElevationSource.Descriptor.get -> Xpleria.Xraypro
 Xpleria.Xraypro.Geo.Elevation.IElevationSource.GetElevationAsync(Xpleria.Xraypro.Core.GeoBounds bounds, double spacingMetres, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<Xpleria.Xraypro.Geo.Elevation.ElevationGrid!>
 Xpleria.Xraypro.Geo.Elevation.TerrainBuilder
 Xpleria.Xraypro.Geo.Elevation.TerrainBuilder.BuildAsync(Xpleria.Xraypro.Core.SceneRequest! request, System.Collections.Generic.IReadOnlyList<Xpleria.Xraypro.Core.WaterBody!>! water, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<Xpleria.Xraypro.Geo.Elevation.TerrainBuildResult!>
-Xpleria.Xraypro.Geo.Elevation.TerrainBuilder.TerrainBuilder(System.Collections.Generic.IEnumerable<Xpleria.Xraypro.Geo.Elevation.IElevationSource!>! sources, Xpleria.Xraypro.Core.SurfaceModelPolicy defaultPolicy = Xpleria.Xraypro.Core.SurfaceModelPolicy.EstimateGround) -> void
+Xpleria.Xraypro.Geo.Elevation.TerrainBuilder.TerrainBuilder(System.Collections.Generic.IEnumerable<Xpleria.Xraypro.Geo.Elevation.IElevationSource!>! sources, Xpleria.Xraypro.Core.SurfaceModelPolicy defaultPolicy = Xpleria.Xraypro.Core.SurfaceModelPolicy.EstimateGround, Xpleria.Xraypro.Core.IMapSource? map = null) -> void
 Xpleria.Xraypro.Geo.Elevation.TerrainBuildResult
 Xpleria.Xraypro.Geo.Elevation.TerrainBuildResult.<Clone>$() -> Xpleria.Xraypro.Geo.Elevation.TerrainBuildResult!
 Xpleria.Xraypro.Geo.Elevation.TerrainBuildResult.Deconstruct(out Xpleria.Xraypro.Core.TerrainResult! Terrain, out double FilledMarginShare) -> void
