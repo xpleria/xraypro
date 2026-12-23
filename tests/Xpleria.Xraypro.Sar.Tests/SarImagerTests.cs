@@ -13,7 +13,7 @@ public sealed class SarImagerTests
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
-    private static PlatformState Radar(double distance, double height, Velocity? velocity = null)
+    internal static PlatformState Radar(double distance, double height, Velocity? velocity = null)
     {
         GeoPoint below = Geodesy.From(Target, 270, distance).Point;
         return new PlatformState(
@@ -21,7 +21,7 @@ public sealed class SarImagerTests
             velocity, null, DateTimeOffset.UnixEpoch);
     }
 
-    private static SarRequest Request(
+    internal static SarRequest Request(
         double width = 60, PlatformState? radar = null, double ground = 0, RangeProjection projection = RangeProjection.Ground) => new()
         {
             Area = RequestConvention.Default.ToSarArea(
@@ -535,7 +535,7 @@ public sealed class SarImagerTests
             request with { PixelSpacingMetres = refusal.FittingPixelSpacingMetres!.Value }, Token));
     }
 
-    private static FixedSceneSource Fixed(Func<double, double, double> height, IEnumerable<Solid> solids)
+    internal static FixedSceneSource Fixed(Func<double, double, double> height, IEnumerable<Solid> solids)
     {
         const int Side = 1001;
         var heights = new float[Side * Side];
