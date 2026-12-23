@@ -40,6 +40,10 @@ Requests load intersecting tile keys and the large-object tile, then load more t
 
 Buildings use `Buildings`; roads and railways use `Roads`; waterway lines, water bodies and coastlines use `Water`. `Bridges` also selects bridge-flagged ways and bridge outlines. Squares use `Roads`, parking uses `Parking`, other areas use `LandCover`; trees and other points use `Trees` and `WindPower` respectively. Features are sorted by ID using ordinal string order, including building parts and coastlines before their IDs are removed. (`PbfMapSource.cs`: `Selected`; `OsmFeatures.cs`: `Reader.Read`.)
 
+**The sea and the extract:** take an extract that reaches at least one cell of 0.25 degrees beyond the area of interest. A cell of the sea grid in which a coast line is cut off is taken as land as a whole.
+
+**Small tile sets:** water objects, and apart from them the ways and relations tagged `highway` or `railway`, are kept a second time in tiles of their own (`w-`, `r-`). A request for only `Water` or only `Roads` reads those.
+
 ## Reading rules
 
 The reader accepts area ways and relevant `type=multipolygon` relations. It joins outer and inner way segments into rings, assigns holes to containing outer rings, and avoids a duplicate outer way when its meaning matches the relation. A feature can produce more than one output type. (`OsmFeatures.cs`: `Reader.Read`, `RelationPolygons`, `Assemble`, `AddArea`.)

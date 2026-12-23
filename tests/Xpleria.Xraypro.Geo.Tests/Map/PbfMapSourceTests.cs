@@ -24,6 +24,20 @@ public sealed class PbfMapSourceTests : IDisposable
         Duties = LicenceDuties.Attribution,
     });
 
+    [Theory]
+    [InlineData(89.9, 10, 90, 10.1)]
+    [InlineData(10, 179.9, 10.1, 180)]
+    [InlineData(-90, -180, -89.9, -179.9)]
+    public async Task BoundsThatEndAtTheEdgeOfTheWorldAreAnswered(double south, double west, double north, double east)
+    {
+        var source = new PbfMapSource(Extract(), Source(), null);
+
+        MapData data = await source.GetFeaturesAsync(
+            new GeoBounds(south, west, north, east), MapLayers.Water, TestContext.Current.CancellationToken);
+
+        Assert.Empty(data.Water);
+    }
+
     private string Extract()
     {
         string path = Path.Combine(_folder, "extract.osm.pbf");
@@ -298,6 +312,85 @@ public sealed class PbfMapSourceTests : IDisposable
 
         static string Text(MapData data) => System.Text.Json.JsonSerializer.Serialize(
             new { data.Water, data.Ways, data.Coastlines, data.Buildings, data.Notices });
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RoadsAreAnsweredTheSameFromTheirOwnTiles(bool cached)
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        string file = RoadExtract();
+        string? cache = cached ? Path.Combine(_folder, "cache") : null;
+        var own = new PbfMapSource(file, Source(), cache);
+        var full = new PbfMapSource(file, Source(), cache) { FullTilesOnly = true };
+
+        static string Text(MapData data) => System.Text.Json.JsonSerializer.Serialize(
+            new { data.Ways, data.Areas, data.Buildings, data.Water, data.Notices });
+
+        // Around the squares, and on the long road far from them.
+        var near = new GeoBounds(48.001, 9.001, 48.009, 9.009);
+        var far = new GeoBounds(48.14, 9.44, 48.16, 9.46);
+        foreach (GeoBounds bounds in new[] { near, far })
+        {
+            MapData answer = await own.GetFeaturesAsync(bounds, MapLayers.Roads, ct);
+            Assert.Equal(Text(await full.GetFeaturesAsync(bounds, MapLayers.Roads, ct)), Text(answer));
+        }
+
+        MapData squares = await own.GetFeaturesAsync(near, MapLayers.Roads, ct);
+        Assert.Equal(["osm:relation/1", "osm:way/3"], squares.Areas.Select(a => a.Id.Value));
+        Assert.Equal(["osm:way/1", "osm:way/2"], squares.Ways.Select(w => w.Id.Value));
+        MapData road = await own.GetFeaturesAsync(far, MapLayers.Roads, ct);
+        Assert.Empty(road.Areas);
+        Assert.Equal(["osm:way/1"], road.Ways.Select(w => w.Id.Value));
+
+        if (cache is not null)
+        {
+            Dictionary<string, string> tiles = Tiles(cache);
+            Assert.True(tiles["r-large.pbf"].Length <= tiles["large.pbf"].Length);
+            Assert.True(tiles.Where(f => f.Key.StartsWith("r-t", StringComparison.Ordinal)).Sum(f => f.Value.Length)
+                < tiles.Where(f => f.Key.StartsWith('t')).Sum(f => f.Value.Length));
+        }
+    }
+
+    // A road over more than 16 tiles, a railway, a square as a way and one as a relation, a house and a meadow.
+    private string RoadExtract()
+    {
+        string path = Path.Combine(_folder, "roads.osm.pbf");
+        using FileStream stream = File.Create(path);
+        var target = new PBFOsmStreamTarget(stream);
+        target.Initialize();
+        (double North, double East)[] places =
+        [
+            (48.002, 9.002), (48.30, 9.90),
+            (48.003, 9.002), (48.003, 9.008),
+            (48.004, 9.004), (48.004, 9.005), (48.005, 9.005),
+            (48.006, 9.006), (48.006, 9.007), (48.007, 9.007),
+            (48.007, 9.001), (48.007, 9.002), (48.008, 9.002),
+        ];
+        for (int i = 0; i < places.Length; i++)
+        {
+            target.AddNode(new Node { Id = i + 1, Latitude = places[i].North, Longitude = places[i].East });
+        }
+
+        void Way(long id, long[] nodes, params Tag[] tags) =>
+            target.AddWay(new Way { Id = id, Nodes = nodes, Tags = new TagsCollection(tags) });
+        Way(1, [1, 2], new Tag("highway", "primary"));
+        Way(2, [3, 4], new Tag("railway", "rail"));
+        Way(3, [5, 6, 7, 5], new Tag("highway", "pedestrian"), new Tag("area", "yes"));
+        Way(4, [8, 9, 10, 8]);
+        Way(5, [11, 12, 13, 11], new Tag("building", "house"), new Tag("height", "bad"));
+        Way(6, [11, 12, 13, 11], new Tag("landuse", "meadow"));
+        target.AddRelation(new Relation
+        {
+            Id = 1,
+            Members = [new RelationMember { Type = OsmGeoType.Way, Id = 4, Role = "outer" }],
+            Tags = new TagsCollection(
+                new Tag("type", "multipolygon"), new Tag("highway", "pedestrian"), new Tag("area", "yes")),
+        });
+        target.Flush();
+        target.Close();
+        return path;
     }
 
     // A lake over more than 16 tiles, outer from two ways and with an island; a long road over as many; a
