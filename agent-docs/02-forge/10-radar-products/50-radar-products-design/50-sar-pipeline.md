@@ -166,7 +166,8 @@ public interface IRayScene : IAsyncDisposable {
 
 **The two versions need not agree bit for bit.** They must pass the same reference tests, and their images of the test block must agree within a tolerance:
 
-- **How the tolerance is set:** before any graphics-card code exists, the processor version makes the test block twice, the second time with all rays shifted by half their spacing, speckle off. The difference between the two is what the sampling itself leaves open. Its 99th percentile per pixel, and the share of pixels whose shadow mask differs, become the tolerance, recorded with milestone M2.
+- **How the tolerance is set:** before any graphics-card code exists, the processor version makes the test block twice, the second time with all rays shifted by half their spacing along the line, speckle off. The lines themselves do not move, because the card gets the same rays through `IRayTracer`. The difference between the two is what the sampling itself leaves open.
+- **The tolerance:** **0.13 dB** for the 99th percentile of the difference per pixel, over the pixels above the noise floor, and **0.001 %** of the pixels for the shadow mask. Measured were 0.124 dB and 0.0003 % ([page 62](../62-radar-products-first-image.md)). If a card exceeds the limit of the mask, those pixels are looked at before anyone raises it.
 - **What is compared:** intensity in decibels per pixel above the noise floor, the shadow mask, and the position of the edges of the five recognisable buildings (one pixel).
 
 ### Contract

@@ -118,6 +118,8 @@ The test block at 0.5 m on `1556dbd`, `visual/2`, without speckle, made twice: a
 | Rays along the line | 0.124 dB | 0.25 dB | 1.48 dB | 0.0003 % |
 | Rays and lines | 1.67 dB | 3.96 dB | 22.0 dB | 0.64 % |
 
+The tolerance for the graphics-card version comes from the first row: 0.13 dB and 0.001 % (page [50](50-radar-products-design/50-sar-pipeline.md)). A card gets the same rays, so its lines do not move.
+
 Over all pixels, those at the noise floor included, and without the pixels next to a change of the mask:
 
 | Shifted by half their spacing | 99th percentile | 99.9th percentile | Greatest |
