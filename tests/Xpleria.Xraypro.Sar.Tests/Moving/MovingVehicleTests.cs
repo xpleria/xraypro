@@ -9,6 +9,7 @@ namespace Xpleria.Xraypro.Sar.Tests.Moving;
 public sealed class MovingVehicleTests
 {
     private const string LeftOut = "sar.vehicles-left-out";
+    private const string ShadowsLeftOut = "sar.shadows-left-out";
 
     private static readonly GeoPoint Centre = new(50, 9);
     private static readonly LocalFrame Frame = new(new GeoPosition(50, 9, 0, VerticalReference.MeanSeaLevel));
@@ -47,8 +48,10 @@ public sealed class MovingVehicleTests
         };
         Target vehicle = Vehicle(1, new TargetSize(1, 1, 0.2), 0, 0, east, north, braking);
 
-        SarImage without = await new SarImager(Level(), options: SarImagerTests.Plain).RenderAsync(request, Token);
-        SarImage with = await new SarImager(Level(), options: SarImagerTests.Plain, targets: new Vehicles(vehicle))
+        // Only metal returns anything, so the shadow does not count.
+        SarOptions options = SarImagerTests.Plain with { Brightness = new OnlyMetal() };
+        SarImage without = await new SarImager(Level(), options: options).RenderAsync(request, Token);
+        SarImage with = await new SarImager(Level(), options: options, targets: new Vehicles(vehicle))
             .RenderAsync(request, Token);
 
         List<LocalPoint> places = Changed(without, with);
@@ -177,7 +180,7 @@ public sealed class MovingVehicleTests
         SarImage none = await With(2_000_000_000, 6).RenderAsync(request, Token);
 
         AssertSamePicture(one, more);
-        Assert.Equal([LeftOut], Codes(one));
+        Assert.Equal([LeftOut, ShadowsLeftOut], Codes(one));
         Assert.Equal(one.Info.Notices, more.Info.Notices);
         Assert.Empty(all.Info.Notices);
         Assert.NotEmpty(Changed(none, one));
@@ -199,8 +202,9 @@ public sealed class MovingVehicleTests
         SarImage tooMany = await With(vehicles);
         SarImage thousand = await With(vehicles[1..]);
 
-        Assert.Equal([LeftOut], Codes(tooMany));
+        Assert.Equal([LeftOut, ShadowsLeftOut], Codes(tooMany));
         Assert.StartsWith("1 moving", tooMany.Info.Notices[0].Text, StringComparison.Ordinal);
+        Assert.StartsWith("The shadows of 1 ", tooMany.Info.Notices[1].Text, StringComparison.Ordinal);
         Assert.Empty(thousand.Info.Notices);
         AssertSamePicture(thousand, tooMany);
 
@@ -217,9 +221,11 @@ public sealed class MovingVehicleTests
         PlatformState radar = SarImagerTests.Radar(60, 60, new Velocity(0, 20.1, 0));
         SarRequest request = Request(60, radar: radar);
 
+        // Its shadow stays, so only the metal counts.
+        SarOptions options = SarImagerTests.Plain with { Brightness = new OnlyMetal() };
         SarImage image = await new SarImager(
-            Level(), targets: new Vehicles(Vehicle(1, new TargetSize(4, 2, 1.5), 10, 22, speed, 0))).RenderAsync(request, Token);
-        SarImage without = await new SarImager(Level()).RenderAsync(request, Token);
+            Level(), options: options, targets: new Vehicles(Vehicle(1, new TargetSize(4, 2, 1.5), 10, 22, speed, 0))).RenderAsync(request, Token);
+        SarImage without = await new SarImager(Level(), options: options).RenderAsync(request, Token);
 
         Assert.Equal(tooFast ? [LeftOut] : [], Codes(image));
         Assert.Equal(tooFast, Changed(without, image).Count == 0);
@@ -299,7 +305,7 @@ public sealed class MovingVehicleTests
 
     internal static GeoPoint At(double east, double north) => Frame.ToGeographic(new LocalPoint(east, north, 0)).Point;
 
-    private static SarRequest Request(double width, double? orientation = null, PlatformState? radar = null) => new()
+    internal static SarRequest Request(double width, double? orientation = null, PlatformState? radar = null) => new()
     {
         Area = RequestConvention.Default.ToSarArea(
             new SarInputs { CentrePoint = Centre, SwathWidthMetres = width, OrientationDegrees = orientation },

@@ -14,7 +14,7 @@ classification: [ATTN-PUBLIC]
 | Order | Part | Gain for the viewer | Change in `LineTracer` | Added time |
 | --- | --- | --- | --- | --- |
 | 1 | Vehicles from outside the loaded scene | Large: in the example 71 % of the echoes are missing without them | None | About 0.3 s for each vehicle that needs a small scene, measured |
-| 2 | Shadow | Medium: clear for lorries and slow cars, faint for fast cars | About 20 lines, unused without moving vehicles | Small (estimated, not measured) |
+| 2 | Shadow | Medium: clear for lorries and slow cars, faint for fast cars | About 20 lines, unused without moving vehicles | 0.5 to 0.8 s for 1,000 vehicles, measured |
 | - | Double reflection | Small: at most 1.4 times as bright, and only within about 10 degrees of four directions | None | Up to two more rays for each hit |
 
 **Double reflection of moving vehicles should be left out** and stated as a known limit.
@@ -45,7 +45,9 @@ An image with one vehicle per square kilometre should show about one echo; at 14
 - 300 m towards the radar is enough for objects up to 90 m above the vehicle in the example. A lower radar or a longer exposure needs more.
 - Built, a small scene costs about 0.3 s, because two are loaded at once.
 
-## 2. Shadow, not built yet
+## 2. Shadow
+
+**Built on 2026-12-23** as described here; [page 57](50-radar-products-design/57-sar-moving-vehicles.md#the-shadow) has the rules and the measured times.
 
 **Gain.** The shadow is the only sign of where a vehicle truly is. How dark it gets depends on how long a spot is hidden. Calculated for 2 s and level ground:
 
@@ -73,7 +75,7 @@ The trace is about 7 m deep for a car and 16 m for a lorry, for driving along th
 
 **What changes in `MovingVehicles`:** a vehicle is kept if its echo **or** its shadow touches the image; V1 drops one whose echo falls outside.
 
-**Cost.** No rays. For 1,000 vehicles and 16 steps some ten million box tests; at an assumed 20 ns each that is well below one second of processor time, against about 23 s for the image. The lists take an estimated 10 MB for 1,000 vehicles and count against the vehicles' share. Both numbers are estimates and are measured when it is built.
+**Cost.** No rays. For 1,000 vehicles and 16 steps some ten million box tests; at an assumed 20 ns each that is well below one second of processor time, against about 23 s for the image. The lists take an estimated 10 MB for 1,000 vehicles and count against the vehicles' share. Both were estimates. Built, it costs about 2 s of processor time and, calculated, 20 MB.
 
 **Known answers:**
 

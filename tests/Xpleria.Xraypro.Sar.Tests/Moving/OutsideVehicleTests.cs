@@ -256,7 +256,7 @@ public sealed class OutsideVehicleTests
 
     // An image around a place given from the middle of the series, which is 10,000 m from the radar. A short exposure keeps
     // the vehicles close to where they are at its middle.
-    private static SarRequest Request(double east, double north, double width, double? length = null, double flight = 100)
+    internal static SarRequest Request(double east, double north, double width, double? length = null, double flight = 100)
     {
         SarSeries series = RequestConvention.Default.ToSarArea(
             new SarInputs { CentrePoint = Centre, SwathWidthMetres = 60 },

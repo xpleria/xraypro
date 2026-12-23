@@ -458,6 +458,7 @@ public sealed class SarImager
         // The threads get what the vehicles do not need. The other way round the image would depend on their number.
         MovingVehicles? moving = null;
         OutsideVehicles? outside = null;
+        VehicleShadows? shadows = null;
         if (collected is not null && !(around ?? vehicles!).Moving.IsEmpty)
         {
             long share = (long)(MovingShare * limits.Left(mesh.SizeBytes + prepares));
@@ -477,6 +478,12 @@ public sealed class SarImager
                     MostSceneBytes = share / OutsideVehicles.AtOnce,
                 },
                 around ?? vehicles!, inside[false], moving, ct).ConfigureAwait(false);
+
+            // A vehicle whose echo is not in the image can still throw its shadow into it. For that it must stand in the
+            // loaded scene, which reaches towards the radar as far as anything can hide the image.
+            shadows = VehicleShadows.Create(
+                frame, exposure.Steps, (around ?? vehicles!).Moving.Select(moving.BoxesOf), MovingVehicles.Most,
+                share - moving.SizeBytes - outside.SizeBytes, ct);
             long more = moving.Rays + outside.Rays;
             expected += more;
             limits.Check(mesh.SizeBytes, prepares, expected, coarser + more);
@@ -506,7 +513,14 @@ public sealed class SarImager
                 $"{missed} moving vehicles are missing: there are more than {MovingVehicles.Most}, or more than {OutsideVehicles.Most} outside the area; or too little memory is left, their surroundings have no data, or they are too fast for this aircraft.")));
         }
 
-        if ((moving?.Count ?? 0) + (outside?.Count ?? 0) > 0 && exposure.IsShortened)
+        if (shadows?.LeftOut is int unshaded and > 0)
+        {
+            notices.Add(new Notice("sar.shadows-left-out", string.Create(
+                CultureInfo.InvariantCulture,
+                $"The shadows of {unshaded} moving vehicles are missing: there are more than {MovingVehicles.Most}, or too little memory is left.")));
+        }
+
+        if ((moving?.Count ?? 0) + (outside?.Count ?? 0) + (shadows?.Count ?? 0) > 0 && exposure.IsShortened)
         {
             notices.Add(new Notice("sar.exposure-shortened", string.Create(
                 CultureInfo.InvariantCulture,
@@ -580,7 +594,7 @@ public sealed class SarImager
                 if (moving is not null)
                 {
                     // Only a tracer that keeps more than the processor's can fail here.
-                    size += moving.SizeBytes + outside!.SizeBytes;
+                    size += moving.SizeBytes + outside!.SizeBytes + (shadows?.SizeBytes ?? 0);
                     limits.Check(size);
                 }
 
@@ -592,8 +606,8 @@ public sealed class SarImager
                 }
 
                 var renderer = new BlockRenderer(
-                    () => new LineTracer(mesh, prepared, frame, _brightness, Batch, budget: budget), threads, reach: frame.BorderRows,
-                    mostDistantBytes: left, cores: cores);
+                    () => new LineTracer(mesh, prepared, frame, _brightness, Batch, budget: budget, shadows: shadows),
+                    threads, reach: frame.BorderRows, mostDistantBytes: left, cores: cores);
                 await renderer.RenderAsync(
                     frame.Rows, frame.Columns,
                     async (sums, first, rows, token) =>

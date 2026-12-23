@@ -136,11 +136,16 @@ A picture without moving vehicles must stay the same, bit for bit, and **which v
 
 The shadow is missing ground echo, not an echo, so **it stays at the vehicle's true place** ([Remote Sensing 13, 3012](https://www.mdpi.com/2072-4292/13/15/3012)). It is also weaker: the vehicle covers each spot only for a part of the exposure, so the ground is merely somewhat darker there ([AFIT thesis on shadows in SAR](https://scholar.afit.edu/cgi/viewcontent.cgi?article=3529&context=etd)).
 
-**How it is calculated** (approved 2026-12-23, not built yet): a vehicle never changes *what* the radar sees of the static scene, only *whether* it sees it. So the static scene is traced once, and each echo is multiplied by the share of the time steps in which no vehicle stands in front. A vehicle is a box, so this needs no rays. Two vehicles that hide the same spot in the same step count once.
+**How it is calculated** (approved and built 2026-12-23, in `VehicleShadows`): a vehicle never changes *what* the radar sees of the static scene, only *whether* it sees it. So the static scene is traced once, and each echo is multiplied by the share of the time steps in which no vehicle stands in front. A vehicle is a box, so this needs no rays. Two vehicles that hide the same spot in the same step count once.
 
-**A vehicle darkens only what lies behind it as seen from the radar,** on the ground and on walls. That it can also block the way back of a double reflection is left out.
+**A vehicle darkens only what lies behind it as seen from the radar,** on the ground and on walls. That it can also block the way back of a double reflection is left out. The first leg is weakened, because it belongs to the same place.
 
-Example: a car 4.5 m long at 10 m/s covers 20 m in 2 s, so a spot on its track is hidden for 0.45 s and loses about 23 percent of its brightness.
+- **In `LineTracer`:** each lit interval between two rays is multiplied by the mean of the shares seen at its two ends. An edge of a shadow is therefore right to half the distance between two rays. Without moving vehicles this step does not exist, and the image is the same bit for bit.
+- **The shadow does not need the echo.** A vehicle whose echo lies outside the image, or that is too fast for the aircraft, still throws its shadow.
+- **A vehicle beside the image, on the side of the radar,** throws its shadow into it if the shadow is long enough. The loaded scene reaches as far towards the radar as anything can hide the image, vehicles included. So a vehicle that stands outside the loaded scene cannot reach the image with its shadow, and needs none.
+- **Limits:** at most 1,000 vehicles with a shadow, in the order of their `Id`, and the memory that their echoes leave of the vehicles' share. The notice `sar.shadows-left-out` gives the number of the others.
+
+Example: a car 4.5 m long at 10 m/s covers 20 m in 2 s, so a spot on its track is hidden for 0.45 s and loses about 23 percent of its brightness. With 16 steps a single spot is hidden in three or four of them, so it loses 19 or 25 percent; the mean is right.
 
 So a road in the image can show a faint dark trace on the road and the bright echo hundreds of metres away, perhaps on a roof. The guide explains this, because it looks like an error.
 
@@ -199,7 +204,7 @@ Built in `OutsideVehicles`. In the example of this page with vehicles at 14 m/s,
 - **Only a vehicle whose echo would touch the image** counts for the limit, the memory and the notice.
 
 - **`0.1.0` has none of it,** also not the notice `sar.moving-not-drawn`. Its guide says that moving vehicles are not drawn (decided 2026-12-23).
-- **In V1 a moving vehicle has no shadow and no double reflections.** Its rays see the static scene, so buildings hide it. The shadow belongs to V2, as do the vehicles from outside the scene, which are built.
+- **V1 alone has no shadow and no vehicles from outside the scene.** Both belong to V2 and are built.
 
 ### Measured
 
@@ -237,6 +242,17 @@ One image of 1 x 1 km at the test place on 2026-12-23, with V1 on its branch:
 - **The first image at a new place** waits for the source: 1.4 s more for the search area with usual traffic, 8.0 s with a hundred times as many vehicles. The rest of the 50.6 s was not split up; the source plans a route for every vehicle, also for the scene itself.
 - **The search area at a new place,** in a new process with the map files on disk: 3.4 to 3.6 s for 18.8 square kilometres. An area as large as for an aircraft at 100 m/s and 100 km away, 655 square kilometres, took 8.0 and 11.0 s; one for 200 m/s, 117 square kilometres, 6.5 s.
 
+**The shadow,** measured the same evening after it was built, with the same settings and one process for each row:
+
+| Vehicles | Time, median | Processor time per image | Peak working set |
+| --- | --- | --- | --- |
+| No source | 7.5 s | 23.0 to 24.7 s | 1,126 MB |
+| 1,000 | 13.8 s | 44.7 to 46.0 s | 1,225 MB |
+| 60 from outside, 10 left out | 23.8 s | 47.7 to 49.1 s | 1,333 MB |
+
+- **For 1,000 vehicles that is 0.5 to 0.8 s more** than the 13.0 to 13.3 s before, and about 2 s more processor time. The two were not measured side by side, so the difference is rough.
+- **Its memory** is about 20 MB for 1,000 vehicles, calculated from the lines they cross.
+
 ## Limits
 
 - **The image is a snapshot.** All lines share one exposure around the time of the request. A real radar images 1 km of path in some seconds, one part after another, so there vehicles in different parts belong to different moments.
@@ -249,8 +265,17 @@ One image of 1 x 1 km at the test place on 2026-12-23, with V1 on its branch:
 - A vehicle driving behind a building during the exposure is handled correctly in whole time steps.
 - **An exposure above 32 s is shortened for the vehicles,** see above.
 - **A vehicle from outside the scene is not hidden by another moving vehicle,** only by waiting ones and by the static scene. A lorry overtaking a car there leaves the car's echo in the image.
+- **At a bend in a road the echo jumps.** A road in the map is a chain of straight pieces, and a vehicle changes its direction at once where two of them meet. Checked on two vehicles in an image of the test place, 10 km away at 100 m/s:
+  - A lorry at 19.0 m/s turns by 2.9 degrees. Its speed away from the radar falls at once from 1.57 to 0.61 m/s, and its echo jumps by 97 m. Before and after, it moves 2.3 m in each time step.
+  - A car at 17.0 m/s turns by 5.0 degrees. It drives almost straight away from the radar, so this changes only 0.10 m/s, and the echo jumps by 10 m.
+  - The one time step with the bend spreads its echo over the whole jump, as a faint line. A real driver steers through the bend, and the echo would be spread more evenly.
+- **A shadow on a slope can be slightly too large,** because there the vehicle counts as an upright box up to its highest corner.
 - **A moving vehicle has no double reflections,** see "Drawing".
 - **A vehicle on a bridge stands on the terrain below it,** as in MTI, because its source says only that it stands on the ground. The deck can hide it.
+
+## Idea for later, not decided
+
+**Smoother bends:** a vehicle steers through a bend over some metres instead of turning at one point. That would spread its echo as in reality. It changes the routes of the simulated world, and so MTI as well.
 
 ## Rejected alternatives
 

@@ -16,7 +16,7 @@ public sealed class MilestoneM3Tests
 
     private static GeoPoint At(double east, double north) => new(48 + (north / MetresPerDegree), 9 + (east / East));
 
-    private sealed class Map : IMapSource
+    internal sealed class Map : IMapSource
     {
         private readonly MapWay[] _streets;
         private readonly WaterBody _water = new(

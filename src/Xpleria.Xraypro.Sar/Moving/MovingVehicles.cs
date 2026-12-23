@@ -47,6 +47,7 @@ internal sealed class MovingVehicles
 
     private readonly LocalFrame _scene;
     private readonly TerrainGrid _ground;
+    private readonly TerrainResult _terrain;
     private readonly ImageFrame _frame;
     private readonly Vector3 _across;
     private readonly Vector3 _along;
@@ -60,6 +61,7 @@ internal sealed class MovingVehicles
     {
         _scene = scene.Frame;
         _ground = scene.Terrain;
+        _terrain = new TerrainResult(scene.Frame, scene.Terrain, scene.Report.Terrain, scene.Credits, []);
         _frame = frame;
         (double sine, double cosine) = Math.SinCos(frame.LookDirectionDegrees * Math.PI / 180);
         _across = new Vector3((float)sine, (float)cosine, 0);
@@ -106,16 +108,39 @@ internal sealed class MovingVehicles
         IEnumerable<Target> vehicles, int most, long mostBytes, CancellationToken ct)
     {
         var chosen = new MovingVehicles(scene, mesh, frame, geometry, exposure);
-        var terrain = new TerrainResult(scene.Frame, scene.Terrain, scene.Report.Terrain, scene.Credits, []);
         foreach (Target vehicle in vehicles)
         {
             ct.ThrowIfCancellationRequested();
-            Track track = chosen.TrackOf(
-                scene.Frame, vehicle, state => WaitingVehicles.BaseHeight(terrain, vehicle, state));
-            chosen.Take(track, most, mostBytes);
+            chosen.Take(chosen.OnGround(vehicle), most, mostBytes);
         }
 
         return chosen;
+    }
+
+    /// <summary>A vehicle in each step in which it stands on the ground of the scene, whether its echo is drawn or not.</summary>
+    public IReadOnlyList<VehicleBox> BoxesOf(Target vehicle)
+    {
+        Track track = OnGround(vehicle);
+        var boxes = new List<VehicleBox>(_exposure.Steps);
+        for (int step = 0; step < _exposure.Steps; step++)
+        {
+            if (TryAdd(new MeshBuilder(), track, step, out LocalPoint foot, out (double East, double North) ahead) is Vector3[] corners)
+            {
+                (double length, double width) = (track.Size.LengthMetres / 2, track.Size.WidthMetres / 2);
+                (double across, double along) = (Across(ahead.East, ahead.North), Along(ahead.East, ahead.North));
+                (double low, double top) = (double.PositiveInfinity, double.NegativeInfinity);
+                foreach (Vector3 corner in corners)
+                {
+                    (low, top) = (Math.Min(low, corner.Z), Math.Max(top, corner.Z));
+                }
+
+                boxes.Add(new VehicleBox(
+                    step, (Across(foot.EastMetres, foot.NorthMetres), Along(foot.EastMetres, foot.NorthMetres)),
+                    (length * across, length * along), (-width * along, width * across), low, top));
+            }
+        }
+
+        return boxes;
     }
 
     /// <summary>Where a vehicle is during the exposure, whatever its height, with room for its size in any direction.</summary>
@@ -181,7 +206,7 @@ internal sealed class MovingVehicles
             foreach (Track track in _tracks)
             {
                 int first = builder.Vertices.Length;
-                if (TryAdd(builder, track, step, out LocalPoint foot) is Vector3[] corners && WindowOf(corners) is Window window)
+                if (TryAdd(builder, track, step, out LocalPoint foot, out _) is Vector3[] corners && WindowOf(corners) is Window window)
                 {
                     shapes.Add(new Shape(track, foot, first / 3, builder.Vertices.Length / 3, window));
                 }
@@ -221,7 +246,7 @@ internal sealed class MovingVehicles
         long rays = 0;
         for (int step = 0; step < _exposure.Steps; step++)
         {
-            if (TryAdd(new MeshBuilder(), track, step, out LocalPoint foot) is Vector3[] corners && WindowOf(corners) is Window window)
+            if (TryAdd(new MeshBuilder(), track, step, out LocalPoint foot, out _) is Vector3[] corners && WindowOf(corners) is Window window)
             {
                 // One ray for the vehicle, and one that asks whether the scene hides the place.
                 rays += 2L * window.Lines * window.Angles;
@@ -247,6 +272,9 @@ internal sealed class MovingVehicles
         SizeBytes += bytes;
         Rays += rays;
     }
+
+    private Track OnGround(Target vehicle) =>
+        TrackOf(_scene, vehicle, state => WaitingVehicles.BaseHeight(_terrain, vehicle, state));
 
     // The height of a state is that of the vehicle's underside above mean sea level, NaN beside the terrain.
     private Track TrackOf(LocalFrame frame, Target vehicle, Func<TargetState, double> heightOf)
@@ -294,10 +322,12 @@ internal sealed class MovingVehicles
 
     // Adds the vehicle in the middle of a step and gives the corners of the part above the ground. There is none if there
     // is no ground below it.
-    private Vector3[]? TryAdd(MeshBuilder builder, Track track, int step, out LocalPoint foot)
+    private Vector3[]? TryAdd(
+        MeshBuilder builder, Track track, int step, out LocalPoint foot, out (double East, double North) ahead)
     {
         (Moment start, Moment end) = (track.Moments[step], track.Moments[step + 1]);
         foot = Middle(track, step);
+        ahead = start.Ahead;
         if (!start.OnGround || !end.OnGround)
         {
             return null;
@@ -312,8 +342,9 @@ internal sealed class MovingVehicles
             length = Math.Sqrt((east * east) + (north * north));
         }
 
+        ahead = (east / length, north / length);
         int first = builder.Vertices.Length;
-        double hidden = PropShapes.AddVehicle(builder, _ground, foot, (east / length, north / length), track.Size) - Buried;
+        double hidden = PropShapes.AddVehicle(builder, _ground, foot, ahead, track.Size) - Buried;
 
         // The walls are upright, so the lower corners only move up.
         Vector3[] corners = builder.Vertices[first..].ToArray();

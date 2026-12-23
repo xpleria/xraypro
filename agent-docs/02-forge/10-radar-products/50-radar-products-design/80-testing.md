@@ -83,8 +83,11 @@ The scene is flat by construction, so Earth curvature plays no part. The box sta
 | SAR, moving | 52 vehicles from outside; no data around one; no vehicles for the search area | The first 50 are drawn; the image without it; those inside the scene; each with a notice |
 | SAR, moving | Random vehicles, aircraft at 20 m/s and at 100 m/s | Every one whose echo falls inside was in the search area |
 | SAR, moving | Vehicle outside the area whose echo falls inside, and the reverse | Echo without shadow; shadow without echo |
+| SAR, moving | Lorry at 0.01 m/s and the same one parked, on the ground and in front of a wall | The same shadow, within one pixel at its edges |
+| SAR, moving | Lorry 2 m in front of the image, and one 22 m in front | The first throws its shadow into the image, the second does not |
+| SAR, moving | Two vehicles in front of the same spot | Hidden once |
 | SAR, moving | Car 4.5 m long at 10 m/s along the path, 2 s | Shadow at the true place, ground about 23 percent darker |
-| SAR and MTI | Same world, same moment | SAR draws the vehicles that the target source gives to MTI: same identities and states |
+| SAR and MTI | Same world, same moment, a vehicle from outside the scene of the image | SAR draws the vehicles that the target source gives to MTI: same identities and states. The plot alone tells where the image shows the echo (within 5 m) and the shadow (within 10 m, because it begins at the vehicle) |
 | World | A waiting vehicle | One target with speed zero; no prop within its outline |
 | Ray tracer | Random scenes, search tree against testing every triangle | The same hits |
 | Ray tracer | Rays aimed at shared edges and corners | No ray passes through |
