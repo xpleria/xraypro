@@ -16,13 +16,13 @@ namespace Xpleria.Xraypro.Geo.Tests.Scenes;
 public sealed class PpiMeasurements
 {
     private const string Extract = "tuebingen-regbez-261221.osm.pbf";
-    private const string Surface = "Copernicus_DSM_COG_10_N47_00_E009_00_DEM.tif";
+    private const string Surface = "Copernicus_DSM*.tif";
 
     private static readonly GeoPoint Place = new(47.655, 9.480);
 
     /// <summary>
     /// Buildings one by one against built-up areas, both on the estimated ground, radius 10 km: how many blocks are
-    /// hidden in one and visible in the other, for several assumed heights.
+    /// hidden in one and visible in the other, for several assumed heights; and how much brighter towns are.
     /// </summary>
     [Fact]
     public async Task MeasureAreasAgainstSingleBuildings()
@@ -49,7 +49,15 @@ public sealed class PpiMeasurements
                     SpokeSet towns = await Scan(areas, Place, height, 10_000, 30, ct);
                     Compare(buildings, towns, F($"  areas of {assumed} m against buildings 30 m"), say);
                     Compare(fine, towns, F($"  areas of {assumed} m against buildings 10 m"), say);
-                    if (height == 1_500 && assumed == 5)
+                    if (assumed != 5)
+                    {
+                        continue;
+                    }
+
+                    SpokeSet only = await Scan(
+                        areas, Place, height, 10_000, 30, ct, new PpiOptions { Strength = new OnlyTowns() });
+                    Brightness(buildings, towns, only, say);
+                    if (height == 1_500)
                     {
                         Picture(towns, Path.Combine(folder, "ppi-10km-areas.pgm"));
                     }
@@ -117,8 +125,9 @@ public sealed class PpiMeasurements
     }
 
     private static ValueTask<SpokeSet> Scan(
-        ISceneSource scenes, GeoPoint below, double height, double range, double length, CancellationToken ct) =>
-        new PpiRadar(scenes).ScanAsync(
+        ISceneSource scenes, GeoPoint below, double height, double range, double length, CancellationToken ct,
+        PpiOptions? options = null) =>
+        new PpiRadar(scenes, null, options).ScanAsync(
             new PpiRequest
             {
                 Radar = new PlatformState(
@@ -163,6 +172,43 @@ public sealed class PpiMeasurements
 
             string Share(int count) => F($"{100.0 * count / Math.Max(1, blocks):F2} %");
         }
+    }
+
+    // Blocks behind the point below the radar whose echo comes to at least 90 % from built-up areas: the mean echo of
+    // the areas over that of the single buildings, and the mean of the differences in decibels.
+    private static void Brightness(SpokeSet single, SpokeSet areas, SpokeSet only, Action<string> say)
+    {
+        const double perDecibel = 1022 / 40.0;
+        double singleSum = 0, areaSum = 0, differences = 0;
+        int blocks = 0, both = 0;
+        for (int s = 0; s < areas.Spokes.Length; s++)
+        {
+            Spoke a = single.Spokes[s], b = areas.Spokes[s];
+            ReadOnlySpan<ushort> one = a.Blocks.Span, other = b.Blocks.Span, town = only.Spokes[s].Blocks.Span;
+            for (int i = 0; i < other.Length; i++)
+            {
+                if (i * b.BlockLengthMetres < areas.Info.Radar!.Position.HeightMetres
+                    || town[i] == 0 || town[i] < other[i] + (10 * Math.Log10(0.9) * perDecibel)
+                    || (a.States is { } left && left.Span[i] != BlockState.Valid)
+                    || (b.States is { } right && right.Span[i] != BlockState.Valid))
+                {
+                    continue;
+                }
+
+                blocks++;
+                singleSum += Echo(one[i]);
+                areaSum += Echo(other[i]);
+                if (one[i] > 0)
+                {
+                    both++;
+                    differences += (other[i] - one[i]) / perDecibel;
+                }
+            }
+        }
+
+        say(F($"  built-up blocks: {blocks}; areas of 5 m against buildings 30 m: mean echo {10 * Math.Log10(areaSum / singleSum):+0.0;-0.0} dB; mean difference of the {both} blocks with an echo in both {differences / Math.Max(1, both):+0.0;-0.0} dB"));
+
+        static double Echo(ushort value) => value == 0 ? 0 : Math.Pow(10, ((value - 1) / perDecibel / 10) - 4);
     }
 
     private static (int Valid, int Outside, int Unseen, int Dark) Count(SpokeSet set)
@@ -253,7 +299,11 @@ public sealed class PpiMeasurements
         string folder = Directory.CreateTempSubdirectory().FullName;
         try
         {
-            File.Copy(Path.Combine(data!, Surface), Path.Combine(folder, Surface));
+            foreach (string file in Directory.GetFiles(data!, Surface))
+            {
+                File.Copy(file, Path.Combine(folder, Path.GetFileName(file)));
+            }
+
             string? kept = Environment.GetEnvironmentVariable("XRAYPRO_TILES");
             var map = new PbfMapSource(
                 Path.Combine(data!, Extract), Credit("osm"), string.IsNullOrEmpty(kept) ? Path.Combine(folder, "map") : kept);
@@ -282,6 +332,14 @@ public sealed class PpiMeasurements
     });
 
     private static string F(FormattableString text) => text.ToString(CultureInfo.InvariantCulture);
+
+    // Only built-up areas echo, as strongly as in the usual table.
+    private sealed class OnlyTowns : IEchoStrength
+    {
+        public string Name => "measuring/towns";
+
+        public double Of(SurfaceClass material) => material == SurfaceClass.BuiltUp ? new EchoStrength().Of(material) : 0;
+    }
 
     // Asks for the estimated ground and one way of objects, whatever PPI wants, keeps the scene, and can give the
     // built-up areas another height. One block length and one place for each.

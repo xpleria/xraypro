@@ -145,7 +145,8 @@ internal sealed class SightWalk
             double whole = end - begin;
             double a = (bottom - begin) / whole, b = (top - begin) / whole;
             double at = from + ((a + b) / 2 * (to - from));
-            Spread(sums.Echo, first + (a * span), first + (b * span), _strength[(int)material] * at * (top - bottom));
+            Spread(
+                sums.Echo, first + (a * span), first + (b * span), farthest, _strength[(int)material] * at * (top - bottom));
         }
     }
 
@@ -156,12 +157,24 @@ internal sealed class SightWalk
     private double Angle(double distance, double up) =>
         Math.Atan2(up + (GivenBack * distance * distance) - _radar, distance);
 
-    // Shares an amount evenly over a stretch of range.
-    private void Spread(double[] blocks, double from, double to, double amount)
+    // Shares an amount evenly over a stretch of range. The last step of a walk reaches beyond its end: that part is
+    // left out, because the area of the last block ends there too.
+    private void Spread(double[] blocks, double from, double to, double limit, double amount)
     {
         if (from > to)
         {
             (from, to) = (to, from);
+        }
+
+        if (from >= limit)
+        {
+            return;
+        }
+
+        if (to > limit)
+        {
+            amount *= (limit - from) / (to - from);
+            to = limit;
         }
 
         double first = Math.Floor((from - _start) / _length), last = Math.Floor((to - _start) / _length);

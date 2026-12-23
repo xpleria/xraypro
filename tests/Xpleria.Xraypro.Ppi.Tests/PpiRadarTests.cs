@@ -100,6 +100,22 @@ public sealed class PpiRadarTests
         }
     }
 
+    [Theory]
+    [InlineData(3_005)]
+    [InlineData(3_010)]
+    [InlineData(3_015)]
+    public async Task AShortLastBlockIsAsBrightAsItsNeighbour(double maximum)
+    {
+        // Steps of 25 m, which end beyond the range; the last of the blocks of 50 m has only 5 to 15 m.
+        ushort[] blocks = (await Ask(Place(4_000, 100), 1_010, maximum, 50)).Spokes[0].Blocks.ToArray();
+
+        Assert.Equal(61, blocks.Length);
+        double last = Expected(0.1 * 1_010 / ((3_000 + maximum) / 2));
+        Assert.InRange(blocks[60], last - 3, last + 3);
+        double before = Expected(0.1 * 1_010 / 2_975);
+        Assert.InRange(blocks[59], before - 3, before + 3);
+    }
+
     [Fact]
     public async Task BehindAWallIsNoEcho()
     {
