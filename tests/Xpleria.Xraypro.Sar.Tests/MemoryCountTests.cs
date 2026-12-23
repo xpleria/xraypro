@@ -59,20 +59,24 @@ public sealed class MemoryCountTests
         }
 
         // Now with exactly that much allowed, in a process where no other test has left anything behind.
-        long[] seen = await InOwnProcessAsync(kind, count);
+        (int exit, string result, string output) = await InOwnProcessAsync(kind, count);
+        string all = $"{kind}: {count} bytes counted, exit code {exit}, result '{result}', output:\n{output}";
+        long[] seen = [.. result.Split(' ').Select(value => long.TryParse(value, CultureInfo.InvariantCulture, out long number) ? number : -1)];
+        Assert.True(exit == 0 && seen.Length == 5 && seen.All(value => value >= 0), $"The process has not measured. {all}");
         (long most, long before, long after) = (seen[0], seen[1], seen[2]);
         string report = $"{kind}: {count} bytes counted, {most} held, {before} before, {after} after, {seen[3]} rays in {seen[4]} calls";
         TestContext.Current.TestOutputHelper!.WriteLine(report);
 
         // What was in use before the image and is gone after it would hide as much of the image's own memory.
-        Assert.True(before - after <= count / 100, $"The start value cannot be trusted, so nothing is measured. {report}");
+        Assert.True(before - after <= count / 100, $"The start value cannot be trusted, so nothing is measured. {report}\n{all}");
 
         // The arrays for one batch are always there. Less than them would mean that the measurement is wrong.
         long arrays = 32768L * 3 * (Unsafe.SizeOf<Ray>() + Unsafe.SizeOf<RayHit>());
-        Assert.InRange(most, arrays, count);
+        Assert.True(most >= arrays, $"Less is held than the {arrays} bytes for one batch. {report}\n{all}");
+        Assert.True(most <= count, $"More is held than counted. {report}\n{all}");
     }
 
-    private static async Task<long[]> InOwnProcessAsync(string kind, long count)
+    private static async Task<(int Exit, string Result, string Output)> InOwnProcessAsync(string kind, long count)
     {
         string result = Path.GetTempFileName();
         try
@@ -83,13 +87,16 @@ public sealed class MemoryCountTests
                 ArgumentList = { "-noAutoReporters", "-method", $"{typeof(MemoryCountTests).FullName}.{nameof(TheCountIsNeverBelowTheRealUse)}" },
                 Environment = { [Order] = FormattableString.Invariant($"{kind}|{count}|{result}") },
                 RedirectStandardOutput = true,
+                RedirectStandardError = true,
             };
             using Process process = Process.Start(start)!;
             try
             {
-                string output = await process.StandardOutput.ReadToEndAsync(Token);
+                // Both at once: a full pipe that nobody reads would stop the process.
+                string[] output = await Task.WhenAll(
+                    process.StandardOutput.ReadToEndAsync(Token), process.StandardError.ReadToEndAsync(Token));
                 await process.WaitForExitAsync(Token);
-                Assert.True(process.ExitCode == 0, output);
+                return (process.ExitCode, await File.ReadAllTextAsync(result, Token), string.Concat(output));
             }
             finally
             {
@@ -98,10 +105,6 @@ public sealed class MemoryCountTests
                     process.Kill();
                 }
             }
-
-            string[] values = (await File.ReadAllTextAsync(result, Token)).Split(' ');
-            Assert.Equal(5, values.Length);
-            return [.. values.Select(value => long.Parse(value, CultureInfo.InvariantCulture))];
         }
         finally
         {
