@@ -111,7 +111,7 @@ This section names the duties; it is not legal advice.
 - **XYZ files in degrees need about 11 decimals.** With fewer, their rounding can look like an uneven grid, and the file is refused. GeoTIFF has no such limit.
 - **New files need a new source object.** The folder is listed once.
 - **No vertical walls in the terrain.** Retaining walls and cuttings become slopes one to three metres wide on a 1 m grid.
-- **Ground estimated from GLO-30** was 2.5 m off (root mean square) at the one place where it was measured, and it can have steps along straight lines in large woods.
+- **Ground estimated from GLO-30** was 2.5 m off (root mean square) at the one place where it was measured, and it can be up to about 25 m too low on steep wooded hills, is too high under cover taller than 25 m, and is assumed deep in a large wood.
 - **Folders with thousands of elevation files** have not been measured. The largest so far had 19.
 - **The sea** lies at height 0; there are no tides. Where a river bank is missing in the map, the sea can reach too far inland.
 - **Area is limited by one source:** if none covers all of it, the request fails with `DataUnavailableException`.

@@ -95,7 +95,8 @@ For a real place, give `PpiRadar` a [`GeoSceneSource`](20-geo.md) instead of the
 ## Water, coasts and towns
 
 - **Water** of the map, and the sea inside its coast lines, echoes very weakly and looks dark.
-- **Blocks of 30 m and longer** (the default is longer) make a wide picture: built-up land arrives as areas with one assumed height of 5 m, not as single buildings, and a surface model is used as it is. Buildings outside mapped built-up land are missing then.
+- **Blocks of 30 m and longer** (the default is longer) make a wide picture: built-up land arrives as areas with one assumed height of 5 m, not as single buildings, and a surface model is used as it is. Buildings outside mapped built-up land are missing then, and so are bridges.
+- **A wide picture over real data takes long today:** over a minute and about 2 GB of memory at 50 km.
 - **Shorter blocks** load each building and road; from a surface model the ground is estimated first.
 - **`PpiOptions.WideBlockLengthMetres`** moves that limit. **`Strength`** replaces the table of echo strengths.
 

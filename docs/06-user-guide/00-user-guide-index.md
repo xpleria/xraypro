@@ -24,7 +24,6 @@ To run the example of a module page, make a console program as the README does a
 | [60-ppi.md](60-ppi.md) | How do I get the ground picture of a rotating radar? |
 | [70-sar.md](70-sar.md) | How do I make radar images, one or several that match? |
 | [80-web-backend.md](80-web-backend.md) | How do I use the library in a C# backend with a web frontend? |
-
 | [90-known-limits.md](90-known-limits.md) | What can the library not do? |
 
 ## New to radar

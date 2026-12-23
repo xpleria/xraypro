@@ -111,6 +111,8 @@ dotnet run -c Release --project ../FirstImage
 
 ![The demo page: aircraft, targets, weather and the ground picture on real data](docs/images/demo.png)
 
+Left, the wide view: about 100 km around the radar aircraft (the star), with targets (triangles; yellow squares are single radar measurements) and rain (blue). Right, the ground picture: 10 km around the same aircraft, brighter where the echo is stronger.
+
 Map data © OpenStreetMap contributors, [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). Terrain: produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved ([licence](https://documentation.dataspace.copernicus.eu/APIs/SentinelHub/Data/DEM/resources/license/License-COPDEM-30.pdf)). The aircraft, targets and weather are simulated.
 
 ```text
