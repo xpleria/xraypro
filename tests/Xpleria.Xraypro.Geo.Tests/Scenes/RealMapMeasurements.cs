@@ -242,7 +242,7 @@ public sealed class RealMapMeasurements
             (string Name, GeoPoint Below)[] radars =
             [
                 ("radar of the wide scan, 47.50 9.15", new GeoPoint(47.5, 9.15)),
-                ("radar inside the extract, 47.65 9.20", new GeoPoint(47.65, 9.20)),
+                ("radar inside the extract, 47.60 9.20", new GeoPoint(47.6, 9.2)),
             ];
             MtiRequest Scanning(GeoPoint below, double range, DateTimeOffset time) => new()
             {
@@ -353,7 +353,9 @@ public sealed class RealMapMeasurements
             catch (DataUnavailableException error)
             {
                 say(F($"{what}: refused after {clock.Elapsed.TotalSeconds:F1} s: {error.Message}; working set at the most {most >> 20} MB"));
-                return Outcome.Refused;
+
+                // Missing data stays missing; only a refusal that may pass is worth another attempt.
+                return error.MayRetry ? Outcome.Refused : Outcome.Stopped;
             }
         }
     }
