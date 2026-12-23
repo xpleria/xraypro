@@ -403,7 +403,8 @@ public sealed partial class PbfMapSource : IMapSource
 
     private static byte[] Tile(
         Members members, Dictionary<long, Relation> relations, Dictionary<long, Way> ways,
-        Dictionary<long, (double North, double East)> nodes, Dictionary<long, TagsCollectionBase> points)
+        Dictionary<long, (double North, double East)> nodes, Dictionary<long, TagsCollectionBase> points,
+        Objects? written = null)
     {
         var wayIds = new SortedSet<long>(members.Ways);
         foreach (long id in members.Relations)
@@ -443,23 +444,56 @@ public sealed partial class PbfMapSource : IMapSource
             };
             Name(node);
             target.AddNode(node);
+            written?.Nodes.Add(id, node);
         }
 
         foreach (long id in wayIds)
         {
             Name(ways[id]);
             target.AddWay(ways[id]);
+            written?.Ways.Add(id, ways[id]);
         }
 
         foreach (long id in members.Relations.Order())
         {
             Name(relations[id]);
             target.AddRelation(relations[id]);
+            written?.Relations.Add(id, relations[id]);
         }
 
         target.Flush();
         target.Close();
+        if (written is not null)
+        {
+            AsRead(written);
+        }
+
         return bytes.ToArray();
+    }
+
+    // Makes the objects of a written tile into what reading it gives: coordinates in the steps of the
+    // format, computed as the writer and the reader do, and empty tags instead of none.
+    private static void AsRead(Objects tile)
+    {
+        static double Stored(double degrees) => OsmSharp.IO.PBF.Encoder.DecodeLatLon(OsmSharp.IO.PBF.Encoder.EncodeLatLon(degrees, 0, 100), 0, 100);
+
+        foreach (Node node in tile.Nodes.Values)
+        {
+            node.Latitude = Stored(node.Latitude!.Value);
+            node.Longitude = Stored(node.Longitude!.Value);
+            node.Tags ??= new TagsCollection();
+        }
+
+        foreach (Way way in tile.Ways.Values)
+        {
+            way.Nodes ??= [];
+            way.Tags ??= new TagsCollection();
+        }
+
+        foreach (Relation relation in tile.Relations.Values)
+        {
+            relation.Tags ??= new TagsCollection();
+        }
     }
 
     // More than the conversion needs is kept; the meaning of the tags is read in one place only.
