@@ -12,21 +12,11 @@ internal sealed class TerrainMask
     private readonly TerrainLayout _layout;
     private readonly ReadOnlyMemory<float> _heights;
 
-    // The grid's heights count from the flat plane of the frame. Level ground at sea level lies below that
-    // plane by about the square of the distance over twice the Earth's radius, which differs between east and
-    // north: both are taken from the frame itself.
-    private const double Probe = 100_000;
-    private readonly double _eastBend;
-    private readonly double _northBend;
-
     public TerrainMask(TerrainResult terrain)
     {
         _frame = terrain.Frame;
         _layout = terrain.Terrain.Layout;
         _heights = terrain.Terrain.Heights;
-        double plane = _frame.Origin.HeightMetres;
-        _eastBend = (_frame.ToGeographic(new LocalPoint(Probe, 0, 0)).HeightMetres - plane) / (Probe * Probe);
-        _northBend = (_frame.ToGeographic(new LocalPoint(0, Probe, 0)).HeightMetres - plane) / (Probe * Probe);
     }
 
     // Set when a line of sight crossed a place without a height, or a target of the sector stands on one.
@@ -41,10 +31,14 @@ internal sealed class TerrainMask
 
         // The line ends at the top of the target; a target whose top is under the ground is hidden.
         double top = target.HeightMetres + targetHeightMetres;
-        if (Ground(toEast, toNorth) > top)
+        double under = Height(toEast, toNorth);
+        HasGaps |= double.IsNaN(under);
+        if (under > top)
         {
             return false;
         }
+
+        var levels = new LineLevels(_frame, east, north, toEast, toNorth);
 
         // Closer to the target than one spacing the grid cannot tell ground in front of it from ground under it.
         int steps = (int)Math.Ceiling(length / _layout.SpacingMetres);
@@ -54,7 +48,9 @@ internal sealed class TerrainMask
             double along = share * distance;
             double line = radar.HeightMetres + (share * (top - radar.HeightMetres))
                 - (along * (distance - along) / (2 * EffectiveRadius));
-            if (Ground(east + (share * (toEast - east)), north + (share * (toNorth - north))) > line)
+            double ground = levels.AboveSea(share, Up(east + (share * (toEast - east)), north + (share * (toNorth - north))));
+            HasGaps |= double.IsNaN(ground);
+            if (ground > line)
             {
                 return false;
             }
@@ -78,16 +74,15 @@ internal sealed class TerrainMask
         return (point.EastMetres, point.NorthMetres);
     }
 
-    // The height above sea level between the four corners around a place; NaN, which hides nothing, where there is
-    // none.
-    private double Ground(double east, double north)
+    private double Height(double east, double north)
     {
-        double height = Height(east, north);
-        HasGaps |= double.IsNaN(height);
-        return height;
+        double up = Up(east, north);
+        return double.IsNaN(up) ? up : _frame.ToGeographic(new LocalPoint(east, north, up)).HeightMetres;
     }
 
-    private double Height(double east, double north)
+    // The height of the grid, up from the plane of its frame, between the four corners around a place; NaN, which
+    // hides nothing, where there is none.
+    private double Up(double east, double north)
     {
         double x = (east - _layout.WestMetres) / _layout.SpacingMetres;
         double y = (north - _layout.SouthMetres) / _layout.SpacingMetres;
@@ -104,6 +99,50 @@ internal sealed class TerrainMask
             height = south + (up * (above - south));
         }
 
-        return height + _frame.Origin.HeightMetres + (_eastBend * east * east) + (_northBend * north * north);
+        return height;
+    }
+
+    /// <summary>
+    /// Heights above sea level along a straight line in the plane of a frame, for ground of any height. The frame gives
+    /// them at five places and a curve of the fourth degree between: asking it at every step takes many times as long.
+    /// </summary>
+    internal readonly struct LineLevels
+    {
+        // Two heights that enclose most ground. Between them the height above sea level grows evenly with the height
+        // above the plane.
+        private const double Rise = 4_000;
+
+        private readonly Curve _plane;
+        private readonly Curve _growth;
+
+        public LineLevels(LocalFrame frame, double east, double north, double toEast, double toNorth)
+        {
+            Span<double> plane = stackalloc double[5], growth = stackalloc double[5];
+            for (int i = 0; i < 5; i++)
+            {
+                (double x, double y) = (east + (i / 4.0 * (toEast - east)), north + (i / 4.0 * (toNorth - north)));
+                double Above(double up) => frame.ToGeographic(new LocalPoint(x, y, up)).HeightMetres;
+                double sea = -Above(0), low = Above(sea);
+                growth[i] = (Above(sea + Rise) - low) / Rise;
+                plane[i] = low - (growth[i] * sea);
+            }
+
+            (_plane, _growth) = (new Curve(plane), new Curve(growth));
+        }
+
+        /// <summary>The height above sea level of a point at a share of the line and a height above the plane.</summary>
+        public double AboveSea(double share, double up) => _plane.At(4 * share) + (_growth.At(4 * share) * up);
+
+        // Newton's form through values at 0, 1, 2, 3 and 4.
+        private readonly struct Curve(ReadOnlySpan<double> f)
+        {
+            private readonly double _a = f[0];
+            private readonly double _b = f[1] - f[0];
+            private readonly double _c = (f[2] - (2 * f[1]) + f[0]) / 2;
+            private readonly double _d = (f[3] - (3 * f[2]) + (3 * f[1]) - f[0]) / 6;
+            private readonly double _e = (f[4] - (4 * f[3]) + (6 * f[2]) - (4 * f[1]) + f[0]) / 24;
+
+            public double At(double x) => _a + (x * (_b + ((x - 1) * (_c + ((x - 2) * (_d + ((x - 3) * _e)))))));
+        }
     }
 }

@@ -63,7 +63,7 @@ Ask for one kind at a time. `Type` has no default.
 - **Terrain,** the third argument of `MtiRadar`: a scene source such as [`GeoSceneSource`](20-geo.md). With it, hills hide targets, and ground targets stand on the ground. Without it only the horizon hides them, and ground targets lie at height 0. Notices say so.
 - **`MeasurementSeed`** changes the errors and which targets are missed, not the targets.
 - **`Air`, `Ground`, `Maritime`:** how well each kind is measured. If you change one, change `ProfileName` too, because it is written into the product.
-- **`FalseAlarmsPerScan`:** mean number of false plots, 0 by default.
+- **`FalseAlarmsPerScan`:** mean number of false plots, 0 by default. Those that would lie outside the sector or the region, or nearer than the radar is high, are left out. So a scan can have fewer than the mean number.
 - **`TrackSource`:** the place for a tracker of your own. A tracker with memory belongs to one radar and one kind of target, so it needs an `MtiRadar` for each such pair. One `MtiRadar` for all requests would mix the tracks of several aircraft.
 
 The defaults:

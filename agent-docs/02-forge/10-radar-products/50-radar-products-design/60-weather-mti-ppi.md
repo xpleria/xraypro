@@ -115,7 +115,7 @@ The beam width supplied by the caller thus sets how well a target is located acr
 - Sector limits are tested against the true position: slant range, azimuth and elevation angle from the radar; the region by ground distance.
 - A range beyond the region is cut at its edge, with the notice `range.clipped-to-region`. The farthest range is 1,000 km (`MaximumRangeMetres`).
 - A request that names an aircraft and gives no time means now (`MtiOptions.Clock`).
-- False alarms: `FalseAlarmsPerScan` is the mean number. They lie evenly in range and azimuth, at sea level (air: 2 to 11 km), approaching and receding in turn, at 1 to 10 times the smallest speed. They have no track.
+- False alarms: `FalseAlarmsPerScan` is the mean number. They lie evenly in range and azimuth, at sea level (air: 2 to 11 km), approaching and receding in turn, at 1 to 10 times the smallest speed. They have no track. Their elevation comes from the radar's local frame, which also turns every plot into a position. A false plot is left out, and nothing takes its place, if its range has no place at that height (nearer than the radar is above it), or if that place is outside the sector's elevations or the region. So a scan can have fewer than the mean number.
 - Profiles other than `mti/1` need another `ProfileName`.
 - The azimuth of a plot has no error in elevation: the elevation angle is the true one.
 
@@ -127,7 +127,8 @@ The beam width supplied by the caller thus sets how well a target is located acr
 - The terrain is asked for the area of the sector, not of the targets: a source may choose its data by the area, and the result must not depend on the targets.
 - A surface model is asked for without objects. Credits, notices and vertical datum of the terrain go into the product; its origin is named in the notice `mti.terrain`. Where the grid has no height, nothing is hidden and `mti.terrain-gaps` says so.
 - With a `GeoSceneSource`, a sector that no single elevation source covers out to its range is refused with `DataUnavailableException`; `mti.terrain-gaps` only covers holes beyond that.
-- A grid's heights count from the plane of its frame; the mask turns them into heights above sea level.
+- A grid's heights count from the plane of its frame; the mask turns them into heights above sea level, to within 1 m at every range up to 1,000 km. The frame gives them at five places of each line of sight, and a curve of the fourth degree gives them between. Asking the frame at every step would take many times as long.
+- **Limit:** the line of sight is a parabola over the enlarged Earth, not an exact straight line. It is up to 16 m too high at 400 km and 75 m at 1,000 km (radar at 3 to 15 km, targets up to 20 km high), so a ridge can fail to hide a target by that much. The real refraction of a day differs from the factor 4/3 by more.
 - A target that stands on the ground (`Target.StandsOnGround`) gets the ground of the terrain at its place before anything else: sector, slant range, elevation, visibility, plot and track. Where the grid has no height there, it is treated as without terrain (`mti.terrain-gaps`). Without terrain its height is taken as 0 m, so range and position are off by the ground's height; the notice `mti.ground-height-assumed` says so.
 
 **The place for a tracker:**

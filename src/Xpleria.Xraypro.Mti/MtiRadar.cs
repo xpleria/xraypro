@@ -331,8 +331,6 @@ public sealed class MtiRadar
         double rangeError, double azimuthError)
     {
         azimuth -= 360 * Math.Floor(azimuth / 360);
-        (double sin, double cos) = Math.SinCos(azimuth * Math.PI / 180);
-        (double up, double flat) = Math.SinCos(elevation * Math.PI / 180);
         return new Plot
         {
             Time = time,
@@ -340,13 +338,44 @@ public sealed class MtiRadar
             AzimuthDegrees = azimuth,
             ElevationDegrees = elevation,
             LineOfSightSpeedMetresPerSecond = speed,
-            Position = frame.ToGeographic(new LocalPoint(range * flat * sin, range * flat * cos, range * up)),
+            Position = Place(frame, range, azimuth, elevation),
             RangeErrorMetres = rangeError,
             AzimuthErrorDegrees = azimuthError,
         };
     }
 
-    // False plots, spread evenly over range and azimuth, as if on the ground (air: at 2 to 11 km height).
+    private static GeoPosition Place(LocalFrame frame, double range, double azimuth, double elevation)
+    {
+        (double sin, double cos) = Math.SinCos(azimuth * Math.PI / 180);
+        (double up, double flat) = Math.SinCos(elevation * Math.PI / 180);
+        return frame.ToGeographic(new LocalPoint(range * flat * sin, range * flat * cos, range * up));
+    }
+
+    // The elevation at which a place in this range and direction has a height; null if there is none, as on the ground
+    // nearer than the radar's own height. A sphere gives the angle, and what the place then misses of the height is
+    // added to the height asked of the sphere. So the frame alone decides, and it is what turns the plot into a position.
+    private static double? ElevationAt(LocalFrame frame, double range, double azimuth, double height)
+    {
+        double radar = frame.Origin.HeightMetres, asked = height;
+        for (int i = 0; i < 10 && range > 0; i++)
+        {
+            double sine = (((asked - radar) * ((2 * EarthRadius) + asked + radar)) - (range * range))
+                / (2 * range * (EarthRadius + radar));
+            double elevation = Math.Asin(Math.Clamp(sine, -1, 1)) * 180 / Math.PI;
+            double missing = height - Place(frame, range, azimuth, elevation).HeightMetres;
+            if (Math.Abs(missing) < 0.01)
+            {
+                return elevation;
+            }
+
+            asked += missing;
+        }
+
+        return null;
+    }
+
+    // False plots, spread evenly over range and azimuth, at sea level (air: at 2 to 11 km height). One that has no such
+    // place in its range, or has it outside the sector's elevations or the region, is left out.
     private void FalseAlarms(
         ImmutableArray<Plot>.Builder plots, PhiloxKey key, LocalFrame frame, PlatformState radar,
         DateTimeOffset time, Scan scan, double farthest, MtiProfile profile)
@@ -364,8 +393,13 @@ public sealed class MtiRadar
             double range = sector.MinimumRangeMetres + (draws.Uniform(0) * (farthest - sector.MinimumRangeMetres));
             double azimuth = sector.CentreAzimuthDegrees + ((draws.Uniform(1) - 0.5) * sector.AzimuthOpeningDegrees);
             double height = profile == _options.Air ? 2_000 + (9_000 * draws.Uniform(2)) : 0;
-            double elevation = Math.Asin(
-                Math.Clamp((height - radar.Position.HeightMetres) / Math.Max(range, 1), -1, 1)) * 180 / Math.PI;
+            if (ElevationAt(frame, range, azimuth, height) is not double elevation
+                || Math.Abs(elevation - sector.CentreElevationDegrees) > sector.ElevationOpeningDegrees / 2
+                || !radar.IsInRegion(Place(frame, range, azimuth, elevation).Point))
+            {
+                continue;
+            }
+
             double speed = profile.MinimumSpeedMetresPerSecond * (1 + (9 * draws.Uniform(3)));
             plots.Add(Measured(
                 frame, time, range, azimuth, elevation, (i & 1) == 0 ? speed : -speed,

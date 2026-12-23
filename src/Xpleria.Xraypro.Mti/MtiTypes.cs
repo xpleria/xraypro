@@ -55,7 +55,10 @@ public sealed record MtiOptions
     /// <summary>The time of a request that names an aircraft and gives no time.</summary>
     public TimeProvider Clock { get; init; } = TimeProvider.System;
 
-    /// <summary>Mean number of false plots in one scan; 0 gives none.</summary>
+    /// <summary>
+    /// Mean number of false plots in one scan; 0 gives none. Those that would lie outside the scanned sector or the region, or
+    /// nearer than the radar is above their height, are left out. So a scan can have fewer than the mean number.
+    /// </summary>
     public double FalseAlarmsPerScan { get; init; }
 
     /// <summary>For debugging: each plot of a real target names it.</summary>

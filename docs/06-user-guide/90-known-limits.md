@@ -22,6 +22,7 @@ classification: [ATTN-PUBLIC]
 - Without a ground model the ground is estimated from a 30 m surface model. It can be up to about 25 m too low on steep wooded hills, is too high under cover taller than 25 m, and is assumed deep in a large wood. A ground model removes all of this.
 - That estimate is rough, in towns above all.
 - Elevation models have no vertical walls. One terrain source serves a whole scene. The sea lies at height 0.
+- The ground estimate is compared with a ground model at one real place only. Coasts, lakes, bridges and buildings made of parts are tested with made-up map data, not against reality.
 - Folders with thousands of elevation files are not measured.
 - Two questions about the ODbL, the licence of OpenStreetMap, are open: how exported MTI tracks and raw Ppi spokes are classed, and whether the published height and bridge rules are enough for public images (section 4.6 b). The reading is that they may be; it is not settled.
 - The licence of one package, OsmSharp, is contradictory: some of its source files name the GPL ([notices](../../THIRD-PARTY-NOTICES.md#osmsharp)).
@@ -39,6 +40,7 @@ classification: [ATTN-PUBLIC]
 - A wide ground picture leaves out the roads, railways, bridges, trees and cars of the map. On a ground model it has towns as areas of one height, 5 m; buildings outside mapped built-up land are missing, and woods hide nothing. A surface model is taken as it is, roofs and trees included.
 - Mountains do not block the weather beam, and rain does not weaken it.
 - Tracks come from the simulation and are exact. There is no tracker.
+- Very far away, a ridge can fail to hide an MTI target: the line of sight is up to 16 m too high at 400 km and 75 m at 1,000 km.
 - A wide ground picture takes long: first picture 26 s, the same again 16 s, at most 2.2 GB of memory (full circle to 50 km, blocks of 50 m, real data, Intel Core i7-12700K, Windows 11, shared with other work, measured 2026-12-23). Sorting the map comes once on top. A radar that has moved needs the time of a repeat or more, because the scene is built anew for each place.
 - A scan is one moment; the turning of the antenna is not simulated.
 - The first request for ground or maritime targets in a wide area can be refused once ([ask again](80-web-backend.md#ask-again)).
