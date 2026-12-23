@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Globalization;
 using Xpleria.Xraypro.Core;
 using Xpleria.Xraypro.Geo.Elevation;
 using Xpleria.Xraypro.Geo.Scenes;
@@ -30,6 +31,13 @@ public sealed class GroundEstimatorTests
         Assert.Contains("one place only", notice.Text, StringComparison.Ordinal);
         Assert.Contains("slopes", notice.Text, StringComparison.Ordinal);
         Assert.Contains("With a ground model", notice.Text, StringComparison.Ordinal);
+        GroundEstimate counted = await Estimate(town, 85, 85, 115, 115);
+        double share = 100.0 * (counted.Near + counted.Far) / counted.Cells;
+        Assert.InRange(share, 0.1, 100);
+        Assert.Contains(
+            string.Create(CultureInfo.InvariantCulture, $" {share:0.#} percent of the cells are estimated. "),
+            notice.Text,
+            StringComparison.Ordinal);
         Assert.Contains(scene.Credits, c => c.SourceId == "map");
         Assert.NotEmpty(scene.Solids);
 
@@ -79,8 +87,7 @@ public sealed class GroundEstimatorTests
         var scenes = new GeoSceneSource(city, [city]);
         SceneRequest request = Request(city, 195, 195, 205, 205);
         Scene scene = await scenes.GetSceneAsync(request, Token);
-        Notice notice = Assert.Single(scene.Report.Notices, n => n.Code == "ground.estimated-from-surface");
-        Assert.Contains("usual height", notice.Text, StringComparison.Ordinal);
+        Assert.True((await Estimate(city, 195, 195, 205, 205)).Usual > 0);
 
         // All of the source in reach is at 512 m, so the extent holds only because it allows for the cover.
         HeightExtent extent = await scenes.GetHeightExtentAsync(request, Token);

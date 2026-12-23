@@ -80,7 +80,11 @@ internal static class SurfaceRule
 
             if (surface == SurfaceClass.BuiltUp)
             {
-                counts.Add("surface.builtup-skipped", "Left out: {0} built-up areas with no height for their buildings", "Left out: {0} built-up area with no height for its buildings", example: id.Value);
+                // On a surface model the buildings are in the heights and are not added one by one.
+                counts.Add("surface.builtup-skipped",
+                    onSurfaceModel ? "{0} built-up areas are not used as such" : "{0} built-up areas are not used as such; only the buildings mapped in them are shown",
+                    onSurfaceModel ? "{0} built-up area is not used as such" : "{0} built-up area is not used as such; only the buildings mapped in it are shown",
+                    example: id.Value);
                 return;
             }
 
