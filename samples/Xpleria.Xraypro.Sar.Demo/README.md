@@ -33,6 +33,17 @@ dotnet run -c Release --project samples/Xpleria.Xraypro.Sar.Demo -- --data <fold
 - **`image.placement.json`:** the corners, the size and the series. Pass it with `--series` to make an adjoining image that matches.
 - **`map.svg`, if asked for:** the map of the same area in the same pixels. Higher ground and everything that stands on the ground appear nearer to the radar in the image than on the map.
 
+## In a program that stays running
+
+The first request after a start is much slower than the later ones. With the data of the test place, 19 DGM1 files, it took 6.7 s with a filled cache folder and 12.1 s without one; later requests took 1 to 2 s. These are the times to place an area (`ResolveAsync`), without the image.
+
+- **Create the sources once and keep them.** A new source object starts from the beginning.
+- **Give both sources a cache folder,** `PbfMapSource` and `ElevationTileSource`, as `DataFolder.cs` does. Without one, every start reads all elevation files in XYZ format completely.
+- **At the start, call `PrepareAsync` of both.** It sorts the map and lists the elevation files, if that has not been done yet.
+- **Then resolve one area at each place of interest,** before the first user comes. Near a lake, the first request reads the map around the whole lake, because the level of the water depends on its whole shore.
+
+**The first request is slow again** after a restart, and at a lake or region not visited before. It can also happen at a known place when the map tiles have been dropped from memory; `PbfMapSource` keeps the ones used last.
+
 ## Known limits
 
 - **Ramps, cuttings and underpasses have no vertical walls.** The ground is a grid of heights 1 m apart. A retaining wall becomes a slope of one to three metres in width. Where it faces the radar it appears as a bright strip or wedge.
