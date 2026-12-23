@@ -113,9 +113,13 @@ The approver chose (a), the recommendation, for all four on 2026-12-22.
 - **First request for targets near the time limit of 30 s:** vessels at Lake Constance, radius 25 km, took 28.8 s in one run and 19.6 s in the run before; map requests and grids both took about twice as long, summed. Four grids built at once or other load on the machine: not separated. Ground targets are above 30 s at a radius of 50 km.
 - **First MTI scan of ground targets on a fresh world, real map and terrain:** 25 km took 12.3 s and 23.5 s from two radar places, 50 km 38.4 s with the usual 30 s from one (no routes to wait for twice). From the other, 50 km was refused once after 30.0 s (routes not ready) and came 12.7 s later with the second attempt. With 10 minutes allowed it took 55.0 s, repeats 1.3 s at most; working set 2,675 MB at most. Decided: the limit of 30 s stays, nothing is rebuilt for it now.
 
+- **PPI out to 50 km, 360 degrees, blocks of 50 m, real map and 30 m surface model:** 26 s for the first picture and 16 s for a repeat, working set 2,192 MB at most (2026-12-23, map tiles prepared before, computer shared, below normal priority). Before the readers of map tiles were used again it took 48 s and 36 s on the quiet computer.
+
 ## Possible improvements after 0.1.0
 
 - **Vehicles stand for much of each 20-minute period;** more traffic on the move is a possible change after `0.1.0`.
+- **Map features kept per tile, for a radar that moves:** a wide PPI picture reads the map tiles of its area again for each request, because the area has far more than the tile cache may hold. Only the finished land cover and water of each tile would be kept. After one minute of flight most of the area is the same. Estimated, not measured: 50 to 100 MB held.
+- **Not planned: keeping the finished wide scene.** It lies in a frame with its origin below the radar, so it is of no use once the radar has moved. For an exact repeat the application can keep the finished picture. Measured on 2026-12-23 at 50 km: 0.3 s with a kept scene, 16 s without.
 
 ## Open licence questions
 
