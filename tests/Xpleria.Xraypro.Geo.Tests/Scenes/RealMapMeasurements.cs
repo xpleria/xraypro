@@ -162,7 +162,15 @@ public sealed class RealMapMeasurements
     public async Task MeasureBuildingParts()
     {
         CancellationToken ct = TestContext.Current.CancellationToken;
-        (PbfMapSource map, Action<string> say, string folder) = await RoadMapAsync();
+        string? data = Environment.GetEnvironmentVariable("XRAYPRO_DATA");
+        string? report = Environment.GetEnvironmentVariable("XRAYPRO_MEASURE");
+        Assert.SkipUnless(!string.IsNullOrEmpty(report) && data is not null, "Measuring was not asked for.");
+        string folder = Directory.CreateTempSubdirectory().FullName;
+        string? kept = Environment.GetEnvironmentVariable("XRAYPRO_TILES");
+        var map = new PbfMapSource(
+            Path.Combine(data!, Extract), Credit("osm"), string.IsNullOrEmpty(kept) ? Path.Combine(folder, "map") : kept);
+        await map.PrepareAsync(ct);
+        void say(string line) => File.AppendAllText(report!, line + Environment.NewLine);
         string path = Path.Combine(Environment.GetEnvironmentVariable("XRAYPRO_DATA")!, Extract);
         GeoBounds whole;
         using (ExtractStream stream = ExtractStream.Open(path, "osm"))
