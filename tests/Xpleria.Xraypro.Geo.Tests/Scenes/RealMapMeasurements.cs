@@ -168,6 +168,9 @@ public sealed class RealMapMeasurements
             using var guard = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
             var centre = new GeoPoint(48.4, 9.2);
             var noon = new DateTimeOffset(2026, 6, 1, 12, 0, 0, TimeSpan.Zero);
+
+            // One line for each map request, with its place, so that a slow cell can be found.
+            map.Trace = line => say("    " + line);
             foreach (double radius in new double[] { 10_000, 25_000, 50_000, 100_000 })
             {
                 var area = new GeoBounds(
@@ -222,7 +225,7 @@ public sealed class RealMapMeasurements
         try
         {
             CancellationToken ct = TestContext.Current.CancellationToken;
-            foreach (GeoPoint centre in new[] { new GeoPoint(48.4, 9.2), new GeoPoint(48.78, 9.18) })
+            foreach (GeoPoint centre in new[] { new GeoPoint(48.4, 9.2), new GeoPoint(48.52, 9.05) })
             {
                 var bounds = new GeoBounds(
                     centre.LatitudeDegrees - 0.0907, centre.LongitudeDegrees - 0.137,
@@ -254,6 +257,12 @@ public sealed class RealMapMeasurements
                 Start();
                 var network = World.Ground.RoadNetwork.Build(World.Ground.RoadPlane.At(centre), data.Ways, 10_000, ct);
                 Done(F($"network, {network.Nodes.Length} nodes, {network.Bytes >> 10} KB by its estimate"));
+                if (network.Nodes.Length == 0)
+                {
+                    say("  no roads here");
+                    continue;
+                }
+
                 int[] homes = [.. Enumerable.Range(1, 5).Select(i => i * network.Nodes.Length / 6)];
                 Start();
                 int[][] allowed = [.. homes.Select(home => network.Allowed(home, 480_000, ct))];

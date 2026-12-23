@@ -113,7 +113,7 @@ public sealed partial class PbfMapSource : IMapSource
             double loaded = clock.Elapsed.TotalSeconds;
             var counts = new NoticeCounts { Rejected = Rejected };
             MapData all = OsmFeatures.Read(
-                objects.Nodes, objects.Ways, [.. objects.Relations.Values], prepared.Box, counts);
+                objects.Nodes, objects.Ways, [.. objects.Relations.Values], prepared.Box, counts, layers);
             double read = clock.Elapsed.TotalSeconds;
             MapBuilding[] buildings = [.. all.Buildings.Where(b => Touches(bounds, b.Area.Outer))];
 
@@ -131,7 +131,7 @@ public sealed partial class PbfMapSource : IMapSource
 
             MapData selected = Selected(all, buildings, bounds, layers, counts);
             Trace?.Invoke(string.Create(CultureInfo.InvariantCulture,
-                $"map tiles {keys.Count}: parsed in {loaded:F2} s, objects built in {read - loaded:F2} s, selected in {clock.Elapsed.TotalSeconds - read:F2} s, {HeldBytes >> 20} MB of parsed tiles held"));
+                $"map tiles {keys.Count} of {bounds.SouthDegrees:F3} {bounds.WestDegrees:F3}, {layers}, {objects.Ways.Count} ways and {objects.Relations.Count} relations: parsed in {loaded:F2} s, objects built in {read - loaded:F2} s, selected in {clock.Elapsed.TotalSeconds - read:F2} s, {HeldBytes >> 20} MB of parsed tiles held"));
             return selected;
         }
     }
@@ -147,12 +147,7 @@ public sealed partial class PbfMapSource : IMapSource
                 || (w.Bridge && Has(MapLayers.Bridges))).Where(w => Touches(bounds, w.Line))],
             BridgeOutlines = Has(MapLayers.Bridges)
                 ? [.. all.BridgeOutlines.Where(o => Touches(bounds, o.Area.Outer))] : [],
-            Areas = [.. all.Areas.Where(a => Has(a.Kind switch
-                {
-                    MapAreaKind.Parking => MapLayers.Parking,
-                    MapAreaKind.Square => MapLayers.Roads,
-                    _ => MapLayers.LandCover,
-                }) && Touches(bounds, a.Area.Outer))],
+            Areas = [.. all.Areas.Where(a => Has(OsmFeatures.LayerOf(a.Kind)) && Touches(bounds, a.Area.Outer))],
             Water = Has(MapLayers.Water) ? [.. all.Water.Where(w => Touches(bounds, w.Outline))] : [],
             Points = [.. all.Points.Where(p => Has(p.Kind == MapPointKind.Tree ? MapLayers.Trees : MapLayers.WindPower)
                 && bounds.Contains(p.Position))],

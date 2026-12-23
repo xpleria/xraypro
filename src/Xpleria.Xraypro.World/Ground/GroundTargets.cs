@@ -52,8 +52,10 @@ internal sealed class GroundTargets
         limit.CancelAfter(_options.RouteTimeout);
         try
         {
+            // Neighbours are worked on one after another, so that the map parses their shared tiles once.
+            // The results keep the order of the cells.
             await Parallel.ForEachAsync(
-                Enumerable.Range(0, cells.Length),
+                Enumerable.Range(0, cells.Length).OrderBy(i => Together(cells[i])),
                 new ParallelOptions { CancellationToken = limit.Token, MaxDegreeOfParallelism = CellsAtOnce },
                 async (i, stop) => found[i] = await CellAsync(cells[i], area, times, stop).ConfigureAwait(false))
                 .ConfigureAwait(false);
@@ -84,6 +86,18 @@ internal sealed class GroundTargets
         }
 
         return new SourceResult<Target>(targets.ToImmutable(), new CreditSet([.. credits]), [.. notices]);
+    }
+
+    // The bits of band and column taken in turn.
+    private static ulong Together((int Band, int Column) cell)
+    {
+        ulong key = 0;
+        for (int bit = 0; bit < 32; bit++)
+        {
+            key |= ((ulong)((cell.Column >> bit) & 1) << (2 * bit)) | ((ulong)((cell.Band >> bit) & 1) << ((2 * bit) + 1));
+        }
+
+        return key;
     }
 
     private async ValueTask<(HomeCell, List<Target>)> CellAsync(
