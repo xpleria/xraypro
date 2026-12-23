@@ -50,15 +50,15 @@
     <section>
       <h2>Legend</h2>
       <div class="key"><svg width="16" height="16"><rect x="3" y="3" width="10" height="10" fill="none" stroke="#ffd34d" stroke-width="2"/></svg>Plot: one measurement</div>
-      <div class="key"><svg width="16" height="16"><path d="M8 2 13 13 3 13Z" fill="#5ce1ff"/></svg>Track: position and course. Its line shows the direction only, not the speed.</div>
-      <div class="key"><svg width="16" height="16"><path d="M8 2 13 13 3 13Z" fill="#7dff8a"/></svg>The same, on the ground</div>
-      <div class="key"><svg width="16" height="16"><path d="M8 2 13 13 3 13Z" fill="#ff9be0"/></svg>The same, on water</div>
+      <div class="key"><svg width="16" height="16"><path d="M8 2 13 13 3 13Z" fill="#5ce1ff"/></svg>Air track: position and course. Its line shows the direction only, not the speed.</div>
+      <div class="key"><svg width="16" height="16"><path d="M8 2 13 13 3 13Z" fill="#7dff8a"/></svg>Ground track</div>
+      <div class="key"><svg width="16" height="16"><path d="M8 2 13 13 3 13Z" fill="#ff9be0"/></svg>Ship track</div>
       <div class="key"><svg width="16" height="16"><circle cx="8" cy="8" r="3" fill="#7dff8a"/></svg>A dot: a track that stands still (in the colour of its kind)</div>
       <div class="key"><svg width="16" height="16"><path d="M8 1 10 7 15 9 10 10 9 14 7 14 6 10 1 9 6 7Z" fill="#fff"/></svg>Radar aircraft</div>
       <div class="key"><svg width="16" height="16"><rect width="16" height="16" fill="#3c78d8"/></svg>Rain, brighter is heavier</div>
       <div class="key"><svg width="16" height="16"><rect width="16" height="16" fill="#1f4a45"/></svg>Water of the map</div>
       <div class="key"><svg width="16" height="16"><path d="M0 8H16" stroke="#c9d1dd" stroke-width="2" stroke-dasharray="4 3"/></svg>Flight path of the radar aircraft</div>
-      <div class="key"><svg width="16" height="16"><circle cx="8" cy="8" r="6" fill="none" stroke="#8d97a8" stroke-width="2"/></svg>Edge of its region</div>
+      <div class="key" id="edgeKey"><svg width="16" height="16"><circle cx="8" cy="8" r="6" fill="none" stroke="#8d97a8" stroke-width="2"/></svg>Edge of its region</div>
       <p class="muted">A track without a plot is normal: the radar does not measure every target in every scan, for instance one that hardly moves towards it or away from it.</p>
     </section>
   </div>
@@ -68,7 +68,7 @@
     <section id="ppiSection">
       <h2>Round radar picture (PPI)</h2>
       <canvas id="ppiPicture" width="600" height="600" aria-label="Round radar picture"></canvas>
-      <p class="muted">Simulated: the ground within 10 km of the point below the radar aircraft; north is up, rings every 2.5 km. Brighter is a stronger echo. The ground is drawn as flat, at the height of the nearest echo.</p>
+      <p class="muted">Simulated: the ground within 10 km of the point below the radar aircraft; north is up, rings every 2.5 km. Brighter is a stronger echo. The ground is drawn as flat, at the terrain height below the aircraft.</p>
     </section>
     <section id="sarSection">
       <h2>Radar image (SAR)</h2>
@@ -109,8 +109,8 @@ const products = {
   mti: { url: "/api/mti?type=air&", box: "mti" },
   ground: { url: "/api/mti?type=ground&", box: "ground", needsMap: true },
   sea: { url: "/api/mti?type=sea&", box: "sea", needsMap: true, after: "ground" },
-  water: { url: "/api/water?", box: "water", needsMap: true, once: true, after: "ground" },
-  ppi: { url: "/api/ppi?", box: "ppi", needsMap: true, after: "ground" },
+  water: { url: "/api/water?", box: "water", needsMap: true, once: true, after: "sea" },
+  ppi: { url: "/api/ppi?", box: "ppi", needsMap: true, after: "sea" },
 };
 
 const radians = degrees => degrees * Math.PI / 180;
@@ -319,11 +319,7 @@ function paintPpi() {
   if (!answer) return;
 
   const spokes = [...answer.product.spokes].sort((a, b) => a.azimuthDegrees - b.azimuthDegrees);
-  let height = Infinity;
-  for (const spoke of spokes) {
-    const first = spoke.blocks.findIndex(value => value > 0);
-    if (first >= 0) height = Math.min(height, spoke.startRangeMetres + first * spoke.blockLengthMetres);
-  }
+  const height = answer.heightAboveGroundMetres;
 
   const image = pen.createImageData(size, size), step = 360 / spokes.length;
   const metres = answer.groundRadiusMetres / (size / 2);
@@ -354,8 +350,16 @@ function paintPpi() {
 
 function paint() {
   paintPpi();
+  const started = performance.now();
+  drawMap();
+  // For measuring in the browser: performance.getEntriesByName("map").
+  performance.measure("map", { start: started });
+}
+
+function drawMap() {
   const size = canvas.width, aircraft = products.aircraft.answer;
   const close = $("close").checked && aircraft;
+  $("edgeKey").hidden = Boolean(close);
   const centre = close ? aircraft.state.position : status.place;
   const perMetre = size / 2 / (close ? 30000 : status.rangeMetres * 1.3);
 

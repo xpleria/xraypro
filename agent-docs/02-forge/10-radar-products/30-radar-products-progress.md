@@ -70,7 +70,7 @@ This file is the single source of status for the topic.
 - **Implemented, awaiting owner check:** none yet
 - **Blocked on an owner answer:** none yet
 - **Milestone M3:** met. The first ground scan is measured at 10, 25 and 50 km from two radar places ([page 90](50-radar-products-design/90-choices-and-risks.md)).
-- **In work:** D1, the web demo (`samples/Xpleria.Xraypro.Demo`)
+- **In work:** D1, the web demo (`samples/Xpleria.Xraypro.Demo`): built; a last look with real data and the merge remain.
 - **Queued:** R1, then steps 5 and 6
 
 ## Notes for S5

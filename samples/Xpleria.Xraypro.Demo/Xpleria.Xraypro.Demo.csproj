@@ -10,6 +10,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="$(MSBuildProjectName).Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <EmbeddedResource Include="page.html" LogicalName="page.html" />
     <!-- Reading a data folder, the marks in an image and the map beside it are the same as in the command line sample. -->
     <Compile Include="../Xpleria.Xraypro.Sar.Demo/DataFolder.cs" Link="DataFolder.cs" />

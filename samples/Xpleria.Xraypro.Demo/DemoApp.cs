@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json.Serialization;
 using Xpleria.Xraypro.Core;
+using Xpleria.Xraypro.Geo.Elevation;
 using Xpleria.Xraypro.Mti;
 using Xpleria.Xraypro.Ppi;
 using Xpleria.Xraypro.Weather;
@@ -165,7 +166,8 @@ public static class DemoApp
             MapFiles.Loaded loaded = data.Require();
             DateTimeOffset at = Time(time);
             // The radar counts range along the line of sight; this much reaches the wanted distance on the ground.
-            double height = loaded.World.GetState(Aircraft, at).Position.HeightMetres;
+            var aircraft = loaded.World.GetState(Aircraft, at).Position;
+            double height = aircraft.HeightMetres;
             double range = Math.Sqrt((PpiGroundRadiusMetres * PpiGroundRadiusMetres) + (height * height));
             SpokeSet spokes = await loaded.Ppi.ScanAsync(
                 new PpiRequest
@@ -180,6 +182,8 @@ public static class DemoApp
             {
                 product = spokes,
                 groundRadiusMetres = PpiGroundRadiusMetres,
+                heightAboveGroundMetres = height - await GroundHeightAsync(
+                    loaded.Elevation, aircraft.LatitudeDegrees, aircraft.LongitudeDegrees, ct),
                 credits = spokes.Info.Credits.ToDisplayText(),
             };
         });
@@ -273,6 +277,24 @@ public static class DemoApp
         DataUnavailableException => (StatusCodes.Status404NotFound, error.Message),
         _ => (StatusCodes.Status500InternalServerError, "Something went wrong. The program's console says more."),
     };
+
+    // The terrain at one point, from the first source that has it; zero, the sea level, if none has.
+    internal static async Task<double> GroundHeightAsync(
+        IReadOnlyList<IElevationSource> sources, double latitude, double longitude, CancellationToken ct)
+    {
+        var around = new GeoBounds(latitude - 0.0005, longitude - 0.0005, latitude + 0.0005, longitude + 0.0005);
+        foreach (IElevationSource source in sources)
+        {
+            ElevationGrid grid = await source.GetElevationAsync(around, source.Descriptor.NativeSpacingMetres, ct);
+            float[] known = [.. grid.Heights.ToArray().Where(float.IsFinite)];
+            if (known.Length > 0)
+            {
+                return known.Average();
+            }
+        }
+
+        return 0;
+    }
 
     // The ready example: one radar aircraft on a racetrack, and weather that has rain there when it starts.
     private sealed class Example
