@@ -1,0 +1,124 @@
+# Xraypro
+
+classification: [ATTN-PUBLIC]
+
+Xraypro is a C# library that makes the pictures and reports of an airborne radar: SAR images, moving targets, weather and ground pictures. It takes real places from OpenStreetMap and free elevation data, and simulates the aircraft, vehicles, vessels and rain around them.
+
+It is meant for programs that need believable radar products without a radar, such as games, training tools and demonstrations. The geometry is calculated; how bright things look is simplified.
+
+## State
+
+**Not released yet.** There is no version `0.1.0`, no tag and no NuGet package. Until then the public interface can change without notice, and the independent review of the code is not finished. The build and the tests run on Windows and Linux for every change.
+
+## Modules
+
+You need `Core` and the modules you want. No module depends on any other except `Core`.
+
+| Module | What it does | State |
+| --- | --- | --- |
+| `Xpleria.Xraypro.Core` | Positions, scans, scenes, credits and the interfaces between the modules | works |
+| `Xpleria.Xraypro.Geo` | Reads OpenStreetMap extracts and elevation files and builds the scene: terrain, buildings, bridges, roads, water | works |
+| `Xpleria.Xraypro.World` | Simulates radar aircraft, air, ground and maritime targets, trees and parked cars | works |
+| `Xpleria.Xraypro.Weather` | Rain as the radar sees it, in spokes and blocks | works |
+| `Xpleria.Xraypro.Mti` | Plots and tracks of moving targets: air, ground or maritime | works |
+| `Xpleria.Xraypro.Sar` | Synthetic aperture radar images with shadows, and a PNG writer | works |
+| `Xpleria.Xraypro.Ppi` | Ground picture of a rotating radar, in spokes and blocks | in work, still empty |
+
+## What it does not do
+
+- **It is not a measuring instrument.** Echo strengths come from simple invented tables, not from measured materials. Do not use the results for navigation, safety or the design of a radar.
+- **No moving vehicles in SAR images yet.** Parked cars are there.
+- **No graphics card.** Everything runs on the processor.
+- **No downloads.** You bring the map and elevation files.
+- **No exchange formats and no GeoTIFF.** Results are C# objects; SAR images can also be written as PNG.
+
+## Build it
+
+You need Git and the .NET 10 SDK, version 10.0.400 or a later 10.0 version.
+
+```text
+git clone https://github.com/xpleria/xraypro.git
+cd xraypro
+dotnet build Xpleria.Xraypro.slnx -c Release
+dotnet test --solution Xpleria.Xraypro.slnx -c Release --no-build
+```
+
+## A first image
+
+This needs no data files: one building on level ground, seen by a radar 10 km to the west. As there is no package yet, a program refers to the projects in the clone:
+
+```text
+dotnet new console -o ../FirstImage
+dotnet add ../FirstImage/FirstImage.csproj reference src/Xpleria.Xraypro.Sar/Xpleria.Xraypro.Sar.csproj
+```
+
+Put this into `../FirstImage/Program.cs`:
+
+```csharp
+using Xpleria.Xraypro.Core;
+using Xpleria.Xraypro.Sar;
+using Xpleria.Xraypro.Sar.Output;
+
+// Level ground of 2 x 2 km around a place, with one building of 20 x 20 m, 15 m high.
+var place = new GeoPoint(50, 9);
+var parts = new SceneParts
+{
+    Frame = new LocalFrame(new GeoPosition(50, 9, 0, VerticalReference.MeanSeaLevel)),
+    Terrain = GroundGrid.Create(new TerrainLayout(-1000, -1000, 1000, 3, 3), new float[9], new VerticalDatum("example")),
+    Credits = CreditSet.None,
+};
+parts.Solids.Add(new Solid
+{
+    Outline = [new(-10, -10), new(10, -10), new(10, 10), new(-10, 10)],
+    BaseUpMetres = 0,
+    TopUpMetres = Assumed(15f),
+    Roof = Assumed(RoofShape.Flat),
+    RoofHeightMetres = Assumed(0f),
+});
+var imager = new SarImager(new FixedSceneSource(Scene.Create(parts)));
+
+// The radar is 10 km to the west, 3 km high.
+GeoPoint below = Geodesy.From(place, 270, 10_000).Point;
+var radar = new PlatformState(
+    new GeoPosition(below.LatitudeDegrees, below.LongitudeDegrees, 3000, VerticalReference.MeanSeaLevel),
+    null, null, new DateTimeOffset(2026, 6, 1, 12, 0, 0, TimeSpan.Zero));
+
+// An image of 200 x 200 m with pixels of 0.5 m.
+Resolved<SarArea> area = await imager.ResolveAsync(
+    new SarInputs { CentrePoint = place, SwathWidthMetres = 200 }, radar);
+SarImage image = await imager.RenderAsync(new SarRequest { Area = area.Value, PixelSpacingMetres = 0.5 });
+
+await using FileStream file = File.Create("first-image.png");
+await PngWriter.WriteAsync(image, file);
+
+// Every value says where it comes from; these are made up.
+static Sourced<T> Assumed<T>(T value) => new(value, ValueOrigin.Estimated, "example", "example", null);
+```
+
+Then run it:
+
+```text
+dotnet run -c Release --project ../FirstImage
+```
+
+`first-image.png` has 400 x 400 pixels. The radar looks from left to right. To the right of the building lies its shadow, 50 m long: 15 m of height at a slope of 3 to 10.
+
+**The code above is compiled and run by the tests,** so it fits the version you see here.
+
+## An image of a real place
+
+The [command line sample](samples/Xpleria.Xraypro.Sar.Demo/README.md) makes one from an OpenStreetMap extract and elevation files. Its page says which files you need, where they come from and how long the first run takes.
+
+## Documentation
+
+- [docs/README.md](docs/README.md): map of the documentation
+- [Requirements](docs/02-requirements.md): what the library must do
+- [Map data](docs/03-architecture.md): how map files are read
+
+A guide with a page for each module is being written.
+
+## Licence
+
+The code is under the [MIT licence](LICENSE). `Geo` uses the packages OsmSharp (which brings protobuf-net) and BitMiracle.LibTiff.NET, and `Sar` uses LibTessDotNet; they have licences of their own.
+
+**Map and elevation data have licences too, and those reach the results.** Every product carries the credits of the data it was made from, in `Info.Credits`. Whoever shows a product shows its credits with it; `ToDisplayText()` gives the line. OpenStreetMap data is under the ODbL, which can also bind data you derive from it and pass on.

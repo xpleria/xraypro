@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <!-- The guide is not a module; its examples refer to several. -->
+    <Compile Remove="$(MSBuildProjectDirectory)/../Shared/ModuleAssemblyTests.cs" />
+    <ProjectReference Include="../../src/Xpleria.Xraypro.Sar/Xpleria.Xraypro.Sar.csproj" />
+  </ItemGroup>
+
+  <!-- The tests compare the code on the pages with the examples. -->
+  <ItemGroup>
+    <None Include="../../README.md" Link="Pages/README.md" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../docs/**/*.md" Link="Pages/docs/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Examples/*.cs" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>
