@@ -14,6 +14,7 @@ classification: [ATTN-PUBLIC]
 - **Direction and sides are right:** north is up, nothing is mirrored, and shadows fall away from the radar.
 - **Look: `visual/2`,** with darker walls and brighter streets than `visual/1`.
 - **Time:** a first image of 0.5 m takes 25 to 29 s, a repeated one 9 to 11 s. Loading, not imaging, sets the peak memory.
+- **Adjoining squares match:** pixels with a series, content without one. One fault was found: five estimated roof heights can differ between free requests.
 
 ## What was imaged
 
@@ -88,3 +89,53 @@ Three processes for each pixel size, three images of the same area in each. The 
 - **Loading** is all time inside the scene source. Of the first loading, 10 to 13 s fall into `ResolveAsync`, which asks for the heights. The sample first started its clock after that call, so the 13.3 s and 31.5 s it printed for the first images lack this part. Now it counts the whole request.
 - **Loading sets the peak memory, not imaging.** The peak was 1,254 to 2,064 MB. In 14 of 18 images it did not grow by more than 6 MB after the scene was there; in the others by 65 to 160 MB.
 - Sorting the map extract of 130 MB, once for each data folder, took 429 s.
+
+## Adjoining squares
+
+Measured on `1556dbd` at 0.5 m, `visual/2`, with speckle: the test block, its neighbour to the east and the one to the north. Every request had its own sources, so nothing was equal only because it was kept.
+
+**With one series,** each square was compared with one image over both. Of 16 million pixel comparisons 7 differ, by 2e-7 of the value at most; 0.001 is allowed. The masks are equal.
+
+**Without a series,** with the aircraft moved by 8 degrees between the requests:
+
+| | East | North |
+| --- | --- | --- |
+| Building parts in both scenes | 629 | 1,075 |
+| Without a partner of the same outline and roof shape | 0 | 0 |
+| Trees and cars in the shared area, all at the same place and of the same size | 328 | 250 |
+| Base height differs by: median, 99th percentile, greatest | 1.5, 22, 68 mm | 0.9, 11, 63 mm |
+| Height above the base differs by more than 1 mm | 3 | 4 |
+
+- **The base** follows the terrain grid of each scene, which page [53](50-radar-products-design/53-sar-area-and-neighbours.md) allows. The greatest difference is at `way/906873890`, where the ground steps by 2.9 m within 1 m.
+- **The height above the base should be equal. This is a fault, still open.** It concerns `way/857533577` (363 mm), `way/181009946` (202 mm), `way/217685533` (20 mm), `way/93784331` (9 mm) and `way/371319722` (1.5 mm). Their roof height is estimated from the shorter side of the smallest enclosing rectangle, and each outline has two such rectangles of equal area. Rounding decides between them.
+
+## What the sampling leaves open
+
+The test block at 0.5 m on `1556dbd`, `visual/2`, without speckle, made twice: as usual and with shifted rays. Only pixels above the noise floor in at least one of the two images count, 3.18 million of 4 million. Without a shift the two images are equal.
+
+| Shifted by half their spacing | 99th percentile | 99.9th percentile | Greatest | Mask differs at |
+| --- | --- | --- | --- | --- |
+| Rays along the line | 0.124 dB | 0.25 dB | 1.48 dB | 0.0003 % |
+| Rays and lines | 1.67 dB | 3.96 dB | 22.0 dB | 0.64 % |
+
+Over all pixels, those at the noise floor included, and without the pixels next to a change of the mask:
+
+| Shifted by half their spacing | 99th percentile | 99.9th percentile | Greatest |
+| --- | --- | --- | --- |
+| Rays along the line | 0.110 dB | 0.24 dB | 0.81 dB |
+| Rays and lines | 0.80 dB | 2.23 dB | 13.8 dB |
+
+## A greatest height per line does not pay
+
+Today one greatest height serves the whole image, and the first rays of every line reach as far as it demands. On the test block a height for each line would leave out 11.8 % of the first rays and 9.6 % of all rays, with the same pixels. Imaging took 5.40 s today and 5.13 s with it (medians of three rounds, ranges overlap). No margin at all would save 19.1 % of the first rays. It stays in slice L1.
+
+## What `ResolveAsync` does in a first request
+
+One process for each state, three requests in each:
+
+| State | First | Second | Third |
+| --- | --- | --- | --- |
+| Code of `95d3e22` | 9.98 s | 1.32 s | 0.63 s |
+| `1556dbd`, with the water index | 9.38 s | 1.30 s | 0.68 s |
+
+One run each is not enough to call 0.6 s a gain. In the second state the first request spent 3.59 s on reading water from the map, 4.16 s on the first coverage check of the terrain and 0.97 s on the terrain grid. The first two belong to the height of the centre point, which is asked for before the area. It used 28 s of processor time.
