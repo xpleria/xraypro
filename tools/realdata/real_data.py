@@ -15,6 +15,7 @@ import math
 import os
 import platform
 import re
+import socket
 import statistics
 import struct
 import subprocess
@@ -53,7 +54,7 @@ PRODUCTS = {
     "ppi": "/api/ppi",
 }
 WITHOUT_MAP = ("air", "weather")
-ATTEMPTS = 5
+ATTEMPTS = 3
 LOWEST_DECIBELS, HIGHEST_DECIBELS = -30, 0
 DEMO = "http://127.0.0.1:5080"
 LICENCE = """The answers for ground targets and ships and the ground picture (ppi) are derived from OpenStreetMap data,
@@ -86,18 +87,33 @@ class _Stay(urllib.request.HTTPRedirectHandler):
         return None
 
 
+def refusals(host):
+    """What each IPv4 address of a host says. Python names only the last error, on GitHub always that of IPv6."""
+    found = []
+    try:
+        for *_, address in socket.getaddrinfo(host, 443, socket.AF_INET, socket.SOCK_STREAM):
+            try:
+                socket.create_connection(address, 15).close()
+                found.append(f"{address[0]} answers")
+            except OSError as error:
+                found.append(f"{address[0]} {error}")
+    except OSError as error:
+        found.append(str(error))
+    return "; ".join(found)
+
+
 def patiently(what, action):
-    """A publisher may refuse for a moment. The last reason is part of the failure."""
-    reason = None
+    """A publisher may refuse for a moment. The reasons are part of the failure."""
+    reasons = []
     for attempt in range(ATTEMPTS):
         if attempt:
-            time.sleep(20 * attempt)
+            time.sleep(60 * attempt)
         try:
             return action()
         except (OSError, http.client.HTTPException, ValueError) as error:
-            reason = f"{type(error).__name__}: {error}"
-            print(f"{what}, attempt {attempt + 1}: {reason}", flush=True)
-    sys.exit(f"{what} could not be loaded. {reason}")
+            reasons.append(f"{attempt + 1}. {type(error).__name__}: {error}")
+            print(f"{what}, attempt {reasons[-1]}", flush=True)
+    sys.exit("\n".join([f"{what} could not be loaded.", *reasons]))
 
 
 def newest():
@@ -143,6 +159,11 @@ def fetch(url, target, method, expected):
 def load(extract, md5, folder):
     folder.mkdir(parents=True, exist_ok=True)
     start = time.time()
+    host = MAPS.split("/")[2]
+    reached = refusals(host)
+    print(f"{host}: {reached}", flush=True)
+    if "answers" not in reached:
+        sys.exit(f"{host} does not answer: {reached}")
     size = fetch(MAPS + extract, folder / extract, "md5", md5)
     for url, expected in TERRAIN.items():
         size += fetch(url, folder / url.rsplit("/", 1)[-1], "sha256", expected)

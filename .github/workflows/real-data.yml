@@ -26,7 +26,9 @@ jobs:
   demo:
     needs: choose
     strategy:
-      fail-fast: false
+      # One after the other: the publishers get one load at a time, and none after a failure.
+      max-parallel: 1
+      fail-fast: true
       matrix:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}

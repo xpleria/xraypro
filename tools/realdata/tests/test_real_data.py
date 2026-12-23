@@ -69,9 +69,17 @@ class LoadTests(unittest.TestCase):
         action = mock.Mock(side_effect=[OSError("busy"), ValueError("cut off"), "here"])
         self.assertEqual(real_data.patiently("x", action), "here")
 
-    def test_the_last_reason_is_named(self, _):
-        with self.assertRaisesRegex(SystemExit, "x could not be loaded. OSError: busy"):
-            real_data.patiently("x", mock.Mock(side_effect=OSError("busy")))
+    def test_every_reason_is_named(self, _):
+        with self.assertRaisesRegex(SystemExit, "(?s)x could not be loaded.*1. OSError: busy.*3. ValueError: cut off"):
+            real_data.patiently("x", mock.Mock(side_effect=[OSError("busy"), OSError("busy"), ValueError("cut off")]))
+
+    @mock.patch("real_data.socket.create_connection", side_effect=ConnectionRefusedError("refused"))
+    @mock.patch("real_data.socket.getaddrinfo", return_value=[(2, 1, 6, "", ("192.0.2.1", 443))])
+    def test_nothing_is_loaded_from_a_host_that_refuses(self, *_):
+        with tempfile.TemporaryDirectory() as temp, mock.patch("real_data.fetch") as fetch:
+            with self.assertRaisesRegex(SystemExit, "192.0.2.1 refused"):
+                real_data.load("x.osm.pbf", "0" * 32, Path(temp))
+            fetch.assert_not_called()
 
     def test_a_file_with_another_checksum_is_refused(self, _):
         with tempfile.TemporaryDirectory() as temp:
