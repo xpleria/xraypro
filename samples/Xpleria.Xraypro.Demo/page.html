@@ -13,12 +13,12 @@
   main { display: grid; grid-template-columns: 250px minmax(0, 1fr) 300px; gap: 12px; padding: 12px; }
   @media (max-width: 1000px) { main { grid-template-columns: 1fr; } }
   section { background: #1c2027; border: 1px solid #2c323c; border-radius: 8px; padding: 12px; margin-bottom: 12px; }
-  canvas { display: block; width: 100%; max-height: 80vh; aspect-ratio: 1; background: #0d1014; border-radius: 8px; }
+  canvas { display: block; width: min(100%, 80vh); height: auto; aspect-ratio: 1; margin: 0 auto; background: #0d1014; border-radius: 8px; }
   button, input { font: inherit; color: inherit; background: #2a303a; border: 1px solid #444c59; border-radius: 6px; padding: 5px 10px; }
   input[type=text] { width: 100%; }
   button:disabled { opacity: .4; }
   .row { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
-  .muted { color: #9aa3b2; }
+  .muted { color: #c3cad6; }
   .error { color: #ff9b8a; }
   .key { display: flex; gap: 8px; align-items: center; margin: 4px 0; }
   .key svg { flex: none; }
@@ -26,30 +26,29 @@
 </style>
 </head>
 <body>
-<header><h1>Xraypro demo</h1><div class="muted">Everything shown here is simulated. Directions count from true north; north is up.</div></header>
+<header><h1>Xraypro demo</h1><div class="muted">A radar aircraft flies over a region: see the moving air targets and the rain its radar picks up, and step through time. Everything shown is simulated. Directions count from true north; north is up.</div></header>
 <main>
   <div>
     <section>
       <h2>Time (UTC)</h2>
       <input id="time" type="text" spellcheck="false">
       <div class="row">
-        <button id="back">−1 min</button><button id="forward">+1 min</button><button id="show">Show</button>
+        <button id="back">−1 min</button><button id="forward">+1 min</button><button id="show">Go to time</button>
       </div>
       <label class="row"><input id="live" type="checkbox"> Live: follow the clock</label>
-      <div class="row"><button id="example">Ready example</button><button id="cancel" disabled>Cancel</button></div>
+      <div class="row"><button id="example">Load example</button><button id="cancel" disabled>Cancel</button></div>
       <p id="state" class="muted" role="status"></p>
     </section>
     <section>
       <h2>Legend</h2>
       <div class="key"><svg width="16" height="16"><rect x="3" y="3" width="10" height="10" fill="none" stroke="#ffd34d" stroke-width="2"/></svg>Plot: one measurement</div>
-      <div class="key"><svg width="16" height="16"><path d="M8 2 13 13 3 13Z" fill="#5ce1ff"/></svg>Track: position and course</div>
+      <div class="key"><svg width="16" height="16"><path d="M8 2 13 13 3 13Z" fill="#5ce1ff"/></svg>Track: position and course. Its line shows the direction only, not the speed.</div>
       <div class="key"><svg width="16" height="16"><path d="M8 1 10 7 15 9 10 10 9 14 7 14 6 10 1 9 6 7Z" fill="#fff"/></svg>Radar aircraft</div>
       <div class="key"><svg width="16" height="16"><rect width="16" height="16" fill="#3c78d8"/></svg>Rain, brighter is heavier</div>
-      <div class="key"><svg width="16" height="16"><path d="M0 8H16" stroke="#8b93a1" stroke-width="2" stroke-dasharray="4 3"/></svg>Track the radar aircraft flies</div>
-      <div class="key"><svg width="16" height="16"><circle cx="8" cy="8" r="6" fill="none" stroke="#666e7c" stroke-width="2"/></svg>Edge of its region</div>
+      <div class="key"><svg width="16" height="16"><path d="M0 8H16" stroke="#c9d1dd" stroke-width="2" stroke-dasharray="4 3"/></svg>Flight path of the radar aircraft</div>
+      <div class="key"><svg width="16" height="16"><circle cx="8" cy="8" r="6" fill="none" stroke="#8d97a8" stroke-width="2"/></svg>Edge of its region</div>
       <p class="muted">A track without a plot is normal: the radar does not measure every target in every scan, for instance one that hardly moves towards it or away from it.</p>
     </section>
-    <section><h2>Not here</h2><ul id="missing" class="muted"></ul></section>
   </div>
   <div>
     <canvas id="map" width="900" height="900"></canvas>
@@ -59,14 +58,21 @@
     <section><h2>Air targets (MTI)</h2><div id="mti" class="muted"></div></section>
     <section><h2>Weather</h2><div id="weather" class="muted"></div><p class="muted">The radar looks from level down to 6° below. Close to the aircraft the beam passes above the rain.</p></section>
     <section><h2>Ground and sea targets, radar image</h2><div class="muted">Not built yet.</div></section>
-    <section><h2>PPI</h2><div class="muted">Not built yet.</div></section>
+    <section><h2>Round radar picture (PPI)</h2><div class="muted">Not built yet.</div></section>
   </div>
 </main>
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
 const canvas = $("map"), draw = canvas.getContext("2d");
-let status, time, running, timer;
+let status, time, timer;
+
+// Each product is asked for, refused, asked again and drawn on its own.
+const products = {
+  aircraft: { url: "/api/aircraft?", box: "where" },
+  weather: { url: "/api/weather?", box: "weather" },
+  mti: { url: "/api/mti?type=air&", box: "mti" },
+};
 
 const radians = degrees => degrees * Math.PI / 180;
 
@@ -82,92 +88,138 @@ function setTime(value) {
   $("time").value = time.toISOString().replace(".000Z", "Z");
 }
 
-function busy(text) {
-  $("cancel").disabled = !running;
+function say(text, error) {
   $("state").textContent = text;
-  $("state").className = "muted";
+  $("state").className = error ? "error" : "muted";
 }
 
-async function show() {
+function note(id, lines, error) {
+  $(id).replaceChildren(...lines.map(text =>
+    Object.assign(document.createElement("p"), { textContent: text, className: error ? "error" : "" })));
+}
+
+// Stops everything that is running or waiting to ask again.
+function stop() {
   clearTimeout(timer);
-  if (running) running.abort();
-  const mine = running = new AbortController();
-  const query = "time=" + encodeURIComponent(time.toISOString());
-  busy("Computing…");
-  try {
-    const [aircraft, weather, mti] = await Promise.all([
-      get("/api/aircraft?" + query, mine.signal),
-      get("/api/weather?" + query, mine.signal),
-      get("/api/mti?type=air&" + query, mine.signal)]);
-    if (mine !== running) return;
-    paint(aircraft, weather.product, mti.product);
-    credits("mti", mti, `${mti.product.plots.length} plots, ${mti.product.tracks.length} tracks`);
-    credits("weather", weather, `${weather.product.spokes.length} spokes`);
-    running = null;
-    busy("Shown: " + time.toISOString().slice(11, 19) + " UTC");
-    if ($("live").checked) timer = setTimeout(follow, 2000);
-  } catch (error) {
-    if (mine !== running) return;
-    mine.abort();
-    running = null;
-    if (error.retry) {
-      busy("Still preparing. Asking again in a moment…");
-      timer = setTimeout(show, 3000);
-    } else {
-      busy(error.message);
-      $("state").className = "error";
-    }
+  for (const product of Object.values(products)) {
+    clearTimeout(product.retry);
+    if (product.request) product.request.abort();
+    product.request = product.retry = null;
   }
+  $("cancel").disabled = true;
+}
+
+// The state of the whole page, after one product has changed.
+function settle() {
+  const all = Object.values(products);
+  const busy = all.some(product => product.request || product.retry);
+  $("cancel").disabled = !busy;
+  if (busy) {
+    say(all.some(product => product.retry) ? "Still preparing. Asking again in a moment…" : "Computing…");
+    return;
+  }
+
+  const failed = all.some(product => product.failed);
+  say((failed ? "Not everything could be shown: " : "Shown: ") + time.toISOString().slice(11, 19) + " UTC", failed);
+  clearTimeout(timer);
+  if ($("live").checked) timer = setTimeout(follow, 2000);
+}
+
+async function ask(name) {
+  const product = products[name];
+  const mine = product.request = new AbortController();
+  product.retry = null;
+  settle();
+  try {
+    const answer = await get(product.url + "time=" + encodeURIComponent(time.toISOString()), mine.signal);
+    if (mine !== product.request) return;
+    product.answer = answer;
+    if (name !== "aircraft") credits(product.box, answer, name === "mti"
+      ? `${answer.product.plots.length} plots, ${answer.product.tracks.length} tracks` : null);
+  } catch (error) {
+    if (mine !== product.request) return;
+    product.failed = !error.retry;
+    note(product.box, [error.retry ? "Still preparing…" : error.message], !error.retry);
+    if (error.retry) product.retry = setTimeout(() => ask(name), 3000);
+  }
+  product.request = null;
+  paint();
+  settle();
+}
+
+function show() {
+  stop();
+  for (const [name, product] of Object.entries(products)) {
+    product.answer = null;
+    product.failed = false;
+    note(product.box, ["Computing…"]);
+  }
+  paint();
+  for (const name of Object.keys(products)) ask(name);
 }
 
 function follow() { setTime(Date.now()); show(); }
 
 function credits(id, answer, count) {
-  const box = $(id);
-  box.replaceChildren();
-  const line = text => box.appendChild(Object.assign(document.createElement("p"), { textContent: text }));
-  line(count);
-  line("Credits: " + (answer.credits || "none; no outside data used"));
-  for (const notice of answer.product.info.notices) line("Note: " + notice.text);
+  const lines = count ? [count] : [];
+  lines.push("Credits: " + (answer.credits || "none; no outside data used"));
+  for (const notice of answer.product.info.notices) lines.push("Note: " + notice.text);
+  note(id, lines);
 }
 
-function paint(aircraft, weather, mti) {
+function paint() {
   const centre = status.place, size = canvas.width;
   const perMetre = size / 2 / (status.rangeMetres * 1.3);
-  const at = position => [
-    size / 2 + (position.longitudeDegrees - centre.longitudeDegrees) * 111320 * Math.cos(radians(centre.latitudeDegrees)) * perMetre,
-    size / 2 - (position.latitudeDegrees - centre.latitudeDegrees) * 111320 * perMetre];
+  const aircraft = products.aircraft.answer;
+
+  // Metres east and north of one position from another, with the cosine of the mean latitude.
+  const offset = (from, to) => [
+    (to.longitudeDegrees - from.longitudeDegrees) * 111320 * Math.cos(radians((from.latitudeDegrees + to.latitudeDegrees) / 2)),
+    (to.latitudeDegrees - from.latitudeDegrees) * 111320];
+  const place = (origin, position) => {
+    const [east, north] = offset(origin.position, position);
+    return [origin.pixel[0] + east * perMetre, origin.pixel[1] - north * perMetre];
+  };
+  // Everything is placed around the aircraft, as its radar measures it.
+  const middle = { position: centre, pixel: [size / 2, size / 2] };
+  const around = aircraft
+    ? { position: aircraft.state.position, pixel: place(middle, aircraft.state.position) }
+    : middle;
+  const at = position => place(around, position);
   draw.clearRect(0, 0, size, size);
 
-  const radar = at(aircraft.state.position);
-  for (const spoke of weather.spokes) {
-    const middle = radians(spoke.azimuthDegrees - 90), half = radians(spoke.azimuthOpeningDegrees) / 2;
-    spoke.blocks.forEach((value, i) => {
-      if (value === 0) return;
-      const near = (spoke.startRangeMetres + i * spoke.blockLengthMetres) * perMetre;
-      draw.beginPath();
-      draw.arc(radar[0], radar[1], near + spoke.blockLengthMetres * perMetre, middle - half, middle + half);
-      draw.arc(radar[0], radar[1], near, middle + half, middle - half, true);
-      draw.fillStyle = `rgba(60,120,216,${0.15 + 0.85 * value / 1023})`;
-      draw.fill();
-    });
+  if (aircraft) {
+    const radar = around.pixel;
+    for (const spoke of products.weather.answer?.product.spokes ?? []) {
+      const towards = radians(spoke.azimuthDegrees - 90), half = radians(spoke.azimuthOpeningDegrees) / 2;
+      spoke.blocks.forEach((value, i) => {
+        if (value === 0) return;
+        const near = (spoke.startRangeMetres + i * spoke.blockLengthMetres) * perMetre;
+        draw.beginPath();
+        draw.arc(radar[0], radar[1], near + spoke.blockLengthMetres * perMetre, towards - half, towards + half);
+        draw.arc(radar[0], radar[1], near, towards + half, towards - half, true);
+        draw.fillStyle = `rgba(60,120,216,${0.15 + 0.85 * value / 1023})`;
+        draw.fill();
+      });
+    }
+
+    draw.strokeStyle = "#8d97a8";
+    draw.lineWidth = 1.5;
+    draw.beginPath();
+    draw.arc(radar[0], radar[1], aircraft.regionRadiusMetres * perMetre, 0, 2 * Math.PI);
+    draw.stroke();
+    draw.strokeStyle = "#c9d1dd";
+    draw.setLineDash([6, 6]);
+    draw.beginPath();
+    aircraft.track.forEach((position, i) => i ? draw.lineTo(...at(position)) : draw.moveTo(...at(position)));
+    draw.stroke();
+    draw.setLineDash([]);
   }
 
-  draw.strokeStyle = "#444c59";
-  draw.lineWidth = 1;
-  draw.beginPath();
-  draw.arc(radar[0], radar[1], aircraft.regionRadiusMetres * perMetre, 0, 2 * Math.PI);
-  draw.stroke();
-  draw.strokeStyle = "#8b93a1";
-  draw.setLineDash([6, 6]);
-  draw.beginPath();
-  aircraft.track.forEach((position, i) => i ? draw.lineTo(...at(position)) : draw.moveTo(...at(position)));
-  draw.stroke();
-  draw.setLineDash([]);
-
+  const mti = products.mti.answer?.product;
   draw.fillStyle = draw.strokeStyle = "#5ce1ff";
   draw.lineWidth = 2;
-  for (const track of mti.tracks) {
+  for (const track of mti?.tracks ?? []) {
     const [x, y] = at(track.position);
     draw.save();
     draw.translate(x, y);
@@ -182,23 +234,31 @@ function paint(aircraft, weather, mti) {
   }
 
   draw.strokeStyle = "#ffd34d";
-  for (const plot of mti.plots) {
+  for (const plot of mti?.plots ?? []) {
     const [x, y] = at(plot.position);
     draw.strokeRect(x - 8, y - 8, 16, 16);
   }
 
-  draw.save();
-  draw.translate(...radar);
-  draw.rotate(radians(aircraft.state.headingDegrees ?? 0));
-  draw.fillStyle = "#fff";
-  draw.beginPath();
-  [[0, -14], [3, -3], [13, 3], [3, 4], [2, 11], [-2, 11], [-3, 4], [-13, 3], [-3, -3]]
-    .forEach(([x, y], i) => i ? draw.lineTo(x, y) : draw.moveTo(x, y));
-  draw.fill();
-  draw.restore();
+  if (aircraft) {
+    draw.save();
+    draw.translate(...around.pixel);
+    draw.rotate(radians(aircraft.state.headingDegrees ?? 0));
+    draw.fillStyle = "#fff";
+    draw.beginPath();
+    [[0, -14], [3, -3], [13, 3], [3, 4], [2, 11], [-2, 11], [-3, 4], [-13, 3], [-3, -3]]
+      .forEach(([x, y], i) => i ? draw.lineTo(x, y) : draw.moveTo(x, y));
+    draw.fill();
+    draw.restore();
+
+    $("where").textContent =
+      `Radar aircraft at ${(aircraft.state.position.heightMetres / 1000).toFixed(1)} km above sea level, `
+      + `heading ${Math.round(aircraft.state.headingDegrees ?? 0)}°; its region has a radius of ${aircraft.regionRadiusMetres / 1000} km. `
+      + `The middle of the picture is ${centre.latitudeDegrees}°\u00a0N, ${centre.longitudeDegrees}°\u00a0E.`;
+  }
 
   // North and a scale of 50 km.
   draw.strokeStyle = draw.fillStyle = "#e6e9ee";
+  draw.lineWidth = 2;
   draw.font = "16px system-ui";
   draw.fillText("N", size - 34, 24);
   draw.beginPath();
@@ -207,11 +267,6 @@ function paint(aircraft, weather, mti) {
   draw.moveTo(20, size - 22); draw.lineTo(20 + 50000 * perMetre, size - 22);
   draw.stroke();
   draw.fillText("50 km", 20, size - 30);
-
-  $("where").textContent =
-    `Radar aircraft at ${(aircraft.state.position.heightMetres / 1000).toFixed(1)} km above sea level, `
-    + `heading ${Math.round(aircraft.state.headingDegrees ?? 0)}°; its region has a radius of ${aircraft.regionRadiusMetres / 1000} km. `
-    + `The middle of the picture is ${centre.latitudeDegrees}°\u00a0N, ${centre.longitudeDegrees}°\u00a0E.`;
 }
 
 function step(seconds) {
@@ -225,8 +280,7 @@ $("forward").onclick = () => step(60);
 $("show").onclick = () => {
   const value = Date.parse($("time").value);
   if (Number.isNaN(value)) {
-    $("state").textContent = "Write the time as 2026-06-01T12:00:00Z.";
-    $("state").className = "error";
+    say("Write the time as 2026-06-01T12:00:00Z.", true);
     return;
   }
   $("live").checked = false;
@@ -236,21 +290,16 @@ $("show").onclick = () => {
 $("example").onclick = () => { $("live").checked = false; setTime(status.time); show(); };
 $("live").onchange = () => $("live").checked ? follow() : clearTimeout(timer);
 $("cancel").onclick = () => {
-  clearTimeout(timer);
   $("live").checked = false;
-  if (running) running.abort();
-  running = null;
-  busy("Cancelled.");
+  stop();
+  say("Cancelled.");
 };
 
 get("/api/status").then(answer => {
   status = answer;
-  for (const text of status.missing) {
-    $("missing").appendChild(Object.assign(document.createElement("li"), { textContent: text }));
-  }
   setTime(status.time);
   show();
-}).catch(error => busy(error.message));
+}).catch(error => say(error.message, true));
 </script>
 </body>
 </html>

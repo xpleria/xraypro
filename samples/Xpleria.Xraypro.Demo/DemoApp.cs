@@ -60,7 +60,6 @@ public static class DemoApp
             place = scene.Place,
             time = Example.Start,
             rangeMetres = RangeMetres,
-            missing = new[] { "No map data: radar images, ground and sea targets need a map and are not shown." },
         });
 
         app.MapGet("/api/aircraft", (string? time) =>
