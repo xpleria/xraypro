@@ -26,7 +26,9 @@ public sealed class GroundEstimatorTests
 
         Assert.IsType<GroundGrid>(scene.Terrain);
         Assert.Equal("ground/1", scene.Report.Terrain.Method);
-        Assert.Contains(scene.Report.Notices, n => n.Code == "ground.estimated-from-surface");
+        Notice notice = Assert.Single(scene.Report.Notices, n => n.Code == "ground.estimated-from-surface");
+        Assert.Contains("one place only", notice.Text, StringComparison.Ordinal);
+        Assert.Contains("slopes", notice.Text, StringComparison.Ordinal);
         Assert.Contains(scene.Credits, c => c.SourceId == "map");
         Assert.NotEmpty(scene.Solids);
 
@@ -148,6 +150,120 @@ public sealed class GroundEstimatorTests
         };
         ElevationGrid grid = (await Estimate(town, 90, 90, 110, 110)).Grid;
         Assert.Equal(470 + Roof, At(grid, 100, 100), 0.01);
+    }
+
+    [Fact]
+    public async Task TheEstimateFollowsAnEvenSlopeUnderBuildings()
+    {
+        // About 8 percent. The plain percentile would be several metres too low.
+        var town = new Town(200, 200) { Ground = (x, y) => 500 + (1.5 * x) + (0.8 * y), Roofs = [(99, 99, 101, 101)] };
+        ElevationGrid grid = (await Estimate(town, 90, 90, 110, 110)).Grid;
+        for (int y = 90; y <= 110; y++)
+        {
+            for (int x = 90; x <= 110; x++)
+            {
+                Assert.Equal(town.Ground(x, y), At(grid, x, y), 0.01);
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData(0, 1.5)]
+    [InlineData(1.5, 0)]
+    public async Task BesideAStraightBlockTheEstimateFollowsTheSlopeAlongItOnly(double east, double north)
+    {
+        // From x = 97 the search sees the open columns 92 and 93 and nothing beyond the block.
+        var town = new Town(200, 200) { Ground = (x, y) => 500 + (east * x) + (north * y), Roofs = [(95, 60, 105, 140)] };
+        ElevationGrid grid = (await Estimate(town, 90, 95, 110, 105)).Grid;
+        if (east == 0)
+        {
+            for (int x = 90; x <= 110; x++)
+            {
+                Assert.Equal(town.Ground(x, 100), At(grid, x, 100), 0.01);
+            }
+        }
+        else
+        {
+            // A known limit: across the line there is no slope, so the height is that of the lower column.
+            Assert.Equal(town.Ground(92, 100), At(grid, 97, 100), 0.01);
+        }
+    }
+
+    [Fact]
+    public async Task AFlatShoreDoesNotPullDownTheStripBesideIt()
+    {
+        // Water, a cell half in it, one open cell, a row of houses, and a slope behind them.
+        var town = new Town(200, 200)
+        {
+            Ground = (x, y) => x < 98 ? 480 : x == 98 ? 485 : 500 + (2 * (x - 99)),
+            Roofs = [(101, 60, 103, 140)],
+            Lakes = [(60, 60, 97.6, 140)],
+        };
+        ElevationGrid grid = (await Estimate(town, 99, 95, 106, 105)).Grid;
+        for (int x = 99; x <= 106; x++)
+        {
+            Assert.Equal(town.Ground(x, 100), At(grid, x, 100), 0.01);
+        }
+    }
+
+    [Fact]
+    public async Task IfAllOpenCellsNearbyTouchWaterTheFixedTilesAreRead()
+    {
+        // A canal through a wood; the only cells without trees are those at the canal.
+        var town = new Town(200, 200)
+        {
+            Ground = (x, y) => x is 100 or 101 ? 480 : 500,
+            Roofs = [],
+            Woods = [(60, 60, 98.2, 140), (102.8, 60, 140, 140)],
+            Lakes = [(99.6, 60, 100.7, 140)],
+        };
+        GroundEstimate estimate = await Estimate(town, 103, 98, 107, 102);
+        Assert.True(estimate.Far > 0);
+        Assert.Equal((0, 0), (estimate.Near, estimate.None));
+        Assert.Equal(500, At(estimate.Grid, 105, 100), 0.01);
+
+        Scene scene = await new GeoSceneSource(town, [town]).GetSceneAsync(Request(town, 103, 98, 107, 102), Token);
+        Assert.All(Heights(scene), height => Assert.InRange(height, 479.99, 500.01));
+    }
+
+    [Fact]
+    public async Task OpenCellsAlmostOnOneLineGiveNoWildPlane()
+    {
+        // Between the woods only the column 100 is open, and beside it two cells that fall steeply towards the east.
+        // A plane through them would lead to the lowest of them, 480 m.
+        var town = new Town(200, 200)
+        {
+            Ground = (x, y) => y == 100 && x is 101 or 102 ? 500 - (10 * (x - 100)) : 500,
+            Roofs = [],
+            Woods = [(60, 60, 98.2, 140), (101.8, 101.8, 140, 140), (101.8, 60, 140, 98.2), (103.8, 98.4, 140, 101.6)],
+        };
+        ElevationGrid grid = (await Estimate(town, 104, 99, 106, 101)).Grid;
+        Assert.Equal(500, At(grid, 105, 100), 0.01);
+    }
+
+    [Fact]
+    public async Task FarOutsideTheOpenCellsTheHeightStaysWithinThePromisedRange()
+    {
+        // A clearing of 7 x 7 cells in a wood, 60 m higher in the west than in the east. Its plane would lead to
+        // 400 m in the east and far above the trees in the west.
+        var town = new Town(200, 200)
+        {
+            Ground = (x, y) => x is >= 95 and <= 103 && y is >= 95 and <= 103 ? 500 + (10 * Math.Clamp(102 - x, 0, 6)) : 500,
+            Roofs = [],
+            Woods = [(60, 60, 94.2, 140), (103.8, 60, 140, 140), (94, 60, 104, 94.2), (94, 103.8, 104, 140)],
+        };
+        ElevationGrid grid = (await Estimate(town, 80, 90, 120, 110)).Grid;
+        Assert.Equal(500, At(grid, 112, 99), 0.01);
+        Assert.Equal(500 + Roof, At(grid, 86, 99), 0.01);
+
+        var scenes = new GeoSceneSource(town, [town]);
+        foreach ((int west, int east) in new[] { (108, 116), (82, 90) })
+        {
+            SceneRequest request = Request(town, west, 95, east, 103);
+            Scene scene = await scenes.GetSceneAsync(request, Token);
+            HeightExtent extent = await scenes.GetHeightExtentAsync(request, Token);
+            Assert.All(Heights(scene), height => Assert.InRange(height, extent.LowestGroundMetres, extent.HighestGroundMetres));
+        }
     }
 
     [Fact]

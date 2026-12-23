@@ -13,6 +13,10 @@ internal sealed class GroundEstimator(IElevationSource surface, IMapSource map)
 {
     internal const string Method = "ground/1";
 
+    /// <summary>For the notice; the table is on page 35 of the design.</summary>
+    internal const string MeasuredError =
+        "Measured at one place only, a lakeside town, against a real ground model: at buildings and woodland the error is 2.5 m (root mean square), 2.2 m on slopes below 2 percent, 2.6 m at 2 to 5 percent, 3.0 m at 5 to 10 percent and 3.6 m at 10 to 20 percent. Above 10 percent the surface itself was nearer to the ground.";
+
     /// <summary>No cell is lower than the lowest one of the source within this many cells: a tile and its neighbours, and the smoothing.</summary>
     internal const int ReachCells = (2 * TileCells) + SeamCells + 1;
 
@@ -21,6 +25,7 @@ internal sealed class GroundEstimator(IElevationSource surface, IMapSource map)
     private const int LastSearch = 20;
     private const int Fewest = 8;
     private const double Share = 0.2;
+    private const double LeastSpread = 0.05;
     private const int SeamCells = 2;
 
     // One more for the neighbours of a marked cell, and one for rounding at the edge of the window.
@@ -31,6 +36,7 @@ internal sealed class GroundEstimator(IElevationSource surface, IMapSource map)
     private enum Cell : byte
     {
         Open = 0,
+        Shore,
         Water,
         Marked,
     }
@@ -69,7 +75,7 @@ internal sealed class GroundEstimator(IElevationSource surface, IMapSource map)
         var parallel = new ParallelOptions { CancellationToken = ct, MaxDegreeOfParallelism = threads };
         Parallel.For(bottom, Math.Max(bottom, top), parallel, () => new List<(int, int)>(), (row, _, missing) =>
         {
-            var near = new List<float>();
+            var near = new List<(int X, int Y, float Height)>();
             for (int column = left; column < right; column++)
             {
                 if (!field.IsMarked(column, row))
@@ -137,6 +143,8 @@ internal sealed class GroundEstimator(IElevationSource surface, IMapSource map)
 
         var result = new float[answer.Columns * answer.Rows];
         var estimated = new bool[result.Length];
+        var distant = new bool[result.Length];
+        HashSet<(int, int)> beyond = [.. wider];
         for (int j = 0; j < answer.Rows; j++)
         {
             for (int i = 0; i < answer.Columns; i++)
@@ -156,6 +164,7 @@ internal sealed class GroundEstimator(IElevationSource surface, IMapSource map)
                         all += float.IsFinite(grid.At(column, row)) ? 1 : 0;
                         marked += field.IsMarked(column, row) ? 1 : 0;
                         estimated[(j * answer.Columns) + i] |= field.IsMarked(column, row);
+                        distant[(j * answer.Columns) + i] |= beyond.Contains((column, row));
                         if (float.IsFinite(height))
                         {
                             sum += height;
@@ -174,11 +183,11 @@ internal sealed class GroundEstimator(IElevationSource surface, IMapSource map)
             ElevationGrid.Take(
                 descriptor with { Kind = ElevationKind.Ground }, answer.WestX, answer.SouthY,
                 answer.SpacingX, answer.SpacingY, answer.Columns, answer.Rows, result),
-            estimated, all, marked - far - none, far, none, field.Credits);
+            estimated, distant, all, marked - far - none, far, none, field.Credits);
     }
 
     // The mean of the cells within two cells, if one of them is open: that is where the estimate meets the
-    // surface. A cell without data, or behind one, is not read, and no cell rises above its own height.
+    // surface. A cell without data or with water, or behind one, is not read, and no cell rises above its own height.
     private static float Seam(Field field, float[] heights, int column, int row)
     {
         float own = heights[field.At(column, row)];
@@ -207,7 +216,7 @@ internal sealed class GroundEstimator(IElevationSource surface, IMapSource map)
         return seam ? Math.Min((float)(sum / count), field.Grid.At(column, row)) : own;
 
         bool Usable(int c, int r) =>
-            field.Holds(c, r) && !field.IsWater(c, r) && float.IsFinite(heights[field.At(c, r)]);
+            field.Holds(c, r) && !field.IsWet(c, r) && float.IsFinite(heights[field.At(c, r)]);
     }
 
     private async ValueTask<float> TileGroundAsync(
@@ -288,6 +297,63 @@ internal sealed class GroundEstimator(IElevationSource surface, IMapSource map)
         return heights[(int)Math.Ceiling(heights.Count * Share) - 1];
     }
 
+    // The 20th percentile above or below the plane through the cells, at the place (0, 0). If the cells lie almost on
+    // one line, the plane has the slope along it and none across. The places are whole numbers relative to
+    // the cell and always come in the same order, so the bits do not depend on the window.
+    private static float OnPlane(List<(int X, int Y, float Height)> near)
+    {
+        double meanX = 0, meanY = 0, mean = 0;
+        float lowest = float.PositiveInfinity;
+        foreach ((int x, int y, float height) in near)
+        {
+            meanX += x;
+            meanY += y;
+            mean += height;
+            lowest = Math.Min(lowest, height);
+        }
+
+        meanX /= near.Count;
+        meanY /= near.Count;
+        mean /= near.Count;
+        double xx = 0, xy = 0, yy = 0, xh = 0, yh = 0;
+        foreach ((int x, int y, float height) in near)
+        {
+            double dx = x - meanX, dy = y - meanY, dh = height - mean;
+            xx += dx * dx;
+            xy += dx * dy;
+            yy += dy * dy;
+            xh += dx * dh;
+            yh += dy * dh;
+        }
+
+        // The spread along the line that fits best, and across it.
+        double half = (xx + yy) / 2, apart = Math.Sqrt(((xx - yy) * (xx - yy) / 4) + (xy * xy));
+        double east = 0, north = 0;
+        if (half - apart >= LeastSpread * (half + apart))
+        {
+            double determinant = (xx * yy) - (xy * xy);
+            east = ((xh * yy) - (yh * xy)) / determinant;
+            north = ((yh * xx) - (xh * xy)) / determinant;
+        }
+        else
+        {
+            // The direction without sine and arc tangent, whose last bit differs between systems.
+            double most = half + apart;
+            (double alongX, double alongY) = xx >= yy ? (most - yy, xy) : (xy, most - xx);
+            double slope = ((xh * alongX) + (yh * alongY)) / (most * ((alongX * alongX) + (alongY * alongY)));
+            east = slope * alongX;
+            north = slope * alongY;
+        }
+
+        var heights = new List<float>(near.Count);
+        foreach ((int x, int y, float height) in near)
+        {
+            heights.Add((float)(height - (east * x) - (north * y)));
+        }
+
+        return Math.Max(Low(heights), lowest);
+    }
+
     /// <summary>A window of the source's own cells and what stands on them.</summary>
     private sealed class Field
     {
@@ -300,6 +366,11 @@ internal sealed class GroundEstimator(IElevationSource surface, IMapSource map)
             Credits = objects.Credits;
             _cells = new Cell[(long)grid.Columns * grid.Rows];
             var raster = new CellRaster(grid, Lattice, plane);
+            foreach (WaterBody body in objects.Water)
+            {
+                raster.Fill(body.Islands.Prepend(body.Outline), true, (column, row) => _cells[At(column, row)] = Cell.Shore);
+            }
+
             foreach (WaterBody body in objects.Water)
             {
                 raster.Fill(body.Islands.Prepend(body.Outline), false, (column, row) => _cells[At(column, row)] = Cell.Water);
@@ -353,7 +424,8 @@ internal sealed class GroundEstimator(IElevationSource surface, IMapSource map)
         internal bool IsOpen(int column, int row) =>
             Holds(column, row) && _cells[At(column, row)] == Cell.Open && float.IsFinite(Grid.At(column, row));
 
-        internal bool IsWater(int column, int row) => _cells[At(column, row)] == Cell.Water;
+        /// <summary>Water touches the cell and nothing stands on or beside it: the surface is flattened there.</summary>
+        internal bool IsWet(int column, int row) => _cells[At(column, row)] is Cell.Water or Cell.Shore;
 
         /// <summary>The cell whose centre is nearest.</summary>
         internal (int Column, int Row) Locate(double x, double y)
@@ -370,7 +442,7 @@ internal sealed class GroundEstimator(IElevationSource surface, IMapSource map)
             return ((long)Math.Floor((double)x / TileCells), (long)Math.Floor((double)(Lattice.FirstRow + row) / TileCells));
         }
 
-        internal float? Around(int column, int row, List<float> near)
+        internal float? Around(int column, int row, List<(int X, int Y, float Height)> near)
         {
             near.Clear();
             for (int reach = 0; reach <= LastSearch; reach++)
@@ -383,14 +455,14 @@ internal sealed class GroundEstimator(IElevationSource surface, IMapSource map)
                     {
                         if (IsOpen(column + dx, row + dy))
                         {
-                            near.Add(Grid.At(column + dx, row + dy));
+                            near.Add((dx, dy, Grid.At(column + dx, row + dy)));
                         }
                     }
                 }
 
                 if (reach >= FirstSearch && near.Count >= Fewest)
                 {
-                    return Low(near);
+                    return OnPlane(near);
                 }
             }
 
@@ -402,10 +474,11 @@ internal sealed class GroundEstimator(IElevationSource surface, IMapSource map)
 /// <summary>Estimated ground and how many of the source's own cells got their height in which way.</summary>
 /// <param name="Grid">The heights.</param>
 /// <param name="Marked">For each height whether a building or woodland touches its cell or a neighbour.</param>
+/// <param name="Distant">For each height whether a cell of it had open cells only in the fixed tiles, or none.</param>
 /// <param name="Cells">Cells with a height in the source.</param>
 /// <param name="Near">Estimated from open cells within the search.</param>
 /// <param name="Far">Estimated from the fixed tiles.</param>
 /// <param name="None">Without an estimate, and so without a height.</param>
 /// <param name="Credits">Credits of the map.</param>
 internal sealed record GroundEstimate(
-    ElevationGrid Grid, bool[] Marked, long Cells, long Near, long Far, long None, CreditSet Credits);
+    ElevationGrid Grid, bool[] Marked, bool[] Distant, long Cells, long Near, long Far, long None, CreditSet Credits);

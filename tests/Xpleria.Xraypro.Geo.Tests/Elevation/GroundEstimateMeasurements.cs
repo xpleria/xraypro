@@ -19,6 +19,9 @@ public sealed class GroundEstimateMeasurements
 
     private static readonly GeoBounds Place = new(47.645, 9.460, 47.665, 9.500);
 
+    // With the reach of the search around it.
+    private static readonly GeoBounds Wide = new(47.638, 9.453, 47.672, 9.507);
+
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Fact]
@@ -62,8 +65,9 @@ public sealed class GroundEstimateMeasurements
             Say($"estimate of the test place, again: {clock.Elapsed.TotalSeconds:F2} s");
             Say($"cells {estimate.Cells}, near {estimate.Near}, far {estimate.Far}, none {estimate.None}");
 
+            estimate = await new GroundEstimator(surface, map).EstimateAsync(Wide, 30, -1, Token);
             ElevationGrid grid = estimate.Grid;
-            ElevationGrid raw = await surface.GetElevationAsync(Place, 30, Token);
+            ElevationGrid raw = await surface.GetElevationAsync(Wide, 30, Token);
             Assert.Equal((grid.Columns, grid.Rows, grid.WestX, grid.SouthY), (raw.Columns, raw.Rows, raw.WestX, raw.SouthY));
             (double[] real, bool[] water) = await RealAsync(ground, map, grid);
 
@@ -72,37 +76,37 @@ public sealed class GroundEstimateMeasurements
             int[] open = [.. cells.Where(i => !estimate.Marked[i])], marked = [.. cells.Where(i => estimate.Marked[i])];
             double datum = Percentile([.. open.Select(i => raw.Heights.Span[i] - real[i])], 0.5);
             Say($"cells with real ground: {open.Length} open, {marked.Length} at buildings and woodland; median difference of the open ones {datum:F2} m, taken off below");
-            (string Name, float[] Heights)[] variants =
-            [
-                .. from plane in new[] { false, true } from share in new[] { 0.2, 0.35, 0.5 }
-                   select (FormattableString.Invariant($"{(plane ? "plane" : "level")} {share:P0}"),
-                       Variant(grid, raw, estimate.Marked, water, share, plane)),
-            ];
             void Kinds(string where, int[] some)
             {
                 Errors($"{where}, surface as it is", [.. some.Select(i => raw.Heights.Span[i] - real[i] - datum)]);
                 Errors($"{where}, ground/1", [.. some.Select(i => grid.Heights.Span[i] - real[i] - datum)]);
-                foreach ((string name, float[] heights) in variants)
-                {
-                    Errors($"{where}, {name}", [.. some.Select(i => heights[i] - real[i] - datum)]);
-                }
             }
 
             void Errors(string what, double[] errors) => Say(
                 $"  {what}: n {errors.Length}, mean {errors.Average():F2}, median {Percentile(errors, 0.5):F2}, 5 % {Percentile(errors, 0.05):F2}, 95 % {Percentile(errors, 0.95):F2}, rms {Math.Sqrt(errors.Average(e => e * e)):F2} m");
             Errors("open cells", [.. open.Select(i => raw.Heights.Span[i] - real[i] - datum)]);
-            Kinds("marked cells", marked);
-            int[] order = [.. marked.OrderBy(i => i % grid.Columns)];
-            Kinds("western half", order[..(order.Length / 2)]);
-            Kinds("eastern half", order[(order.Length / 2)..]);
             double[] steep = [.. Enumerable.Range(0, real.Length).Select(i => Steepness(grid, real, i))];
-            foreach ((double from, double to) in new[] { (0, 0.02), (0.02, 0.05), (0.05, 0.1), (0.1, 0.2), (0.2, 9) })
+            void Classes(string where, int[] all)
             {
-                int[] some = [.. marked.Where(i => steep[i] >= from && steep[i] < to)];
-                if (some.Length > 0)
+                Kinds(where, all);
+                int[] order = [.. all.OrderBy(i => i % grid.Columns)];
+                Kinds($"{where}, western half", order[..(order.Length / 2)]);
+                Kinds($"{where}, eastern half", order[(order.Length / 2)..]);
+                foreach ((double from, double to) in new[] { (0, 0.02), (0.02, 0.05), (0.05, 0.1), (0.1, 0.2), (0.2, 9) })
                 {
-                    Kinds(FormattableString.Invariant($"marked, slope {from:P0} to {to:P0}"), some);
+                    int[] some = [.. all.Where(i => steep[i] >= from && steep[i] < to)];
+                    if (some.Length > 0)
+                    {
+                        Kinds(FormattableString.Invariant($"{where}, slope {from:P0} to {to:P0}"), some);
+                    }
                 }
+            }
+
+            Classes("all marked", marked);
+            Classes("open cells near", [.. marked.Where(i => !estimate.Distant[i])]);
+            if (marked.Any(i => estimate.Distant[i]))
+            {
+                Kinds("only fixed tiles", [.. marked.Where(i => estimate.Distant[i])]);
             }
 
             // The scene of the test block as an application would ask for it.
@@ -161,73 +165,22 @@ public sealed class GroundEstimateMeasurements
             }
         }
 
-        var water = new bool[sums.Length];
-        var raster = new CellRaster(grid, Lattice.Of(grid), new SourcePlane(grid.Descriptor.Crs));
-        foreach (WaterBody body in (await map.GetFeaturesAsync(Place, MapLayers.Water, Token)).Water)
-        {
-            raster.Fill(body.Islands.Prepend(body.Outline), true, (column, row) => water[(row * grid.Columns) + column] = true);
-        }
+        bool[] water = await WaterAsync(map, grid, touching: true);
 
         // A cell is about 21 x 31 m here, so about 640 samples.
         return ([.. sums.Select((sum, i) => counts[i] > 500 ? sum / counts[i] : double.NaN)], water);
     }
 
-    // The same search as ground/1, without its smoothing. With a plane, the percentile is taken of what lies above or
-    // below a plane fitted to the open cells; the result is never below the lowest open cell found.
-    private static float[] Variant(ElevationGrid grid, ElevationGrid raw, bool[] marked, bool[] water, double share, bool plane)
+    private static async Task<bool[]> WaterAsync(PbfMapSource map, ElevationGrid grid, bool touching)
     {
-        float[] result = raw.Heights.ToArray();
-        for (int row = 0; row < grid.Rows; row++)
+        var water = new bool[grid.Columns * grid.Rows];
+        var raster = new CellRaster(grid, Lattice.Of(grid), new SourcePlane(grid.Descriptor.Crs));
+        foreach (WaterBody body in (await map.GetFeaturesAsync(Wide, MapLayers.Water, Token)).Water)
         {
-            for (int column = 0; column < grid.Columns; column++)
-            {
-                int at = (row * grid.Columns) + column;
-                for (int reach = 5; marked[at] && reach <= 20; reach++)
-                {
-                    var near = new List<(double X, double Y, double H)>();
-                    for (int dy = -reach; dy <= reach; dy++)
-                    {
-                        for (int dx = -reach; dx <= reach; dx++)
-                        {
-                            int c = column + dx, r = row + dy;
-                            if ((uint)c < (uint)grid.Columns && (uint)r < (uint)grid.Rows
-                                && !marked[(r * grid.Columns) + c] && !water[(r * grid.Columns) + c] && float.IsFinite(raw.At(c, r)))
-                            {
-                                near.Add((dx, dy, raw.At(c, r)));
-                            }
-                        }
-                    }
-
-                    if (near.Count >= 8)
-                    {
-                        (double a, double b) = plane ? Plane(near) : (0, 0);
-                        double height = Percentile([.. near.Select(p => p.H - (a * p.X) - (b * p.Y))], share);
-                        result[at] = Math.Min(result[at], (float)Math.Max(height, near.Min(p => p.H)));
-                        break;
-                    }
-                }
-            }
+            raster.Fill(body.Islands.Prepend(body.Outline), touching, (column, row) => water[(row * grid.Columns) + column] = true);
         }
 
-        return result;
-    }
-
-    // The slopes of the least-squares plane; none where the points lie on one line.
-    private static (double East, double North) Plane(List<(double X, double Y, double H)> points)
-    {
-        double mx = points.Average(p => p.X), my = points.Average(p => p.Y), mh = points.Average(p => p.H);
-        double xx = 0, xy = 0, yy = 0, xh = 0, yh = 0;
-        foreach ((double x, double y, double h) in points)
-        {
-            xx += (x - mx) * (x - mx);
-            xy += (x - mx) * (y - my);
-            yy += (y - my) * (y - my);
-            xh += (x - mx) * (h - mh);
-            yh += (y - my) * (h - mh);
-        }
-
-        double d = (xx * yy) - (xy * xy);
-        return d > 0.05 * xx * yy ? (((xh * yy) - (yh * xy)) / d, ((yh * xx) - (xh * xy)) / d) : (0, 0);
+        return water;
     }
 
     // Slope of the real ground over the neighbouring cells.

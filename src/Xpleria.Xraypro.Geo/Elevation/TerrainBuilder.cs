@@ -496,7 +496,7 @@ public sealed class TerrainBuilder
             changes.Insert(0, $"ground estimated from the surface ({GroundEstimator.Method})");
             notices.Add(new Notice("ground.estimated-from-surface", string.Create(
                 CultureInfo.InvariantCulture,
-                $"The ground is an estimate from a surface model, not a ground model. Of {estimate.Cells} cells of the source, {estimate.Near} at buildings and woodland were estimated from open ground near them, {estimate.Far} from open ground farther away, and {estimate.None} have no height.")));
+                $"The ground is an estimate from a surface model, not a ground model. Of {estimate.Cells} cells of the source, {estimate.Near} at buildings and woodland were estimated from open ground near them, {estimate.Far} from open ground farther away, and {estimate.None} have no height. {GroundEstimator.MeasuredError}")));
         }
 
         if (levelled)

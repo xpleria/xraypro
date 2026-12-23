@@ -5,7 +5,7 @@ classification: [ATTN-PUBLIC]
 - **Scope:** By which fixed rules does the library fill in heights and shapes that the map does not give?
 - **Keywords:** height rule, floor height, roof allowance, building type, footprint, bridge deck, clearance, road width, water level, no-data, coverage, ground estimate
 - **Status:** forge: active
-- **Updated:** 2026-12-22
+- **Updated:** 2026-12-23
 - **Sources:** [note 41](../41-radar-products-data-sources.md); [progress, "Findings that shape the design"](../30-radar-products-progress.md); OpenStreetMap wiki, linked in place, read 2026-12-22
 
 Approved on 2026-12-22. Values marked **start value** have no source; the slices in [85-build-order.md](85-build-order.md) check them.
@@ -230,7 +230,25 @@ Published filters for laser scans work on dense points and expect bare ground be
 
 **Known limits:**
 
-- On slopes above 10 percent the result can be worse than the untouched surface. There is no special case for that: the test place has too few such cells to choose a limit from.
-- The error is measured at one place only.
+- On slopes above 10 percent the result can be worse than the untouched surface (3.56 against 2.66 m). There is no special case for that: the test place has too few such cells to choose a limit from.
+- Beside a long straight block on a slope that rises across it, the estimate has no slope in that direction. Five cells from the open ground on a slope of 7 percent it is then about 7 m too low or too high, and never above the surface.
+- Where open cells are found only in the fixed tiles, the estimate is poor: on average 2.7 m too low.
+- The error is measured at one place only, with a constant difference of 0.56 m between the two height datums removed.
 
 **Test of the error:** at the test place both a ground model and the worldwide surface model exist. The estimate is compared with the ground model after removing the constant difference between the two height datums. The measured error goes into the notice text, which says that it comes from one place and names the slopes.
+
+**Measured on 2026-12-23** with the library itself, smoothing included (`GroundEstimateMeasurements`). Error against DGM1 in metres, as mean and root mean square (rms). "All" are the cells at buildings and woodland, 96 percent of the land cells there. "Near" are those with enough open cells within 20 cells. 208 cells at the edge of the ground model have no slope and are in no slope class.
+
+| Cells | Number, all | Surface, mean / rms | `ground/1`, mean / rms | Number, near | Surface, mean / rms | `ground/1`, mean / rms |
+|---|---|---|---|---|---|---|
+| Together | 7,309 | +2.76 / 5.06 | -0.35 / 2.48 | 7,054 | +2.75 / 5.05 | -0.26 / 2.37 |
+| Western half | 3,654 | +3.63 / 6.56 | -0.58 / 2.96 | 3,527 | +3.64 / 6.57 | -0.46 / 2.89 |
+| Eastern half | 3,655 | +1.90 / 2.87 | -0.11 / 1.89 | 3,527 | +1.87 / 2.79 | -0.06 / 1.69 |
+| Slope 0 to 2 % | 4,273 | +2.78 / 5.00 | -0.16 / 2.24 | 4,088 | +2.78 / 5.02 | -0.05 / 2.06 |
+| Slope 2 to 5 % | 1,886 | +3.16 / 6.00 | -0.43 / 2.63 | 1,821 | +3.16 / 6.01 | -0.35 / 2.55 |
+| Slope 5 to 10 % | 798 | +2.24 / 3.41 | -0.70 / 3.04 | 793 | +2.17 / 3.15 | -0.67 / 3.01 |
+| Slope 10 to 20 % | 139 | +1.50 / 2.66 | -1.64 / 3.56 | 139 | +1.50 / 2.66 | -1.64 / 3.56 |
+| Slope above 20 % | 5 | +1.83 / 2.55 | -3.17 / 3.73 | 5 | +1.83 / 2.55 | -3.17 / 3.73 |
+| Only fixed tiles | 255 | +3.04 / 5.40 | -2.69 / 4.64 | | | |
+
+This table replaces all earlier figures for `ground/1`. Those came from a trial calculation (rms 2.55 m) and from earlier forms of the rule: 3.94 m with the plain percentile, 3.14 m with a plane but the plain percentile for cells on one line.
