@@ -47,6 +47,33 @@ internal static class PartCover
         return inside > 0 ? covered / inside : 0;
     }
 
+    // The stretches of the line at this latitude that lie inside the outline and outside its holes.
+    private static List<(double From, double To)> Crossed(MapPolygon area, double latitude)
+    {
+        var at = new List<double>();
+        foreach (IReadOnlyList<GeoPoint> ring in area.Holes.Select(h => (IReadOnlyList<GeoPoint>)h).Prepend(area.Outer))
+        {
+            for (int i = 0; i < ring.Count; i++)
+            {
+                GeoPoint a = ring[i], b = ring[(i + 1) % ring.Count];
+                if ((a.LatitudeDegrees <= latitude) != (b.LatitudeDegrees <= latitude))
+                {
+                    at.Add(a.LongitudeDegrees + ((b.LongitudeDegrees - a.LongitudeDegrees)
+                        * (latitude - a.LatitudeDegrees) / (b.LatitudeDegrees - a.LatitudeDegrees)));
+                }
+            }
+        }
+
+        at.Sort();
+        var stretches = new List<(double From, double To)>(at.Count / 2);
+        for (int i = 1; i < at.Count; i += 2)
+        {
+            stretches.Add((at[i - 1], at[i]));
+        }
+
+        return stretches;
+    }
+
     /// <summary>
     /// Whether the height of an outline drawn beside its parts is dropped. A height that reaches the top of the
     /// highest part may mean that part: the levels say more then, or without them a lower estimate.
