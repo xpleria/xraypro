@@ -9,7 +9,7 @@ namespace Xpleria.Xraypro.Sar.Appearance;
 public sealed class VisualBrightness : IBrightnessProfile
 {
     /// <inheritdoc/>
-    public string Name => "visual/1";
+    public string Name => "visual/2";
 
     /// <inheritdoc/>
     public double EchoPerBeamArea(SurfaceClass material, double cosine)
@@ -17,8 +17,10 @@ public sealed class VisualBrightness : IBrightnessProfile
         (double diffuse, double facing, double sharpness) = material switch
         {
             SurfaceClass.Water => (0.001, 2.0, 400.0),
-            SurfaceClass.Asphalt => (0.02, 0.5, 100),
-            SurfaceClass.Concrete or SurfaceClass.BuiltUp => (0.15, 1, 40),
+            SurfaceClass.Asphalt => (0.035, 0.5, 100),
+
+            // Without a facing part: it made walls so bright that the line at their foot did not show.
+            SurfaceClass.Concrete or SurfaceClass.BuiltUp => (0.15, 0, 1),
             SurfaceClass.Roof => (0.2, 1, 40),
             SurfaceClass.Metal => (0.3, 5, 60),
             SurfaceClass.Vegetation => (0.12, 0, 1),

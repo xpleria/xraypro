@@ -5,14 +5,14 @@ classification: [ATTN-PUBLIC]
 - **Scope:** Does the first image of a real place show things where the map has them, how long does it take, and which brightness values change after it?
 - **Keywords:** S8, M2, first image, test block, position, wall foot, double reflection, eleven walls, look, time, memory
 - **Status:** forge: active
-- **Updated:** 2026-12-22
+- **Updated:** 2026-12-23
 - **Sources:** images made with the sample [Xpleria.Xraypro.Sar.Demo](../../../samples/Xpleria.Xraypro.Sar.Demo/README.md) at `e0535e1`; own measurements
 
 ## Result so far
 
 - **Position: seven of eleven walls lie within 0.11 m of where they belong.** The other four are explained by the place itself: the line is right, but it is not the line of the ground at that wall. No fault was found in the base heights or in the double reflection.
 - **Direction and sides are right:** north is up, nothing is mirrored, and shadows fall away from the radar.
-- **Look:** four variants are made; the choice is open.
+- **Look: `visual/2`,** with darker walls and brighter streets than `visual/1`.
 - **Time:** a first image of 0.5 m takes 25 to 29 s, a repeated one 9 to 11 s. Loading, not imaging, sets the peak memory.
 
 ## What was imaged
@@ -54,9 +54,9 @@ The base heights of both buildings in the scene, 402.34 m and 400.04 m, fit the 
 
 Along the wall, the ends of `way/97758883`, `way/97758911`, `way/97758917` and `way/97758878` match the map within 0.1 m.
 
-## Look: variants after the first image
+## Look: from `visual/1` to `visual/2`
 
-All at 0.5 m with the same seeds. Nothing is decided yet; `visual/1` is unchanged. Grey values are medians with speckle.
+All at 0.5 m with the same seeds. Grey values are medians with speckle.
 
 | Variant | Lit asphalt | Open ground | Grass | Water | At the west wall of `way/97758883`: wall strip, then foot |
 | --- | --- | --- | --- | --- | --- |
@@ -65,9 +65,13 @@ All at 0.5 m with the same seeds. Nothing is decided yet; `visual/1` is unchange
 | Concrete *p* 0.2 instead of 1 | 53 | 72 | 80 | 40 | 224 to 241, then 255 |
 | Concrete *p* 0 | 53 | 72 | 80 | 40 | 214 to 232, then 250 to 255 |
 | Upper end of the display +5 dB | not measured | 61 | 68 | 34 | 214 to 228, then 236 to 240 |
+| **Chosen, `visual/2`:** concrete *p* 0, asphalt *d* 0.035 | 59 | 72 | 80 | 40 | 214 to 232, then 250 to 255 |
+
+- **Walls, concrete *p* 0:** the foot shows and nothing else changes. +5 dB shows it as well but darkens the whole image.
+- **Streets, asphalt *d* 0.035:** the middle between shadow (43) and open ground (72). At 0.05 a street lost its edge against the ground.
 
 - "Lit asphalt" is every street pixel that the asphalt value changes. The other street pixels, 60 %, have a median of 43: shadow, or something else lies over them.
-- "Today" is the library's own `visual/1`, and its image equals the first picture bit for bit. The variants change one value of it each.
+- "Today" is `visual/1`, and its image equals the first picture bit for bit. The first four variants change one value of it each.
 - The display change darkens the whole image. The two others change only their own surfaces.
 
 ## Time and memory

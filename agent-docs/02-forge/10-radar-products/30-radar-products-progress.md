@@ -54,7 +54,7 @@ This file is the single source of status for the topic.
 - **Order of work, proposed:** the limits first, because the list of distant contributions needs `MaxMemoryBytes`; then the profile with double reflections, resolution, speckle, display, PNG.
 - **The limits are in the code** (`SizeLimits`). `IRayScene` got a new member for it, `SizeBytes`.
 - **`DistantContributions` counts towards `MaxMemoryBytes`** and refuses beyond it. Double reflections that land in another block use it. If images are refused for it, contributions to the same pixels can be added together.
-- **Double reflections are in the code** (`LineTracer`), also for rows beside the image (`ImageFrame.BorderRows`). The two parts are not kept apart; page 55 says how to get them from two images. **The brightness profile can be exchanged** (`SarOptions.Brightness`, default `VisualBrightness`, `visual/1`).
+- **Double reflections are in the code** (`LineTracer`), also for rows beside the image (`ImageFrame.BorderRows`). The two parts are not kept apart; page 55 says how to get them from two images. **The brightness profile can be exchanged** (`SarOptions.Brightness`, default `VisualBrightness`, `visual/2`).
 - **At most two refusals for memory in a row** are possible, each with a coarser pixel: before loading, and with the scene. The second leaves room for the greatest possible ray tree.
 - **`MaxPixels` 110 million is final** for 0.5 m on the measured computer. `MaxMemoryBytes` 2,000 MB stays provisional until L1.
 - **A turned picture is held twice when it is returned in memory:** once while it is made and once in the result. `Estimate` has to count both.
@@ -64,7 +64,7 @@ This file is the single source of status for the topic.
 
 ## Notes for S8
 
-**State, 2026-12-22:** the sample and the first image of the test block exist. [Page 62](62-radar-products-first-image.md) has the positions of eleven walls with the cause of every difference, the look variants, and loading and imaging measured apart. Open: the choice of the look (`visual/2`) and adjoining squares.
+**State, 2026-12-22:** the sample and the first image of the test block exist. [Page 62](62-radar-products-first-image.md) has the positions of eleven walls with the cause of every difference, the way to the look `visual/2`, and loading and imaging measured apart. Open: adjoining squares and the tolerance for the graphics card.
 
 Two tests of [page 53](50-radar-products-design/53-sar-area-and-neighbours.md) need real map data and terrain, so they belong to S8 and not to S4:
 

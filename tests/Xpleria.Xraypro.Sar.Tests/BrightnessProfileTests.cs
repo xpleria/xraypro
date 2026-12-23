@@ -54,7 +54,7 @@ public sealed class BrightnessProfileTests
         SarImage one = await Render(1);
         SarImage three = await Render(3);
         Assert.Contains("own/1", three.Info.Profiles);
-        Assert.DoesNotContain("visual/1", three.Info.Profiles);
+        Assert.DoesNotContain(new VisualBrightness().Name, three.Info.Profiles);
         Assert.True(one.Intensity.Span[0] > 0);
         for (int i = 0; i < one.Intensity.Length; i++)
         {
