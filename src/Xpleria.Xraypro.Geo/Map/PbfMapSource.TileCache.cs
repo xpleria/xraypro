@@ -16,9 +16,10 @@ public sealed partial class PbfMapSource
     // The bytes that the parsed tiles in memory take, as estimated.
     internal long HeldBytes => _tiles.Bytes;
 
-    // The parsed tiles of these keys, in the order of the keys. Those in memory are taken first, so that
+    // What the layers need of the tiles of these keys, in the order of the keys. The rest is let go tile by tile:
+    // of a wide area it is far more than the cache may keep. Tiles in memory are taken first, so that
     // parsing the others does not drop one that this request needs.
-    private OsmGeo[][] Fetch(Prepared prepared, IReadOnlyList<string> keys, CancellationToken ct)
+    private OsmGeo[][] Fetch(Prepared prepared, IReadOnlyList<string> keys, MapLayers layers, CancellationToken ct)
     {
         var parsed = new OsmGeo[keys.Count][];
         var missing = new List<int>();
@@ -26,7 +27,7 @@ public sealed partial class PbfMapSource
         {
             if (_tiles.TryGet(keys[i], out OsmGeo[] tile))
             {
-                parsed[i] = tile;
+                parsed[i] = Needed(tile);
             }
             else
             {
@@ -38,7 +39,7 @@ public sealed partial class PbfMapSource
         var options = new ParallelOptions { MaxDegreeOfParallelism = ParseThreads, CancellationToken = ct };
         try
         {
-            Parallel.ForEach(missing, options, i => parsed[i] = Parse(prepared, keys[i]));
+            Parallel.ForEach(missing, options, i => parsed[i] = Needed(Parse(prepared, keys[i])));
         }
         catch (AggregateException error)
         {
@@ -46,6 +47,8 @@ public sealed partial class PbfMapSource
         }
 
         return parsed;
+
+        OsmGeo[] Needed(OsmGeo[] tile) => HoldEverything ? tile : OsmFeatures.Needed(tile, layers);
     }
 
     // Parses a whole tile and keeps it. Nothing changes the objects of a tile after this.

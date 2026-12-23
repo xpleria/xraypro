@@ -52,6 +52,9 @@ public sealed partial class PbfMapSource : IMapSource
     // For tests: answer requests for water from the tiles that hold everything.
     internal bool FullTilesOnly { get; set; }
 
+    // For tests: hold every object of the tiles during a request, also those that its layers do not need.
+    internal bool HoldEverything { get; init; }
+
     /// <summary>Reads <paramref name="file"/>.</summary>
     /// <param name="file">A PBF extract.</param>
     /// <param name="descriptor">The source and its credit, with the address of the data set.</param>
@@ -110,7 +113,7 @@ public sealed partial class PbfMapSource : IMapSource
         while (true)
         {
             var clock = System.Diagnostics.Stopwatch.StartNew();
-            foreach (OsmGeo[] tile in Fetch(prepared, [.. keys.Where(objects.Read.Add)], ct))
+            foreach (OsmGeo[] tile in Fetch(prepared, [.. keys.Where(objects.Read.Add)], layers, ct))
             {
                 objects.Add(tile);
             }
