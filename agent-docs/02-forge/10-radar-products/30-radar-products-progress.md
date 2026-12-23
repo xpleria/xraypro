@@ -63,10 +63,11 @@ This file is the single source of status for the topic.
 
 - **Accepted:** the design, 2026-12-22, with conditions on [the build order page](50-radar-products-design/85-build-order.md); slice S1 (skeleton), checked and merged by the Orchestrator on 2026-12-22: seven empty modules with test projects, the build workflow, the module rule and the public API files (`bbf8def`); the first real image (milestone M2), 2026-12-23
 - **Merged into `main`:** S1 to S8, S7b, W0 to W3, M1, E1, C1 and L1; commits under "Built but unverified"
+- **Built, not merged:** G1 (worldwide terrain)
 - **Accepted, not merged:** none
 - **Implemented, awaiting owner check:** none yet
 - **Blocked on an owner answer:** none yet
-- **In work:** G1 (worldwide terrain); the check of milestone M3
+- **In work:** the check of milestone M3
 - **Queued:** P1, D1 and R1, then steps 5 and 6
 
 ## Notes for S5
@@ -172,3 +173,12 @@ Merged into `main` (`069e098`): `World/Maritime/` (`WaterNetwork`, `VesselRoute`
 - Tested on synthetic water (`MaritimeTests`). Measured on a lake, Malta and a made-up open sea (`MeasureMaritimeTargets`): no vessel on land, 100 km of open sea first answered in 11.2 s, turns at most 6.6 degrees per second.
 - Open: the first request at Lake Constance ([page 90](50-radar-products-design/90-choices-and-risks.md)). No independent review.
 - The check of milestone M3 is `MilestoneM3Tests` in the World tests, on a made-up map. The measured first ground scan of that milestone is not part of it.
+
+## G1 handoff
+
+On `slice/g1-ground`, not merged: `ground/1` in `Geo/Elevation/GroundEstimator.cs`, with `CellRaster.cs`; `TerrainBuilder` and `GeoSceneSource` apply the three policies for surface models. The rule, its known limits and the measured error are on [page 35](50-radar-products-design/35-height-and-terrain-rules.md).
+
+- `TerrainBuilder` takes the map as a new optional argument. Without a map it passes over a surface model when the ground is to be estimated.
+- The bounds of `GetHeightExtentAsync` are 1 mm wider on each side: the fast conversion of heights may be off by 0.5 mm.
+- Measure again with `GroundEstimateMeasurements` (only with `XRAYPRO_DATA` and `XRAYPRO_MEASURE`).
+- Not done: a second place, a run across the 180 degree meridian or near a pole. No independent review.
