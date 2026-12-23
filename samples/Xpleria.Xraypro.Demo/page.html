@@ -185,7 +185,7 @@ async function ask(name) {
   }
   product.request = null;
   if (!product.retry) release(name);
-  paint();
+  repaint();
   settle();
 }
 
@@ -215,7 +215,7 @@ function show() {
     if (waiting || !product.answer) note(product.box, [waiting ? status.data.message : "Computing…"]);
     if (!waiting) wanted.push(name);
   }
-  paint();
+  repaint();
   wanted.forEach(want);
 }
 
@@ -352,6 +352,16 @@ function paintPpi() {
   performance.measure("paintPpi", { start: started });
 }
 
+let frame = 0;
+
+// Draws at the next frame of the screen, once however often it is asked before.
+function repaint() {
+  frame ||= requestAnimationFrame(() => {
+    frame = 0;
+    paint();
+  });
+}
+
 function paint() {
   paintPpi();
   const started = performance.now();
@@ -393,18 +403,25 @@ function drawMap() {
 
   if (aircraft) {
     const radar = around.pixel, started = performance.now();
+    // One path and one fill for each of 32 strengths: a fill for each block costs far more.
+    const strengths = [];
     for (const spoke of products.weather.answer?.product.spokes ?? []) {
       const towards = radians(spoke.azimuthDegrees - 90), half = radians(spoke.azimuthOpeningDegrees) / 2;
       spoke.blocks.forEach((value, i) => {
         if (value === 0) return;
         const near = (spoke.startRangeMetres + i * spoke.blockLengthMetres) * perMetre;
-        draw.beginPath();
-        draw.arc(radar[0], radar[1], near + spoke.blockLengthMetres * perMetre, towards - half, towards + half);
-        draw.arc(radar[0], radar[1], near, towards + half, towards - half, true);
-        draw.fillStyle = `rgba(60,120,216,${0.15 + 0.85 * value / 1023})`;
-        draw.fill();
+        const far = near + spoke.blockLengthMetres * perMetre;
+        const path = strengths[Math.min(31, value >> 5)] ??= new Path2D();
+        path.moveTo(radar[0] + far * Math.cos(towards - half), radar[1] + far * Math.sin(towards - half));
+        path.arc(radar[0], radar[1], far, towards - half, towards + half);
+        path.arc(radar[0], radar[1], near, towards + half, towards - half, true);
+        path.closePath();
       });
     }
+    strengths.forEach((path, i) => {
+      draw.fillStyle = `rgba(60,120,216,${0.15 + 0.85 * (i * 32 + 16) / 1023})`;
+      draw.fill(path);
+    });
     performance.measure("weather", { start: started });
 
     draw.strokeStyle = "#8d97a8";
@@ -510,7 +527,7 @@ $("cancel").onclick = () => {
     note(product.box, ["Cancelled"]);
   }
   stop();
-  paint();
+  repaint();
   say("Cancelled.");
 };
 
