@@ -331,7 +331,7 @@ public sealed class PpiMeasurements
     }
 
     // Adds to each line the greatest memory since the line before, and what is still in use after a full collection
-    // if XRAYPRO_LIVE is set: that costs time and lowers what comes after, so such a run says nothing on the peak.
+    // at the end of a stage if XRAYPRO_LIVE is set: that costs time and lowers what comes after, so such a run says nothing on the peak.
     private sealed class MemoryTrace : IDisposable
     {
         private readonly bool _live = !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("XRAYPRO_LIVE"));
@@ -350,7 +350,7 @@ public sealed class PpiMeasurements
         {
             Look();
             string text = F($"{line} | heap at most {Interlocked.Exchange(ref _heap, 0) >> 20} MB, working set at most {Interlocked.Exchange(ref _set, 0) >> 20} MB");
-            _say(_live ? text + F($", in use {GC.GetTotalMemory(true) >> 20} MB") : text);
+            _say(_live && line.StartsWith("  stage", StringComparison.Ordinal) ? text + F($", in use {GC.GetTotalMemory(true) >> 20} MB") : text);
         }
 
         public void Dispose() => _timer.Dispose();
