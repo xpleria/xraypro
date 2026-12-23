@@ -172,6 +172,11 @@ Run locally, because no extracts are committed:
 - Shares of tagged, level-based and otherwise estimated heights, reported with the image.
 - The look of the image is judged by the approver.
 
+Three tests need the raw files and are skipped without `XRAYPRO_DATA`. Run on Windows on 2026-12-23 with the library code of `c2047c4`, all three passed:
+
+- `ReadsOptionalCopernicusTile` and `RealTileTests`: the real terrain tiles are read and give a grid.
+- `MeasureBuildingParts`: 2,851 buildings of the extract have parts. In 734 of them the parts cover less than 90 % of the outline; in the test place 11 of 13.
+
 **Between Windows and Linux** results can differ slightly; how much is not measured. No test compares the two systems; each runs the same tests. This is the same rule as in [40-simulation.md](40-simulation.md).
 
 ## Open points
