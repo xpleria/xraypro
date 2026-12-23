@@ -31,6 +31,11 @@ public sealed class WeatherRadar
         _options = options ?? new WeatherRadarOptions();
     }
 
+    /// <summary>
+    /// The usual elevation for <see cref="RequestConvention.ToScan"/>: level, and as high as the beam is wide: one row of beams.
+    /// </summary>
+    public static ScanDefaults Defaults { get; } = new(0, null);
+
     /// <summary>Threads for one picture; -1 is as many as there are processors. The result is the same.</summary>
     internal int Threads { get; init; } = -1;
 

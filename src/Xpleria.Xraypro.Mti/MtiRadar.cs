@@ -22,6 +22,11 @@ public sealed class MtiRadar
     private readonly ISceneSource? _terrain;
     private readonly MtiOptions _options;
 
+    /// <summary>
+    /// The usual elevation for <see cref="RequestConvention.ToScan"/>: level, 180 degrees high, so that no target is left out because of its height.
+    /// </summary>
+    public static ScanDefaults Defaults { get; } = new(0, 180);
+
     // For a measuring run: stage times.
     internal Action<string>? Trace { get; set; }
 

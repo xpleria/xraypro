@@ -118,7 +118,7 @@ The inputs are nullable so that a missing value is noticed. A plain number would
 | Farthest range | Reaches to the edge of the aircraft's region (see [40-simulation.md](40-simulation.md)); refused if there is no region | Beyond the region: cut, with a notice |
 | Elevation centre and opening | From `ScanDefaults` of the product, with the notice `input.defaulted` | The **lower or upper edge** of the sector outside −90 to 90: refused. The opening itself may be up to 180 |
 
-The inputs say nothing about elevation, so each product brings its own `ScanDefaults`:
+The inputs say nothing about elevation, so each product brings its own `ScanDefaults` as `WeatherRadar.Defaults`, `MtiRadar.Defaults` and `PpiRadar.Defaults`. The caller names them in `ToScan`:
 
 | Product | Elevation centre | Elevation opening | Reason |
 | --- | --- | --- | --- |

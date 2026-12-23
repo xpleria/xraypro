@@ -49,6 +49,14 @@ The aircraft flies east, so 45 degrees to the left of its nose is north-east: th
 - **Heights** in requests are metres above mean sea level (`VerticalReference.MeanSeaLevel`).
 - **Ranges** are slant ranges: straight from the radar to the target, not along the ground.
 - **Times** are `DateTimeOffset`.
+- **Elevation:** `ToScan` takes the values that `ScanInputs` leaves out from the `ScanDefaults` you pass, and says so in a notice. Each product has its usual ones:
+
+| Defaults | Centre | Opening |
+| --- | --- | --- |
+| `WeatherRadar.Defaults` | 0 degrees | the beam width |
+| `MtiRadar.Defaults` | 0 degrees | 180 degrees |
+| `PpiRadar.Defaults` | -40 degrees | 100 degrees |
+
 - **A region** (`RegionRadiusMetres`) is a circle on the ground around the point below the aircraft. A scan ends at its edge; an area of a radar image must lie wholly inside.
 
 ## What every product carries
@@ -72,4 +80,4 @@ All derive from `XrayproException`. A cancelled call throws `OperationCanceledEx
 ## Known limits
 
 - One image reaches at most 14 km from its anchor, the point it was placed by, to each corner. A side is at most 28 km long. In a series the anchor stays that of the first image, so every further image must lie within 14 km of the first one's point.
-- The same inputs give the same product with the same library version and the same data. Another version may give another picture. Across systems this holds only within a tolerance.
+- The same inputs give the same product with the same library version and the same data. Another version may give another picture. Between Windows and Linux results can differ slightly; how much is not measured.
