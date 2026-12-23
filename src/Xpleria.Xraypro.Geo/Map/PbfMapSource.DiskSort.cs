@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Collections.Immutable;
 using System.Text;
 using System.Text.Json;
 using OsmSharp;
@@ -177,6 +178,7 @@ public sealed partial class PbfMapSource
 
         string memberFile = Path.Combine(temporary, "members");
         var memberWays = new HashSet<long>();
+        var coasts = new List<ImmutableArray<GeoPoint>>();
         using (var nodes = new Records(nodeFile, BlockRecords, CacheBytes))
         using (var index = new Records(tagIndex, BlockRecords, BlockRecords * 16L * 16))
         using (var tags = new BinaryReader(File.OpenRead(tagFile), Encoding.UTF8))
@@ -198,10 +200,16 @@ public sealed partial class PbfMapSource
                     continue;
                 }
 
+                if (IsCoast(way.Tags))
+                {
+                    AddCoast(coasts, way.Nodes ?? [], node => nodes.TryFind(node, out long at)
+                        ? new GeoPoint(Degrees((int)at), Degrees((int)(at >> 32))) : null);
+                }
+
                 (byte[] chunk, Box? box) = Chunk(way, id, nodes, index, tags);
                 if (relevant && box is Box own)
                 {
-                    foreach (string key in TileKeys(own, IsWater(way.Tags)))
+                    foreach (string key in TileKeys(own, way.Tags))
                     {
                         spool.Add(key, chunk);
                     }
@@ -217,6 +225,7 @@ public sealed partial class PbfMapSource
             }
         }
 
+        File.WriteAllBytes(Path.Combine(work, CoastFile), CoastBytes(coasts, header));
         PlaceRelations(relations, memberBoxes, spool, memberFile, ct);
         spool.Flush();
         var summaries = new Summaries();
@@ -272,7 +281,7 @@ public sealed partial class PbfMapSource
                 index.Write(tags.BaseStream.Position);
                 WriteTags(tags, node.Tags);
                 byte[] record = NodeBytes(PointRecord, id, latitude, longitude, node.Tags);
-                foreach (string key in TileKeys(Box.Add(null, Degrees(latitude), Degrees(longitude)), false))
+                foreach (string key in TileKeys(Box.Add(null, Degrees(latitude), Degrees(longitude)), null))
                 {
                     spool.Add(key, record);
                 }
@@ -344,7 +353,7 @@ public sealed partial class PbfMapSource
             }
 
             byte[] record = RelationBytes(id, relation);
-            foreach (string key in TileKeys(whole, IsWater(relation.Tags)))
+            foreach (string key in TileKeys(whole, relation.Tags))
             {
                 spool.Add(key, record);
                 foreach (long way in ways)
@@ -433,11 +442,19 @@ public sealed partial class PbfMapSource
         return Tile(members, relations, ways, nodes, points);
     }
 
-    private static IEnumerable<string> TileKeys(Box box, bool water)
+    // The tiles of an object with these tags; points pass none and are kept in the full tiles only.
+    private static IEnumerable<string> TileKeys(Box box, TagsCollectionBase? tags)
     {
         (long south, long west, long north, long east) = box.Tiles();
         IEnumerable<string> keys = (north - south + 1) * (east - west + 1) > LargeTiles ? [Large] : Keys(box);
-        return water ? keys.SelectMany(key => new[] { key, WaterTiles + key }) : keys;
+        bool water = IsWater(tags), road = IsRoad(tags);
+        return keys.SelectMany(key => (water, road) switch
+        {
+            (true, true) => new[] { key, WaterTiles + key, RoadTiles + key },
+            (true, false) => [key, WaterTiles + key],
+            (false, true) => [key, RoadTiles + key],
+            _ => [key],
+        });
     }
 
     // The same arithmetic as the PBF reader uses, so that the tiles get the same numbers.

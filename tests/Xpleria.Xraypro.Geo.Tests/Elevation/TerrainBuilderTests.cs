@@ -1,8 +1,12 @@
-using System.Runtime.InteropServices;
 using System.Globalization;
+using System.Runtime.InteropServices;
 using System.Text;
+using OsmSharp;
+using OsmSharp.Streams;
+using OsmSharp.Tags;
 using Xpleria.Xraypro.Core;
 using Xpleria.Xraypro.Geo.Elevation;
+using Xpleria.Xraypro.Geo.Map;
 
 namespace Xpleria.Xraypro.Geo.Tests.Elevation;
 
@@ -428,6 +432,66 @@ public sealed class TerrainBuilderTests : IDisposable
         Assert.Equal(0.5, Above(frame, result, 260, 200), 0.01);
         Assert.Equal(0, Above(frame, result, 260, 100), 0.01);
         Assert.Equal(0, Above(frame, result, 320, 200), 0.01);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ACoastalLakeHasOneLevelFromLittleAndFromMuchSea(bool cached)
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        ElevationTileSource source = Source("a", (x, y) => x >= 220 ? 5 : x is >= 100 and < 200 && y is >= 100 and < 300 ? 390 : 400);
+        Directory.CreateDirectory(_folder);
+        string extract = Path.Combine(_folder, "coast.osm.pbf");
+        using (FileStream stream = File.Create(extract))
+        {
+            var target = new PBFOsmStreamTarget(stream);
+            target.Initialize();
+
+            // A coast that runs clockwise has the sea inside: 20 m east of the lake and 30 km on.
+            GeoPoint[] corners = [Place(220, -30_000), Place(220, 30_000), Place(30_000, 30_000), Place(30_000, -30_000)];
+            for (int i = 0; i < corners.Length; i++)
+            {
+                target.AddNode(new Node { Id = i + 1, Latitude = corners[i].LatitudeDegrees, Longitude = corners[i].LongitudeDegrees });
+            }
+
+            target.AddWay(new Way
+            {
+                Id = 1, Nodes = [1, 2, 3, 4, 1], Tags = new TagsCollection(new Tag("natural", "coastline")),
+            });
+            target.Flush();
+            target.Close();
+        }
+
+        var map = new PbfMapSource(
+            extract,
+            new SourceDescriptor(new DataCredit
+            {
+                SourceId = "test-map",
+                AttributionText = "Test data",
+                LicenceName = "test",
+                LicenceUrl = new Uri("https://example.org/licence"),
+                DatasetUrl = new Uri("https://example.org/data"),
+                DatasetVersion = "1",
+                Duties = LicenceDuties.Attribution,
+            }),
+            cached ? Path.Combine(_folder, "map-cache") : null);
+        MapData little = await map.GetFeaturesAsync(GeoBounds.From(Ring(50, 50, 250, 350)), MapLayers.Water, ct);
+        MapData much = await map.GetFeaturesAsync(GeoBounds.From(Ring(50, 50, 29_000, 25_000)), MapLayers.Water, ct);
+
+        Assert.All(little.Water, body => Assert.Equal(WaterKind.Sea, body.Kind));
+        Assert.True(much.Water.Length > little.Water.Length);
+        Assert.All(little.Water, body => Assert.Equal(
+            body.Outline, much.Water.Single(other => other.Id == body.Id).Outline));
+
+        var lake = new WaterBody(new FeatureId("lake"), WaterKind.Standing, Ring(100, 100, 200, 300));
+        LocalFrame frame = Frame(150, 200, 400);
+        SceneRequest request = Request(frame, 110, 110, 210, 290);
+        TerrainBuildResult first = await Build(source, request, [lake, .. little.Water]);
+        TerrainBuildResult second = await Build(source, request, [lake, .. much.Water]);
+
+        Assert.Equal(400, Above(frame, first, 150, 200), 0.01);
+        Assert.Equal(first.Terrain.Terrain.Heights.ToArray(), second.Terrain.Terrain.Heights.ToArray());
     }
 
     [Fact]
