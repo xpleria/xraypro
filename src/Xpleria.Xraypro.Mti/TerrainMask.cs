@@ -29,8 +29,8 @@ internal sealed class TerrainMask
         _northBend = (_frame.ToGeographic(new LocalPoint(0, Probe, 0)).HeightMetres - plane) / (Probe * Probe);
     }
 
-    // Set when a line of sight crossed a place without a height.
-    public bool HasGaps { get; private set; }
+    // Set when a line of sight crossed a place without a height, or a target of the sector stands on one.
+    public bool HasGaps { get; set; }
 
     public bool Sees(GeoPosition radar, GeoPosition target, double targetHeightMetres)
     {
@@ -63,6 +63,14 @@ internal sealed class TerrainMask
         return true;
     }
 
+    // The height of the ground above sea level at a place; NaN where the grid has none. It records no gap: the
+    // place may be outside the sector, where the grid need not reach.
+    public double HeightAt(GeoPosition place)
+    {
+        (double east, double north) = Place(place);
+        return Height(east, north);
+    }
+
     private (double East, double North) Place(GeoPosition position)
     {
         LocalPoint point = _frame.ToLocal(
@@ -73,6 +81,13 @@ internal sealed class TerrainMask
     // The height above sea level between the four corners around a place; NaN, which hides nothing, where there is
     // none.
     private double Ground(double east, double north)
+    {
+        double height = Height(east, north);
+        HasGaps |= double.IsNaN(height);
+        return height;
+    }
+
+    private double Height(double east, double north)
     {
         double x = (east - _layout.WestMetres) / _layout.SpacingMetres;
         double y = (north - _layout.SouthMetres) / _layout.SpacingMetres;
@@ -89,7 +104,6 @@ internal sealed class TerrainMask
             height = south + (up * (above - south));
         }
 
-        HasGaps |= double.IsNaN(height);
         return height + _frame.Origin.HeightMetres + (_eastBend * east * east) + (_northBend * north * north);
     }
 }

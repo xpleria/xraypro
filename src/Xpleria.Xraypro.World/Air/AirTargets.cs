@@ -53,24 +53,16 @@ internal sealed class AirCells
 
     private readonly WorldOptions _options;
     private readonly PhiloxKey _key;
-    private readonly int _bands;
-    private readonly double _bandDegrees;
+    private readonly HomeCells _cells;
 
     public AirCells(WorldOptions options)
     {
         _options = options;
         _key = RandomKeys.ForPurpose(options.Seed, Purpose);
-        _bands = Math.Max(1, (int)Math.Round(180 * MetresPerDegree / options.AirCellMetres));
-        _bandDegrees = 180.0 / _bands;
+        _cells = new HomeCells(options.AirCellMetres);
     }
 
     public static SeedUse Seed(ulong seed) => new(Purpose, seed);
-
-    public int Columns(int band)
-    {
-        double middle = -90 + ((band + 0.5) * _bandDegrees);
-        return Math.Max(1, (int)Math.Round(360 * MetresPerDegree * Math.Cos(middle * Math.PI / 180) / _options.AirCellMetres));
-    }
 
     // The farthest any loop goes from its home point.
     public double GreatestReach => Math.Max(
@@ -78,48 +70,12 @@ internal sealed class AirCells
 
     private double Radius(double speed) => speed * speed / (Gravity * Math.Tan(_options.BankAngleDegrees * Math.PI / 180));
 
-    // The cells that can hold a target whose loop comes within a distance of the area, south to north.
-    public IEnumerable<(int Band, int Column)> Near(GeoBounds area, double metres)
-    {
-        double margin = metres / MetresPerDegree * 1.01;
-        double south = Math.Max(-90, area.SouthDegrees - margin), north = Math.Min(90, area.NorthDegrees + margin);
-        double width = area.EastDegrees >= area.WestDegrees
-            ? area.EastDegrees - area.WestDegrees
-            : area.EastDegrees + 360 - area.WestDegrees;
-
-        // A circle around a point of latitude p and angular radius r reaches asin(sin r / cos p) east and west.
-        double farthest = Math.Max(Math.Abs(area.SouthDegrees), Math.Abs(area.NorthDegrees));
-        double spread = Math.Sin(Math.Min(margin, 90) * Math.PI / 180) / Math.Cos(farthest * Math.PI / 180);
-        double sideways = margin < 90 && spread < 1 ? Math.Asin(spread) * 180 / Math.PI * 1.01 : 360;
-
-        int first = Math.Clamp((int)Math.Floor((south + 90) / _bandDegrees), 0, _bands - 1);
-        int last = Math.Clamp((int)Math.Floor((north + 90) / _bandDegrees), 0, _bands - 1);
-        for (int band = first; band <= last; band++)
-        {
-            int columns = Columns(band);
-            double step = 360.0 / columns;
-            double west = area.WestDegrees - sideways, span = width + (2 * sideways);
-            int from = 0, count = columns;
-            if (span < 360)
-            {
-                double turned = west + 180 - (360 * Math.Floor((west + 180) / 360));
-                from = (int)Math.Floor(turned / step);
-                count = Math.Min(columns, (int)Math.Floor((turned + span) / step) - from + 1);
-            }
-
-            for (int i = 0; i < count; i++)
-            {
-                yield return (band, (from + i) % columns);
-            }
-        }
-    }
+    public IEnumerable<(int Band, int Column)> Near(GeoBounds area, double metres) => _cells.Near(area, metres);
 
     public IEnumerable<AirTarget> Targets(int band, int column)
     {
-        int columns = Columns(band);
-        double step = 360.0 / columns, south = -90 + (band * _bandDegrees);
-        double middle = south + (_bandDegrees / 2);
-        double area = _bandDegrees * MetresPerDegree * step * MetresPerDegree * Math.Cos(middle * Math.PI / 180) / 1e6;
+        double step = 360.0 / _cells.Columns(band), south = _cells.South(band);
+        double area = _cells.SquareKilometres(band);
         PhiloxKey cell = RandomKeys.Derive(_key, new PhiloxBlock((uint)band, (uint)column, 0, 0));
         PhiloxKey counting = RandomKeys.Derive(cell, default);
         int count = (int)Math.Floor(
@@ -139,7 +95,7 @@ internal sealed class AirCells
 
         PhiloxBlock identity = Draw(0), where = Draw(1), how = Draw(2);
         var home = new GeoPoint(
-            Between(south, south + _bandDegrees, where.Word0),
+            Between(south, south + _cells.BandDegrees, where.Word0),
             Between(west, west + step, where.Word1));
         double speed = Between(_options.MinimumAirSpeed, _options.MaximumAirSpeed, how.Word0);
         bool distant = Unit(how.Word1) < _options.LongLoopShare;

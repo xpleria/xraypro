@@ -157,6 +157,153 @@ public sealed class RealMapMeasurements
         }
     }
 
+    // Ground targets of a region, in growing steps. Every line is written at once, and the run stops by itself
+    // above 4 GB, so that a stopped run still tells something.
+    [Fact]
+    public async Task MeasureGroundTargets()
+    {
+        (PbfMapSource map, Action<string> say, string folder) = await RoadMapAsync();
+        try
+        {
+            using var guard = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+            var centre = new GeoPoint(48.4, 9.2);
+            var noon = new DateTimeOffset(2026, 6, 1, 12, 0, 0, TimeSpan.Zero);
+
+            // One line for each map request, with its place, so that a slow cell can be found.
+            map.Trace = line => say("    " + line);
+            foreach (double radius in new double[] { 10_000, 25_000, 50_000, 100_000 })
+            {
+                var area = new GeoBounds(
+                    Geodesy.From(centre, 180, radius).Point.LatitudeDegrees, Geodesy.From(centre, 270, radius).Point.LongitudeDegrees,
+                    Geodesy.From(centre, 0, radius).Point.LatitudeDegrees, Geodesy.From(centre, 90, radius).Point.LongitudeDegrees);
+                var world = new World.RadarWorld(new World.WorldOptions { Seed = 1, RouteTimeout = TimeSpan.FromHours(2) }, map);
+                foreach ((string what, DateTimeOffset time) in new[] { ("first", noon), ("repeated", noon), ("10 minutes later", noon.AddMinutes(10)) })
+                {
+                    var clock = Stopwatch.StartNew();
+                    Task<SourceResult<Target>> asked = world.GetTargetsAsync(
+                        new TargetQuery(area, TargetType.Ground, [time], null), guard.Token).AsTask();
+                    string Figures()
+                    {
+                        using Process process = Process.GetCurrentProcess();
+                        (long cells, long nodes) = world.RoadsLoaded;
+                        return F($"radius {radius / 1000} km, {what}: {clock.Elapsed.TotalSeconds:F1} s, {cells} cells built, {nodes} nodes, working set {process.WorkingSet64 >> 20} MB, managed heap {GC.GetTotalMemory(false) >> 20} MB");
+                    }
+
+                    int ticks = 0;
+                    while (await Task.WhenAny(asked, Task.Delay(200, CancellationToken.None)) != asked)
+                    {
+                        if (Environment.WorkingSet > 4L << 30)
+                        {
+                            say("stopped above 4 GB: " + Figures());
+                            await guard.CancelAsync();
+                            await Task.WhenAny(asked);
+                            return;
+                        }
+
+                        if (++ticks % 25 == 0)
+                        {
+                            say("  " + Figures());
+                        }
+                    }
+
+                    SourceResult<Target> found = await asked;
+                    say(F($"{Figures()}, {found.Items.Length} targets in the box"));
+                }
+            }
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    // What one home cell holds and allocates: the map request, the network, the allowed points and the routes.
+    [Fact]
+    public async Task MeasureOneRoadCell()
+    {
+        (PbfMapSource map, Action<string> say, string folder) = await RoadMapAsync();
+        try
+        {
+            CancellationToken ct = TestContext.Current.CancellationToken;
+            foreach (GeoPoint centre in new[] { new GeoPoint(48.4, 9.2), new GeoPoint(48.52, 9.05) })
+            {
+                var bounds = new GeoBounds(
+                    centre.LatitudeDegrees - 0.0907, centre.LongitudeDegrees - 0.137,
+                    centre.LatitudeDegrees + 0.0907, centre.LongitudeDegrees + 0.137);
+                long held = 0, allocated = 0;
+                var clock = new Stopwatch();
+                void Start()
+                {
+                    held = GC.GetTotalMemory(true);
+                    allocated = GC.GetTotalAllocatedBytes(true);
+                    clock.Restart();
+                }
+
+                void Done(string what)
+                {
+                    double seconds = clock.Elapsed.TotalSeconds;
+                    long made = GC.GetTotalAllocatedBytes(true) - allocated;
+                    using Process process = Process.GetCurrentProcess();
+                    say(F($"  {what}: {seconds:F2} s, allocated {made >> 20} MB, held {(GC.GetTotalMemory(true) - held) >> 20} MB, peak working set {process.PeakWorkingSet64 >> 20} MB"));
+                }
+
+                say(F($"road cell at {centre.LatitudeDegrees}, {centre.LongitudeDegrees}, {Size(bounds)}"));
+                Start();
+                MapData data = await map.GetFeaturesAsync(bounds, MapLayers.Roads, ct);
+                Done(F($"map request, {data.Ways.Length} ways, tile cache {map.HeldBytes >> 20} MB by its estimate"));
+                Start();
+                data = await map.GetFeaturesAsync(bounds, MapLayers.Roads, ct);
+                Done("the same request again, its answer replacing the first");
+                Start();
+                var network = World.Ground.RoadNetwork.Build(World.Ground.RoadPlane.At(centre), data.Ways, 10_000, ct);
+                Done(F($"network, {network.Nodes.Length} nodes, {network.Bytes >> 10} KB by its estimate"));
+                if (network.Nodes.Length == 0)
+                {
+                    say("  no roads here");
+                    continue;
+                }
+
+                int[] homes = [.. Enumerable.Range(1, 5).Select(i => i * network.Nodes.Length / 6)];
+                Start();
+                int[][] allowed = [.. homes.Select(home => network.Allowed(home, 480_000, ct))];
+                Done(F($"allowed points of 5 homes, {allowed.Sum(a => a.Length)} in all"));
+                Start();
+                var routes = allowed.Select(a => network.Route(a[0], a[^1], ct)).ToList();
+                Done(F($"5 routes, {routes.Sum(r => r?.Nodes.Length ?? 0)} nodes"));
+                GC.KeepAlive(data);
+                GC.KeepAlive(routes);
+            }
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    private static async Task<(PbfMapSource Map, Action<string> Say, string Folder)> RoadMapAsync()
+    {
+        string? data = Environment.GetEnvironmentVariable("XRAYPRO_DATA");
+        string? report = Environment.GetEnvironmentVariable("XRAYPRO_MEASURE");
+        Assert.SkipUnless(!string.IsNullOrEmpty(report) && data is not null, "Measuring was not asked for.");
+        string folder = Directory.CreateTempSubdirectory().FullName;
+        string? kept = Environment.GetEnvironmentVariable("XRAYPRO_TILES");
+        var map = new PbfMapSource(
+            Path.Combine(data!, Extract), Credit("osm"),
+            string.IsNullOrEmpty(kept) ? Path.Combine(folder, "map") : kept);
+        await map.PrepareAsync(TestContext.Current.CancellationToken);
+        var writing = new Lock();
+        void Say(string line)
+        {
+            // Two map requests run at once, and both write through the trace.
+            lock (writing)
+            {
+                File.AppendAllText(report!, line + Environment.NewLine);
+            }
+        }
+
+        return (map, Say, folder);
+    }
+
     // How much of their outline the parts of buildings cover, at the test place and in the whole extract.
     [Fact]
     public async Task MeasureBuildingParts()

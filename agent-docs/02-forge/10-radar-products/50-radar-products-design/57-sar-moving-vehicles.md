@@ -79,6 +79,7 @@ The exposure affects moving vehicles only. The static scene keeps the simple lin
 
 - `Sar` asks for ground vehicles with their states at 17 moments across the exposure (start value). Position, velocity and acceleration come from the same function of seed, place and time as in MTI. So both products agree by construction, not by copying.
 - The region of the aircraft limits the vehicles, as in MTI.
+- A vehicle that stands on the ground (`Target.StandsOnGround`) takes its height from the terrain of the scene, in the same way as in MTI ([60-weather-mti-ppi.md](60-weather-mti-ppi.md)).
 - Without an `ITargetSource`, or before step 5 is built, the image carries the notice `sar.moving-not-drawn`.
 - Vessels are an option for later: the rule is the same, but their rolling adds effects that it does not cover.
 

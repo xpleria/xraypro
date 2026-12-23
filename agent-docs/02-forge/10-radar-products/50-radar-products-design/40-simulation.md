@@ -150,6 +150,13 @@ Invented for a plausible picture, not taken from statistics. All are options.
 
 **Cost, the weakest point of this design.** Finding a road route for every ground vehicle in a region of 100 km radius (31,400 square kilometres) is expensive the first time, and the road data itself is large. Limits: only cells near the requested sector are evaluated, trips are short, density has a cap per cell, and routes are computed in parallel and cached. The first slice with ground targets measures this before other work depends on it.
 
+**Ground targets: height, bridges and tunnels** (decided 2026-12-22, slice W2). `World` has no terrain and the map gives no heights, so a ground target says that it stands on the ground (`Target.StandsOnGround`, height 0), and whoever has terrain puts it there. A height from a second terrain would never fit the one the radar compares with. Limits:
+
+- On a bridge the vehicle stands on the ground or water below: a few metres too low.
+- On a surface model it stands on the surface, so in a town it may stand at roof height.
+- The climb rate is 0.
+- A vehicle in a tunnel is not returned. Tunnel roads stay in the network, so that routes are not cut or sent over a pass; no trip ends inside one.
+
 **A time limit protects the first scan.** `WorldOptions.RouteTimeout` (start value 30 s) ends a request whose routes are not ready with `DataUnavailableException`, marked as worth trying again. Finished routes stay in the cache, so the next attempt continues from there. A scan with some vehicles missing is never returned: the same request would then give different answers.
 If it is too slow, the fallback is a fixed set of routes per cell that targets share, which keeps the design and reduces variety.
 
@@ -163,7 +170,16 @@ If it is too slow, the fallback is a fixed set of routes per cell that targets s
 - Waypoint loops pass inside their waypoints by an arc; a racetrack turns right. A route whose legs are too short for the arcs is refused.
 - Air targets know no terrain, because `World` has none: between 1,500 and 11,500 m, one can be inside a high mountain. Accepted as a simplification; MTI counts a target below the terrain as hidden.
 - Trajectories: radii, legs and waypoints up to 1,000 km.
-- Until W2 and W3, ground and maritime requests return nothing, with the notice `targets.unsupported`.
+- Until W3, maritime requests return nothing, with the notice `targets.unsupported`.
+
+**Further start values of the ground part** (chosen in slice W2; no source gives them, and all may change):
+
+- Roads and speeds in m/s: motorway 36, trunk 28, primary 22, secondary 19, tertiary 17, motorway_link 16, trunk_link 14, unclassified 13, primary_link, secondary_link, residential and road 11, tertiary_link 9, service 6, track 5, living_street 3. Other ways are not driven. Access restrictions are not in the map data and are not respected.
+- Vehicles: cars of 4.5 x 1.8 x 1.5 m; 15 in 100 are trucks of 16.5 x 2.55 x 4 m (`TruckShare`). A cell without a road node inside it has none.
+- **One-way roads and dead ends:** a vehicle never turns round against the traffic. A point is a destination only if it can be reached and left again the legal way, so one-way roads cut at the edge of the reach are never driven into. A vehicle whose home point has no such other point stands there for good.
+- Routes of equal time, and the order of roads and nodes, are decided by the positions of the nodes. Lengths are taken in a plane per cell and travel times in whole milliseconds.
+- A vehicle that is in a tunnel at any of the times of a request is left out of it.
+- **Memory bound.** Road networks and allowed points share one cache of at most `MaxCachedRoadBytes` estimated bytes (start value 256 MB), and planned routes have their own of at most `MaxCachedRouteBytes` (128 MB); in each the least recently used goes first. A request whose routes are all kept builds no network, and whenever a network is at hand the trips after the ones asked for are planned too. A request works on 4 cells at once and a world asks the map for 2 areas at once, whatever the number of processors. So the ground targets hold at most: the two caches, 4 networks in use, 2 map requests with their network builds, and the map source's own tile cache. Besides, the vehicles of every cell asked for stay (a few hundred bytes a cell), and the result of the request. What one map request holds is set by the map source and is not yet measured.
 
 ## Props
 
