@@ -51,6 +51,20 @@ internal sealed class CellFiller
         _states = new byte[_heights.Length];
     }
 
+    // For a measuring run: what making the column index cost, and the cells filled by state.
+    internal double IndexSeconds { get; private set; }
+
+    internal string Filled()
+    {
+        var counts = new long[(int)CellState.Margin + 2];
+        foreach (byte state in _states)
+        {
+            counts[state]++;
+        }
+
+        return string.Join(", ", Enum.GetValues<CellState>().Select(s => FormattableString.Invariant($"{s} {counts[(int)s + 1]}")));
+    }
+
     internal (float Height, CellState State) At(int column, int row)
     {
         long at = ((long)row * _grid.Columns) + column;
@@ -263,6 +277,7 @@ internal sealed class CellFiller
                 return other;
             }
 
+            long from = System.Diagnostics.Stopwatch.GetTimestamp();
             int columns = _grid.Columns, rows = _grid.Rows;
             var below = new int[(long)columns * rows];
             var above = new int[(long)columns * rows];
@@ -284,6 +299,7 @@ internal sealed class CellFiller
             }
 
             var index = new Columns(below, above);
+            IndexSeconds = System.Diagnostics.Stopwatch.GetElapsedTime(from).TotalSeconds;
             Volatile.Write(ref _index, index);
             return index;
         }

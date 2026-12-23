@@ -269,8 +269,12 @@ public sealed class TerrainBuilder
         var parallel = new ParallelOptions { CancellationToken = ct, MaxDegreeOfParallelism = Threads };
         var total = new Tally();
         var nodes = new NodeGrid(request.Frame, plane);
+        var before = Trace is null ? default : Counters();
+        long rowSum = 0, rowMost = 0;
+        var workers = new HashSet<int>();
         bool covered = Parallel.For(0, rows, parallel, () => new Tally(), (row, loop, tally) =>
         {
+            long began = Stopwatch.GetTimestamp();
             NodeGrid.Block? last = null;
             for (int column = 0; column < columns && !loop.IsStopped; column++)
             {
@@ -299,6 +303,21 @@ public sealed class TerrainBuilder
                 }
             }
 
+            if (Trace is not null)
+            {
+                long took = Stopwatch.GetTimestamp() - began;
+                Interlocked.Add(ref rowSum, took);
+                long most;
+                while (took > (most = Interlocked.Read(ref rowMost)) && Interlocked.CompareExchange(ref rowMost, took, most) != most)
+                {
+                }
+
+                lock (workers)
+                {
+                    workers.Add(Environment.CurrentManagedThreadId);
+                }
+            }
+
             return tally;
         }, tally =>
         {
@@ -324,6 +343,23 @@ public sealed class TerrainBuilder
         laps.Done("grid");
         if (Trace is not null)
         {
+            var after = Counters();
+            Trace(FormattableString.Invariant(
+                $"  grid loop: {rows} rows, {workers.Count} threads, row time summed {(double)rowSum / Stopwatch.Frequency:F2} s, longest row {(double)rowMost / Stopwatch.Frequency:F3} s; processor time {(after.Processor - before.Processor).TotalSeconds:F2} s, collector paused {(after.Paused - before.Paused).TotalSeconds:F2} s in {after.Collections - before.Collections} collections, allocated {(after.Allocated - before.Allocated) >> 20} MB, lock waits {after.Contentions - before.Contentions}"));
+            Trace(FormattableString.Invariant(
+                $"  grid cells: {grid.Columns} x {grid.Rows}, column index made in {filler.IndexSeconds:F3} s, filled: {filler.Filled()}"));
+            var again = new ParallelOptions { CancellationToken = ct, MaxDegreeOfParallelism = Threads };
+            long from = Stopwatch.GetTimestamp();
+            Parallel.For(0, rows, again, row =>
+            {
+                NodeGrid.Block? last = null;
+                for (int column = 0; column < columns; column++)
+                {
+                    Corner(nodes, grid, lattice, filler, slack, (west + column) * spacing, (south + row) * spacing, ref last);
+                }
+            });
+            Trace(FormattableString.Invariant(
+                $"  grid heights once more, nodes and cells ready, all threads: {Stopwatch.GetElapsedTime(from).TotalSeconds:F3} s"));
             Probe(request, plane, grid, lattice, shapes, slack, spacing, (west, south, columns, rows));
             laps.Done("grid probe, not part of a build");
         }
@@ -331,6 +367,14 @@ public sealed class TerrainBuilder
         TerrainBuildResult result = Result(request, descriptor, builder, shapes, levelled, gaps || river, margin, filled, empty);
         laps.Done("result");
         return result;
+    }
+
+    // Process-wide, for measuring only.
+    private static (TimeSpan Processor, TimeSpan Paused, int Collections, long Allocated, long Contentions) Counters()
+    {
+        using var process = Process.GetCurrentProcess();
+        return (process.TotalProcessorTime, GC.GetTotalPauseDuration(), GC.CollectionCount(0),
+            GC.GetTotalAllocatedBytes(), Monitor.LockContentionCount);
     }
 
     // What the parts of a corner cost, on one thread, on every few corners of the grid. For measuring only.
