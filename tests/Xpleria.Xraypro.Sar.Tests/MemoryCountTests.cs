@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using Xpleria.Xraypro.Core;
+using Xpleria.Xraypro.Sar.Imaging;
 using Xpleria.Xraypro.Sar.Tracing;
 
 namespace Xpleria.Xraypro.Sar.Tests;
@@ -20,15 +21,20 @@ public sealed class MemoryCountTests
     // Tells a process that this test has started what to measure: the kind, the memory allowed, the file for the result.
     private const string Order = "XRAYPRO_TEST_MEMORY_ORDER";
 
+    private const int Threads = 4;
+
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     // The beam falls by 0.3 m per metre. Rough ground that falls nearly as fast is hit at long, uneven steps, so many
     // intervals are halved and wait. With "torn", on the same ground, most neighbouring hits do not agree, which fills the
-    // waiting lists.
+    // waiting lists. "turned" and "threads" are "torn" as well: a picture turned by 30 degrees, which is held as a whole,
+    // and one with four blocks at a time.
     [Theory]
     [InlineData("level")]
     [InlineData("steep")]
     [InlineData("torn")]
+    [InlineData("turned")]
+    [InlineData("threads")]
     public async Task TheCountIsNeverBelowTheRealUse(string kind)
     {
         if (Environment.GetEnvironmentVariable(Order) is string order)
@@ -58,17 +64,29 @@ public sealed class MemoryCountTests
             }
         }
 
+        // An image is accepted if one block at a time fits. Three more take this much, by the same count.
+        if (kind == "threads")
+        {
+            const int Columns = 400;
+            int border = 2 * ImageFinish.Border(ImageFinish.UsualResolution);
+            count += (Threads - 1) * (LineTracer.GreatestBytes(32768)
+                + (BlockRenderer.UsualRows * (Columns + border) * (sizeof(long) + sizeof(bool)))
+                + ImageFinish.ThreadBytes(Columns, ImageFinish.UsualResolution, true, 4));
+        }
+
         // Now with exactly that much allowed, in a process where no other test has left anything behind.
         (int exit, string result, string output) = await InOwnProcessAsync(kind, count);
         string all = $"{kind}: {count} bytes counted, exit code {exit}, result '{result}', output:\n{output}";
         long[] seen = [.. result.Split(' ').Select(value => long.TryParse(value, CultureInfo.InvariantCulture, out long number) ? number : -1)];
-        Assert.True(exit == 0 && seen.Length == 5 && seen.All(value => value >= 0), $"The process has not measured. {all}");
+        Assert.True(exit == 0 && seen.Length == 6 && seen.All(value => value >= 0), $"The process has not measured. {all}");
         (long most, long before, long after) = (seen[0], seen[1], seen[2]);
-        string report = $"{kind}: {count} bytes counted, {most} held, {before} before, {after} after, {seen[3]} rays in {seen[4]} calls";
+        string report = $"{kind}: {count} bytes counted, {most} held, {before} before, {after} after, {seen[3]} rays in {seen[4]} calls, {seen[5]} at a time";
         TestContext.Current.TestOutputHelper!.WriteLine(report);
 
         // What was in use before the image and is gone after it would hide as much of the image's own memory.
         Assert.True(before - after <= count / 100, $"The start value cannot be trusted, so nothing is measured. {report}\n{all}");
+
+        Assert.True(seen[5] == (kind == "threads" ? Threads : 1), $"Another number of blocks at a time. {report}\n{all}");
 
         // The arrays for one batch are always there. Less than them would mean that the measurement is wrong.
         long arrays = 32768L * 3 * (Unsafe.SizeOf<Ray>() + Unsafe.SizeOf<RayHit>());
@@ -120,11 +138,11 @@ public sealed class MemoryCountTests
             return;
         }
 
-        var watch = new Watch(await InUseAsync(), kind == "torn", true);
+        var watch = new Watch(await InUseAsync(), kind is not ("level" or "steep"), true);
         await Render(kind, long.Parse(order[1], CultureInfo.InvariantCulture), watch);
         long after = await InUseAsync();
         await File.WriteAllTextAsync(
-            order[2], FormattableString.Invariant($"{watch.Most} {watch.Before} {after} {watch.Rays} {watch.Calls}"), Token);
+            order[2], FormattableString.Invariant($"{watch.Most} {watch.Before} {after} {watch.Rays} {watch.Calls} {watch.AtATime}"), Token);
     }
 
     // What ran before may go on into this on the same stack, which would keep its arrays alive for now.
@@ -150,23 +168,40 @@ public sealed class MemoryCountTests
                 (float x, float y) = ((i % 5 * 40) - 85, (i / 5 * 40) - 85);
                 return Imaging.LineTracerTests.Box(x, x + 10, y, y + 10, (float)(12 - (fall * x))) with { BaseUpMetres = -70 };
             }));
-        var options = new SarOptions { MaxDegreeOfParallelism = 1, MaxMemoryBytes = bytes, MaxRays = long.MaxValue };
-        await new SarImager(scenes, options: options, tracer: watch).RenderAsync(
-            SarImagerTests.Request(200, SarImagerTests.Radar(10_000, 3000)), watch, Token);
+        var options = new SarOptions { MaxDegreeOfParallelism = kind == "threads" ? Threads : 1, MaxMemoryBytes = bytes, MaxRays = long.MaxValue };
+        PlatformState radar = SarImagerTests.Radar(10_000, 3000);
+        SarRequest request = SarImagerTests.Request(200, radar);
+        if (kind == "turned")
+        {
+            // The exact place of the scene's origin; the centre of an area is rounded.
+            var inputs = new SarInputs { CentrePoint = new GeoPoint(50, 9), SwathWidthMetres = 200, OrientationDegrees = 30 };
+            request = request with { Area = RequestConvention.Default.ToSarArea(inputs, radar, 0).Value };
+        }
+
+        Assert.Equal(kind == "turned", ImagePlacement.Create(request.Area, request.PixelSpacingMetres, request.Projection).IsTurned);
+
+        await new SarImager(scenes, options: options, tracer: watch).RenderAsync(request, watch, Token);
     }
 
     /// <summary>Traces like the processor, takes the image and looks at the memory in use at every step.</summary>
     private sealed class Watch(long before, bool torn, bool looks) : IRayTracer, ISarImageSink
     {
         private readonly Lock _lock = new();
+        private long _rays;
+        private int _calls;
+        private int _now;
+        private int _atATime;
 
         public long Most { get; private set; }
 
         public long Before => before;
 
-        public long Rays { get; private set; }
+        public long Rays => _rays;
 
-        public int Calls { get; private set; }
+        public int Calls => _calls;
+
+        /// <summary>Most calls that ran at the same time.</summary>
+        public int AtATime => _atATime;
 
         public string Name => "watch";
 
@@ -213,12 +248,18 @@ public sealed class MemoryCountTests
                 }
 
                 // A waiting list keeps the room it once had, so looking now and then is enough.
-                if (owner.Calls++ % 8 == 0)
+                int now = Interlocked.Increment(ref owner._now);
+                lock (owner._lock)
+                {
+                    owner._atATime = Math.Max(owner._atATime, now);
+                }
+
+                if ((Interlocked.Increment(ref owner._calls) - 1) % 8 == 0)
                 {
                     owner.Look();
                 }
 
-                owner.Rays += rays.Length;
+                Interlocked.Add(ref owner._rays, rays.Length);
                 await inner.TraceAsync(rays, hits, query, ct);
                 for (int i = 0; owner.IsTorn && query == RayQuery.Nearest && i < rays.Length; i++)
                 {
@@ -229,6 +270,8 @@ public sealed class MemoryCountTests
                         hits.Span[i] = hit with { Distance = hit.Distance + noise, PrimitiveId = hit.PrimitiveId ^ (noise & 1) };
                     }
                 }
+
+                Interlocked.Decrement(ref owner._now);
             }
 
             public ValueTask DisposeAsync() => inner.DisposeAsync();
