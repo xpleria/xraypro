@@ -4,6 +4,7 @@ using Xpleria.Xraypro.Sar;
 namespace Xpleria.Xraypro.Guide.Tests;
 
 /// <summary>The code on the pages is the code that is compiled here, and it does what the pages say.</summary>
+[Collection("Current folder")]
 public sealed class GuideTests
 {
     private static readonly string Pages = Path.Combine(AppContext.BaseDirectory, "Pages");
