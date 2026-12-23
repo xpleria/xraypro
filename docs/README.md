@@ -5,7 +5,7 @@ classification: [ATTN-PUBLIC]
 - **Scope:** What does the `docs/` tree hold, in what authority order, and which documentation conventions does the project follow?
 - **Keywords:** docs, documentation map, tiers, authority order, conventions, naming, headers, indexes, overrides
 - **Status:** current
-- **Updated:** 2026-12-22
+- **Updated:** 2026-12-23
 - **Sources:** the project-setup pages of the public [agent-knowledge-hub](https://github.com/xpleria/agent-knowledge-hub)
 
 Xraypro is a modular C# library that generates radar products from map data, terrain data and a simulated world around radar aircraft.
@@ -19,6 +19,7 @@ This tree holds settled facts only. Requirements and accepted decisions are norm
 | [02-requirements.md](02-requirements.md) | What must the library do, and within which constraints? |
 | [03-architecture.md](03-architecture.md) | How are map data represented and read? |
 | [04-public-repository-gate.md](04-public-repository-gate.md) | How is private material kept out of this public repository? |
+| [06-user-guide/](06-user-guide/00-user-guide-index.md) | How does an application use the library? |
 
 ## Tiers in authority order
 
@@ -28,7 +29,7 @@ This tree holds settled facts only. Requirements and accepted decisions are norm
 | `03-architecture` | How the library is built | yes, one page |
 | `04-development` | How code is written, built, checked and released | yes, one page |
 | `05-testing` | How correctness is shown | planned |
-| `06-user-guide` | How an application uses the library | planned |
+| `06-user-guide` | How an application uses the library | yes; the page on `Ppi` is missing |
 
 ## Documentation conventions
 

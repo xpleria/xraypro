@@ -24,5 +24,6 @@
     <Project Path="tests/Xpleria.Xraypro.Mti.Tests/Xpleria.Xraypro.Mti.Tests.csproj" />
     <Project Path="tests/Xpleria.Xraypro.Ppi.Tests/Xpleria.Xraypro.Ppi.Tests.csproj" />
     <Project Path="tests/Xpleria.Xraypro.Sar.Tests/Xpleria.Xraypro.Sar.Tests.csproj" />
+    <Project Path="tests/Xpleria.Xraypro.Guide.Tests/Xpleria.Xraypro.Guide.Tests.csproj" />
   </Folder>
 </Solution>
