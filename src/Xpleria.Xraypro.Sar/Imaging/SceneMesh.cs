@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Globalization;
 using System.Numerics;
 using System.Runtime.CompilerServices;
@@ -117,8 +118,10 @@ internal sealed class SceneMesh
     /// <param name="scene">The scene.</param>
     /// <param name="classSpacing">Cell size for the material of the terrain; the image's pixel spacing.</param>
     /// <param name="ct">Cancels the work.</param>
+    /// <param name="vehicles">Vehicles that stand still, in addition to the scene's own objects.</param>
     /// <exception cref="InvalidRequestException">An outline cannot be used.</exception>
-    public static SceneMesh Create(Scene scene, double classSpacing, CancellationToken ct)
+    public static SceneMesh Create(
+        Scene scene, double classSpacing, CancellationToken ct, ImmutableArray<Prop> vehicles = default)
     {
         ArgumentNullException.ThrowIfNull(scene);
         var builder = new MeshBuilder();
@@ -142,18 +145,25 @@ internal sealed class SceneMesh
             PropShapes.Add(builder, scene.Frame, scene.Terrain, scene.Props[i], Entry(i));
         }
 
+        vehicles = vehicles.IsDefault ? [] : vehicles;
+        for (int i = 0; i < vehicles.Length; i++)
+        {
+            ct.ThrowIfCancellationRequested();
+            PropShapes.Add(builder, scene.Frame, scene.Terrain, vehicles[i], "a waiting vehicle");
+        }
+
         TerrainLayout layout = scene.Terrain.Layout;
         var terrain = new HeightField(
             new Vector2((float)layout.WestMetres, (float)layout.SouthMetres), (float)layout.SpacingMetres,
             layout.Rows - 1, layout.Columns - 1, scene.Terrain.Heights);
-        return builder.ToMesh(terrain, ClassGrid.Create(scene, classSpacing, ct), ObjectBytes(scene));
+        return builder.ToMesh(terrain, ClassGrid.Create(scene, classSpacing, ct), ObjectBytes(scene, vehicles.Length));
 
         static string Entry(int i) => string.Create(CultureInfo.InvariantCulture, $"entry {i} of the list");
     }
 
     // The lists of the scene stay in memory beside the mesh. An object without its outline is counted as 300 bytes
     // (estimated).
-    private static long ObjectBytes(Scene scene)
+    private static long ObjectBytes(Scene scene, int vehicles)
     {
         long points = 0;
         foreach (Solid solid in scene.Solids)
@@ -166,7 +176,7 @@ internal sealed class SceneMesh
             points += patch.Outline.Length + patch.Holes.Sum(hole => (long)hole.Length);
         }
 
-        long objects = (long)scene.Solids.Length + scene.Surfaces.Length + scene.Bridges.Length + scene.Props.Length;
+        long objects = (long)scene.Solids.Length + scene.Surfaces.Length + scene.Bridges.Length + scene.Props.Length + vehicles;
         return (points * Unsafe.SizeOf<PlanePoint>()) + (300 * objects);
     }
 }

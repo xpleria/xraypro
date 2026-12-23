@@ -69,6 +69,12 @@ public sealed record SarImageHeader
 
     /// <summary>Limits of the result known so far.</summary>
     public required IReadOnlyList<Notice> Notices { get; init; }
+
+    /// <summary>
+    /// Time over which the echoes of moving vehicles are collected, around the time of the image. Null if the image cannot
+    /// have any: without a source of vehicles, or if the aircraft is slower than 20 m/s or its speed is not known.
+    /// </summary>
+    public double? ExposureSeconds { get; init; }
 }
 
 /// <summary>
@@ -106,6 +112,7 @@ public sealed class SarImage : IRadarProduct
         Intensity = intensity;
         Mask = mask;
         Info = info;
+        ExposureSeconds = header.ExposureSeconds;
     }
 
     /// <summary>Where the image lies.</summary>
@@ -122,4 +129,7 @@ public sealed class SarImage : IRadarProduct
 
     /// <inheritdoc/>
     public ProductInfo Info { get; }
+
+    /// <inheritdoc cref="SarImageHeader.ExposureSeconds"/>
+    public double? ExposureSeconds { get; }
 }

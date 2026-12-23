@@ -58,7 +58,7 @@ Radar 3,000 m high, 10,000 m away on the ground, *V* = 100 m/s, *T* = 2 s. **All
 
 ## The exposure
 
-The centre time and the path speed are already part of `SarGeometry`. Only the duration is new: `SarRequest.ExposureSeconds` sets it, and `SarImageHeader` states the one used. There is no type `SarExposure`; it would hold the other two values a second time.
+The centre time and the path speed are already part of `SarGeometry`. Only the duration is new: `SarRequest.ExposureSeconds` sets it, and `SarImageHeader.ExposureSeconds` states the one used. `SarImage.ExposureSeconds` states it too, for callers who take the finished image and never see the header. Both are null if the image cannot have moving vehicles: without an `ITargetSource`, or if the path speed is unknown or below 20 m/s. There is no type `SarExposure`; it would hold the other two values a second time.
 
 - **Centre time** is the time of the `SarArea`, and so of the aircraft's position. A request has no other time.
 - **Path speed** is the aircraft's real speed over ground at that time, applied along the virtual path of [50-sar-pipeline.md](50-sar-pipeline.md). The direction along that path is the one closer to the real course; if both are equally close, the radar looks to the right.
@@ -101,7 +101,7 @@ The exposure affects moving vehicles only. The static scene keeps the simple lin
 
 **A waiting vehicle** has speed zero and the same place at **all** moments. It belongs to the static scene everywhere, like a parked car: the same shape as `PropKind.Car`, the same surface, the ground of the scene below it.
 
-- It counts for the margins, for `LineTops`, for the estimate of the rays and for the memory of the scene. Before the scene is loaded its top is not known; the highest ground plus the tallest waiting vehicle is used, which may be too high but never too low.
+- It counts for the margins, for `LineTops`, for the estimate of the rays and for the memory of the scene. Before the scene is loaded its top is not known; the highest ground plus 10 m is used (start value). If a waiting vehicle reaches higher, the area is chosen again with its height. That may be too high but never too low.
 - So "a standing vehicle gives the same pixels as a prop" holds by construction, and it has its normal shadow and double reflections already in V1.
 - It is not one of the 1,000 vehicles below and is never left out.
 - It must not also appear as a parked prop; [40-simulation.md](40-simulation.md) keeps the two apart.

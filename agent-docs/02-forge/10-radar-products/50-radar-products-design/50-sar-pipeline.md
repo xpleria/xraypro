@@ -419,8 +419,8 @@ What follows from it:
 
 ```csharp
 public sealed class SarImager {
-    public SarImager(ISceneSource scenes, ITargetSource? targets = null,
-                     IPlatformSource? platforms = null, SarOptions? options = null, IRayTracer? tracer = null);
+    public SarImager(ISceneSource scenes, IPlatformSource? platforms = null, SarOptions? options = null,
+                     IRayTracer? tracer = null, ITargetSource? targets = null);
 
     // where and when: one of three
     public Task<Resolved<SarArea>> ResolveAsync(SarInputs inputs, PlatformState radar, CancellationToken ct = default);
@@ -453,6 +453,7 @@ public interface ISarImageSink {
 }
 ```
 
+- **`targets` comes last,** because `0.1.0` does not have it: calls written for `0.1.0` keep compiling, also those that give their arguments by position.
 - **Place, time and series live in `SarArea` only.** `SarArea` keeps the `PlatformState` with its time, and the `SarSeries`. The request cannot give a second time or series, so an image never mixes two moments.
 - `ResolveAsync` exists because slant range leads to a place only with the ground height there, and because it chooses the terrain source for the area. It asks `ISceneSource` for terrain only. How it works is on [55-sar-image-formation.md](55-sar-image-formation.md).
 - **Order of the calls to a sink:** `BeginAsync` once, directly before the first row; then the rows; then `CompleteAsync` once. The calls never overlap. If the image ends before `BeginAsync`, the sink gets no call at all, only the caller gets the exception.

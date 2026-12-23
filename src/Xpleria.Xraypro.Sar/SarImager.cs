@@ -4,6 +4,7 @@ using System.Text.Json.Serialization;
 using Xpleria.Xraypro.Core;
 using Xpleria.Xraypro.Sar.Appearance;
 using Xpleria.Xraypro.Sar.Imaging;
+using Xpleria.Xraypro.Sar.Moving;
 using Xpleria.Xraypro.Sar.Tracing;
 
 namespace Xpleria.Xraypro.Sar;
@@ -25,6 +26,12 @@ public sealed record SarRequest
     /// speckle 0 is possible as well and leaves the pixels as sharp as they are.
     /// </summary>
     public double? ResolutionMetres { get; init; }
+
+    /// <summary>
+    /// Time over which the echoes of moving vehicles are collected, around the time of the area. Null means the time that
+    /// the resolution needs. More than 32 s count as 32 s (start value).
+    /// </summary>
+    public double? ExposureSeconds { get; init; }
 
     /// <summary>Independent speckle patterns that are averaged, from 1 to 64. More of them make the image smoother.</summary>
     public int Looks { get; init; } = 4;
@@ -109,6 +116,12 @@ public sealed record SarOptions
     /// </summary>
     public double? NoiseFloorDecibels { get; init; } = -25;
 
+    /// <summary>
+    /// The radar's wavelength (start value). It decides how long the echoes of moving vehicles are collected, and nothing
+    /// else.
+    /// </summary>
+    public double WavelengthMetres { get; init; } = 0.031;
+
     /// <summary>Whether images have speckle, the grain of a real radar image. Without it they show its mean.</summary>
     public bool Speckle { get; init; } = true;
 
@@ -137,6 +150,7 @@ public sealed class SarImager
     private readonly ISceneSource _scenes;
     private readonly AreaResolver _resolver;
     private readonly IPlatformSource? _platforms;
+    private readonly ITargetSource? _targets;
     private readonly TimeProvider _clock;
     private readonly IRayTracer _tracer;
     private readonly int _threads;
@@ -148,6 +162,7 @@ public sealed class SarImager
     private readonly SurfaceBrightness _brightness;
     private readonly double _noise;
     private readonly bool _speckle;
+    private readonly double _wavelength;
 
     // Free places for images. It needs no release, because nobody asks it for a handle of the system.
     private readonly SemaphoreSlim _places;
@@ -157,14 +172,17 @@ public sealed class SarImager
     /// <param name="platforms">Gives the state of an aircraft by its name; null if no request names one.</param>
     /// <param name="options">Settings.</param>
     /// <param name="tracer">Finds what the rays hit; null means the processor.</param>
+    /// <param name="targets">Gives the ground vehicles; null means that images show none but parked cars.</param>
     /// <exception cref="InvalidRequestException">A setting is out of range.</exception>
     public SarImager(
-        ISceneSource scenes, IPlatformSource? platforms = null, SarOptions? options = null, IRayTracer? tracer = null)
+        ISceneSource scenes, IPlatformSource? platforms = null, SarOptions? options = null, IRayTracer? tracer = null,
+        ITargetSource? targets = null)
     {
         ArgumentNullException.ThrowIfNull(scenes);
         _scenes = scenes;
         _resolver = new AreaResolver(scenes);
         _platforms = platforms;
+        _targets = targets;
         _clock = options?.Clock ?? TimeProvider.System;
         _tracer = tracer ?? new ProcessorRayTracer();
         _threads = options?.MaxDegreeOfParallelism ?? Math.Max(1, Environment.ProcessorCount - 1);
@@ -208,6 +226,12 @@ public sealed class SarImager
         _brightness = new SurfaceBrightness(profile);
         _profile = profile.Name;
         _speckle = options.Speckle;
+        _wavelength = options.WavelengthMetres;
+        if (!(_wavelength > 0 && double.IsFinite(_wavelength)))
+        {
+            throw new InvalidRequestException(nameof(SarOptions.WavelengthMetres), "a number above 0 is expected.");
+        }
+
         if (options.NoiseFloorDecibels is double decibels)
         {
             _noise = decibels is >= -100 and <= 0
@@ -287,15 +311,23 @@ public sealed class SarImager
             limits.Check(0, rays: RaysOnLevelGround(picture));
         }
 
+        PlatformState radar = area.Series.Geometry.Radar;
+        Exposure exposure = Exposure.For(
+            area.Series.Geometry, request.ExposureSeconds, _wavelength,
+            Math.Max(1, resolution) * request.PixelSpacingMetres);
+        Func<GeoBounds, Task<FoundVehicles>>? find = _targets is null
+            ? null
+            : bounds => FoundVehicles.FindAsync(_targets, bounds, radar, exposure, ct);
         await _places.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            Scene scene = await SceneLoader.LoadAsync(
-                _scenes, picture, area, _reflection, picture.BorderMetres, ct).ConfigureAwait(false);
+            (Scene scene, FoundVehicles? vehicles) = await SceneLoader.LoadAsync(
+                _scenes, picture, area, _reflection, picture.BorderMetres, find, ct).ConfigureAwait(false);
 
             // The rest is calculation, so it leaves the caller's thread.
             return await Task.Run(
-                () => TraceAsync(request, placement, picture, resolution, limits, scene, sink, ct), ct).ConfigureAwait(false);
+                () => TraceAsync(request, placement, picture, resolution, limits, scene, vehicles, exposure, sink, ct),
+                ct).ConfigureAwait(false);
         }
         finally
         {
@@ -333,6 +365,11 @@ public sealed class SarImager
         SarArea area = request.Area ?? throw new InvalidRequestException(nameof(request.Area), "a value is expected.");
         ImagePlacement placement = ImagePlacement.Create(area, request.PixelSpacingMetres, request.Projection);
         double resolution = ResolutionPixels(request);
+        if (request.ExposureSeconds is double seconds && !(seconds > 0 && double.IsFinite(seconds)))
+        {
+            throw new InvalidRequestException(nameof(request.ExposureSeconds), "a number above 0 is expected.");
+        }
+
         return (placement, placement.Widened(ImageFinish.Border(resolution)), resolution);
     }
 
@@ -372,11 +409,12 @@ public sealed class SarImager
     // The picture is what is traced: the image with the border that its filter needs.
     private async Task<ProductInfo> TraceAsync(
         SarRequest request, ImagePlacement placement, ImagePlacement picture, double resolution, SizeLimits limits, Scene scene,
-        ISarImageSink sink, CancellationToken ct)
+        FoundVehicles? vehicles, Exposure exposure, ISarImageSink sink, CancellationToken ct)
     {
         SarArea area = request.Area;
         SarGeometry geometry = area.Series.Geometry;
-        SceneMesh mesh = SceneMesh.Create(scene, request.PixelSpacingMetres, ct);
+        SceneMesh mesh = SceneMesh.Create(
+            scene, request.PixelSpacingMetres, ct, WaitingVehicles.On(scene, vehicles?.Waiting ?? []));
 
         // For another tracer this is only an estimate; its real size is checked as well.
         limits.Check(mesh.SizeBytes, ProcessorRayScene.GreatestBytes(mesh.Geometry));
@@ -388,6 +426,15 @@ public sealed class SarImager
         var budget = new RayBudget(_mostRays ?? (RaysPerEstimated * expected), frame.Rows);
 
         var notices = new List<Notice>(scene.Report.Notices);
+        notices.AddRange((vehicles?.Notices ?? []).Except(notices));
+        double? collected = vehicles is not null && geometry.PathSpeedMetresPerSecond >= Exposure.SlowestMetresPerSecond
+            ? exposure.Seconds
+            : null;
+        if (MovingNotDrawn(vehicles, collected) is Notice missing)
+        {
+            notices.Add(missing);
+        }
+
         if (VirtualPath(geometry, scene.Frame) is Notice notice)
         {
             notices.Add(notice);
@@ -402,21 +449,25 @@ public sealed class SarImager
 
         // The sink and the caller share this list, so neither may change it.
         IReadOnlyList<Notice> known = notices.AsReadOnly();
+        CreditSet credits = vehicles is null ? scene.Credits : scene.Credits.Union(vehicles.Credits);
+        IReadOnlyList<SeedUse> seeds =
+            vehicles is null ? scene.Report.Seeds : [.. scene.Report.Seeds.Union(_targets!.Seeds)];
         var info = new ProductInfo
         {
             Time = geometry.Radar.Time,
-            Seeds = _speckle ? [.. scene.Report.Seeds, new SeedUse(Speckle, request.MeasurementSeed)] : scene.Report.Seeds,
+            Seeds = _speckle ? [.. seeds, new SeedUse(Speckle, request.MeasurementSeed)] : seeds,
             LibraryVersion = Version,
             Radar = geometry.Radar,
             VerticalDatum = scene.Terrain.Datum.Name,
             BuildingHeights = scene.Report.BuildingHeights,
-            Credits = scene.Credits,
+            Credits = credits,
             Profiles = [.. area.Series.Scene.Profiles, _profile, _tracer.Name],
             Notices = known,
         };
         var header = new SarImageHeader
         {
-            Placement = placement.Describe(area), Grid = placement.Grid, Credits = scene.Credits, Notices = known,
+            Placement = placement.Describe(area), Grid = placement.Grid, Credits = credits, Notices = known,
+            ExposureSeconds = collected,
         };
         Action<int, Memory<byte>>? outside = area.Polygon is GeoQuad polygon
             ? (row, mask) => placement.MarkOutside(polygon, row, mask.Span, (byte)SarPixelState.Outside)
@@ -491,6 +542,15 @@ public sealed class SarImager
             (sink as ImageCollector)?.Reuse(image.Arrays);
             return image;
         }
+    }
+
+    private static Notice? MovingNotDrawn(FoundVehicles? vehicles, double? exposureSeconds)
+    {
+        string? reason = vehicles is null ? "there is no source of vehicles"
+            : exposureSeconds is null ? "the aircraft is too slow, or its speed is not known"
+            : vehicles.Moving.IsEmpty ? null
+            : "this version does not draw them"; // Goes when they are drawn.
+        return reason is null ? null : new Notice("sar.moving-not-drawn", $"Moving vehicles are missing: {reason}.");
     }
 
     // The image is made from a path at right angles to the view, whatever the real course is.

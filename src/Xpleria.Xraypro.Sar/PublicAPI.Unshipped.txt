@@ -91,6 +91,7 @@ Xpleria.Xraypro.Sar.RangeProjection
 Xpleria.Xraypro.Sar.RangeProjection.Ground = 1 -> Xpleria.Xraypro.Sar.RangeProjection
 Xpleria.Xraypro.Sar.RangeProjection.Slant = 2 -> Xpleria.Xraypro.Sar.RangeProjection
 Xpleria.Xraypro.Sar.SarImage
+Xpleria.Xraypro.Sar.SarImage.ExposureSeconds.get -> double?
 Xpleria.Xraypro.Sar.SarImage.Grid.get -> Xpleria.Xraypro.Sar.ImageGrid!
 Xpleria.Xraypro.Sar.SarImage.Info.get -> Xpleria.Xraypro.Core.ProductInfo!
 Xpleria.Xraypro.Sar.SarImage.Intensity.get -> System.ReadOnlyMemory<float>
@@ -102,6 +103,8 @@ Xpleria.Xraypro.Sar.SarImageHeader.Columns.get -> int
 Xpleria.Xraypro.Sar.SarImageHeader.Credits.get -> Xpleria.Xraypro.Core.CreditSet!
 Xpleria.Xraypro.Sar.SarImageHeader.Credits.init -> void
 Xpleria.Xraypro.Sar.SarImageHeader.Equals(Xpleria.Xraypro.Sar.SarImageHeader? other) -> bool
+Xpleria.Xraypro.Sar.SarImageHeader.ExposureSeconds.get -> double?
+Xpleria.Xraypro.Sar.SarImageHeader.ExposureSeconds.init -> void
 Xpleria.Xraypro.Sar.SarImageHeader.Grid.get -> Xpleria.Xraypro.Sar.ImageGrid!
 Xpleria.Xraypro.Sar.SarImageHeader.Grid.init -> void
 Xpleria.Xraypro.Sar.SarImageHeader.Notices.get -> System.Collections.Generic.IReadOnlyList<Xpleria.Xraypro.Core.Notice!>!
@@ -116,7 +119,7 @@ Xpleria.Xraypro.Sar.SarImager.RenderAsync(Xpleria.Xraypro.Sar.SarRequest! reques
 Xpleria.Xraypro.Sar.SarImager.ResolveAsync(Xpleria.Xraypro.Core.SarInputs! inputs, string! platformId, System.DateTimeOffset? time = null, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Xpleria.Xraypro.Core.Resolved<Xpleria.Xraypro.Core.SarArea!>!>!
 Xpleria.Xraypro.Sar.SarImager.ResolveAsync(Xpleria.Xraypro.Core.SarInputs! inputs, Xpleria.Xraypro.Core.PlatformState! radar, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Xpleria.Xraypro.Core.Resolved<Xpleria.Xraypro.Core.SarArea!>!>!
 Xpleria.Xraypro.Sar.SarImager.ResolveAsync(Xpleria.Xraypro.Core.SarInputs! inputs, Xpleria.Xraypro.Core.SarSeries! series, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Xpleria.Xraypro.Core.Resolved<Xpleria.Xraypro.Core.SarArea!>!>!
-Xpleria.Xraypro.Sar.SarImager.SarImager(Xpleria.Xraypro.Core.ISceneSource! scenes, Xpleria.Xraypro.Core.IPlatformSource? platforms = null, Xpleria.Xraypro.Sar.SarOptions? options = null, Xpleria.Xraypro.Sar.Tracing.IRayTracer? tracer = null) -> void
+Xpleria.Xraypro.Sar.SarImager.SarImager(Xpleria.Xraypro.Core.ISceneSource! scenes, Xpleria.Xraypro.Core.IPlatformSource? platforms = null, Xpleria.Xraypro.Sar.SarOptions? options = null, Xpleria.Xraypro.Sar.Tracing.IRayTracer? tracer = null, Xpleria.Xraypro.Core.ITargetSource? targets = null) -> void
 Xpleria.Xraypro.Sar.SarOptions
 Xpleria.Xraypro.Sar.SarOptions.<Clone>$() -> Xpleria.Xraypro.Sar.SarOptions!
 Xpleria.Xraypro.Sar.SarOptions.Brightness.get -> Xpleria.Xraypro.Sar.Appearance.IBrightnessProfile!
@@ -139,6 +142,8 @@ Xpleria.Xraypro.Sar.SarOptions.NoiseFloorDecibels.init -> void
 Xpleria.Xraypro.Sar.SarOptions.SarOptions() -> void
 Xpleria.Xraypro.Sar.SarOptions.Speckle.get -> bool
 Xpleria.Xraypro.Sar.SarOptions.Speckle.init -> void
+Xpleria.Xraypro.Sar.SarOptions.WavelengthMetres.get -> double
+Xpleria.Xraypro.Sar.SarOptions.WavelengthMetres.init -> void
 Xpleria.Xraypro.Sar.SarPixelState
 Xpleria.Xraypro.Sar.SarPixelState.Lit = 0 -> Xpleria.Xraypro.Sar.SarPixelState
 Xpleria.Xraypro.Sar.SarPixelState.Outside = 2 -> Xpleria.Xraypro.Sar.SarPixelState
@@ -171,6 +176,8 @@ Xpleria.Xraypro.Sar.SarRequest.<Clone>$() -> Xpleria.Xraypro.Sar.SarRequest!
 Xpleria.Xraypro.Sar.SarRequest.Area.get -> Xpleria.Xraypro.Core.SarArea!
 Xpleria.Xraypro.Sar.SarRequest.Area.init -> void
 Xpleria.Xraypro.Sar.SarRequest.Equals(Xpleria.Xraypro.Sar.SarRequest? other) -> bool
+Xpleria.Xraypro.Sar.SarRequest.ExposureSeconds.get -> double?
+Xpleria.Xraypro.Sar.SarRequest.ExposureSeconds.init -> void
 Xpleria.Xraypro.Sar.SarRequest.Looks.get -> int
 Xpleria.Xraypro.Sar.SarRequest.Looks.init -> void
 Xpleria.Xraypro.Sar.SarRequest.MeasurementSeed.get -> ulong

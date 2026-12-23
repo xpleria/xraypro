@@ -1,3 +1,5 @@
+using Xpleria.Xraypro.Core;
+
 namespace Xpleria.Xraypro.Sar.Moving;
 
 /// <summary>The time over which the echoes of moving vehicles are collected, in equal steps around the centre time.</summary>
@@ -8,6 +10,9 @@ internal readonly record struct Exposure(double Seconds, int Steps, bool IsShort
 {
     /// <summary>Longest duration (start value).</summary>
     public const double MostSeconds = 32;
+
+    /// <summary>An aircraft this slow gives no usable picture of moving vehicles (start value).</summary>
+    public const double SlowestMetresPerSecond = 20;
 
     // Start values. In half a second a car that turns with 2.5 m/s2 stays within 0.08 m of a straight line.
     private const double LongestStep = 0.5;
@@ -26,6 +31,23 @@ internal readonly record struct Exposure(double Seconds, int Steps, bool IsShort
         double used = Math.Min(seconds, MostSeconds);
         int half = (int)Math.Ceiling(used / (2 * LongestStep));
         return new Exposure(used, Math.Max(FewestSteps, 2 * half), seconds > MostSeconds);
+    }
+
+    /// <summary>The exposure of an image. All images of a series with the same resolution have the same one.</summary>
+    /// <param name="geometry">The path. At an unknown or very low speed, the slowest usable one counts.</param>
+    /// <param name="seconds">Duration of the request; null means the one that the resolution needs.</param>
+    /// <param name="wavelength">Wavelength in metres.</param>
+    /// <param name="resolution">Resolution along the path in metres, at least one pixel.</param>
+    public static Exposure For(SarGeometry geometry, double? seconds, double wavelength, double resolution)
+    {
+        var frame = new LocalFrame(new GeoPosition(
+            geometry.Anchor.LatitudeDegrees, geometry.Anchor.LongitudeDegrees, geometry.ReferenceHeightMetres,
+            VerticalReference.MeanSeaLevel));
+        LocalPoint radar = frame.ToLocal(geometry.Radar.Position);
+        double range = Math.Sqrt(
+            (radar.EastMetres * radar.EastMetres) + (radar.NorthMetres * radar.NorthMetres) + (radar.UpMetres * radar.UpMetres));
+        double speed = Math.Max(geometry.PathSpeedMetresPerSecond ?? 0, SlowestMetresPerSecond);
+        return Of(seconds ?? SecondsFor(wavelength, range, speed, resolution));
     }
 
     /// <summary>The duration that a radar needs for a resolution along its path.</summary>
