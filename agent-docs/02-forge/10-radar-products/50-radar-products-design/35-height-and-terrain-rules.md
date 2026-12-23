@@ -229,11 +229,11 @@ A water body may be cut off at the edge of a map extract. If both open ends lie 
 For places with only a surface model:
 
 1. Mark cells that buildings or woodland touch, and their direct neighbours. An unmarked cell is open, unless water touches it: the surface model is flattened there. Such a cell keeps its height, but no estimate reads it.
-2. For each marked cell take the open cells within 5 cells; widen the search until at least 8 are found, up to 20 cells (start values). Fit a plane to them (least squares), take the 20th percentile of their heights above or below it, and add the height of the plane at the marked cell. The result is never below the lowest of the cells found. If the cells lie almost on one line, the plane has only the slope along that line and none across it: their spread across the line is then less than 5 percent of the spread along it, as variances counted in cells (start value). If fewer than 8 are found, the cell is a **far cell** and takes step 3. The notice counts the cells of each kind.
-3. A far cell keeps the shape of the surface and loses only its cover: ground = surface - D. D is the mean of what the estimates of step 2 take off the surface, over all estimated cells within 80 cells, about 2.4 km (start value).
-   - The weight of an estimate at *r* cells is w = (1/r - 1/80)². It grows without limit towards the estimate itself, so the ground runs into it without an edge, and falls to zero at the reach, so no cell enters with a step.
-   - A usual difference D0 = 5 m has the constant weight w0 = 0.03 in the same mean: D = (sum of w d + w0 D0) / (sum of w + w0). Along a straight edge it has half of the weight at 48 cells, about 1.5 km; close to estimates it hardly counts, and deep in a wood D runs smoothly into it. So every far cell has a value. **D0 is an assumption:** the middle of the differences at the test place, in whole metres. The notice counts the cells where it has more than half of the weight.
-   - Each difference counts with at most 50 m (start value). No wood or town is thicker as the mean of a 30 m cell, so more is a bad estimate. The notice counts how often that happens. The limit also bounds the ground from below, which the height extent needs: the lowest cell of the source within the search, less 50 m.
+2. For each marked cell take the open cells within 5 cells; widen the search until at least 8 are found, up to 20 cells (start values). Fit a plane to them (least squares), take the 20th percentile of their heights above or below it, and add the height of the plane at the marked cell. The result is never below the lowest of the cells found, never above the surface, and never more than 25 m below it (start value, see below). If the cells lie almost on one line, the plane has only the slope along that line and none across it: their spread across the line is then less than 5 percent of the spread along it, as variances counted in cells (start value). If fewer than 8 are found, the cell is a **far cell** and takes step 3. The notice counts the cells of each kind.
+3. A far cell keeps the shape of the surface and loses only its cover: ground = surface - D. D comes from what the estimates of step 2 take off the surface at all estimated cells within 80 cells, about 2.4 km (start value). M is their weighted median, in steps of 1 cm.
+   - The weight of an estimate at *r* cells is w = (1/r - 1/80)². It grows towards the estimate itself, so the nearest ones count most, and falls to zero at the reach, so no cell enters with a step.
+   - A usual difference D0 = 2 m is mixed in with the constant weight w0 = 0.03: D = (W M + w0 D0) / (W + w0), where W is the sum of all w. D0 stays out of the median: inside it, the ground under an even wood would jump by the whole difference where w0 becomes the greater half. Along a straight edge it has half of the weight at 48 cells, about 1.5 km; close to estimates it hardly counts, and deep in a wood D runs smoothly into it. So every far cell has a value. **D0 is an assumption:** the middle of the differences at the test place, 1.52 m, in whole metres. The notice counts the cells where it has more than half of the weight.
+   - The 25 m of step 2 also bound D, and so the ground from below, which the height extent needs: the lowest cell of the source within the search, less 25 m. The notice counts the near cells that were set to this limit.
 4. Smooth the seam over 2 cells. Never raise a cell above its original height, and never smooth across cells without data or cells that touch water.
 5. Work on the source's own cells, with a margin of 24 cells around the area for the search and the smoothing, and one of 102 cells around far cells. Every cell reads the same cells in the same order, whatever area is asked for, so the result does not depend on it.
 
@@ -243,6 +243,13 @@ Published filters for laser scans work on dense points and expect bare ground be
 
 **Why a difference and not a height for far cells:** open ground kilometres away says nothing about the height of a hill under a wood, but the surface shows the hill, and the cover taken off nearby is a fair guess for the cover there. `ground/1` gave all far cells of a fixed tile of 64 x 64 cells one height, the 20th percentile of the tile's open cells. The ground then had steps at the edges of tiles, 15.5 m in the middle and up to 220.8 m, and at the edge towards the estimated cells, 5.4 m in the middle and up to 190.5 m (measured 2026-12-23). They showed as bright lines in a PPI picture. One difference for each tile was rejected as well: it leaves the edge towards the estimated cells.
 
+**Why at most 25 m:** at the foot of a wooded hill the search finds only open cells below it and carries their plane under the hill. Without a limit 12,989 of 246,231 cells within 20 x 20 km around the test place lost more than 30 m, the worst 144 m, and the ground had steps of up to 112 m (measured 2026-12-23). Rejected after measuring:
+
+- A shorter search of 12, 8 or 5 cells: the greatest step at far cells falls to 59 to 66 m only, and the error at the test place rises from 2.45 to 3.05 to 4.35 m, because dense towns need the long search.
+- No estimate instead of a limited one: new edges, 9 to 13 m in the middle.
+- A limit of 30 m: no smaller error, 2.45 against 2.46 m, but steps up to 5 m higher.
+- The weighted mean in step 3: at the edge towards the near cells its middle step is 3.8 m, with the median 2.5 m, and it leaves the far cells 1.9 m too low on average, the median 0.2 m.
+
 **Why the slope along a line:** beside a straight block of buildings the search often finds just two columns of open cells. That is the usual case, not a rare one. They show the slope along the block well. The slope across it would come from two neighbouring cells and be carried several cells further, so it is not used.
 
 **Known limits:**
@@ -251,7 +258,10 @@ Published filters for laser scans work on dense points and expect bare ground be
 - Beside a long straight block on a slope that rises across it, the estimate has no slope in that direction. Five cells from the open ground on a slope of 7 percent it is then about 7 m too low or too high, and never above the surface.
 - In far cells the ground follows the roughness of the surface: gaps and stands of different age in a wood stay in the ground as bumps of a few metres.
 - Deep in a large wood the cover is assumed (D0), not estimated.
+- The limit of 25 m comes from one place. Under a thicker cover, such as old spruce stands or high buildings, the ground is too high by the rest.
+- On steep wooded hills the ground can be about 25 m too low.
 - A far cell that only borders on a wood loses the cover as well, though it carries none: the rim of a clearing with fewer than 8 open cells, or a bank between a wood and a canal. It is then too low.
+- All of this applies only where no real ground model is given. The notice says so.
 - The error is measured at one place only, with a constant difference of 0.56 m between the two height datums removed.
 
 **Test of the error:** at the test place both a ground model and the worldwide surface model exist. The estimate is compared with the ground model after removing the constant difference between the two height datums. The measured error goes into the notice text, which says that it comes from one place and names the slopes.
