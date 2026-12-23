@@ -268,7 +268,7 @@ public sealed class TerrainBuilder
         // Rows are independent of each other; the counts are sums and do not depend on their order.
         var parallel = new ParallelOptions { CancellationToken = ct, MaxDegreeOfParallelism = Threads };
         var total = new Tally();
-        var nodes = new NodeGrid(request.Frame, plane);
+        var nodes = new NodeGrid(request.Frame, plane, spacing);
         var before = Trace is null ? default : Counters();
         long rowSum = 0, rowMost = 0;
         var workers = new HashSet<int>();
@@ -353,7 +353,7 @@ public sealed class TerrainBuilder
             {
                 GC.Collect();
                 CellFiller fill = cells ? filler : new CellFiller(grid, plane, shapes);
-                NodeGrid at = blocks ? nodes : new NodeGrid(request.Frame, plane);
+                NodeGrid at = blocks ? nodes : new NodeGrid(request.Frame, plane, spacing);
                 var options = new ParallelOptions { CancellationToken = ct, MaxDegreeOfParallelism = threads };
                 long own = 0;
                 var start = Counters();
@@ -419,7 +419,7 @@ public sealed class TerrainBuilder
     {
         long all = (long)corners.Columns * corners.Rows, step = Math.Max(1, all / 100_000) | 1;
         var filler = new CellFiller(grid, plane, shapes);
-        var nodes = new NodeGrid(request.Frame, plane);
+        var nodes = new NodeGrid(request.Frame, plane, spacing);
         double[] Pass(bool places)
         {
             var ups = new List<double>();

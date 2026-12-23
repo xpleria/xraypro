@@ -8,7 +8,7 @@ namespace Xpleria.Xraypro.Geo.Elevation;
 /// them (page 35). Nodes count from the frame's origin, so a place gets the same answer whatever
 /// area is built. A block of nodes that misses the exact way by too much is not used.
 /// </summary>
-internal sealed class NodeGrid(LocalFrame frame, SourcePlane plane)
+internal sealed class NodeGrid(LocalFrame frame, SourcePlane plane, double spacingMetres = 0)
 {
     internal const double GroundMetres = 64;
     internal const double LevelMetres = 1000;
@@ -19,7 +19,14 @@ internal sealed class NodeGrid(LocalFrame frame, SourcePlane plane)
 
     private readonly ConcurrentDictionary<(long East, long North, long Level), Block> _blocks = new();
 
-    /// <summary>The way for places above one point of the frame's plane. One per thread.</summary>
+    // Corners this far apart lie in a block each: keeping the blocks would fill the dictionary with entries
+    // that nobody asks for again. The caller's block is then filled anew instead.
+    private readonly bool _shared = spacingMetres < GroundMetres;
+
+    /// <summary>
+    /// The way for places above one point of the frame's plane. One per thread. The last block belongs to
+    /// this grid and to one column at a time.
+    /// </summary>
     internal Column Above(double east, double north, ref Block? last) => new(this, east, north, ref last);
 
     /// <summary>The source's X and Y and the height, converted exactly.</summary>
@@ -30,16 +37,21 @@ internal sealed class NodeGrid(LocalFrame frame, SourcePlane plane)
         return (x, y, place.HeightMetres);
     }
 
-    private Block Find(long east, long north, long level, Block? last) =>
-        last is not null && last.East == east && last.North == north && last.Level == level
-            ? last
-            : _blocks.GetOrAdd((east, north, level), static (key, grid) => grid.Make(key), this);
-
-    private Block Make((long East, long North, long Level) key)
+    private Block Find(long east, long north, long level, Block? last)
     {
-        var x = new double[8];
-        var y = new double[8];
-        var height = new double[8];
+        if (last is not null && last.East == east && last.North == north && last.Level == level)
+        {
+            return last;
+        }
+
+        return _shared
+            ? _blocks.GetOrAdd((east, north, level), static (key, grid) => grid.Make(key, new Block()), this)
+            : Make((east, north, level), last ?? new Block());
+    }
+
+    private Block Make((long East, long North, long Level) key, Block block)
+    {
+        double[] x = block.X, y = block.Y, height = block.Height;
         for (int i = 0; i < 8; i++)
         {
             (x[i], y[i], height[i]) = Exact(
@@ -54,12 +66,22 @@ internal sealed class NodeGrid(LocalFrame frame, SourcePlane plane)
         (double mx, double my) = plane.MetresPerUnit(cy);
         double dx = (x.Average() - plane.Near(cx, x[0])) * mx, dy = (y.Average() - cy) * my;
         double miss = Math.Abs(height.Average() - ch) + Math.Sqrt((dx * dx) + (dy * dy));
-        return new Block(key.East, key.North, key.Level, x, y, height, miss <= ToleranceMetres);
+        (block.East, block.North, block.Level, block.Usable) = (key.East, key.North, key.Level, miss <= ToleranceMetres);
+        return block;
     }
 
     /// <summary>Eight exact nodes; bit 0 of an index is east, bit 1 north, bit 2 up.</summary>
-    internal sealed record Block(
-        long East, long North, long Level, double[] X, double[] Y, double[] Height, bool Usable);
+    internal sealed class Block
+    {
+        public long East, North, Level;
+        public bool Usable;
+
+        public double[] X { get; } = new double[8];
+
+        public double[] Y { get; } = new double[8];
+
+        public double[] Height { get; } = new double[8];
+    }
 
     internal struct Column
     {
