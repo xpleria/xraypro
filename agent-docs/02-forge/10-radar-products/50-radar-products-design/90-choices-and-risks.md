@@ -5,7 +5,7 @@ classification: [ATTN-PUBLIC]
 - **Scope:** Which choices are decided, what was rejected, what could go wrong, and what is still open?
 - **Keywords:** decided choices, rejected alternatives, risks, open questions, recommendations
 - **Status:** forge: active
-- **Updated:** 2026-12-22
+- **Updated:** 2026-12-23
 - **Sources:** the other pages of this design; decisions of the owner's representative of 2026-12-22
 
 ## Decided
@@ -102,6 +102,7 @@ The approver chose (a), the recommendation, for all four on 2026-12-22.
 | Two free images side by side use different terrain sources | Buildings, heights, trees and cars agree, but the ground below them differs. **Known limit** | A notice says so; a series or a named source prevents it |
 | Things narrower than half a pixel along the path are missed | Posts and masts appear or not | Named in the guide; a finer pixel helps |
 | The elevation model has no vertical walls | Sides of ramps, cuttings and underpasses are slopes one to three metres wide, and bright where they face the radar | Accepted; named in the guide. Measured on page [62](../62-radar-products-first-image.md) |
+| A folder with thousands of elevation files, such as DGM1 of a whole federal state | Not measured. The coverage check looks through all files for each of up to 4,096 places, and the cache takes 3.8 MB for each DGM1 tile | To be measured before the first backend uses such a folder. Does not hold up `0.1.0`. Measured so far: 19 files, page [62](../62-radar-products-first-image.md) |
 | Steep terrain costs more than the estimate for flat ground | Longer waits | The estimate is repeated with the real slopes; `MaxRays` stops an image |
 | Halving creates many small batches | A graphics card would wait for the processor | Batches of a fixed size, filled from waiting lists (page 50); a card names a larger size, at the price of memory. Slice C1 measures it |
 | A licence duty that the design does not foresee | Changes to result types | Credits carry duties as data; sources are never merged in storage |

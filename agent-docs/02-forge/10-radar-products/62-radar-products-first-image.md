@@ -182,3 +182,27 @@ One process for each state, three requests in each:
 | `1556dbd`, with the water index | 9.38 s | 1.30 s | 0.68 s |
 
 One run each is not enough to call 0.6 s a gain. In the second state the first request spent 3.59 s on reading water from the map, 4.16 s on the first coverage check of the terrain and 0.97 s on the terrain grid. The first two belong to the height of the centre point, which is asked for before the area. It used 28 s of processor time.
+
+### Why the first request is slow, and what is decided
+
+Measured on `3a9c31b`, three processes for each row, medians in seconds. Place B lies 1.8 km from place A, on the same lake.
+
+| Elevation tiles | First at A | Second at A | Third at A | First at B | Second at B |
+| --- | --- | --- | --- | --- | --- |
+| Without a cache folder, as in the sample then | 12.1 | 1.4 | 0.9 | 1.3 | 1.2 |
+| With a filled cache folder, listed ahead | 6.7 | 1.9 | 2.1 | 1.7 | 1.1 |
+
+Single runs vary much: the first request without a folder took 10.8 to 19.8 s, the later requests in both rows 0.8 to 2.3 s. The folder shows no gain for later requests.
+
+- **Coverage check:** the check itself takes less than 0.1 s. The first one waits for the list of the tile folder, and an XYZ file must be read whole to know where it lies: 19 files, 526 MB. The sample gave `ElevationTileSource` no cache folder, so every start did this again. With the folder's index the list takes 0.04 to 0.06 s. It is made once for each source object.
+- **Water from the map:** the height of a point on or near a lake depends on the lake's level, and the level on its whole shore. The lake reaches the 1.1 km around the place, so its whole box is read: 609 water tiles, 3.5 to 4.0 s to parse. They then stay in memory, 68 MB of the 256 MB kept. Every request reads the water four times, twice for the point and twice for the area; from memory that is 0.3 to 0.75 s together.
+
+**Decided on 2026-12-23:**
+
+1. The sample passes its cache folder to `ElevationTileSource`. No change in the library.
+2. The [guide of the sample](../../../samples/Xpleria.Xraypro.Sar.Demo/README.md) has a section for programs that stay running: cache folders for both sources, `PrepareAsync` of both, then one area resolved at each place of interest before the first user comes.
+3. No new cache in the library.
+
+**Rejected:** keeping the water between the point and the area. It would save at most half of the 0.3 to 0.75 s and needs a further cache with its own rules. Reading less water for the point only moves the cost, because the area and the scene need the same lake.
+
+**Not measured:** a folder with thousands of tiles. The coverage check looks through all files for each of up to 4,096 places, and the cache takes 3.8 MB for each DGM1 tile. A request by direction and range was not measured either.
