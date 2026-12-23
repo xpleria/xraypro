@@ -76,7 +76,7 @@ public sealed class RadarWorld : IPlatformSource, ITargetSource, IPropSource {
 
 ### What the region limits
 
-The region's radius is a distance **on the ground** from the point below the aircraft. It is never turned into a slant range: 10 km on the ground are 11.18 km of slant range from 5 km height. Each target, block sample and corner is tested by its own distance on the ground. A sector without a farthest range therefore has spokes up to the slant range of the region's edge, *√(radius² + height²)*, and MTI has no range limit besides the region. A beam that points far up covers less ground on the same slant range, so it ends before the region's edge.
+The region's radius is a distance **on the ground** from the point below the aircraft. It is never turned into a slant range: 10 km on the ground are 11.18 km of slant range from 5 km height. Each target, block sample and corner is tested by its own distance on the ground. A sector without a farthest range therefore has spokes up to the slant range of the region's edge at sea level, on a sphere (with a radius of 400 km and a radar at 10 km this is 250 m more than *√(radius² + height²)*), and MTI has no range limit besides the region. A beam that points far up covers less ground on the same slant range, so it ends before the region's edge.
 
 | Request | Rule |
 | --- | --- |

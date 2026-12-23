@@ -1,4 +1,6 @@
 using System.Globalization;
+using Xpleria.Xraypro.Shared;
+
 namespace Xpleria.Xraypro.Core;
 
 /// <summary>
@@ -287,8 +289,7 @@ public sealed class RequestConvention
             return maximum ?? throw new InvalidRequestException(Field, "a value is expected; there is no region.");
         }
 
-        double height = radar.Position.HeightMetres;
-        double edge = Math.Sqrt((radius * radius) + (height * height));
+        double edge = RegionEdge.SlantRangeMetres(radius, radar.Position.HeightMetres);
         if (maximum is null)
         {
             return edge;

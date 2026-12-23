@@ -22,6 +22,17 @@ public sealed class WeatherRadarTests
             new WeatherRequest { Radar = radar ?? Radar(), Scan = scan, BlockLengthMetres = length },
             TestContext.Current.CancellationToken);
 
+    // A region of 100 km from 10 km up ends at a slant range of 100,576 m; on a flat Earth it would be 100,499 m.
+    [Fact]
+    public async Task ABeamPointingDownEndsAtTheRegionsEdge()
+    {
+        Scan From(double nearest) => Core.Scan.Create(new Sector(90, 1, -5, 1, nearest, 110_000), 1);
+        SpokeSet set = await Ask(new Field((_, _) => 1f), From(100_520), Radar(10_000, 100_000), 10);
+        Assert.InRange(set.Spokes[0].Blocks.Length, 5, 6);
+        await Assert.ThrowsAsync<InvalidRequestException>(
+            async () => await Ask(new Field((_, _) => 1f), From(100_585), Radar(10_000, 100_000), 10));
+    }
+
     [Fact]
     public async Task AUniformCellGivesTheSameValueInEveryBlock()
     {
