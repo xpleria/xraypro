@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <!-- The demo is not a module; it refers to several. -->
+    <Compile Remove="$(MSBuildProjectDirectory)/../Shared/ModuleAssemblyTests.cs" />
+    <ProjectReference Include="../../samples/Xpleria.Xraypro.Demo/Xpleria.Xraypro.Demo.csproj" />
+  </ItemGroup>
+
+</Project>
