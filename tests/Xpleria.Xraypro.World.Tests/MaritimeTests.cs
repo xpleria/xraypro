@@ -68,7 +68,7 @@ public sealed class MaritimeTests
         RadarWorld world = World();
         DateTimeOffset[] times = [.. Enumerable.Range(0, 1801).Select(i => Noon.AddSeconds(i * 8))];
         SourceResult<Target> found = await Vessels(world, times);
-        Assert.True(found.Items.Count >= 10);
+        Assert.True(found.Items.Length >= 10);
 
         double farthest = 0;
         bool crossed = false;
