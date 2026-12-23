@@ -387,6 +387,54 @@ public sealed class PbfMapSourceTests : IDisposable
     }
 
     [Fact]
+    public async Task AReaderUsedAgainReadsEachTileLikeANewOne()
+    {
+        string cache = Path.Combine(_folder, "cache");
+        foreach (string file in new[] { WaterExtract(), RoadExtract() })
+        {
+            await new PbfMapSource(file, Source(), cache).PrepareAsync(TestContext.Current.CancellationToken);
+        }
+
+        string[] tiles = Directory.GetFiles(cache, "*.pbf", SearchOption.AllDirectories);
+        Assert.True(tiles.Length > 2);
+        using var reader = new PbfTileReader();
+        foreach (string path in tiles.Concat(tiles.Reverse()))
+        {
+            byte[] tile = File.ReadAllBytes(path);
+            using var source = new PBFOsmStreamSource(new MemoryStream(tile));
+            Assert.Equal(Text(source), Text(reader.Read(tile)));
+        }
+
+        static string Text(IEnumerable<OsmGeo> objects) => string.Join('\n', objects.Select(o => string.Join(' ',
+            o.Type, o.Id, o.UserName, string.Join(',', (o.Tags ?? new TagsCollection()).Select(t => $"{t.Key}={t.Value}")),
+            o switch
+            {
+                Node n => $"{n.Latitude:R} {n.Longitude:R}",
+                Way w => string.Join(',', w.Nodes),
+                Relation r => string.Join(',', r.Members.Select(m => $"{m.Type}{m.Id}{m.Role}")),
+                _ => "",
+            })));
+    }
+
+    [Fact]
+    public async Task ADamagedTileDoesNotSpoilTheNextOnes()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        string file = WaterExtract(), cache = Path.Combine(_folder, "cache");
+        var source = new PbfMapSource(file, Source(), cache) { TileCacheBytes = 0, ParseThreads = 1 };
+        string expected = Answer(await source.GetFeaturesAsync(Everything, MapLayers.All, ct));
+        foreach (string path in Directory.GetFiles(cache, "t*.pbf", SearchOption.AllDirectories))
+        {
+            byte[] whole = File.ReadAllBytes(path);
+            File.WriteAllBytes(path, whole[..(whole.Length * 2 / 3)]);
+            await Assert.ThrowsAsync<DataUnavailableException>(
+                async () => await source.GetFeaturesAsync(Everything, MapLayers.All, ct));
+            File.WriteAllBytes(path, whole);
+            Assert.Equal(expected, Answer(await source.GetFeaturesAsync(Everything, MapLayers.All, ct)));
+        }
+    }
+
+    [Fact]
     public async Task TheNumberOfThreadsDoesNotChangeTheAnswer()
     {
         CancellationToken ct = TestContext.Current.CancellationToken;

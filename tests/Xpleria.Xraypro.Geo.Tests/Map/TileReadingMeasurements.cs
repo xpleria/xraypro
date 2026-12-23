@@ -3,6 +3,8 @@ using System.Diagnostics;
 using System.Globalization;
 using OsmSharp;
 using OsmSharp.Streams;
+using OsmSharp.Tags;
+using Xpleria.Xraypro.Geo.Map;
 
 namespace Xpleria.Xraypro.Geo.Tests.Map;
 
@@ -51,20 +53,14 @@ public sealed class TileReadingMeasurements
                 long[] fresh = new long[bytes.Length], again = new long[bytes.Length];
                 Timed(F($"{set}: a new source for each tile, {threads} threads"), () => Parallel.For(0, bytes.Length, options, i =>
                     fresh[i] = Read(new PBFOsmStreamSource(new MemoryStream(bytes[i])))));
-                var readers = new ConcurrentBag<(Exchange Stream, PBFOsmStreamSource Source)>();
+                var readers = new ConcurrentBag<PbfTileReader>();
                 Timed(F($"{set}: sources used again, {threads} threads"), () => Parallel.For(0, bytes.Length, options, i =>
                 {
-                    if (!readers.TryTake(out (Exchange Stream, PBFOsmStreamSource Source) reader))
-                    {
-                        var stream = new Exchange();
-                        reader = (stream, new PBFOsmStreamSource(stream));
-                    }
-
-                    reader.Stream.Next(bytes[i]);
-                    again[i] = Read(reader.Source);
+                    PbfTileReader reader = readers.TryTake(out PbfTileReader? free) ? free : new PbfTileReader();
+                    again[i] = Read(reader.Read(bytes[i]));
                     readers.Add(reader);
                 }));
-                Say(F($"{set}: {fresh.Sum()} objects, the same per tile: {fresh.SequenceEqual(again)}"));
+                Say(F($"{set}: the same content in each tile: {fresh.SequenceEqual(again)}"));
             }
         }
 
@@ -80,54 +76,47 @@ public sealed class TileReadingMeasurements
 
     private static string F(FormattableString text) => text.ToString(CultureInfo.InvariantCulture);
 
-    private static long Read(PBFOsmStreamSource source)
+    // Stands for the whole content of a tile, in its order.
+    private static long Read(IEnumerable<OsmGeo> objects)
     {
-        long count = 0;
-        while (source.MoveNext())
+        long sum = 0;
+        foreach (OsmGeo item in objects)
         {
-            OsmGeo item = source.Current();
-            count += item.Id is not null ? 1 : 0;
+            var hash = new HashCode();
+            hash.Add(item.Type);
+            hash.Add(item.Id);
+            hash.Add(item.UserName);
+            foreach (Tag tag in item.Tags ?? new TagsCollection())
+            {
+                hash.Add(tag.Key);
+                hash.Add(tag.Value);
+            }
+
+            switch (item)
+            {
+                case Node node:
+                    hash.Add(node.Latitude);
+                    hash.Add(node.Longitude);
+                    break;
+                case Way way:
+                    foreach (long id in way.Nodes ?? [])
+                    {
+                        hash.Add(id);
+                    }
+
+                    break;
+                case Relation relation:
+                    foreach (RelationMember member in relation.Members ?? [])
+                    {
+                        hash.Add((member.Type, member.Id, member.Role));
+                    }
+
+                    break;
+            }
+
+            sum = unchecked((sum * 31) + hash.ToHashCode());
         }
 
-        return count;
-    }
-
-    // One tile after the other through the same stream, which ends after each until the next is put in.
-    private sealed class Exchange : Stream
-    {
-        private byte[] _bytes = [];
-        private int _at;
-
-        public override bool CanRead => true;
-
-        public override bool CanSeek => false;
-
-        public override bool CanWrite => false;
-
-        public override long Length => throw new NotSupportedException();
-
-        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
-
-        public void Next(byte[] bytes) => (_bytes, _at) = (bytes, 0);
-
-        public override int Read(byte[] buffer, int offset, int count) => Read(buffer.AsSpan(offset, count));
-
-        public override int Read(Span<byte> buffer)
-        {
-            int count = Math.Min(buffer.Length, _bytes.Length - _at);
-            _bytes.AsSpan(_at, count).CopyTo(buffer);
-            _at += count;
-            return count;
-        }
-
-        public override void Flush()
-        {
-        }
-
-        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
-
-        public override void SetLength(long value) => throw new NotSupportedException();
-
-        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        return sum;
     }
 }
