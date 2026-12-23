@@ -38,7 +38,7 @@ internal static class SurfaceRule
                 double length = Math.Sqrt(dx * dx + dy * dy);
                 if (!(length > 0) || !double.IsFinite(length))
                 {
-                    counts.Add("surface.degenerate", "degenerate surface segments or rings were skipped");
+                    counts.Add("surface.degenerate", "degenerate surface segments or rings were skipped", "degenerate surface segment or ring was skipped");
                     continue;
                 }
 
@@ -80,7 +80,7 @@ internal static class SurfaceRule
 
             if (surface == SurfaceClass.BuiltUp)
             {
-                counts.Add("surface.builtup-skipped", "built-up areas lacked a mean object height");
+                counts.Add("surface.builtup-skipped", "built-up areas lacked a mean object height", "built-up area lacked a mean object height");
                 return;
             }
 
@@ -96,7 +96,7 @@ internal static class SurfaceRule
         {
             if (!float.IsFinite(point.EastMetres) || !float.IsFinite(point.NorthMetres))
             {
-                counts.Add("surface.degenerate", "degenerate surface segments or rings were skipped");
+                counts.Add("surface.degenerate", "degenerate surface segments or rings were skipped", "degenerate surface segment or ring was skipped");
                 return [];
             }
 
@@ -121,7 +121,7 @@ internal static class SurfaceRule
 
         if (points.Count < 3 || area == 0)
         {
-            counts.Add("surface.degenerate", "degenerate surface segments or rings were skipped");
+            counts.Add("surface.degenerate", "degenerate surface segments or rings were skipped", "degenerate surface segment or ring was skipped");
             return [];
         }
 

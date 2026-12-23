@@ -198,7 +198,7 @@ public sealed partial class PbfMapSource
             {
                 counts.Add(
                     "water.sea-undecided",
-                    "parts of the map are taken as land because the coast lines do not settle whether they are sea");
+                    "parts of the map are taken as land because the coast lines do not settle whether they are sea", "part of the map is taken as land because the coast lines do not settle whether it is sea");
             }
 
             water.AddRange(sea.Parts.Select((part, i) => new WaterBody(
