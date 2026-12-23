@@ -50,6 +50,7 @@ internal static class WebWithMap
         radar.World.AddOrUpdate(new RadarPlatform(
             "radar-1",
             new RacetrackTrajectory(
+                // The place is an example. It should lie well inside your map and terrain, by more than the range you ask for.
                 centre: new GeoPoint(47.85, 9), heightMetres: 8000, speedMetresPerSecond: 150, legHeadingDegrees: 90,
                 legLengthMetres: 10_000, turnRadiusMetres: 5_000, start: new DateTimeOffset(2026, 6, 1, 12, 0, 0, TimeSpan.Zero)),
             RegionRadiusMetres: 200_000));

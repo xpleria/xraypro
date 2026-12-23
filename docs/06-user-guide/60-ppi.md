@@ -89,7 +89,7 @@ For a real place, give `PpiRadar` a [`GeoSceneSource`](20-geo.md) instead of the
 
 ## Blocks and beam width
 
-- **A value** is 0 (no echo: smooth beyond measure, hidden, or nothing there) or 1 to 1023, a logarithmic scale from -40 to 0 dB of the library's own. It is not calibrated.
+- **A value** is 0 (no echo: hidden, or nothing there) or 1 to 1023, a logarithmic scale from -40 to 0 dB of the library's own. It is not calibrated.
 - **`States`** says whether a block was measured; null means all were. `NotObserved`: the terrain has no height there. `OutsideCoverage`: beyond the aircraft's region or the loaded terrain.
 - **`BlockLengthMetres`** is 50 if you give none. Shorter blocks show more and cost more.
 - **The beam width** of the `Scan` is its width sideways: 360 degrees with 1 degree give 360 spokes. At 50 km a beam of 1 degree is about 870 m across.
@@ -98,7 +98,7 @@ For a real place, give `PpiRadar` a [`GeoSceneSource`](20-geo.md) instead of the
 ## Water, coasts and towns
 
 - **Water** of the map, and the sea inside its coast lines, echoes very weakly and looks dark.
-- **Blocks of 30 m and longer** (the default is longer) make a wide picture: built-up land arrives as areas with one assumed height of 5 m, not as single buildings, and a surface model is used as it is. Buildings outside mapped built-up land are missing then, and so are bridges.
+- **Blocks of 30 m and longer** (the default is longer) make a wide picture. It leaves out the roads, railways, bridges, trees and cars of the map. On a ground model, built-up land arrives as areas with one assumed height of 5 m, not as single buildings, and buildings outside mapped built-up land are missing. A surface model is taken as it is, with all buildings in it.
 - **A wide picture over real data takes long:** first picture 26 s, the same again 16 s, at most 2.2 GB of memory (full circle to 50 km, blocks of 50 m, real data, Intel Core i7-12700K, Windows 11, shared with other work, measured 2026-12-23). Sorting the map comes once on top. A radar that has moved needs the time of a repeat or more, because the scene is built anew for each place.
 - **Shorter blocks** load each building and road; from a surface model the ground is estimated first.
 - **`PpiOptions.WideBlockLengthMetres`** moves that limit. **`Strength`** replaces the table of echo strengths.
@@ -119,5 +119,5 @@ The scene adds its own, for example about estimated heights.
 ## Errors and limits
 
 - **`DataUnavailableException`:** no terrain covers the sector.
-- **`RequestTooLargeException`:** by default at most 3,600 spokes, 10 million blocks and 1,000 km. `FittingBlockLengthMetres` or `FittingBeamWidthDegrees` say what would fit.
+- **`RequestTooLargeException`:** by default at most 3,600 spokes, 10 million blocks and 1,000 km. Where that is known, `FittingBlockLengthMetres` or `FittingBeamWidthDegrees` say what would fit. For too great a range both are empty, and only the message names the limit.
 - More in [Known limits](90-known-limits.md).

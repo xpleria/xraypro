@@ -36,7 +36,7 @@ classification: [ATTN-PUBLIC]
 
 ## Ppi, weather and MTI
 
-- A wide ground picture has no bridges. On a ground model it has towns as areas of one height, 5 m; buildings outside mapped built-up land are missing, and woods hide nothing. A surface model is taken as it is, roofs and trees included.
+- A wide ground picture leaves out the roads, railways, bridges, trees and cars of the map. On a ground model it has towns as areas of one height, 5 m; buildings outside mapped built-up land are missing, and woods hide nothing. A surface model is taken as it is, roofs and trees included.
 - Mountains do not block the weather beam, and rain does not weaken it.
 - Tracks come from the simulation and are exact. There is no tracker.
 - A wide ground picture takes long: first picture 26 s, the same again 16 s, at most 2.2 GB of memory (full circle to 50 km, blocks of 50 m, real data, Intel Core i7-12700K, Windows 11, shared with other work, measured 2026-12-23). Sorting the map comes once on top. A radar that has moved needs the time of a repeat or more, because the scene is built anew for each place.

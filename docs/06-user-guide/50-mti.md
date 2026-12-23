@@ -10,7 +10,7 @@ classification: [ATTN-PUBLIC]
 
 `Mti` reports moving targets of one kind: air, ground or maritime.
 
-- **A plot** is a measurement: distance, direction and speed along the line of sight, with errors. The speed is positive when the target comes closer and negative when it moves away (`-65 m/s`: away at 65 m/s); the radar's own motion is taken out.
+- **A plot** is a measurement: distance, azimuth, elevation angle and speed along the line of sight. Distance and azimuth have errors; speed and elevation angle are exact. The speed is positive when the target comes closer and negative when it moves away (`-65 m/s`: away at 65 m/s); the radar's own motion is taken out.
 - **A track** is a target over time: a number that stays the same, position, speed and course. Today's tracks come straight from the simulation and are exact; `Origin` says so.
 
 ## Example
@@ -64,7 +64,7 @@ Ask for one kind at a time. `Type` has no default.
 - **`MeasurementSeed`** changes the errors and which targets are missed, not the targets.
 - **`Air`, `Ground`, `Maritime`:** how well each kind is measured. If you change one, change `ProfileName` too, because it is written into the product.
 - **`FalseAlarmsPerScan`:** mean number of false plots, 0 by default.
-- **`TrackSource`:** the place for a tracker of your own.
+- **`TrackSource`:** the place for a tracker of your own. A tracker with memory belongs to one radar and one kind of target, so it needs an `MtiRadar` for each such pair. One `MtiRadar` for all requests would mix the tracks of several aircraft.
 
 The defaults:
 
@@ -79,7 +79,7 @@ The defaults:
 
 - **A target can have a track and no plot,** for example if it crosses the line of sight and so does not come closer or move away.
 - A scan is one moment. The turning of the antenna is not simulated.
-- The elevation angle of a plot has no error.
+- The speed and the elevation angle of a plot have no error.
 - With `GeoSceneSource`, one elevation source must cover the whole sector out to its range. If none does, the scan is refused.
 - The first scan for ground or maritime targets in a wide area can be refused once. See [Ask again](80-web-backend.md#ask-again).
 - The module contains no tracker.

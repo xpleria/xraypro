@@ -115,6 +115,8 @@ await app.RunAsync();
 
 Then run it with `dotnet run -c Release --project ../RadarWeb --urls http://127.0.0.1:5000` and open `http://127.0.0.1:5000/weather/radar-1` or `/targets/radar-1`. Ground and ship targets, the ground picture and SAR images need a map and terrain.
 
+A tracker of your own with memory needs an `MtiRadar` for each aircraft and kind of target; see [Mti](50-mti.md#options-you-need).
+
 ## What comes back
 
 `SpokeSet` and `MtiScan` can be returned as they are; `System.Text.Json`, which ASP.NET Core uses, writes all of it. Shortened, from `/weather/radar-1`:
@@ -190,6 +192,7 @@ var radar = new RadarService(map, [elevation], cacheFolder: "cache", seed: 1);
 radar.World.AddOrUpdate(new RadarPlatform(
     "radar-1",
     new RacetrackTrajectory(
+        // The place is an example. It should lie well inside your map and terrain, by more than the range you ask for.
         centre: new GeoPoint(47.85, 9), heightMetres: 8000, speedMetresPerSecond: 150, legHeadingDegrees: 90,
         legLengthMetres: 10_000, turnRadiusMetres: 5_000, start: new DateTimeOffset(2026, 6, 1, 12, 0, 0, TimeSpan.Zero)),
     RegionRadiusMetres: 200_000));
@@ -292,7 +295,7 @@ The [demo](../../samples/Xpleria.Xraypro.Demo/README.md) is a small ASP.NET Core
 
 - **One image:** `SarOptions.MaxMemoryBytes`, 2 GB by default. Every image at the same time counts for itself, so two of them can take twice as much. The process can need more for a while, because .NET does not give memory back at once.
 - **Ask first:** `SarImager.Estimate` answers at once, without loading data. Use it to refuse an image or to suggest a coarser pixel.
-- **Caches in memory** have limits of their own: `ElevationCacheOptions.MemoryLimitBytes` (512 MiB for each source), `GeoSceneSource.MaxCachedWaterBytes`, and `MaxCachedWaterBytes`, `MaxCachedRoadBytes` and `MaxCachedRouteBytes` in `WorldOptions`.
+- **Caches in memory** have limits of their own: `ElevationCacheOptions.MemoryLimitBytes` (512 MiB for each source), `PbfMapSource.TileCacheBytes` (256 MB), `GeoSceneSource.MaxCachedWaterBytes`, and `MaxCachedWaterBytes`, `MaxCachedRoadBytes` and `MaxCachedRouteBytes` in `WorldOptions`.
 - **Long images** are better a job that the frontend asks about than one long web request. The library has no job queue.
 
 ## Send an image

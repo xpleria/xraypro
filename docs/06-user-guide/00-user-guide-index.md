@@ -12,7 +12,7 @@ Start with the [README](../../README.md): it builds the library and makes a firs
 
 To run the example of a module page, make a console program as the README does and add a reference to that module, for instance `dotnet add ../First/First.csproj reference src/Xpleria.Xraypro.Weather/Xpleria.Xraypro.Weather.csproj`; the MTI example needs `World` as well. The examples of Core, World, Weather, Mti, Ppi and the first image run without data files. Those of Geo and the web backend need your files; the one of Sar is a part of a program, with the scene, radar and place from you.
 
-**Every C# block in this guide is compiled and run by the tests,** so it fits the version it lies beside. There is no released version yet; the interface can still change.
+**Every C# block in this guide is compiled by the tests,** so it fits the version it lies beside. The tests also run them, except the web program with map data, which is compiled only. There is no released version yet; the interface can still change.
 
 | Page | What it answers |
 | --- | --- |
