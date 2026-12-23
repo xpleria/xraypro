@@ -106,9 +106,10 @@ internal static class RayEstimate
 /// </summary>
 /// <param name="most">Most rays allowed.</param>
 /// <param name="rows">Rows of the image.</param>
-internal sealed class RayBudget(long most, int rows)
+/// <param name="used">Rays that were traced before.</param>
+internal sealed class RayBudget(long most, int rows, long used = 0)
 {
-    private long _used;
+    private long _used = used;
     private int _finished;
 
     /// <summary>Notes rows that are handed over.</summary>

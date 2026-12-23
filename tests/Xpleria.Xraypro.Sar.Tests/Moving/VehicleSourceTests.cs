@@ -80,8 +80,9 @@ public sealed class VehicleSourceTests
         await new SarImager(plain).RenderAsync(Request(), Token);
         await new SarImager(country, targets: source).RenderAsync(Request(), Token);
 
-        Assert.Equal(times, source.Asked.Count);
-        Assert.Equal(source.Asked[^1].Area, country.Given);
+        // The last question is that for the vehicles around the scene.
+        Assert.Equal(times + 1, source.Asked.Count);
+        Assert.Equal(source.Asked[^2].Area, country.Given);
         if (times == 1)
         {
             Assert.Equal(plain.Given, country.Given);

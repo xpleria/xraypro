@@ -78,6 +78,9 @@ The scene is flat by construction, so Earth curvature plays no part. The box sta
 | SAR, moving | The six vehicles of the table in [57-sar-moving-vehicles.md](57-sar-moving-vehicles.md) | Displacement, range shift and smear as listed, within one pixel |
 | SAR, moving | Standing vehicle, once as a target and once as a prop | The same pixels |
 | SAR, moving | Vehicle behind the far edge, moving at 36 m/s | Its echo appears inside the image |
+| SAR, moving | The same vehicle in an image that contains it and in one that shows only its echo | The same echo |
+| SAR, moving | A wall, a waiting lorry and a moving lorry in front of a vehicle from outside | The first two hide it, the moving one does not |
+| SAR, moving | 52 vehicles from outside; no data around one; no vehicles for the search area | The first 50 are drawn; the image without it; those inside the scene; each with a notice |
 | SAR, moving | Random vehicles, aircraft at 20 m/s and at 100 m/s | Every one whose echo falls inside was in the search area |
 | SAR, moving | Vehicle outside the area whose echo falls inside, and the reverse | Echo without shadow; shadow without echo |
 | SAR, moving | Car 4.5 m long at 10 m/s along the path, 2 s | Shadow at the true place, ground about 23 percent darker |

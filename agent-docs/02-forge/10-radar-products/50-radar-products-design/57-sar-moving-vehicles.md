@@ -8,7 +8,7 @@ classification: [ATTN-PUBLIC]
 - **Updated:** 2026-12-23
 - **Sources:** [requirements, "SAR images"](../../../../docs/02-requirements.md); [plan, step 5](../20-radar-products-plan.md); Weihing et al. 2006 and two texts on shadows, linked in place, read 2026-12-22 (the first in long extracts, the other two in the parts quoted by the search service); arithmetic on this page
 
-**Decided:** the first images show parked cars only. Moving vehicles follow in step 5 of the plan and are required before the project counts as finished. They are the same vehicles as in MTI. How this is done was approved with this page on 2026-12-22. On 2026-12-23 it was compared with the finished image code and changed: exposure, waiting vehicles, memory, rays, and what V1 has to add.
+**Decided:** the first images show parked cars only. Moving vehicles follow in step 5 of the plan and are required before the project counts as finished. They are the same vehicles as in MTI. How this is done was approved with this page on 2026-12-22. On 2026-12-23 it was compared with the finished image code and changed: exposure, waiting vehicles, memory, rays, and what V1 has to add. The second part (V2) was approved the same day: vehicles from outside the scene, then the shadow; [note 64](../64-radar-products-moving-vehicles-v2.md) has the calculations behind it.
 
 ## What a real SAR shows
 
@@ -110,11 +110,12 @@ A vehicle that stops or starts during the exposure is a moving one.
 
 ## Drawing
 
-1. **Find candidates** in the search area below. Calculate for each where its echo and its shadow fall. Keep those that touch the image with either.
-2. **Mark windows:** the parts of the image lines that a kept vehicle, its shadow or its reflections touch at its true place during the exposure.
-3. **Trace the windows once per time step** instead of once, with all vehicles at their place in the middle of the step and the weight 1/*n* each. Everything outside the windows is traced once, as before.
-4. **Hits on the static scene** go to their normal place.
-5. **Hits on a vehicle** go where the rule puts them, spread evenly between the places at the start and end of the time step, so no gaps appear. A double reflection that involves a vehicle moves as a whole with it.
+1. **Find candidates** in the search area below. Keep those whose echo or shadow touches the image.
+2. **Trace each vehicle with rays of its own,** once per time step, at its place in the middle of the step and with the weight 1/*n*. The static scene hides it.
+3. **Its echo goes where the rule puts it,** spread evenly between the places at the start and end of the time step, so no gaps appear.
+4. **The static scene is traced once,** as without vehicles. Where a vehicle stands in front of it for a part of the exposure, its echo is weakened by that part (see "The shadow").
+
+**A moving vehicle has no double reflections** (decided 2026-12-23). Measured on a parked car and a parked lorry, they make the echo at most 1.4 times as bright, and only within about 10 degrees of four directions: along the path and across it. A car that waits and then drives off can lose that much.
 
 The vehicles form a small geometry of their own per time step, prepared by the same `IRayTracer`. The nearer hit of both geometries counts; at equal distance the static scene wins. **The ray-tracing interface needs no change**, also not for a graphics card.
 
@@ -135,7 +136,11 @@ A picture without moving vehicles must stay the same, bit for bit, and **which v
 
 The shadow is missing ground echo, not an echo, so **it stays at the vehicle's true place** ([Remote Sensing 13, 3012](https://www.mdpi.com/2072-4292/13/15/3012)). It is also weaker: the vehicle covers each spot only for a part of the exposure, so the ground is merely somewhat darker there ([AFIT thesis on shadows in SAR](https://scholar.afit.edu/cgi/viewcontent.cgi?article=3529&context=etd)).
 
-Step 3 yields both without special code. Example: a car 4.5 m long at 10 m/s covers 20 m in 2 s, so a spot on its track is hidden for 0.45 s and loses about 23 percent of its brightness.
+**How it is calculated** (approved 2026-12-23, not built yet): a vehicle never changes *what* the radar sees of the static scene, only *whether* it sees it. So the static scene is traced once, and each echo is multiplied by the share of the time steps in which no vehicle stands in front. A vehicle is a box, so this needs no rays. Two vehicles that hide the same spot in the same step count once.
+
+**A vehicle darkens only what lies behind it as seen from the radar,** on the ground and on walls. That it can also block the way back of a double reflection is left out.
+
+Example: a car 4.5 m long at 10 m/s covers 20 m in 2 s, so a spot on its track is hidden for 0.45 s and loses about 23 percent of its brightness.
 
 So a road in the image can show a faint dark trace on the road and the bright echo hundreds of metres away, perhaps on a roof. The guide explains this, because it looks like an error.
 
@@ -155,9 +160,25 @@ The margins of page 50 do not cover displaced vehicles. The search area for vehi
 
 Only vehicles are queried there, not buildings. At the start density of 0.05 per square kilometre, a 1 km image centred at 10 km has less than one vehicle in its search area of 16.5 km²; at a hundred times that density about 83.
 
-- A kept vehicle outside the loaded scene may still be hidden by a building. For it, a small scene is loaded around its true place, reaching towards the radar as far as the shadow margin.
+- A kept vehicle outside the loaded scene may still be hidden by a building; the next section says how that is found out.
 - At most 1,000 moving vehicles are drawn per image (start value); above that the request continues without the rest, with a notice.
 - A vehicle inside the area whose echo falls outside leaves only its shadow.
+- **If the source has no data for this area or takes too long,** the image has only the vehicles of its own scene, with the notice `sar.outside-vehicles-missing`. Without this rule an image could fail because of roads kilometres away.
+
+### Vehicles from outside the scene
+
+Built in `OutsideVehicles`. In the example of this page with vehicles at 14 m/s, 71 percent of the echoes in the image come from vehicles that the loaded scene does not contain.
+
+1. **Which ones:** all whose places during the exposure, or anything in front that can hide them, reach beyond the loaded scene. So a vehicle in the margin of the scene counts as one from outside if the wall that hides it could be missing.
+2. **Choose before loading.** First the echo is calculated for every height that ground can have (-500 to 9,000 m); that needs no data and drops nearly all others. Then the source is asked for the heights at the vehicle, and the echo is calculated for the lowest and the highest ground there. Both steps keep too many rather than too few.
+3. **Load one small scene for each,** around its places during the exposure, reaching towards the radar as far as something can hide it. The area is found like that of the image: from the widest one inwards. It must stand on the terrain of the image.
+4. **Decide with the real ground** whether the echo touches the image. Then trace the vehicle against its small scene, keep its sums and let the scene go.
+
+- **At most 50 small scenes per image** (start value), in the order of `Id`. The rest is counted in `sar.vehicles-left-out`, whose text names the 50. They count among the 1,000 as well, after those inside the scene.
+- **No data at that place:** the vehicle is left out and counted; the image does not fail.
+- **Memory:** two small scenes at once (start value), whatever the number of threads. They may take as much as the vehicles' echoes, because the threads have nothing yet. A scene that does not fit leaves its vehicle out.
+- **Which vehicles hide one from outside:** waiting ones do, because they are put into the small scene. **Moving ones do not:** each vehicle is traced alone. Vehicles inside the loaded scene do hide each other.
+- **Credits, notices and seeds** of the small scenes that were used go into the image's `ProductInfo`.
 
 ## What the image code has, and what V1 adds
 
@@ -166,7 +187,7 @@ Only vehicles are queried there, not buildings. At the start density of 0.05 per
 - time, path speed, direction and side in `SarGeometry`;
 - `DistantContributions`: contributions for a row other than the one being traced. A row is finished only after all of them are in. Slice S4 tests this without any vehicle. V1 does not need it, because each vehicle keeps its own sums.
 
-**V1 adds** the duration, the optional `ITargetSource` of `SarImager`, waiting vehicles, and the echoes of moving vehicles inside the area with their smear. This changes the public API.
+**V1 added** the duration, the optional `ITargetSource` of `SarImager`, waiting vehicles, and the echoes of moving vehicles inside the area with their smear. This changes the public API.
 
 **How V1 draws a moving vehicle** (`MovingVehicles`, `EchoRuns`):
 
@@ -178,7 +199,7 @@ Only vehicles are queried there, not buildings. At the start density of 0.05 per
 - **Only a vehicle whose echo would touch the image** counts for the limit, the memory and the notice.
 
 - **`0.1.0` has none of it,** also not the notice `sar.moving-not-drawn`. Its guide says that moving vehicles are not drawn (decided 2026-12-23).
-- **In V1 a moving vehicle has no shadow and no double reflections.** Its rays see the static scene, so buildings hide it. Steps 2 and 4 of "Drawing" and the tracing of the ground once per step belong to V2: `LineTracer` traces a line as a whole and cannot leave a part out yet.
+- **In V1 a moving vehicle has no shadow and no double reflections.** Its rays see the static scene, so buildings hide it. The shadow belongs to V2, as do the vehicles from outside the scene, which are built.
 
 ### Measured
 
@@ -202,6 +223,20 @@ One image of 1 x 1 km at the test place on 2026-12-23, with V1 on its branch:
 - **Where it goes:** the vehicles need 22.1 million rays, and 20.1 million more ask whether the scene hides the place (34.0 and 29.9 in the first version). The whole static image needs 24.5 million. The phase of the vehicles lasts 5.3 to 5.6 s, that of the image lines 5.1 to 5.9 s. Building the vehicles' search trees takes 0.2 s.
 - **What was saved:** the box of a vehicle reaches into the ground, so that no gap opens on a slope. The first version aimed rays at that part too. Now they end 0.05 m (start value) below the lowest ground at the vehicle.
 
+**Vehicles from outside the scene,** measured the same evening with the same settings, one process of five images for each row:
+
+| Vehicles | Small scenes | Time, median | Processor time per image | First image of the process | Peak working set |
+| --- | --- | --- | --- | --- | --- |
+| No source | 0 | 7.6 s | 22.9 to 24.2 s | 17.5 s | 1,122 MB |
+| Usual (3 in the search area, all waiting) | 0 | 8.0 s | 23.1 to 24.2 s | 18.7 s | 1,436 MB |
+| A hundred times as many (208 in the search area, 50 of them moving) | 3 | 8.6 s | 24.7 to 26.4 s | 50.6 s | 1,987 MB |
+| Made-up traffic, 10 from outside | 10 | 10.8 s | 28.1 to 29.4 s | 21.6 s | 1,150 MB |
+| Made-up traffic, 60 from outside, 10 left out | 50 | 22.8 s | 45.7 to 47.2 s | 30.5 s | 1,336 MB |
+
+- **Each small scene adds about 0.3 s,** most of it for loading. The limit of 50 costs about 15 s.
+- **The first image at a new place** waits for the source: 1.4 s more for the search area with usual traffic, 8.0 s with a hundred times as many vehicles. The rest of the 50.6 s was not split up; the source plans a route for every vehicle, also for the scene itself.
+- **The search area at a new place,** in a new process with the map files on disk: 3.4 to 3.6 s for 18.8 square kilometres. An area as large as for an aircraft at 100 m/s and 100 km away, 655 square kilometres, took 8.0 and 11.0 s; one for 200 m/s, 117 square kilometres, 6.5 s.
+
 ## Limits
 
 - **The image is a snapshot.** All lines share one exposure around the time of the request. A real radar images 1 km of path in some seconds, one part after another, so there vehicles in different parts belong to different moments.
@@ -213,6 +248,8 @@ One image of 1 x 1 km at the test place on 2026-12-23, with V1 on its branch:
 - The rule describes a processor that corrects nothing for moving targets, which is the usual product.
 - A vehicle driving behind a building during the exposure is handled correctly in whole time steps.
 - **An exposure above 32 s is shortened for the vehicles,** see above.
+- **A vehicle from outside the scene is not hidden by another moving vehicle,** only by waiting ones and by the static scene. A lorry overtaking a car there leaves the car's echo in the image.
+- **A moving vehicle has no double reflections,** see "Drawing".
 - **A vehicle on a bridge stands on the terrain below it,** as in MTI, because its source says only that it stands on the ground. The deck can hide it.
 
 ## Rejected alternatives
@@ -223,5 +260,8 @@ One image of 1 x 1 km at the test place on 2026-12-23, with V1 on its branch:
 | Simulate the raw signal for vehicles only | Exact, but a second imaging chain; the rule reproduces its result to within the smear's edge |
 | First-order formulas only | Same cost, but no acceleration and no range shift: 50 m in the example |
 | Always 17 moments | Above about 8 s of exposure a vehicle turns corners between two of them |
-| As many moments as the exposure needs, without an end | 310 for the 155 s above, and in V2 the windows are traced once for each |
+| As many moments as the exposure needs, without an end | 310 for the 155 s above, and each vehicle is traced once for each |
+| Trace windows of the image once for each step, for the shadow | Up to 64 times the rays in the windows, and `LineTracer` would have to leave parts of a line out, for the same picture. This was the plan until 2026-12-23 |
+| Vehicles from outside on bare terrain, without buildings | Cheaper, but a vehicle hidden behind a house would shine, and in a larger image of the series it would not |
+| One scene for the whole search area | 16 times the area for a few vehicles |
 | The memory left over by the threads | Which vehicles are drawn would depend on the computer |

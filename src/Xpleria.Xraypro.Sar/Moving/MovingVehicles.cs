@@ -17,8 +17,13 @@ internal sealed class MovingVehicles
     /// <summary>Most vehicles of one image (start value).</summary>
     public const int Most = 1000;
 
-    // An echo displaced by more than this share of the vehicle's distance lies far outside any real beam (start value).
-    private const double GreatestDisplacement = 0.5;
+    /// <summary>Greatest speed over ground for which vehicles around the image are searched (start value).</summary>
+    public const double GreatestSpeed = 36;
+
+    /// <summary>
+    /// An echo displaced by more than this share of the vehicle's distance lies far outside any real beam (start value).
+    /// </summary>
+    public const double GreatestDisplacement = 0.5;
 
     // Rays across a vehicle in each direction, if the pixels are too large to need as many (start value).
     private const int FewestRays = 16;
@@ -40,6 +45,7 @@ internal sealed class MovingVehicles
 
     private const int Batch = 4096;
 
+    private readonly LocalFrame _scene;
     private readonly TerrainGrid _ground;
     private readonly ImageFrame _frame;
     private readonly Vector3 _across;
@@ -52,6 +58,7 @@ internal sealed class MovingVehicles
 
     private MovingVehicles(Scene scene, SceneMesh mesh, ImageFrame frame, SarGeometry geometry, Exposure exposure)
     {
+        _scene = scene.Frame;
         _ground = scene.Terrain;
         _frame = frame;
         (double sine, double cosine) = Math.SinCos(frame.LookDirectionDegrees * Math.PI / 180);
@@ -77,6 +84,9 @@ internal sealed class MovingVehicles
     /// <summary>Rays that they need at most.</summary>
     public long Rays { get; private set; }
 
+    /// <summary>The echoes of those that are drawn.</summary>
+    public IEnumerable<EchoRuns> Echoes => _tracks.Select(track => track.Echoes!);
+
     /// <summary>
     /// Chooses the vehicles whose echoes can land in the image, in the order given. One that no longer fits is left out,
     /// and the next one is tried.
@@ -87,22 +97,69 @@ internal sealed class MovingVehicles
     /// <param name="geometry">The path, with a known speed.</param>
     /// <param name="exposure">The exposure.</param>
     /// <param name="vehicles">Vehicles with a state for each moment.</param>
+    /// <param name="most">Greatest number of them.</param>
     /// <param name="mostBytes">Memory for them. It must not depend on the number of threads, or the image would.</param>
     /// <param name="ct">Cancels the work.</param>
     /// <exception cref="InvalidRequestException">A vehicle has no usable place.</exception>
     public static MovingVehicles Choose(
         Scene scene, SceneMesh mesh, ImageFrame frame, SarGeometry geometry, Exposure exposure,
-        ImmutableArray<Target> vehicles, long mostBytes, CancellationToken ct)
+        IEnumerable<Target> vehicles, int most, long mostBytes, CancellationToken ct)
     {
         var chosen = new MovingVehicles(scene, mesh, frame, geometry, exposure);
         var terrain = new TerrainResult(scene.Frame, scene.Terrain, scene.Report.Terrain, scene.Credits, []);
         foreach (Target vehicle in vehicles)
         {
             ct.ThrowIfCancellationRequested();
-            chosen.Take(chosen.TrackOf(terrain, vehicle), mostBytes);
+            Track track = chosen.TrackOf(
+                scene.Frame, vehicle, state => WaitingVehicles.BaseHeight(terrain, vehicle, state));
+            chosen.Take(track, most, mostBytes);
         }
 
         return chosen;
+    }
+
+    /// <summary>Where a vehicle is during the exposure, whatever its height, with room for its size in any direction.</summary>
+    public GroundPart PlacesOf(Target vehicle)
+    {
+        Track track = TrackOf(_scene, vehicle, _ => 0);
+        double around = HalfDiagonal(track.Size);
+        double[] across = [.. track.Moments.Select(moment => Across(moment.Foot.EastMetres, moment.Foot.NorthMetres))];
+        double[] along = [.. track.Moments.Select(moment => Along(moment.Foot.EastMetres, moment.Foot.NorthMetres))];
+        return new GroundPart(across.Min() - around, across.Max() + around, along.Min() - around, along.Max() + around);
+    }
+
+    /// <summary>
+    /// Whether the echo of a vehicle can touch the image, before its ground is known. It says yes too often rather than
+    /// too rarely.
+    /// </summary>
+    /// <param name="vehicle">The vehicle.</param>
+    /// <param name="lowest">Lowest ground that is possible there, above mean sea level.</param>
+    /// <param name="highest">Highest ground.</param>
+    /// <returns>Whether it can, and whether it is displaced too far to be drawn.</returns>
+    public (bool CanAppear, bool IsBeyondBeam) Expect(Target vehicle, double lowest, double highest)
+    {
+        // The distance from the radar grows steadily with the depth below it, so the two ends hold all heights between them.
+        double top = Math.Max(lowest, Math.Min(highest, _frame.RadarHeightMetres)) - lowest;
+        Track track = TrackOf(_scene, vehicle, state => vehicle.StandsOnGround ? lowest : state.Position.HeightMetres);
+        float high = (float)((vehicle.StandsOnGround ? top : 0) + track.Size.HeightMetres);
+        float around = (float)HalfDiagonal(track.Size);
+        var extent = new EchoExtent(_frame.Rows, _frame.Columns);
+        var corners = new Vector3[8];
+        for (int step = 0; step < _exposure.Steps; step++)
+        {
+            LocalPoint foot = Middle(track, step);
+            for (int i = 0; i < corners.Length; i++)
+            {
+                corners[i] = new Vector3(
+                    (float)foot.EastMetres + ((i & 1) == 0 ? -around : around),
+                    (float)foot.NorthMetres + ((i & 2) == 0 ? -around : around),
+                    (float)foot.UpMetres + ((i & 4) == 0 ? 0 : high));
+            }
+
+            Include(extent, track, step, foot, corners);
+        }
+
+        return (!extent.IsEmpty, track.IsBeyondBeam);
     }
 
     /// <summary>Traces the vehicles. Each one is worked on by one thread at a time.</summary>
@@ -158,7 +215,7 @@ internal sealed class MovingVehicles
         }
     }
 
-    private void Take(Track track, long mostBytes)
+    private void Take(Track track, int most, long mostBytes)
     {
         var extent = new EchoExtent(_frame.Rows, _frame.Columns);
         long rays = 0;
@@ -179,7 +236,7 @@ internal sealed class MovingVehicles
 
         (int firstRow, (int First, int End)[] runs) = extent.ToRuns();
         long bytes = EchoRuns.BytesFor(runs) + ShapeBytes + ((long)MomentBytes * _exposure.Moments);
-        if (_tracks.Count == Most || track.IsBeyondBeam || EchoRuns.Cells(runs) > Array.MaxLength || SizeBytes + bytes > mostBytes)
+        if (_tracks.Count >= most || track.IsBeyondBeam || EchoRuns.Cells(runs) > Array.MaxLength || SizeBytes + bytes > mostBytes)
         {
             LeftOut++;
             return;
@@ -191,21 +248,22 @@ internal sealed class MovingVehicles
         Rays += rays;
     }
 
-    private Track TrackOf(TerrainResult terrain, Target vehicle)
+    // The height of a state is that of the vehicle's underside above mean sea level, NaN beside the terrain.
+    private Track TrackOf(LocalFrame frame, Target vehicle, Func<TargetState, double> heightOf)
     {
         var moments = new Moment[_exposure.Moments];
         for (int i = 0; i < moments.Length; i++)
         {
             TargetState state = vehicle.States[i];
             GeoPoint at = state.Position.Point;
-            double height = WaitingVehicles.BaseHeight(terrain, vehicle, state);
+            double height = heightOf(state);
 
             // Without ground only the place along the path is used, and a height hardly moves that.
-            LocalPoint foot = terrain.Frame.ToLocal(new GeoPosition(
+            LocalPoint foot = frame.ToLocal(new GeoPosition(
                 at.LatitudeDegrees, at.LongitudeDegrees, double.IsNaN(height) ? 0 : height, VerticalReference.MeanSeaLevel));
-            LocalVector velocity = terrain.Frame.ToLocalDirection(at, state.Velocity.Vector);
+            LocalVector velocity = frame.ToLocalDirection(at, state.Velocity.Vector);
             (double east, double north) = Math.SinCos(state.HeadingDegrees * Math.PI / 180);
-            LocalVector ahead = terrain.Frame.ToLocalDirection(at, new LocalVector(east, north, 0));
+            LocalVector ahead = frame.ToLocalDirection(at, new LocalVector(east, north, 0));
             moments[i] = new Moment(
                 foot, !double.IsNaN(height),
                 new PathVector(
@@ -223,14 +281,23 @@ internal sealed class MovingVehicles
         return track;
     }
 
+    private static double HalfDiagonal(TargetSize size) =>
+        Math.Sqrt((size.LengthMetres * size.LengthMetres) + (size.WidthMetres * size.WidthMetres)) / 2;
+
+    private static LocalPoint Middle(Track track, int step)
+    {
+        (LocalPoint start, LocalPoint end) = (track.Moments[step].Foot, track.Moments[step + 1].Foot);
+        return new LocalPoint(
+            (start.EastMetres + end.EastMetres) / 2, (start.NorthMetres + end.NorthMetres) / 2,
+            (start.UpMetres + end.UpMetres) / 2);
+    }
+
     // Adds the vehicle in the middle of a step and gives the corners of the part above the ground. There is none if there
     // is no ground below it.
     private Vector3[]? TryAdd(MeshBuilder builder, Track track, int step, out LocalPoint foot)
     {
         (Moment start, Moment end) = (track.Moments[step], track.Moments[step + 1]);
-        foot = new LocalPoint(
-            (start.Foot.EastMetres + end.Foot.EastMetres) / 2, (start.Foot.NorthMetres + end.Foot.NorthMetres) / 2,
-            (start.Foot.UpMetres + end.Foot.UpMetres) / 2);
+        foot = Middle(track, step);
         if (!start.OnGround || !end.OnGround)
         {
             return null;

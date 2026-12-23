@@ -13,7 +13,7 @@ classification: [ATTN-PUBLIC]
 
 | Order | Part | Gain for the viewer | Change in `LineTracer` | Added time |
 | --- | --- | --- | --- | --- |
-| 1 | Vehicles from outside the loaded scene | Large: in the example 71 % of the echoes are missing without them | None | 0.4 to 0.6 s for each vehicle that needs a small scene |
+| 1 | Vehicles from outside the loaded scene | Large: in the example 71 % of the echoes are missing without them | None | About 0.3 s for each vehicle that needs a small scene, measured |
 | 2 | Shadow | Medium: clear for lorries and slow cars, faint for fast cars | About 20 lines, unused without moving vehicles | Small (estimated, not measured) |
 | - | Double reflection | Small: at most 1.4 times as bright, and only within about 10 degrees of four directions | None | Up to two more rays for each hit |
 
@@ -33,17 +33,7 @@ The example everywhere on this page: radar 3,000 m high, 10 km away, 100 m/s; im
 
 An image with one vehicle per square kilometre should show about one echo; at 14 m/s V1 shows 0.3. This part is also what makes image and MTI scan show the same vehicles (milestone M6).
 
-**How:**
-
-1. **Search in the area of page 57,** with the smaller of its two bounds in each direction.
-2. **Choose before loading.** The height of the ground is not known yet, so the echo is calculated for the lowest and the highest ground of the search area. Only a vehicle whose echo can touch the image goes on. Most do not: of 83 vehicles in the search area of 16.5 square kilometres about 5 land in the image, and about 4 of these come from outside.
-3. **Load one small scene for each,** around its places during the exposure, reaching towards the radar as far as the shadow margin. It uses the terrain of the series. Its real height decides whether the vehicle is kept.
-4. **Trace and let go.** The vehicle is traced as in V1, against its small scene. Only its sums stay.
-
-- **Not one large scene:** the first load of 1 x 1 km took 4.2 s, and the search area is 16 times as large.
-- **At most 50 small scenes per image** (start value), in the order of `Id`. The rest is counted in `sar.vehicles-left-out`.
-- **No data at that place:** the vehicle is left out and counted; the image does not fail.
-- **Credits and notices** of the small scenes go into the image's `ProductInfo`.
+**How:** built on 2026-12-23 and described on [page 57](50-radar-products-design/57-sar-moving-vehicles.md#vehicles-from-outside-the-scene), with the measured times.
 
 **Cost.** Measured once at the test place, one scene after another, below normal priority:
 
@@ -53,24 +43,9 @@ An image with one vehicle per square kilometre should show about one echo; at 14
 | 750 x 500 m, 12 places | 1.5 s (1.4 s) | 0.85 s (0.91 s) | 2.9 s |
 
 - 300 m towards the radar is enough for objects up to 90 m above the vehicle in the example. A lower radar or a longer exposure needs more.
-- With four vehicles from outside, about 2 s more on an image of 8 s. At the limit of 50 about 30 s.
-- **Memory:** a fixed number of small scenes at once, two as a start value, never depending on the threads. They count against the vehicles' share, and a scene that does not fit leaves its vehicle out.
-- **Not measured:** how long the target source takes for the larger area the first time. For the area of V1 it took 3.4 and 3.8 s at a new place, because it loads roads. This is measured first, before anything else is built.
+- Built, a small scene costs about 0.3 s, because two are loaded at once.
 
-**Known answers:**
-
-| Input | Expected |
-| --- | --- |
-| Vehicle receding at 10 m/s, 1,000 m beside the centre of a small image | Echo in the centre, at the place from the table on page 57 |
-| The same vehicle in a larger image of the series that contains it | The same echo in the shared pixels |
-| Vehicle behind the far edge, 36 m/s | Echo inside |
-| A wall in front of the vehicle, in the small scene only | No echo; without the wall it is back |
-| 300,000 random vehicles, aircraft at 20 and 100 m/s | Each whose echo falls inside was in the search area and was chosen |
-| No data around the vehicle | The image without it, with the notice |
-| 1 and 6 threads, little memory | The same picture |
-| Same moment, same region in MTI | Same identities and states |
-
-## 2. Shadow
+## 2. Shadow, not built yet
 
 **Gain.** The shadow is the only sign of where a vehicle truly is. How dark it gets depends on how long a spot is hidden. Calculated for 2 s and level ground:
 
@@ -154,8 +129,7 @@ So at best 1.4 decibels, for few directions, on an echo that is smeared as well.
 
 | Alternative | Reason |
 | --- | --- |
-| Trace windows of the image once for each step (page 57 today) | Up to 64 times the rays in the windows, and `LineTracer` would have to leave parts of a line out, for the same picture |
 | Subtract the hidden ground with the vehicles' own rays | No change in `LineTracer`, but their rays do not match those of the image: slow vehicles would get a noisy shadow, even below zero |
 | Ask the ray tracer for each step whether a vehicle is in front | All steps would have to be prepared and kept at once; a box needs no ray tracer |
-| Vehicles from outside on bare terrain, without buildings | Cheaper, but a vehicle hidden behind a house would shine, and in a larger image of the series it would not |
-| One scene for the whole search area | 16 times the area for a few vehicles |
+
+The other rejected alternatives are on page 57.

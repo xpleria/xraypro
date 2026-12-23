@@ -249,7 +249,8 @@ public sealed class MovingVehicleTests
 
         await new SarImager(new SarImagerTests.Country(), targets: source).RenderAsync(Request(60), Token);
 
-        Assert.Equal(times, source.Asked.Count);
+        // The last question is that for the vehicles around the scene.
+        Assert.Equal(times + 1, source.Asked.Count);
     }
 
     // Its echo must not depend on which part of the country an image shows.
@@ -296,7 +297,7 @@ public sealed class MovingVehicleTests
         await Assert.ThrowsAsync<InvalidRequestException>(() => imager.RenderAsync(Request(60), Token));
     }
 
-    private static GeoPoint At(double east, double north) => Frame.ToGeographic(new LocalPoint(east, north, 0)).Point;
+    internal static GeoPoint At(double east, double north) => Frame.ToGeographic(new LocalPoint(east, north, 0)).Point;
 
     private static SarRequest Request(double width, double? orientation = null, PlatformState? radar = null) => new()
     {
@@ -327,7 +328,7 @@ public sealed class MovingVehicleTests
     }
 
     /// <summary>One state, at the centre time. <see cref="Vehicles"/> moves it from there.</summary>
-    private static Target Vehicle(
+    internal static Target Vehicle(
         ulong id, TargetSize size, double atEast, double atNorth, double east, double north, double braking = 0,
         double? ownHeight = null)
     {
@@ -346,7 +347,7 @@ public sealed class MovingVehicleTests
     }
 
     // Centres of the pixels that differ, from the vehicle's place at the centre time.
-    private static List<LocalPoint> Changed(SarImage without, SarImage with)
+    internal static List<LocalPoint> Changed(SarImage without, SarImage with)
     {
         ReadOnlySpan<float> before = without.Intensity.Span;
         ReadOnlySpan<float> after = with.Intensity.Span;
@@ -365,7 +366,7 @@ public sealed class MovingVehicleTests
         return changed;
     }
 
-    private static double Sum(SarImage image)
+    internal static double Sum(SarImage image)
     {
         double sum = 0;
         foreach (float value in image.Intensity.Span)
@@ -376,15 +377,15 @@ public sealed class MovingVehicleTests
         return sum;
     }
 
-    private static string[] Codes(SarImage image) => [.. image.Info.Notices.Select(notice => notice.Code)];
+    internal static string[] Codes(SarImage image) => [.. image.Info.Notices.Select(notice => notice.Code)];
 
-    private static void AssertSamePicture(SarImage expected, SarImage actual)
+    internal static void AssertSamePicture(SarImage expected, SarImage actual)
     {
         Assert.True(expected.Intensity.Span.SequenceEqual(actual.Intensity.Span));
         Assert.True(expected.Mask.Span.SequenceEqual(actual.Mask.Span));
     }
 
-    private sealed class OnlyMetal : IBrightnessProfile
+    internal sealed class OnlyMetal : IBrightnessProfile
     {
         public string Name => "only metal";
 
@@ -440,7 +441,7 @@ public sealed class MovingVehicleTests
     }
 
     /// <summary>Moves vehicles from the Unix epoch with the acceleration of their state.</summary>
-    private sealed class Vehicles(params Target[] targets) : ITargetSource
+    internal sealed class Vehicles(params Target[] targets) : ITargetSource
     {
         public List<TargetQuery> Asked { get; } = [];
 
@@ -454,7 +455,7 @@ public sealed class MovingVehicleTests
                 CreditSet.None, []));
         }
 
-        private static TargetState Moved(TargetState state, DateTimeOffset time)
+        internal static TargetState Moved(TargetState state, DateTimeOffset time)
         {
             double t = (time - DateTimeOffset.UnixEpoch).TotalSeconds;
             (Velocity velocity, Acceleration acceleration) = (state.Velocity, state.Acceleration);
