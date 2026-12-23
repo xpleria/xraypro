@@ -88,6 +88,23 @@ public sealed class SceneShapeTests
         Assert.Equal([10, 10, 8, 8], found.Select(height => Math.Round(height, 2)));
     }
 
+    // Facing east and west, turned a little either way as another scene's frame would turn it.
+    [Theory]
+    [InlineData(10, 20)]
+    [InlineData(12, 12)]
+    public void ATurnedFrameKeepsTheSideToWhichARoofFalls(double wide, double deep)
+    {
+        double[] heights = [.. new[] { -0.03, 0, 0.03 }.Select(degrees =>
+        {
+            (double sine, double cosine) = Math.SinCos(degrees * Math.PI / 180);
+            PlanePoint On(double east, double north) =>
+                new((float)((east * cosine) + (north * sine)), (float)((north * cosine) - (east * sine)));
+            Solid solid = House(RoofShape.Skillion, null, [On(0, 0), On(wide, 0), On(wide, deep), On(0, deep)]);
+            return RoofForm.Of(solid, Triangulation.Divide(solid.Outline, [], "", ""))!.Height(new PlanPoint(1, deep / 2));
+        })];
+        Assert.InRange(heights.Max() - heights.Min(), 0, 0.02);
+    }
+
     [Fact]
     public async Task ARoofOnAnAngledHouseReachesTheStatedTop()
     {

@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using Xpleria.Xraypro.Core;
 using Xpleria.Xraypro.Geo.Map;
+using Xpleria.Xraypro.Shared;
 
 namespace Xpleria.Xraypro.Geo.Rules;
 
@@ -10,8 +11,7 @@ internal sealed record HeightResult(
     Sourced<RoofShape> Roof,
     Sourced<float> RoofHeightMetres,
     double? RoofDirectionDegrees,
-    double FootprintAreaSquareMetres,
-    ImmutableArray<PlanePoint> EnclosingRectangle);
+    double FootprintAreaSquareMetres);
 
 internal static class HeightRule
 {
@@ -38,7 +38,8 @@ internal static class HeightRule
             throw new ArgumentException("An outline needs at least three points.", nameof(outline));
         }
 
-        (double area, double shorter, ImmutableArray<PlanePoint> rectangle) = Rectangle(outline);
+        double area = Area(outline);
+        double shorter = EnclosingRectangle.Around(outline).ShorterMetres;
         bool living = type is "house" or "detached" or "semidetached_house" or "terrace" or "residential" or "apartments" or "dormitory" or "farm";
         bool commercial = type is "office" or "commercial" or "retail" or "supermarket" or "school" or "university" or "hospital" or "hotel" or "public" or "civic" or "government" or "train_station";
         bool small = type is "garage" or "garages" or "carport" or "shed" or "hut" or "kiosk";
@@ -129,92 +130,19 @@ internal static class HeightRule
             new Sourced<float>((float)(baseUp + height), heightOrigin, Method, sourceId, null),
             new Sourced<RoofShape>(shape, shapeOrigin, Method, sourceId, null),
             new Sourced<float>((float)roof, roofOrigin, Method, sourceId, null),
-            building.RoofDirectionDegrees, area, rectangle);
+            building.RoofDirectionDegrees, area);
     }
 
-    private static (double Area, double Shorter, ImmutableArray<PlanePoint> Rectangle) Rectangle(ImmutableArray<PlanePoint> points)
+    private static double Area(ImmutableArray<PlanePoint> points)
     {
-        double twiceArea = 0;
+        double twice = 0;
         for (int i = 0; i < points.Length; i++)
         {
             PlanePoint a = points[i];
             PlanePoint b = points[(i + 1) % points.Length];
-            twiceArea += (double)a.EastMetres * b.NorthMetres - (double)b.EastMetres * a.NorthMetres;
+            twice += ((double)a.EastMetres * b.NorthMetres) - ((double)b.EastMetres * a.NorthMetres);
         }
 
-        List<PlanePoint> sorted = points.Distinct().OrderBy(p => p.EastMetres).ThenBy(p => p.NorthMetres).ToList();
-        List<PlanePoint> hull = [];
-        foreach (PlanePoint point in sorted)
-        {
-            while (hull.Count >= 2 && Cross(hull[^2], hull[^1], point) <= 0)
-            {
-                hull.RemoveAt(hull.Count - 1);
-            }
-
-            hull.Add(point);
-        }
-
-        int lower = hull.Count;
-        for (int i = sorted.Count - 2; i >= 0; i--)
-        {
-            PlanePoint point = sorted[i];
-            while (hull.Count > lower && Cross(hull[^2], hull[^1], point) <= 0)
-            {
-                hull.RemoveAt(hull.Count - 1);
-            }
-
-            hull.Add(point);
-        }
-
-        if (hull.Count > 1)
-        {
-            hull.RemoveAt(hull.Count - 1);
-        }
-
-        double best = double.PositiveInfinity;
-        double bestShorter = 0;
-        ImmutableArray<PlanePoint> result = [];
-        for (int i = 0; i < hull.Count; i++)
-        {
-            PlanePoint a = hull[i];
-            PlanePoint b = hull[(i + 1) % hull.Count];
-            double dx = b.EastMetres - a.EastMetres;
-            double dy = b.NorthMetres - a.NorthMetres;
-            double length = Math.Sqrt(dx * dx + dy * dy);
-            if (length == 0)
-            {
-                continue;
-            }
-
-            double ux = dx / length;
-            double uy = dy / length;
-            double minU = double.PositiveInfinity, maxU = double.NegativeInfinity;
-            double minV = double.PositiveInfinity, maxV = double.NegativeInfinity;
-            foreach (PlanePoint point in points)
-            {
-                double u = point.EastMetres * ux + point.NorthMetres * uy;
-                double v = -point.EastMetres * uy + point.NorthMetres * ux;
-                minU = Math.Min(minU, u); maxU = Math.Max(maxU, u);
-                minV = Math.Min(minV, v); maxV = Math.Max(maxV, v);
-            }
-
-            double boxArea = (maxU - minU) * (maxV - minV);
-            if (boxArea < best)
-            {
-                best = boxArea;
-                bestShorter = Math.Min(maxU - minU, maxV - minV);
-                result = [Point(minU, minV, ux, uy), Point(maxU, minV, ux, uy),
-                    Point(maxU, maxV, ux, uy), Point(minU, maxV, ux, uy)];
-            }
-        }
-
-        return (Math.Abs(twiceArea) * 0.5, bestShorter, result);
+        return Math.Abs(twice) * 0.5;
     }
-
-    private static double Cross(PlanePoint a, PlanePoint b, PlanePoint c) =>
-        ((double)b.EastMetres - a.EastMetres) * ((double)c.NorthMetres - a.NorthMetres)
-        - ((double)b.NorthMetres - a.NorthMetres) * ((double)c.EastMetres - a.EastMetres);
-
-    private static PlanePoint Point(double u, double v, double ux, double uy) =>
-        new((float)(u * ux - v * uy), (float)(u * uy + v * ux));
 }

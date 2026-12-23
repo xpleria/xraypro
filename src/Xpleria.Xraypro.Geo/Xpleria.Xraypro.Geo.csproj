@@ -10,4 +10,8 @@
     <PackageReference Include="OsmSharp" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Compile Include="../Shared/EnclosingRectangle.cs" Link="Shared/EnclosingRectangle.cs" />
+  </ItemGroup>
+
 </Project>

@@ -1,5 +1,6 @@
 using System.Numerics;
 using Xpleria.Xraypro.Core;
+using Xpleria.Xraypro.Shared;
 
 namespace Xpleria.Xraypro.Sar.Imaging;
 
@@ -68,10 +69,13 @@ internal sealed class RoofForm
         }
         else
         {
-            fall = ShorterSide(outline);
+            EnclosingRectangle around = EnclosingRectangle.Around(solid.Outline);
+            fall = new PlanPoint(around.AcrossEast, around.AcrossNorth);
 
-            // By rule a single slope falls towards an azimuth from 90 to below 270 degrees.
-            if (fall.North > 0 || (fall.North == 0 && fall.East < 0))
+            // By rule a single slope falls towards an azimuth from 89 to below 269 degrees. No usual direction lies at
+            // these ends, where the turn of a frame could change the side.
+            (double sine, double cosine) = Math.SinCos(179 * Math.PI / 180);
+            if ((fall.East * sine) + (fall.North * cosine) < 0)
             {
                 fall = new PlanPoint(-fall.East, -fall.North);
             }
@@ -220,64 +224,6 @@ internal sealed class RoofForm
 
         return ((low + high) / 2, (high - low) / 2);
     }
-
-    // The smallest rectangle around a set of points shares a side with their convex hull.
-    private static PlanPoint ShorterSide(PlanPoint[] points)
-    {
-        var best = new PlanPoint(1, 0);
-        double least = double.PositiveInfinity;
-        List<PlanPoint> hull = Hull(points);
-        for (int i = 0; i < hull.Count; i++)
-        {
-            PlanPoint a = hull[i];
-            PlanPoint b = hull[i + 1 < hull.Count ? i + 1 : 0];
-            double length = Math.Sqrt(Math.Pow(b.East - a.East, 2) + Math.Pow(b.North - a.North, 2));
-            if (!(length > 0))
-            {
-                continue;
-            }
-
-            var side = new PlanPoint((b.East - a.East) / length, (b.North - a.North) / length);
-            var across = new PlanPoint(-side.North, side.East);
-            double halfSide = Extent(points, side).Half;
-            double halfAcross = Extent(points, across).Half;
-
-            // The margin keeps rounding from deciding between the equal sides of one rectangle.
-            if (halfSide * halfAcross < least * (1 - 1e-6))
-            {
-                least = halfSide * halfAcross;
-                best = halfSide < halfAcross ? side : across;
-            }
-        }
-
-        return best;
-    }
-
-    private static List<PlanPoint> Hull(PlanPoint[] points)
-    {
-        PlanPoint[] sorted = [.. points.OrderBy(point => point.East).ThenBy(point => point.North)];
-        var hull = new List<PlanPoint>();
-        foreach (PlanPoint[] pass in new[] { sorted, [.. sorted.Reverse()] })
-        {
-            int start = hull.Count;
-            foreach (PlanPoint point in pass)
-            {
-                while (hull.Count >= start + 2 && Turn(hull[^2], hull[^1], point) <= 0)
-                {
-                    hull.RemoveAt(hull.Count - 1);
-                }
-
-                hull.Add(point);
-            }
-
-            hull.RemoveAt(hull.Count - 1);
-        }
-
-        return hull;
-    }
-
-    private static double Turn(PlanPoint a, PlanPoint b, PlanPoint c) =>
-        ((b.East - a.East) * (c.North - a.North)) - ((b.North - a.North) * (c.East - a.East));
 
     /// <summary>A plane: height = East * e + North * n + Up.</summary>
     private readonly record struct Slope(double East, double North, double Up)

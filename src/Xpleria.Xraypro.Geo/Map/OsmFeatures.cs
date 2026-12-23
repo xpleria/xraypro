@@ -107,7 +107,13 @@ internal static class OsmFeatures
                     .Where(p => !assigned.Contains(p) && ContainsPolygon(building.Area, p.Area))
                     .OrderBy(p => p.Id.Value, StringComparer.Ordinal).ToArray();
                 foreach (MapBuilding child in children) assigned.Add(child);
-                outputBuildings.Add(CopyBuilding(building, building.Type, [.. children.Select(p => p.Type == "yes" ? CopyBuilding(p, building.Type, []) : p)]));
+                MapBuilding[] shaped = [.. children.Select(p => p.Type == "yes" ? CopyBuilding(p, building.Type, []) : p)];
+                // Parts that leave much of the outline bare do not stand for the building: the outline is drawn too.
+                if (shaped.Length > 0 && PartCover.Share(building.Area, shaped) < PartCover.Whole)
+                {
+                    shaped = [PartCover.Copy(building, PartCover.HeightMeansAPart(building, shaped) ? null : building.HeightMetres), .. shaped];
+                }
+                outputBuildings.Add(CopyBuilding(building, building.Type, [.. shaped]));
             }
             outputBuildings.AddRange(parts.Where(p => !assigned.Contains(p)));
             return new MapData

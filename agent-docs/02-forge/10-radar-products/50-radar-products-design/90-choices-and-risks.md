@@ -101,6 +101,7 @@ The approver chose (a), the recommendation, for all four on 2026-12-22.
 | Preparing for moving vehicles is forgotten in the first image | Step 5 changes finished code | Page 57 lists what the first image must contain; slice S4 checks it with a contribution made by hand |
 | Two free images side by side use different terrain sources | Buildings, heights, trees and cars agree, but the ground below them differs. **Known limit** | A notice says so; a series or a named source prevents it |
 | Things narrower than half a pixel along the path are missed | Posts and masts appear or not | Named in the guide; a finer pixel helps |
+| The elevation model has no vertical walls | Sides of ramps, cuttings and underpasses are slopes one to three metres wide, and bright where they face the radar | Accepted; named in the guide. Measured on page [62](../62-radar-products-first-image.md) |
 | Steep terrain costs more than the estimate for flat ground | Longer waits | The estimate is repeated with the real slopes; `MaxRays` stops an image |
 | Halving creates many small batches | A graphics card would wait for the processor | Batches of a fixed size, filled from waiting lists (page 50); a card names a larger size, at the price of memory. Slice C1 measures it |
 | A licence duty that the design does not foresee | Changes to result types | Credits carry duties as data; sources are never merged in storage |

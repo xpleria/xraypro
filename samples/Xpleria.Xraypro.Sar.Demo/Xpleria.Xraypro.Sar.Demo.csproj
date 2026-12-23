@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../src/Xpleria.Xraypro.Geo/Xpleria.Xraypro.Geo.csproj" />
+    <ProjectReference Include="../../src/Xpleria.Xraypro.Sar/Xpleria.Xraypro.Sar.csproj" />
+    <ProjectReference Include="../../src/Xpleria.Xraypro.World/Xpleria.Xraypro.World.csproj" />
+  </ItemGroup>
+
+</Project>

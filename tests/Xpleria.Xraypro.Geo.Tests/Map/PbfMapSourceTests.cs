@@ -86,7 +86,7 @@ public sealed class PbfMapSourceTests : IDisposable
             MapBuilding house = Assert.Single(data.Buildings);
             Assert.Equal("osm:way/1", house.Id.Value);
             Assert.Equal(4, house.Area.Outer.Length);
-            Assert.Equal("osm:way/2", Assert.Single(house.Parts).Id.Value);
+            Assert.Equal("osm:way/2", Assert.Single(house.Parts, p => p.Id != house.Id).Id.Value);
         }
 
         Assert.Single(both.Points);
@@ -183,6 +183,50 @@ public sealed class PbfMapSourceTests : IDisposable
             MapPoint tree = Assert.Single(data.Points);
             Assert.Equal(48.05, tree.Position.LatitudeDegrees, 1e-6);
         }
+    }
+
+    [Fact]
+    public async Task RemovingTheSortsFilesEarlyChangesNoTileAndLeavesNone()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        string file = WideExtract();
+        string kept = Path.Combine(_folder, "kept"), early = Path.Combine(_folder, "early");
+        await new PbfMapSource(file, Source(), kept) { KeepSortFiles = true }.PrepareAsync(ct);
+        var lines = new List<string>();
+        await new PbfMapSource(file, Source(), early) { Trace = lines.Add }.PrepareAsync(ct);
+
+        Assert.Equal(Tiles(kept).OrderBy(t => t.Key), Tiles(early).OrderBy(t => t.Key));
+        Assert.Contains(lines, line => line.EndsWith("temporary files left: 0", StringComparison.Ordinal));
+        Assert.Empty(Directory.GetDirectories(Assert.Single(Directory.GetDirectories(early))));
+    }
+
+    [Theory]
+    [InlineData("stage sort ways:")]
+    [InlineData("stage sort relations into the spools:")]
+    public async Task ASortStoppedAfterFilesWereRemovedIsNotTakenForFinished(string at)
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        string file = WideExtract();
+        string cache = Path.Combine(_folder, "cache"), whole = Path.Combine(_folder, "whole");
+        using var cancelled = new CancellationTokenSource();
+        CancellationToken stopped = default;
+        var source = new PbfMapSource(file, Source(), cache);
+        source.SortStarts = stop => stopped = stop;
+        source.Trace = line =>
+        {
+            if (line.Contains(at, StringComparison.Ordinal))
+            {
+                cancelled.Cancel();
+                stopped.WaitHandle.WaitOne(TimeSpan.FromSeconds(30));
+            }
+        };
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => source.PrepareAsync(cancelled.Token));
+        Assert.Empty(Directory.GetFileSystemEntries(cache));
+
+        await new PbfMapSource(file, Source(), cache).PrepareAsync(ct);
+        await new PbfMapSource(file, Source(), whole).PrepareAsync(ct);
+        Assert.Equal(Tiles(whole).OrderBy(t => t.Key), Tiles(cache).OrderBy(t => t.Key));
     }
 
     private static readonly GeoBounds Everything = new(47.9, 8.9, 48.5, 10.0);
