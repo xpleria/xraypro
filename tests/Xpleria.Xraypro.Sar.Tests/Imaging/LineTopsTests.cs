@@ -125,33 +125,97 @@ public sealed class LineTopsTests
         Assert.Equal(plainStates, besideStates);
         Assert.Equal(plain, same);
 
-        // The finished pixels. The radar's grid around a turned picture has corners that the picture does not use, and
-        // they may differ. The heights per line are made smaller by some metres; null means one height for all.
-        async Task<(float[] Values, byte[] States, long Rays)> Picture(SceneMesh mesh, double? lower)
+        Task<(float[] Values, byte[] States, long Rays)> Picture(SceneMesh mesh, double? lower) =>
+            LineTopsTests.Picture(placement, mesh, lower);
+    }
+
+    // The scene is made of float numbers, which are 1 mm apart there, and the Earth has fallen by 15 m. An image in the
+    // direction of the path has its lines far away, one behind the first has its rays there.
+    [Theory]
+    [InlineData(0, null)]
+    [InlineData(90, null)]
+    [InlineData(150, null)]
+    [InlineData(60, 25.0)]
+    public async Task AnImageFarFromTheAnchorIsTheSame(double bearing, double? orientation)
+    {
+        var anchor = new GeoPoint(50, 9);
+        GeoPoint below = Geodesy.From(anchor, 270, 10_000).Point;
+        var radar = new PlatformState(
+            new GeoPosition(below.LatitudeDegrees, below.LongitudeDegrees, 3000, VerticalReference.MeanSeaLevel),
+            null, null, DateTimeOffset.UnixEpoch);
+        GeoPoint target = Geodesy.From(anchor, bearing, 13_900).Point;
+        SarInputs At(GeoPoint centre) => new()
         {
-            ImageFrame frame = placement.ToFrame(mesh.LowestMetres, mesh.HighestMetres, 40, lower is double metres
-                ? aimed => [.. LineTops.Of(mesh, aimed, Token).Select(top => Math.Max(mesh.LowestMetres, top - metres))]
-                : null);
-            (RowSums sums, LineTracer tracer) = await LineTracerTests.Render(mesh, frame);
-            IPixelRows rows = sums;
-            if (placement.IsTurned)
-            {
-                var turned = new TurnedImage(placement.Grid, frame);
-                turned.Take(sums, 0, frame.Rows);
-                turned.Complete();
-                rows = turned;
-            }
+            CentrePoint = centre, SwathWidthMetres = 80, AlongTrackLengthMetres = 80, OrientationDegrees = orientation,
+        };
+        SarSeries series = RequestConvention.Default.ToSarArea(At(anchor), radar, 0).Value.Series;
+        SarArea area = RequestConvention.Default.ToSarArea(At(target), series).Value;
+        ImagePlacement placement = ImagePlacement.Create(area, 0.5, RangeProjection.Ground);
 
-            (int height, int width) = (placement.Grid.Rows, placement.Grid.Columns);
-            var values = new float[height * width];
-            var marks = new byte[values.Length];
-            for (int row = 0; row < height; row++)
+        var frame = new LocalFrame(new GeoPosition(50, 9, 0, VerticalReference.MeanSeaLevel));
+        LocalPoint middle = frame.ToLocal(
+            new GeoPosition(target.LatitudeDegrees, target.LongitudeDegrees, 0, VerticalReference.MeanSeaLevel));
+        Assert.InRange(middle.UpMetres, -16, -14);
+        var layout = new TerrainLayout(Math.Round(middle.EastMetres) - 400, Math.Round(middle.NorthMetres) - 400, 4, 201, 201);
+        var builder = new TerrainGridBuilder(layout, new VerticalDatum("test"));
+        for (int row = 0; row < layout.Rows; row++)
+        {
+            for (int column = 0; column < layout.Columns; column++)
             {
-                rows.Read(row, values.AsSpan(row * width, width), marks.AsSpan(row * width, width));
+                (double east, double north) = ((column * 4) - 400, (row * 4) - 400);
+                builder.Set(column, row, (float)(middle.UpMetres + Ground(east, north)));
             }
-
-            return (values, marks, tracer.Rays);
         }
+
+        var parts = new SceneParts { Frame = frame, Terrain = builder.ToGround(), Credits = CreditSet.None };
+        parts.Solids.Add(Box(-20, 0, -10, 10, 20));
+        parts.Solids.Add(Box(5, 11, 12, 18, 700));
+        SceneMesh mesh = SceneMesh.Create(Scene.Create(parts), 0.5, Token);
+
+        (float[] expected, byte[] states, long all) = await Picture(placement, mesh, null);
+        (float[] actual, byte[] sameStates, long fewer) = await Picture(placement, mesh, 0);
+        Assert.Contains(expected, value => value > 0);
+        Assert.Equal(expected, actual);
+        Assert.Equal(states, sameStates);
+        Assert.True(fewer < all, $"{fewer} of {all} rays");
+
+        // Heights that are too small are noticed.
+        Assert.NotEqual(expected, (await Picture(placement, mesh, 600)).Values);
+
+        Solid Box(float west, float east, float south, float north, float top)
+        {
+            (float x, float y, float up) = ((float)middle.EastMetres, (float)middle.NorthMetres, (float)middle.UpMetres);
+            return LineTracerTests.Box(x + west, x + east, y + south, y + north, up + top) with { BaseUpMetres = up - 5 };
+        }
+    }
+
+    // The finished pixels. The radar's grid around a turned picture has corners that the picture does not use, and
+    // they may differ. The heights per line are made smaller by some metres; null means one height for all.
+    private static async Task<(float[] Values, byte[] States, long Rays)> Picture(
+        ImagePlacement placement, SceneMesh mesh, double? lower)
+    {
+        ImageFrame frame = placement.ToFrame(mesh.LowestMetres, mesh.HighestMetres, 40, lower is double metres
+            ? aimed => [.. LineTops.Of(mesh, aimed, Token).Select(top => Math.Max(mesh.LowestMetres, top - metres))]
+            : null);
+        (RowSums sums, LineTracer tracer) = await LineTracerTests.Render(mesh, frame);
+        IPixelRows rows = sums;
+        if (placement.IsTurned)
+        {
+            var turned = new TurnedImage(placement.Grid, frame);
+            turned.Take(sums, 0, frame.Rows);
+            turned.Complete();
+            rows = turned;
+        }
+
+        (int height, int width) = (placement.Grid.Rows, placement.Grid.Columns);
+        var values = new float[height * width];
+        var marks = new byte[values.Length];
+        for (int row = 0; row < height; row++)
+        {
+            rows.Read(row, values.AsSpan(row * width, width), marks.AsSpan(row * width, width));
+        }
+
+        return (values, marks, tracer.Rays);
     }
 
     private static int Different(RowSums one, RowSums other)
