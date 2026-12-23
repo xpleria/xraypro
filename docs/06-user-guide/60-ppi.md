@@ -110,7 +110,7 @@ For a real place, give `PpiRadar` a [`GeoSceneSource`](20-geo.md) instead of the
 | Code | Meaning |
 | --- | --- |
 | `input.defaulted` | No block length was given |
-| `range.clipped-to-region` | The range was cut at the edge of the aircraft's region |
+| `range.clipped-to-region` | The range ends at the edge of the aircraft's region |
 | `ppi.terrain-gaps` | The terrain has no height in places; nothing is hidden there |
 | `ppi.terrain` | Which terrain was used |
 

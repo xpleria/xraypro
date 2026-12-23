@@ -85,7 +85,7 @@ internal sealed class GroundTargets
 
         if (!roads)
         {
-            notices.Add(new Notice("roads.unavailable", "the map has no roads here, so there are no ground targets"));
+            notices.Add(new Notice("roads.unavailable", "No ground vehicles: the map has no roads here."));
         }
 
         return new SourceResult<Target>(targets.ToImmutable(), new CreditSet([.. credits]), [.. notices]);

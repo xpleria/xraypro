@@ -90,8 +90,8 @@ internal static class BridgeRule
         if (outlines.Length > used.Count)
         {
             counts.Add(
-                "bridge.outline-without-way", "bridge outlines without a way marked as a bridge were left out", "bridge outline without a way marked as a bridge was left out",
-                outlines.Length - used.Count);
+                "bridge.outline-without-way", "Left out: {0} bridge outlines that no road or track on the map is marked to cross on", "Left out: {0} bridge outline that no road or track on the map is marked to cross on",
+                outlines.Length - used.Count, example: outlines.Where((_, i) => !used.Contains(i)).Select(o => o.Outline.Id.Value).Min(StringComparer.Ordinal));
         }
 
         var lowerWays = data.Ways.Where(w => !w.Bridge && !w.Tunnel)
@@ -105,6 +105,7 @@ internal static class BridgeRule
         var builtBy = new Dictionary<Chain, (Deck Deck, double[] Nodes)>();
         var result = new List<BridgeDeck>();
         int estimated = 0;
+        string? firstEstimated = null;
         Chain[] wanted = [.. chains.Where(c => !carried.Contains(c))
             .OrderBy(c => c.Layer).ThenBy(c => c.Id, StringComparer.Ordinal)];
         foreach ((Chain chain, Chain? startOn, Chain? endOn) in InOrder(wanted))
@@ -112,13 +113,13 @@ internal static class BridgeRule
             Spot[] line = Distinct([.. chain.Points.Select(Plane)]);
             if (line.Length < 2 || Length(line) < 0.1)
             {
-                counts.Add("bridge.degenerate", "bridges without a length were left out", "bridge without a length was left out");
+                counts.Add("bridge.degenerate", "Left out: {0} bridges with no length", "Left out: {0} bridge with no length", example: chain.Id);
                 continue;
             }
 
             if (Ground(line[0]) is not double start || Ground(line[^1]) is not double end)
             {
-                counts.Add("bridge.no-ground", "bridges without ground at an end were left out", "bridge without ground at an end was left out");
+                counts.Add("bridge.no-ground", "Left out: {0} bridges with no ground height at one end", "Left out: {0} bridge with no ground height at one end", example: chain.Id);
                 continue;
             }
 
@@ -326,12 +327,12 @@ internal static class BridgeRule
 
                 if (first > start + 1e-6)
                 {
-                    counts.Add("bridge.step", "bridge ends were lifted above the road that leads to them", "bridge end was lifted above the road that leads to it");
+                    counts.Add("bridge.step", "A step may show where road meets bridge: {0} bridge ends were raised", "A step may show where road meets bridge: {0} bridge end was raised", example: chain.Id);
                 }
 
                 if (final > end + 1e-6)
                 {
-                    counts.Add("bridge.step", "bridge ends were lifted above the road that leads to them", "bridge end was lifted above the road that leads to it");
+                    counts.Add("bridge.step", "A step may show where road meets bridge: {0} bridge ends were raised", "A step may show where road meets bridge: {0} bridge end was raised", example: chain.Id);
                 }
 
                 var points = new List<(double S, double Up)> { (0, first), (length, final) };
@@ -383,6 +384,7 @@ internal static class BridgeRule
 
                 profile = Hull(points);
                 estimated++;
+                firstEstimated = firstEstimated is null || string.CompareOrdinal(chain.Id, firstEstimated) < 0 ? chain.Id : firstEstimated;
             }
 
             var deck = new Deck(line, along, chain.Width, chain.Layer, Clearance(chain.Kind, chain.Class), profile);
@@ -403,14 +405,14 @@ internal static class BridgeRule
 
             if (reduced)
             {
-                counts.Add("bridge.clearance-short", "bridge decks leave less room than the clearance", "bridge deck leaves less room than the clearance");
+                counts.Add("bridge.clearance-short", "{0} bridges leave less room over what they cross than is usual", "{0} bridge leaves less room over what it crosses than is usual", example: chain.Id);
             }
 
             double greatest = GreatestSlope(chain.Kind, chain.Class);
             if (profile.Zip(profile.Skip(1))
                 .Any(p => Math.Abs(p.Second.Up - p.First.Up) > (greatest * (p.Second.S - p.First.S)) + 0.001))
             {
-                counts.Add("bridge.steep", "bridge decks are steeper than the greatest slope of their kind", "bridge deck is steeper than the greatest slope of its kind");
+                counts.Add("bridge.steep", "{0} bridges are steeper than such a bridge would be built", "{0} bridge is steeper than such a bridge would be built", example: chain.Id);
             }
 
             trace?.Invoke("  profile " + string.Join(", ", profile.Select(p => Say($"{p.S:F1} m: {p.Up:F2}")))
@@ -436,7 +438,7 @@ internal static class BridgeRule
         if (estimated > 0)
         {
             counts.Add(
-                "bridge.estimated", "bridge decks have an estimated height", "bridge deck has an estimated height", estimated);
+                "bridge.estimated", "Bridge heights are estimated, not surveyed ({0} bridges)", "Bridge heights are estimated, not surveyed ({0} bridge)", estimated, example: firstEstimated);
         }
 
         return [.. result.OrderBy(d => d.Id!.Value.Value, StringComparer.Ordinal)];

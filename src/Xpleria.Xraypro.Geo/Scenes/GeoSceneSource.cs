@@ -174,11 +174,7 @@ public sealed class GeoSceneSource : ISceneSource
         var parts = new SceneParts { Frame = request.Frame, Terrain = terrain };
         string mapId = _map.Descriptor.Id;
         bool surfaceModel = terrain is SurfaceGrid;
-        if (surfaceModel)
-        {
-            counts.Add("scene.surface-model", "buildings are part of the surface model and are not added again", "building is part of the surface model and is not added again");
-        }
-        else if (!asAreas)
+        if (!surfaceModel && !asAreas)
         {
             foreach (MapBuilding building in map.Buildings.Where(b => Touches(request.LoadedArea, b.Area.Outer))
                 .OrderBy(b => b.Id.Value, StringComparer.Ordinal))
@@ -189,11 +185,6 @@ public sealed class GeoSceneSource : ISceneSource
         }
 
         laps.Done("buildings");
-        if (cut)
-        {
-            counts.Add("scene.bridges-incomplete", "bridges reach further than the search follows them", "bridge reaches further than the search follows it");
-        }
-
         // Rivers and canals that are mapped as a line only lift a bridge too; brooks and ditches do not.
         var bridgeData = new MapData
         {
@@ -221,7 +212,7 @@ public sealed class GeoSceneSource : ISceneSource
         {
             if (Footprint.CrossesItself(patch.Outline) || patch.Holes.Any(h => Footprint.CrossesItself(h)))
             {
-                counts.Add("surface.self-crossing", "surfaces whose outline crosses itself were left out", "surface whose outline crosses itself was left out");
+                counts.Add("surface.self-crossing", "Left out: {0} areas whose outline crosses itself", "Left out: {0} area whose outline crosses itself", example: patch.Id?.Value);
                 continue;
             }
 
@@ -236,7 +227,7 @@ public sealed class GeoSceneSource : ISceneSource
         if ((map.Coastlines.Length > 0 || water.Coastlines.Length > 0)
             && !water.Water.Any(w => w.Kind == WaterKind.Sea) && !map.Water.Any(w => w.Kind == WaterKind.Sea))
         {
-            counts.Add("water.sea-missing", "coastlines of the sea are not drawn as water yet", "coastline of the sea is not drawn as water yet");
+            counts.Add("water.sea-missing", "The sea is taken as land here ({0} coastlines)", "The sea is taken as land here ({0} coastline)");
         }
 
         AddWind(parts.Props, map.Points.Where(p => request.LoadedArea.Contains(p.Position)), Plane, Ground, request.Frame, counts);
@@ -244,9 +235,9 @@ public sealed class GeoSceneSource : ISceneSource
         if (asAreas)
         {
             notices.Add(new Notice("scene.objects-as-areas", surfaceModel
-                ? "roads, railways, bridges, trees and cars are left out; towns are areas on the surface model"
+                ? "Towns show as areas; roads, railways, bridges, trees and cars are not shown."
                 : FormattableString.Invariant(
-                    $"roads, railways, bridges, trees and cars are left out; built-up areas with an assumed height of {SurfaceRule.BuiltUpHeightMetres} m stand for the buildings, and buildings outside them are missing")));
+                    $"Towns show as areas with an assumed height of {SurfaceRule.BuiltUpHeightMetres} m; roads, railways, bridges, trees, cars and buildings outside towns are not shown.")));
         }
         else if (_props is not null)
         {
@@ -262,6 +253,16 @@ public sealed class GeoSceneSource : ISceneSource
 
         laps.Done("wind and props");
         parts.Credits = credits;
+        if (surfaceModel)
+        {
+            notices.Add(new Notice("scene.surface-model", "Buildings already contained in the height data are not added a second time."));
+        }
+
+        if (cut)
+        {
+            notices.Add(new Notice("scene.bridges-incomplete", "Long bridges may be cut short."));
+        }
+
         notices.AddRange(counts.ToNotices());
         parts.Report = new SceneReport
         {
@@ -638,7 +639,7 @@ public sealed class GeoSceneSource : ISceneSource
         IList<Solid> solids, MapBuilding building, Func<GeoPoint, PlanePoint> plane,
         Func<PlanePoint, double?> ground, string sourceId, NoticeCounts counts)
     {
-        ImmutableArray<PlanePoint> whole = SurfaceRule.Orient([.. building.Area.Outer.Select(plane)], true, counts);
+        ImmutableArray<PlanePoint> whole = SurfaceRule.Orient([.. building.Area.Outer.Select(plane)], true, counts, building.Id.Value);
         if (whole.IsEmpty)
         {
             return;
@@ -647,13 +648,13 @@ public sealed class GeoSceneSource : ISceneSource
         if (Footprint.Lowest(
             whole, [.. building.Area.Holes.Select(h => h.Select(plane).ToImmutableArray())], ground) is not double lowest)
         {
-            counts.Add("building.no-ground", "buildings without ground under them were left out", "building without ground under it was left out");
+            counts.Add("building.no-ground", "Left out: {0} buildings with no ground height under them", "Left out: {0} building with no ground height under it", example: building.Id.Value);
             return;
         }
 
         foreach (MapBuilding part in building.Parts.IsEmpty ? [building] : building.Parts.AsEnumerable())
         {
-            ImmutableArray<PlanePoint> outline = SurfaceRule.Orient([.. part.Area.Outer.Select(plane)], true, counts);
+            ImmutableArray<PlanePoint> outline = SurfaceRule.Orient([.. part.Area.Outer.Select(plane)], true, counts, part.Id.Value);
             if (outline.IsEmpty)
             {
                 continue;
@@ -661,17 +662,17 @@ public sealed class GeoSceneSource : ISceneSource
 
             ImmutableArray<ImmutableArray<PlanePoint>> holes =
             [
-                .. part.Area.Holes.Select(h => SurfaceRule.Orient([.. h.Select(plane)], false, counts)).Where(h => !h.IsEmpty),
+                .. part.Area.Holes.Select(h => SurfaceRule.Orient([.. h.Select(plane)], false, counts, part.Id.Value)).Where(h => !h.IsEmpty),
             ];
             if (Footprint.CrossesItself(outline) || holes.Any(h => Footprint.CrossesItself(h)))
             {
-                counts.Add("building.self-crossing", "buildings whose outline crosses itself were left out", "building whose outline crosses itself was left out");
+                counts.Add("building.self-crossing", "Left out: {0} buildings whose outline crosses itself", "Left out: {0} building whose outline crosses itself", example: part.Id.Value);
                 continue;
             }
 
             if (HeightRule.Underground(part))
             {
-                counts.Add("building.underground", "buildings tagged as lying in the ground were left out", "building tagged as lying in the ground was left out");
+                counts.Add("building.underground", "Left out: {0} buildings below ground", "Left out: {0} building below ground", example: part.Id.Value);
                 continue;
             }
 
@@ -681,7 +682,7 @@ public sealed class GeoSceneSource : ISceneSource
             float top = height.TopUpMetres.Value;
             if (!(top > walls && top > baseUp))
             {
-                counts.Add("building.flat", "buildings without a height were left out", "building without a height was left out");
+                counts.Add("building.flat", "Left out: {0} buildings with no height", "Left out: {0} building with no height", example: part.Id.Value);
                 continue;
             }
 
@@ -730,21 +731,21 @@ public sealed class GeoSceneSource : ISceneSource
                 HeightMetres = height,
                 SizeOrigin = point.HeightMetres.HasValue ? ValueOrigin.Tagged : ValueOrigin.Estimated,
                 OrientationDegrees = 0,
-            }, plane, ground, frame, counts);
+            }, plane, ground, frame, counts, point.Id.Value);
         }
     }
 
     // A prop without a height above sea level is put on the terrain of the scene.
     private static void Stand(
         IList<Prop> props, Prop prop, Func<GeoPoint, PlanePoint> plane, Func<PlanePoint, double?> ground,
-        LocalFrame frame, NoticeCounts counts)
+        LocalFrame frame, NoticeCounts counts, string? example = null)
     {
         if (prop.BaseHeightMetres is null)
         {
             PlanePoint at = plane(prop.Position);
             if (ground(at) is not double up)
             {
-                counts.Add("prop.no-ground", "props without ground under them were left out", "prop without ground under it was left out");
+                counts.Add("prop.no-ground", "Left out: {0} trees, cars or wind turbines with no ground height under them", "Left out: {0} tree, car or wind turbine with no ground height under it", example: example);
                 return;
             }
 

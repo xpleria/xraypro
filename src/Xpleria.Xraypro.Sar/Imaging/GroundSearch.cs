@@ -38,7 +38,7 @@ internal sealed class GroundSearch
         /// <summary>What has to be said if there are several.</summary>
         public Notice? Ambiguity => Solutions < 2 ? null : new Notice(
             "sar.range-ambiguous",
-            string.Create(CultureInfo.InvariantCulture, $"{Solutions} places have this slant range; the nearest on the ground is used."));
+            string.Create(CultureInfo.InvariantCulture, $"{Solutions} places are at this distance from the radar; the image shows the nearest."));
     }
 
     /// <summary>Searches along a direction.</summary>

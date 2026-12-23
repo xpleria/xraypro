@@ -83,7 +83,7 @@ public sealed class MtiRadar
             if (farthest > edge)
             {
                 farthest = edge;
-                notices.Add(new Notice("range.clipped-to-region", "the range is cut at the edge of the aircraft's region"));
+                notices.Add(new Notice("range.clipped-to-region", "The range ends at the edge of the aircraft's region."));
             }
         }
 
@@ -103,7 +103,7 @@ public sealed class MtiRadar
         if (_terrain is null)
         {
             notices.Add(new Notice(
-                "mti.no-terrain", "no terrain is known; only the horizon of a smooth Earth hides targets"));
+                "mti.no-terrain", "Hills are ignored: without height data only the Earth's curve hides targets."));
         }
         else
         {
@@ -118,7 +118,7 @@ public sealed class MtiRadar
             credits = new CreditSet([.. found.Credits, .. terrain.Credits]);
             notices.AddRange(terrain.Notices);
             notices.Add(new Notice("mti.terrain", FormattableString.Invariant(
-                $"the terrain comes from {terrain.Origin.SourceId}, {terrain.Origin.DatasetVersion}")));
+                $"Ground heights: {terrain.Origin.SourceId}, {terrain.Origin.DatasetVersion}.")));
         }
 
         long targetsFrom = Stopwatch.GetTimestamp();
@@ -195,12 +195,12 @@ public sealed class MtiRadar
         {
             notices.Add(new Notice(
                 "mti.ground-height-assumed",
-                "the height of targets on the ground is taken as 0 m; their range and position are off by the ground's height"));
+                "Ground targets may be placed wrongly: their height is taken as 0 m."));
         }
 
         if (mask?.HasGaps == true)
         {
-            notices.Add(new Notice("mti.terrain-gaps", "the terrain has no height in places; nothing is hidden there"));
+            notices.Add(new Notice("mti.terrain-gaps", "Some ground heights are missing; nothing is hidden behind ground there."));
         }
 
         return new MtiScan

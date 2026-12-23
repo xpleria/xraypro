@@ -34,7 +34,7 @@ public sealed class RequestConvention
         Scan.CheckOpening(beam, nameof(inputs.SectorBeamWidthDegrees));
         if (beam > angle)
         {
-            notices.Add(new Notice("beam.wider-than-sector", "The beam is wider than the sector: one spoke."));
+            notices.Add(new Notice("beam.wider-than-sector", "The sector is narrower than the beam, so there is one spoke only."));
         }
 
         double elevation = inputs.CentreElevationDegrees ?? defaults.CentreElevationDegrees;
@@ -42,7 +42,7 @@ public sealed class RequestConvention
         if (inputs.CentreElevationDegrees is null || inputs.ElevationOpeningDegrees is null)
         {
             notices.Add(new Notice("input.defaulted", string.Create(
-                CultureInfo.InvariantCulture, $"Elevation centre {elevation:0.###} and opening {opening:0.###} degrees.")));
+                CultureInfo.InvariantCulture, $"Elevation angles that were not given were filled in: centre {elevation:0.###}, opening {opening:0.###} degrees.")));
         }
 
         Scan.CheckElevation(elevation, opening,
@@ -296,7 +296,7 @@ public sealed class RequestConvention
 
         if (maximum > edge)
         {
-            notices.Add(new Notice("range.clipped-to-region", string.Create(CultureInfo.InvariantCulture, $"The range ends at the region's edge, {edge:0} m.")));
+            notices.Add(new Notice("range.clipped-to-region", string.Create(CultureInfo.InvariantCulture, $"The range ends at the edge of the aircraft's region, {edge:0} m away.")));
             return edge;
         }
 

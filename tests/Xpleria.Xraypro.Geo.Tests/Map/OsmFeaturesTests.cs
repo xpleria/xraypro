@@ -31,10 +31,10 @@ public sealed class OsmFeaturesTests
     public void ACountOfOneReadsAsOne()
     {
         var counts = new NoticeCounts();
-        counts.Add("a", "decks are low", one: "deck is low");
-        counts.Add("b", "decks are steep", "deck is steep", 2);
+        counts.Add("a", "{0} decks are low", one: "{0} deck is low");
+        counts.Add("b", "{0} decks are steep", "{0} deck is steep", 2);
 
-        Assert.Equal(["1 deck is low", "2 decks are steep"], counts.ToNotices().Select(n => n.Text));
+        Assert.Equal(["1 deck is low.", "2 decks are steep."], counts.ToNotices().Select(n => n.Text));
     }
 
     [Fact]

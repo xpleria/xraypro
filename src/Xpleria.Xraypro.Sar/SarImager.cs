@@ -397,7 +397,7 @@ public sealed class SarImager
         {
             notices.Add(new Notice(
                 "sar.high-top",
-                "The highest top around the image is too close to the radar's height; its upper part can be missing at the far edge."));
+                "Something nearly as high as the radar may be cut off at the far edge."));
         }
 
         // The sink and the caller share this list, so neither may change it.
@@ -509,6 +509,6 @@ public sealed class SarImager
         double course = Math.Atan2(local.East, local.North) * 180 / Math.PI;
         double angle = Math.Abs(Math.IEEERemainder(course - geometry.PathDirectionDegrees, 360));
         return angle <= 5 ? null : new Notice("sar.virtual-path", string.Create(
-            CultureInfo.InvariantCulture, $"The image is made from a straight path {angle:0} degrees off the aircraft's real course."));
+            CultureInfo.InvariantCulture, $"Drawn as if the aircraft flew {angle:0} degrees off its real course."));
     }
 }

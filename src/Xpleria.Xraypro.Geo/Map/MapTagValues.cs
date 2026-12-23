@@ -8,15 +8,15 @@ namespace Xpleria.Xraypro.Geo.Map;
 internal static class MapTagValues
 {
     private const string InvalidCode = "map.tag.invalid";
-    private const string InvalidText = "map tag values could not be read";
-    private const string OneInvalidText = "map tag value could not be read";
+    private const string InvalidText = "Some map details were ignored as unreadable ({0} values)";
+    private const string OneInvalidText = "Some map details were ignored as unreadable ({0} value)";
     private static readonly Regex FeetAndInches = new(
         @"\A\s*(\d+)'(\d+(?:\.\d+)?)""\s*\z", RegexOptions.CultureInvariant);
     private static readonly Regex Metres = new(
         @"\A\s*(\d+(?:\.\d+)?)(?:\s*m)?\s*\z", RegexOptions.CultureInvariant);
     private static readonly Regex WholeNumber = new(@"\A\s*\d+\s*\z", RegexOptions.CultureInvariant);
 
-    internal static double? Height(string? value, NoticeCounts notices, bool allowZero = false)
+    internal static double? Height(string? value, NoticeCounts notices, bool allowZero = false, string? example = null)
     {
         if (value is null)
         {
@@ -46,11 +46,11 @@ internal static class MapTagValues
             return height;
         }
 
-        notices.Add(InvalidCode, InvalidText, OneInvalidText);
+        notices.Add(InvalidCode, InvalidText, OneInvalidText, example: example);
         return null;
     }
 
-    internal static int? Levels(string? value, NoticeCounts notices, bool allowZero = false)
+    internal static int? Levels(string? value, NoticeCounts notices, bool allowZero = false, string? example = null)
     {
         if (value is null)
         {
@@ -62,7 +62,7 @@ internal static class MapTagValues
             return levels;
         }
 
-        notices.Add(InvalidCode, InvalidText, OneInvalidText);
+        notices.Add(InvalidCode, InvalidText, OneInvalidText, example: example);
         return null;
     }
 }

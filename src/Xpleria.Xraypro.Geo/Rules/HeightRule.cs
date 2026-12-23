@@ -51,7 +51,7 @@ internal static class HeightRule
         if (building.HeightMetres.HasValue && (!validHeight || (validMin && building.HeightMetres <= building.MinHeightMetres)))
         {
             validHeight = false;
-            counts.Add("height.invalid", "building heights were invalid or contradicted a minimum height", "building height was invalid or contradicted a minimum height");
+            counts.Add("height.invalid", "Building heights on the map that make no sense were ignored ({0})", "A building height on the map that makes no sense was ignored ({0})", example: building.Id.Value);
         }
 
         double? underside = validMin ? building.MinHeightMetres : building.MinLevel is >= 0 and <= 200 ? building.MinLevel.Value * floor : null;
@@ -60,7 +60,7 @@ internal static class HeightRule
         {
             underside = Math.Max(0, building.HeightMetres!.Value - floor);
             undersideOrigin = ValueOrigin.Estimated;
-            counts.Add("height.underside-adjusted", "undersides from levels were lowered to fit tagged heights", "underside from levels was lowered to fit a tagged height");
+            counts.Add("height.underside-adjusted", "Raised building parts were lowered to fit their stated height ({0})", "A raised building part was lowered to fit its stated height ({0})", example: building.Id.Value);
         }
 
         bool roofHeight = building.RoofHeightMetres is > 0 && double.IsFinite(building.RoofHeightMetres.Value);
@@ -75,7 +75,7 @@ internal static class HeightRule
             ? ValueOrigin.Tagged : ValueOrigin.Estimated;
         if (shape == RoofShape.Flat && anyRoofMeasure)
         {
-            counts.Add("height.roof-contradiction", "roof measurements contradicted a flat roof", "roof measurement contradicted a flat roof");
+            counts.Add("height.roof-contradiction", "Roof measurements on flat roofs were ignored ({0})", "A roof measurement on a flat roof was ignored ({0})", example: building.Id.Value);
         }
 
         bool assumedRoof = shape != RoofShape.Flat && !anyRoofMeasure;
@@ -115,7 +115,7 @@ internal static class HeightRule
         {
             height = (underside ?? 0) + floor;
             heightOrigin = ValueOrigin.Estimated;
-            counts.Add("height.top-adjusted", "building tops were raised above their undersides", "building top was raised above its underside");
+            counts.Add("height.top-adjusted", "Building tops below their own underside were raised ({0})", "A building top below its own underside was raised ({0})", example: building.Id.Value);
         }
 
         double available = height - (underside ?? 0);

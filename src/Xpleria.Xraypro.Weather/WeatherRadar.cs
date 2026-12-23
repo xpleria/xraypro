@@ -61,7 +61,7 @@ public sealed class WeatherRadar
         {
             length = _options.BlockLengthMetres;
             notices.Add(new Notice("input.defaulted", FormattableString.Invariant(
-                $"the block length was not given; {length} m is used")));
+                $"No block length was chosen; {length} m is used.")));
         }
 
         if (!(length > 0 && double.IsFinite(length)))
@@ -85,7 +85,7 @@ public sealed class WeatherRadar
             if (farthest > edge)
             {
                 farthest = edge;
-                notices.Add(new Notice("range.clipped-to-region", "the range is cut at the edge of the aircraft's region"));
+                notices.Add(new Notice("range.clipped-to-region", "The range ends at the edge of the aircraft's region."));
             }
         }
 
