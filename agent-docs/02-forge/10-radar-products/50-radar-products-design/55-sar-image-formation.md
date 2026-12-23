@@ -87,7 +87,7 @@ spread evenly over the columns between its two ranges. Each pixel gets the share
 - Layover and slopes facing the radar become brighter by themselves, because more surface falls into one pixel.
 - The loss of power with distance is left out, as a real processor corrects it.
 
-### Profile `visual/1`
+### Profile `visual/2`
 
 > s(class, i) = d · cos² i + p · cos^m (i)
 
@@ -96,15 +96,20 @@ A diffuse part, and a mirror-like part that only shows when the surface faces th
 | Class | d | p | m | q (double bounce) |
 | --- | --- | --- | --- | --- |
 | Calm water | 0.001 | 2 | 400 | 0.8 |
-| Asphalt | 0.02 | 0.5 | 100 | 0.7 |
-| Concrete, paving, walls | 0.15 | 1 | 40 | 0.8 |
+| Asphalt | 0.035 | 0.5 | 100 | 0.7 |
+| Concrete, paving, walls | 0.15 | 0 | - | 0.8 |
 | Roof | 0.2 | 1 | 40 | 0.6 |
 | Metal (vehicles, masts) | 0.3 | 5 | 60 | 0.9 |
 | Soil, unknown ground | 0.08 | 0.1 | 10 | 0.3 |
 | Grass, low vegetation (`Vegetation`) | 0.12 | 0 | - | 0.1 |
 | Trees (`Tree`) | 0.25 | 0 | - | 0 |
 
-These are start values chosen for order only: water darkest, then roads, open ground, vegetation, buildings. The slice with the first real image adjusts them by eye; a change makes `visual/2`. An application can pass its own `IBrightnessProfile`. Its value of *s / cos i* must stay between 0 and 1,000 and *q* between 0 and 1; this is checked over all angles in steps of 0.1 degrees when the imager is created, and values are cut off there while tracing.
+The values are chosen for order only: water darkest, then roads, open ground, vegetation, buildings. The first real image changed two of them by eye, which made `visual/2` ([page 62](../62-radar-products-first-image.md)):
+
+- **Asphalt *d* was 0.02.** Seen flat, such a street lies below the noise floor and looks like shadow.
+- **Concrete *p* was 1 with *m* 40.** Walls that face the radar were white all over, and the line of the double reflection at their foot did not show. Paving loses its bright facing part too, which only a steep view would show.
+
+Any further change makes `visual/3`. An application can pass its own `IBrightnessProfile`. Its value of *s / cos i* must stay between 0 and 1,000 and *q* between 0 and 1; this is checked over all angles in steps of 0.1 degrees when the imager is created, and values are cut off there while tracing.
 
 **Trees** are a crown and a trunk of a few triangles and let nothing through in the first version. Real crowns are partly transparent, so tree shadows come out too dark. A pass-through share per crown is the later step; it needs more than one hit per ray.
 

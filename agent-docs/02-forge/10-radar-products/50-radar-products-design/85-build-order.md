@@ -98,7 +98,7 @@ The interface has been checked on paper against six technologies ([note 44](../4
 | M6 Moving vehicles | V1, V2 | A vehicle with known speed and direction appears at the calculated displacement and smear, a standing one in its true place, and an image and an MTI scan of one moment show the same vehicles. All rows "SAR, moving" and "SAR and MTI" of [80-testing.md](80-testing.md) pass |
 | M7 Graphics card | C1, C2 | All reference tests pass. The image of the test block agrees with the processor version within the tolerance recorded at M2, and it is measurably faster from request to finished image, scene upload included, on a named configuration with processor and card |
 
-**The tolerance for M7** is fixed at M2, before any graphics-card code exists: the processor version makes the test block twice, the second time with its rays shifted by half their spacing. What differs between the two is what sampling leaves open, and the card version may differ by as much (see [50-sar-pipeline.md](50-sar-pipeline.md)).
+**The tolerance for M7** is fixed at M2, before any graphics-card code exists: the processor version makes the test block twice, the second time with its rays shifted by half their spacing along the line. What differs between the two is what sampling leaves open. The limits are **0.13 dB** for the 99th percentile of the difference per pixel, over the pixels above the noise floor, and **0.001 %** of the pixels for the shadow mask (see [50-sar-pipeline.md](50-sar-pipeline.md)).
 
 If the 1 km image with 0.5 m pixels takes more than 50 seconds at M1, work stops for a decision: smaller limits, or more effort on speed. Tracing alone takes about 1.7 seconds of that, calculated from the speed measured in S2.
 

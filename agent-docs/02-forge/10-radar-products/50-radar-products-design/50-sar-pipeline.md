@@ -166,7 +166,8 @@ public interface IRayScene : IAsyncDisposable {
 
 **The two versions need not agree bit for bit.** They must pass the same reference tests, and their images of the test block must agree within a tolerance:
 
-- **How the tolerance is set:** before any graphics-card code exists, the processor version makes the test block twice, the second time with all rays shifted by half their spacing, speckle off. The difference between the two is what the sampling itself leaves open. Its 99th percentile per pixel, and the share of pixels whose shadow mask differs, become the tolerance, recorded with milestone M2.
+- **How the tolerance is set:** before any graphics-card code exists, the processor version makes the test block twice, the second time with all rays shifted by half their spacing along the line, speckle off. The lines themselves do not move, because the card gets the same rays through `IRayTracer`. The difference between the two is what the sampling itself leaves open.
+- **The tolerance:** **0.13 dB** for the 99th percentile of the difference per pixel, over the pixels above the noise floor, and **0.001 %** of the pixels for the shadow mask. Measured were 0.124 dB and 0.0003 % ([page 62](../62-radar-products-first-image.md)). If a card exceeds the limit of the mask, those pixels are looked at before anyone raises it.
 - **What is compared:** intensity in decibels per pixel above the noise floor, the shadow mask, and the position of the edges of the five recognisable buildings (one pixel).
 
 ### Contract
@@ -277,6 +278,18 @@ Planning figures: 4 first rays per pixel, on flat ground 2.5 rays in total per f
   - **Planned for L1: a greatest height per image line.** A first ray stays in the plane of its line, so only what crosses that plane can be hit. Layers and the reach behind the image then follow from that height. The starting points stay fixed, so no pixel may change. The height must be an upper bound for everything that can cross the plane, terrain included, with the width of the ray fan and the rounding at the line's edge; if in doubt, the neighbouring lines count too. Reflected rays leave the plane and are not covered by it.
 - **The corrections after the first review,** among them the wider test against boxes, cost about 4 % of the tracing time (0.89 instead of 0.86 s; single images spread by 6 to 10 %).
 
+**The finished image, with double reflections, resolution and speckle, measured on 2026-12-22** in slice S5 at `76aacda` (same machine and settings, ground patches, 0.5 m pixels, 19 threads, usual limits, each time the first image of a process):
+
+| 5 x 5 km | Time | Rays | Peak memory of the process |
+| --- | --- | --- | --- |
+| Straight, to a sink | 37.8 s | 611 million | 834 MB |
+| Turned by 30°, to a sink | 40.5 s | 632 million | 1,783 MB |
+| Turned by 30°, returned in memory | 111.6 s | 632 million | 2,112 MB |
+
+- 1 x 1 km takes 1.6 to 1.9 s after the first image (at `fea8124`). Resolution and speckle add no time that can be measured: without them 5 x 5 km took 37.0 to 38.6 s, turned 39.7 to 41.1 s.
+- **Use a sink or `PngWriter` for large turned pictures.** Returned in memory, the turned picture and the result take 0.5 GB each. By calculation that leaves room for only a few of the 19 threads below `MaxMemoryBytes`, which fits the processor time used. L1 lets both share their memory.
+- **Large arrays are kept and used again.** The filter first created its arrays anew in every call, by calculation 1.1 GB over the turned picture. .NET clears such arrays late, and the peak was 2,711 and 2,729 MB.
+
 **With double reflections, measured on 2026-12-22** in slice S5 (same machine and settings, 1 x 1 km, no ground patches; the first image of the process left out, both versions one after the other):
 
 | | Without | With |
@@ -332,6 +345,7 @@ Sloping ground adds rays by halving. The factor below is the mean over slopes wi
 - **The greatest possible cost** is far higher: 64 parts per first pair, each with a reflection and a return path. A limit on it would refuse nearly every request. So the number is not predicted but **counted**: when an image has used `MaxRays` (default: 4 times the repeated estimate), it stops with `RequestTooLargeException`, naming the finished share.
 - Memory has no such spread. Blocks, batches and waiting lists have a fixed greatest size, and scene and tree are measured before tracing starts, so `MaxMemoryBytes` is checked against real sizes. What is counted:
   - Everything that is kept while the rays are traced. What building the mesh and the tree needs for a moment is not part of it; slice L1 compares the count with the real use.
+  - **The limit counts what is kept, so the process can need more for a time:** .NET does not clear memory at once. Measured with the usual 2,000 MB: 2,112 MB for the turned 5 x 5 km picture returned in memory, 6 % more. Whoever has little memory should leave room for that.
   - **Too many cores are no reason to refuse.** Every block in progress takes about 18 MB for its rays, so fewer blocks run at once if the memory is short. The image stays the same.
   - A refusal names a pixel size that keeps to both limits, as far as the scene is known then. **With a tight limit there can be two refusals, not more.** The first comes before anything is loaded. How many buildings and how much terrain there are is known only from the scene, and no safe upper bound exists without it. The second counts the loaded scene and the greatest possible size of the tree, so the size it names passes. With another tracer than the built-in one, that tree size is an estimate.
   - Contributions that land far away are kept in a list. It may use what the rest leaves; beyond that the image is refused.

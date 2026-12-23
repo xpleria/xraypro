@@ -633,7 +633,7 @@ public sealed class SarImagerTests
         Assert.InRange((first * 0.5) - 100, -6.5, -5.0);
         Assert.InRange(((last + 1) * 0.5) - 100, 66.5, 67.5);
         Assert.Equal("test", image.Info.VerticalDatum);
-        Assert.Contains("visual/1", image.Info.Profiles);
+        Assert.Contains("visual/2", image.Info.Profiles);
         Assert.Empty(image.Info.Notices);
     }
 
