@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Collections.Immutable;
+using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 using OsmSharp;
@@ -7,6 +8,7 @@ using OsmSharp.Streams;
 using OsmSharp.Tags;
 using Xpleria.Xraypro.Core;
 using Xpleria.Xraypro.Geo.Elevation;
+using Xpleria.Xraypro.Geo.Rules;
 
 namespace Xpleria.Xraypro.Geo.Map;
 
@@ -27,6 +29,9 @@ public sealed partial class PbfMapSource
     internal int BlockRecords { get; set; } = 4096;
 
     internal int BatchBytes { get; set; } = 64 << 20;
+
+    // For tests: keeps the temporary files until the sort ends.
+    internal bool KeepSortFiles { get; set; }
 
     private void SortToFolder(string done, DataCredit credit, CancellationToken ct)
     {
@@ -152,6 +157,30 @@ public sealed partial class PbfMapSource
 
         string temporary = Path.Combine(work, "sort");
         Directory.CreateDirectory(temporary);
+        var laps = new Laps(Trace, "sort");
+
+        // For a measuring run: the size of the sort's own files, and the most seen.
+        long now = 0, most = 0;
+        void Size(string at)
+        {
+            if (Trace is null)
+            {
+                return;
+            }
+
+            now = new DirectoryInfo(work).EnumerateFiles("*", SearchOption.AllDirectories).Sum(file => file.Length);
+            most = Math.Max(most, now);
+            Trace(FormattableString.Invariant($"  sort files after {at}: {now} bytes"));
+        }
+
+        void Used(params string[] files)
+        {
+            foreach (string file in KeepSortFiles ? [] : files)
+            {
+                File.Delete(file);
+            }
+        }
+
         using ExtractStream stream = ExtractStream.Open(_file, Descriptor.Id);
         using var source = new PBFOsmStreamSource(stream);
         var relations = new Dictionary<long, Relation>();
@@ -169,12 +198,15 @@ public sealed partial class PbfMapSource
             }
         }
 
+        laps.Done("relations");
         var spool = new Spool(temporary, BatchBytes);
         string nodeFile = Path.Combine(temporary, "nodes");
         string tagFile = Path.Combine(temporary, "tags");
         string tagIndex = Path.Combine(temporary, "tag-index");
         source.Reset();
         SortNodes(source, spool, nodeFile, tagFile, tagIndex, Descriptor.Id, ct);
+        laps.Done("nodes");
+        Size("the nodes");
 
         string memberFile = Path.Combine(temporary, "members");
         var memberWays = new HashSet<long>();
@@ -225,21 +257,55 @@ public sealed partial class PbfMapSource
             }
         }
 
+        laps.Done("ways");
+        Size("the ways");
+        Used(nodeFile, tagFile, tagIndex);
         File.WriteAllBytes(Path.Combine(work, CoastFile), CoastBytes(coasts, header));
+        laps.Done("coast and sea states");
         PlaceRelations(relations, memberBoxes, spool, memberFile, ct);
         spool.Flush();
+        laps.Done("relations into the spools");
+        Size("the relations");
+        Used(memberFile);
+        now = Trace is null ? 0 : new DirectoryInfo(work).EnumerateFiles("*", SearchOption.AllDirectories).Sum(file => file.Length);
+        long building = 0, summing = 0, bytes = 0;
         var summaries = new Summaries();
         foreach (string key in spool.Keys)
         {
             ct.ThrowIfCancellationRequested();
+            long from = Stopwatch.GetTimestamp();
             byte[] tile = BuildTile(Path.Combine(temporary, key));
             File.WriteAllBytes(Path.Combine(work, key + ".pbf"), tile);
+            long built = Stopwatch.GetTimestamp();
             summaries.Add(key, tile, ct);
+            building += built - from;
+            summing += Stopwatch.GetTimestamp() - built;
+            bytes += tile.Length;
+
+            string spooled = Path.Combine(temporary, key);
+            now += tile.Length;
+            most = Math.Max(most, now);
+            now -= Trace is null || KeepSortFiles ? 0 : new FileInfo(spooled).Length;
+            Used(spooled);
         }
+
+        laps.Done("all tiles");
+        Trace?.Invoke(FormattableString.Invariant(
+            $"  sort of {spool.Keys.Count} tiles, {bytes} bytes: building them {(double)building / Stopwatch.Frequency:F2} s, summaries {(double)summing / Stopwatch.Frequency:F2} s"));
 
         File.WriteAllBytes(Path.Combine(work, SummaryFile), summaries.ToBytes());
 
+        if (Trace is not null)
+        {
+            Size("the summary file");
+            Trace(FormattableString.Invariant(
+                $"  sort temporary files left: {Directory.GetFiles(temporary).Length}"));
+            Trace(FormattableString.Invariant(
+                $"  sort files at the most: {most} bytes, {(double)most / new FileInfo(_file).Length:F1} times the extract"));
+        }
+
         Directory.Delete(temporary, true);
+        laps.Done("summary file and clearing up");
         return header;
     }
 
