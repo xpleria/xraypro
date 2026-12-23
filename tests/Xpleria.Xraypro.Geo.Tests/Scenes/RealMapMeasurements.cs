@@ -66,7 +66,7 @@ public sealed class RealMapMeasurements
 
             FileInfo[] tiles = [.. new DirectoryInfo(sorted).EnumerateFiles("*.pbf")];
             long Bytes(string name) => tiles.FirstOrDefault(tile => tile.Name == name)?.Length ?? 0;
-            Say(F($"sorted tiles: {tiles.Length} files, {tiles.Sum(tile => tile.Length)} bytes total, large tile {Bytes("large.pbf")} bytes, large water tile {Bytes("w-large.pbf")} bytes"));
+            Say(F($"sorted tiles: {tiles.Length} files, {tiles.Sum(tile => tile.Length)} bytes total, large tile {Bytes("large.pbf")} bytes, large water tile {Bytes("w-large.pbf")} bytes, road tiles {tiles.Where(tile => tile.Name.StartsWith("r-", StringComparison.Ordinal)).Sum(tile => tile.Length)} bytes"));
 
             clock.Restart();
             MapData place = await map.GetFeaturesAsync(Place, MapLayers.All, ct);

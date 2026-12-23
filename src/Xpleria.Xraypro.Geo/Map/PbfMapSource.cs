@@ -21,7 +21,7 @@ namespace Xpleria.Xraypro.Geo.Map;
 /// </remarks>
 public sealed partial class PbfMapSource : IMapSource
 {
-    private const int FormatVersion = 3;
+    private const int FormatVersion = 6;
     private const double TileNorth = 0.02;
     private const double TileEast = 0.03;
 
@@ -32,6 +32,10 @@ public sealed partial class PbfMapSource : IMapSource
     // Water objects are kept a second time in tiles of their own, so that a request for water only, which
     // may cover a whole lake, does not parse the buildings and roads of its box.
     private const string WaterTiles = "w-";
+
+    // Roads and rails, again in tiles of their own, for a request for roads only: most of a full tile is
+    // houses and land cover.
+    private const string RoadTiles = "r-";
 
     private readonly string _file;
     private readonly string? _cacheFolder;
@@ -98,7 +102,8 @@ public sealed partial class PbfMapSource : IMapSource
     private MapData Features(Prepared prepared, GeoBounds bounds, MapLayers layers, CancellationToken ct)
     {
         bool water = layers == MapLayers.Water && !FullTilesOnly;
-        string set = water ? WaterTiles : string.Empty;
+        bool roads = layers == MapLayers.Roads && !FullTilesOnly;
+        string set = water ? WaterTiles : roads ? RoadTiles : string.Empty;
         var keys = new SortedSet<string>(StringComparer.Ordinal) { set + Large };
         AddKeys(keys, Boxes(bounds), set);
         var objects = new Objects();
@@ -119,7 +124,7 @@ public sealed partial class PbfMapSource : IMapSource
 
             // A part may lie in a tile that the request does not touch, inside an outline that it does.
             int before = keys.Count;
-            foreach (MapBuilding building in water ? [] : buildings)
+            foreach (MapBuilding building in water || roads ? [] : buildings)
             {
                 AddKeys(keys, [Box.Of(building.Area.Outer)], set);
             }
@@ -129,7 +134,8 @@ public sealed partial class PbfMapSource : IMapSource
                 continue;
             }
 
-            MapData selected = Selected(all, buildings, bounds, layers, counts);
+            List<WaterBody> sea = (layers & MapLayers.Water) != 0 ? Sea(prepared, bounds, counts, ct) : [];
+            MapData selected = Selected(all, buildings, sea, bounds, layers, counts);
             Trace?.Invoke(string.Create(CultureInfo.InvariantCulture,
                 $"map tiles {keys.Count}, {all.Buildings.Length} buildings with {all.Buildings.Sum(b => b.Parts.Length)} parts inside: parsed in {loaded:F2} s, objects built in {read - loaded:F2} s, selected in {clock.Elapsed.TotalSeconds - read:F2} s, {HeldBytes >> 20} MB of parsed tiles held"));
             return selected;
@@ -137,7 +143,7 @@ public sealed partial class PbfMapSource : IMapSource
     }
 
     private MapData Selected(
-        MapData all, MapBuilding[] buildings, GeoBounds bounds, MapLayers layers, NoticeCounts counts)
+        MapData all, MapBuilding[] buildings, List<WaterBody> sea, GeoBounds bounds, MapLayers layers, NoticeCounts counts)
     {
         bool Has(MapLayers layer) => (layers & layer) != 0;
         return new MapData
@@ -153,7 +159,7 @@ public sealed partial class PbfMapSource : IMapSource
                     MapAreaKind.Square => MapLayers.Roads,
                     _ => MapLayers.LandCover,
                 }) && Touches(bounds, a.Area.Outer))],
-            Water = Has(MapLayers.Water) ? [.. all.Water.Where(w => Touches(bounds, w.Outline))] : [],
+            Water = Has(MapLayers.Water) ? [.. all.Water.Concat(sea).Where(w => Touches(bounds, w.Outline))] : [],
             Points = [.. all.Points.Where(p => Has(p.Kind == MapPointKind.Tree ? MapLayers.Trees : MapLayers.WindPower)
                 && bounds.Contains(p.Position))],
             Coastlines = Has(MapLayers.Water) ? [.. all.Coastlines.Where(c => Touches(bounds, c))] : [],
@@ -244,14 +250,16 @@ public sealed partial class PbfMapSource : IMapSource
         {
             var memory = new Dictionary<string, byte[]>(StringComparer.Ordinal);
             var summaries = new Summaries();
+            byte[] coast = [];
             GeoBounds? box = Sort(
                 (key, bytes) =>
                 {
                     memory[key] = bytes;
                     summaries.Add(key, bytes, ct);
                 },
+                coasts => coast = coasts,
                 ct);
-            return new Prepared(null, memory, box, new(() => new SummaryIndex(summaries.Entries)));
+            return new Prepared(null, memory, box, new(() => new SummaryIndex(summaries.Entries))) { Coast = coast };
         }
 
         DataCredit credit = Descriptor.Credit;
@@ -267,7 +275,7 @@ public sealed partial class PbfMapSource : IMapSource
     }
 
     // Three passes: relations say which ways are needed, ways say which nodes are.
-    private GeoBounds? Sort(Action<string, byte[]> write, CancellationToken ct)
+    private GeoBounds? Sort(Action<string, byte[]> write, Action<byte[]> writeCoasts, CancellationToken ct)
     {
         SortStarts?.Invoke(ct);
         GeoBounds? header;
@@ -327,9 +335,9 @@ public sealed partial class PbfMapSource : IMapSource
         }
 
         var tiles = new Dictionary<string, Members>(StringComparer.Ordinal);
-        void Assign(Box box, bool water, Action<Members> add)
+        void Assign(Box box, TagsCollectionBase? tags, Action<Members> add)
         {
-            foreach (string key in TileKeys(box, water))
+            foreach (string key in TileKeys(box, tags))
             {
                 if (!tiles.TryGetValue(key, out Members? members))
                 {
@@ -354,11 +362,22 @@ public sealed partial class PbfMapSource : IMapSource
             return box;
         }
 
+        var coasts = new List<ImmutableArray<GeoPoint>>();
+        foreach ((long id, Way way) in ways.OrderBy(w => w.Key))
+        {
+            if (IsCoast(way.Tags))
+            {
+                AddCoast(coasts, way.Nodes ?? [], node => nodes.TryGetValue(node, out (double North, double East) at)
+                    ? new GeoPoint(at.North, at.East) : null);
+            }
+        }
+
+        writeCoasts(CoastBytes(coasts, header));
         foreach ((long id, Way way) in ways)
         {
             if (Relevant(way.Tags) && Extent(way.Nodes ?? []) is Box box)
             {
-                Assign(box, IsWater(way.Tags), m => m.Ways.Add(id));
+                Assign(box, way.Tags, m => m.Ways.Add(id));
             }
         }
 
@@ -368,14 +387,14 @@ public sealed partial class PbfMapSource : IMapSource
                 .SelectMany(m => ways[m.Id].Nodes ?? []);
             if (Extent(its) is Box box)
             {
-                Assign(box, IsWater(relation.Tags), m => m.Relations.Add(id));
+                Assign(box, relation.Tags, m => m.Relations.Add(id));
             }
         }
 
         foreach (long id in points.Keys)
         {
             (double north, double east) = nodes[id];
-            Assign(Box.Add(null, north, east), false, m => m.Points.Add(id));
+            Assign(Box.Add(null, north, east), null, m => m.Points.Add(id));
         }
 
         foreach ((string key, Members members) in tiles)
@@ -461,6 +480,10 @@ public sealed partial class PbfMapSource : IMapSource
             || (tags.TryGetValue("natural", out string? natural) && natural is "water" or "coastline" or "wetland")
             || (tags.TryGetValue("landuse", out string? use) && use is "reservoir" or "basin"));
 
+    // Whether a roads request may return something of an object with these tags.
+    private static bool IsRoad(TagsCollectionBase? tags) => tags is not null
+        && (tags.ContainsKey("highway") || tags.ContainsKey("railway"));
+
     private static void AddKeys(SortedSet<string> keys, IEnumerable<Box> boxes, string set)
     {
         foreach (Box box in boxes)
@@ -523,7 +546,13 @@ public sealed partial class PbfMapSource : IMapSource
     }
 
     private sealed record Prepared(
-        string? Folder, Dictionary<string, byte[]>? Memory, GeoBounds? Box, Lazy<SummaryIndex> Summary);
+        string? Folder, Dictionary<string, byte[]>? Memory, GeoBounds? Box, Lazy<SummaryIndex> Summary)
+    {
+        public SeaCache Sea { get; } = new();
+
+        // The joined coast lines, where there is no folder; they are not one of the tiles.
+        public byte[] Coast { get; init; } = [];
+    }
 
     private sealed class Members
     {
