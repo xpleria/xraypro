@@ -23,6 +23,9 @@ internal sealed class NodeGrid(LocalFrame frame, SourcePlane plane, double spaci
     // Corners this far apart lie in a block each, so nodes would cost more conversions than they save.
     private readonly bool _exact = spacingMetres >= GroundMetres;
 
+    // For a measuring run.
+    internal int Count => _blocks.Count;
+
     /// <summary>The way for places above one point of the frame's plane. One per thread.</summary>
     internal Column Above(double east, double north, ref Block? last) => new(this, east, north, ref last);
 

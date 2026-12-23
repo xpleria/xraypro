@@ -109,6 +109,8 @@ public sealed class GeoSceneSource : ISceneSource
 
         (MapData map, GeoBounds reach, bool cut) = await ObjectsAsync(request.LoadedArea, layers, ct).ConfigureAwait(false);
         laps.Done("map objects");
+        Trace?.Invoke(FormattableString.Invariant(
+            $"  loaded area {Text(request.LoadedArea)}, objects reach {Text(reach)}"));
         if (water is null || reach != request.LoadedArea)
         {
             water = await WaterAsync(reach, ct).ConfigureAwait(false);
@@ -484,6 +486,9 @@ public sealed class GeoSceneSource : ISceneSource
     }
 
     // A bridge crosses what lies under it along its whole length, also outside the area.
+    private static string Text(GeoBounds area) => FormattableString.Invariant(
+        $"{area.SouthDegrees:F4} {area.WestDegrees:F4} to {area.NorthDegrees:F4} {area.EastDegrees:F4}");
+
     private async ValueTask<(MapData Map, GeoBounds Reach, bool Cut)> ObjectsAsync(
         GeoBounds area, MapLayers layers, CancellationToken ct)
     {

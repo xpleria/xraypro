@@ -75,7 +75,8 @@ public sealed class PpiMeasurements
         await RunAsync(async (map, surface, say, folder, ct) =>
         {
             var centre = new GeoPoint(47.5, 9.5);
-            var scenes = new GeoSceneSource(map, [surface]) { Trace = say };
+            using var memory = new MemoryTrace(say);
+            var scenes = new GeoSceneSource(map, [surface]) { Trace = memory.Say };
             foreach (string time in new[] { "first", "repeated" })
             {
                 SpokeSet set = await Timed(F($"PPI, 360 degrees to 50 km, blocks of 50 m, {time}"), say, () => Scan(scenes, centre, 3_000, 50_000, 50, ct));
@@ -327,6 +328,38 @@ public sealed class PpiMeasurements
         }
 
         return (valid, outside, unseen, dark);
+    }
+
+    // Adds to each line the greatest memory since the line before, and what is still in use after a full collection
+    // if XRAYPRO_LIVE is set: that costs time and lowers what comes after, so such a run says nothing on the peak.
+    private sealed class MemoryTrace : IDisposable
+    {
+        private readonly bool _live = !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("XRAYPRO_LIVE"));
+        private readonly Action<string> _say;
+        private readonly Timer _timer;
+        private long _heap;
+        private long _set;
+
+        public MemoryTrace(Action<string> say)
+        {
+            _say = say;
+            _timer = new Timer(_ => Look(), null, 50, 50);
+        }
+
+        public void Say(string line)
+        {
+            Look();
+            string text = F($"{line} | heap at most {Interlocked.Exchange(ref _heap, 0) >> 20} MB, working set at most {Interlocked.Exchange(ref _set, 0) >> 20} MB");
+            _say(_live ? text + F($", in use {GC.GetTotalMemory(true) >> 20} MB") : text);
+        }
+
+        public void Dispose() => _timer.Dispose();
+
+        private void Look()
+        {
+            _heap = Math.Max(_heap, GC.GetTotalMemory(false));
+            _set = Math.Max(_set, Environment.WorkingSet);
+        }
     }
 
     // Time, and the greatest working set while it runs.

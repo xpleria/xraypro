@@ -273,6 +273,8 @@ public sealed class TerrainBuilder
         }
 
         laps.Done("elevation");
+        Trace?.Invoke(FormattableString.Invariant(
+            $"  terrain of {columns} x {rows} corners, {spacing} m apart; {grid.Columns} x {grid.Rows} cells of the source"));
         var filler = new CellFiller(grid, plane, shapes);
         var lattice = Lattice.Of(grid);
 
@@ -345,6 +347,8 @@ public sealed class TerrainBuilder
         }
 
         laps.Done("grid");
+        Trace?.Invoke(FormattableString.Invariant($"  node blocks held: {nodes.Count}"));
+        GC.KeepAlive(nodes);
         TerrainBuildResult result = Result(
             request, descriptor, estimate, builder, shapes, levelled, gaps || river, margin, filled, empty);
         laps.Done("result");
