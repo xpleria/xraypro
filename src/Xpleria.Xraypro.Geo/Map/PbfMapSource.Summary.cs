@@ -55,7 +55,7 @@ public sealed partial class PbfMapSource : ISummarisedMapSource
 
         public void Add(string key, byte[] tile, CancellationToken ct)
         {
-            if (key.StartsWith(WaterTiles, StringComparison.Ordinal))
+            if (key.StartsWith(WaterTiles, StringComparison.Ordinal) || key.StartsWith(RoadTiles, StringComparison.Ordinal))
             {
                 return;
             }

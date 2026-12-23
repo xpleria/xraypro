@@ -42,6 +42,8 @@ Buildings use `Buildings`; roads and railways use `Roads`; waterway lines, water
 
 **The sea and the extract:** take an extract that reaches at least one cell of 0.25 degrees beyond the area of interest. A cell of the sea grid in which a coast line is cut off is taken as land as a whole.
 
+**Small tile sets:** water objects, and apart from them the ways and relations tagged `highway` or `railway`, are kept a second time in tiles of their own (`w-`, `r-`). A request for only `Water` or only `Roads` reads those.
+
 ## Reading rules
 
 The reader accepts area ways and relevant `type=multipolygon` relations. It joins outer and inner way segments into rings, assigns holes to containing outer rings, and avoids a duplicate outer way when its meaning matches the relation. A feature can produce more than one output type. (`OsmFeatures.cs`: `Reader.Read`, `RelationPolygons`, `Assemble`, `AddArea`.)
