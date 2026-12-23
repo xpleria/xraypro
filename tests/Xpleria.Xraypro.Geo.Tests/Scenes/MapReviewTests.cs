@@ -124,7 +124,7 @@ public sealed class MapReviewTests
         Scene scene = await SceneOf(new Map(), (_, _) => 400, request);
 
         Assert.Equal(
-            "At least 100 % of the area has no map data; it is treated as open land.",
+            "The area has no map data; it is treated as open land.",
             Assert.Single(scene.Report.Notices, n => n.Code == "map.no-data").Text);
     }
 

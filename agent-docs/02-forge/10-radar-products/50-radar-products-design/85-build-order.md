@@ -124,7 +124,7 @@ Proposed on 2026-12-23. Everything but the tag is one commit, merged like any ot
 2. The lines of each `PublicAPI.Unshipped.txt` move to `PublicAPI.Shipped.txt`.
 3. `CHANGELOG.md`: the date instead of "not released yet". `README.md`, section "State", and the guide's index: there is a version now.
 4. The sentence that the review is not finished goes from `README.md`, `CHANGELOG.md` and the guide's page of limits, if the review is finished.
-5. When the build is green on both systems: the tag `v0.1.0` on the merge commit, and a release on GitHub with the change list and a link to the third-party notices.
+5. When the build is green on both systems: start the workflow `Real data` once by hand on the merge commit; it must succeed on both, with no more than slight differences ([80-testing.md](80-testing.md#real-data)). Then the tag `v0.1.0` on the merge commit, and a release on GitHub with the change list and a link to the third-party notices.
 6. The next commit sets `0.2.0-dev`.
 
 ## The project is finished when

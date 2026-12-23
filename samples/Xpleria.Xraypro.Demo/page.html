@@ -30,10 +30,12 @@
   .pictures { display: flex; gap: 8px; flex-wrap: wrap; }
   figure { flex: 1 1 320px; margin: 0; }
   figure img { display: block; width: 100%; height: auto; }
+  #sarSection label { display: flex; flex-direction: column; gap: 2px; }
+  #sarSection .row { column-gap: 16px; }
 </style>
 </head>
 <body>
-<header><h1>Xraypro demo</h1><div class="muted">Aircraft, vehicles, ships, rain and radar are simulated; map and terrain are real. A radar aircraft flies over a region: see the moving targets in the air, on the ground and on water and the rain its radar picks up, and step through time. Directions count from true north; north is up.</div><p id="nodata" class="error" role="status" hidden></p></header>
+<header><h1>Xraypro demo</h1><div class="muted">Aircraft, vehicles, ships, rain and radar are simulated; map and terrain are real. A radar aircraft flies over a region: see the moving targets (MTI) in the air, on the ground and on water and the rain its radar picks up, and step through time. Directions count from true north; north is up.</div><p id="nodata" class="error" role="status" hidden></p></header>
 <main>
   <div>
     <section>
@@ -57,7 +59,7 @@
       <div class="key"><svg width="16" height="16"><path d="M8 1 10 7 15 9 10 10 9 14 7 14 6 10 1 9 6 7Z" fill="#fff"/></svg>Radar aircraft</div>
       <div class="key"><svg width="16" height="16"><rect width="16" height="16" fill="#3c78d8"/></svg>Rain, brighter is heavier</div>
       <div class="key"><svg width="16" height="16"><rect width="16" height="16" fill="#1f4a45"/></svg>Water of the map</div>
-      <div class="key"><svg width="16" height="16"><path d="M0 8H16" stroke="#c9d1dd" stroke-width="2" stroke-dasharray="4 3"/></svg>Flight path of the radar aircraft</div>
+      <div class="key"><svg width="16" height="16"><path d="M0 8H16" stroke="#c9d1dd" stroke-width="2" stroke-dasharray="4 3"/></svg>Flight path of the radar aircraft: a loop it follows</div>
       <div class="key" id="edgeKey"><svg width="16" height="16"><circle cx="8" cy="8" r="6" fill="none" stroke="#8d97a8" stroke-width="2"/></svg>Edge of its region</div>
       <p class="muted">A track without a plot is normal: the radar does not measure every target in every scan, for instance one that hardly moves towards it or away from it.</p>
     </section>
@@ -65,18 +67,19 @@
   <div>
     <canvas id="map" width="900" height="900"></canvas>
     <p id="where" class="muted"></p>
+    <p class="muted">“Close view” separates the symbols near the aircraft.</p>
     <section id="ppiSection">
       <h2>Round radar picture (PPI)</h2>
       <canvas id="ppiPicture" width="600" height="600" aria-label="Round radar picture"></canvas>
-      <p class="muted">Simulated: the ground within 10 km of the point below the radar aircraft; north is up, rings every 2.5 km. Brighter is a stronger echo. The ground is drawn as flat, at the terrain height below the aircraft. Towns show as areas; bridges, roads and trees are left out.</p>
+      <p class="muted">Simulated: the ground within 10 km of the point below the radar aircraft; north is up, rings every 2.5 km. Brighter is a stronger echo. The ground is drawn as flat, at the terrain height below the aircraft. Towns show as areas; bridges, roads and trees are left out. An even dark area is water. The centre is coarse because the radar looks steeply down there: one step in range covers a long stretch of ground.</p>
     </section>
     <section id="sarSection">
       <h2>Radar image (SAR)</h2>
       <p class="muted">A picture of the ground, as a radar makes it from the side: 3 km up and 10 km away from the place.</p>
       <div class="row">
         <label>Place (latitude, longitude) <input id="sarPlace" type="text" value="47.651,9.481" spellcheck="false"></label>
-        <label>Looking towards (degrees) <input id="sarLook" type="number" value="90" min="0" max="359"></label>
-        <label>Side <select id="sarSize"><option value="500">500 m</option><option value="1000" selected>1 km</option><option value="2000">2 km</option></select></label>
+        <label>Looking towards (degrees, 90 = east) <input id="sarLook" type="number" value="90" min="0" max="359"></label>
+        <label>Side length <select id="sarSize"><option value="500">500 m</option><option value="1000" selected>1 km</option><option value="2000">2 km</option></select></label>
       </div>
       <div class="row"><button id="sarMake">Make radar image</button><button id="sarCancel" disabled>Cancel image</button></div>
       <p id="sarState" class="muted" role="status"></p>
@@ -92,8 +95,8 @@
     <section><h2>Ground targets (MTI)</h2><div id="ground" class="muted"></div></section>
     <section><h2>Ships (MTI)</h2><div id="sea" class="muted"></div></section>
     <section><h2>Map</h2><div id="water" class="muted"></div></section>
-    <section><h2>Radar image: credits and notes</h2><div id="sar" class="muted"></div></section>
     <section><h2>Round radar picture: credits and notes</h2><div id="ppi" class="muted"></div></section>
+    <section><h2>Radar image: credits and notes</h2><div id="sar" class="muted"></div></section>
   </div>
 </main>
 <script>
@@ -270,11 +273,21 @@ function follow() {
   timer = setTimeout(follow, 2000);
 }
 
+// The credits stay in sight; the notes are folded, and stay open over a new answer once opened.
+function folded(id, lines, notes) {
+  const open = $(id).querySelector("details")?.open;
+  note(id, lines);
+  if (!notes.length) return;
+  const details = Object.assign(document.createElement("details"), { open: Boolean(open) });
+  details.append(Object.assign(document.createElement("summary"), { textContent: `Notes (${notes.length})` }),
+    ...notes.map(text => Object.assign(document.createElement("p"), { textContent: text })));
+  $(id).append(details);
+}
+
 function credits(id, answer, count) {
   const lines = count ? [count] : [];
   lines.push("Credits: " + (answer.credits || "none; no outside data used"));
-  for (const notice of answer.product.info.notices) lines.push("Note: " + notice.text);
-  note(id, lines);
+  folded(id, lines, answer.product.info.notices.map(notice => notice.text));
 }
 
 const waterPictures = new Map();
@@ -572,7 +585,7 @@ async function sarLook(id) {
   $("sarMap").src = `/api/sar/${id}/map`;
   $("sarCaption").textContent = sarCaption;
   $("sarPictures").hidden = false;
-  note("sar", ["Credits: " + job.credits, ...job.notices.map(text => "Note: " + text)]);
+  folded("sar", ["Credits: " + job.credits], job.notices);
 }
 
 $("sarMake").onclick = async () => {
@@ -586,7 +599,7 @@ $("sarMake").onclick = async () => {
     const body = await get("/api/sar?" + query, { method: "POST" });
     sarJob = body.id;
     sarCaption = `Simulated radar image of ${query.get("place")}, looking towards ${query.get("look")}°, `
-      + `side ${$("sarSize").selectedOptions[0].text}. The arrow shows where the radar looks; north is marked.`;
+      + `side length ${$("sarSize").selectedOptions[0].text}. The arrow shows where the radar looks; north is marked.`;
     $("sarCancel").disabled = false;
     sarLook(sarJob);
   } catch (error) {
