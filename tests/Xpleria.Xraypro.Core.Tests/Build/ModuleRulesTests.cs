@@ -55,10 +55,25 @@ public sealed class ModuleRulesTests
         Assert.Contains("error RS0016", output, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task Public_member_that_is_listed_but_gone_breaks_the_build()
+    {
+        // The type is listed and declared; the method is listed only, as after removing it.
+        (int exitCode, string output) = await BuildAsync(
+            "Xpleria.Xraypro.Weather", "",
+            "namespace Xpleria.Xraypro.Weather;\n\n/// <summary>Listed.</summary>\npublic static class Listed;\n",
+            "Xpleria.Xraypro.Weather.Listed\nstatic Xpleria.Xraypro.Weather.Listed.Gone() -> void\n");
+
+        Assert.NotEqual(0, exitCode);
+        Assert.Contains("error RS0017", output, StringComparison.Ordinal);
+        Assert.DoesNotContain("RS0016", output, StringComparison.Ordinal);
+    }
+
     private static string ProjectReference(string module) =>
         $"""<ProjectReference Include="{Root}/src/Xpleria.Xraypro.{module}/Xpleria.Xraypro.{module}.csproj" />""";
 
-    private static async Task<(int ExitCode, string Output)> BuildAsync(string project, string references, string source)
+    private static async Task<(int ExitCode, string Output)> BuildAsync(
+        string project, string references, string source, string listed = "")
     {
         // Inside the repository, so that Directory.Build.* applies; artifacts/ is ignored by Git.
         string folder = Path.Combine(Root, "artifacts", "module-rules", Guid.NewGuid().ToString("N"));
@@ -71,7 +86,7 @@ public sealed class ModuleRulesTests
                 file, $"""<Project Sdk="Microsoft.NET.Sdk"><ItemGroup>{references}</ItemGroup></Project>""", ct);
             await File.WriteAllTextAsync(Path.Combine(folder, "Source.cs"), source, ct);
             await File.WriteAllTextAsync(Path.Combine(folder, "PublicAPI.Shipped.txt"), "#nullable enable\n", ct);
-            await File.WriteAllTextAsync(Path.Combine(folder, "PublicAPI.Unshipped.txt"), "#nullable enable\n", ct);
+            await File.WriteAllTextAsync(Path.Combine(folder, "PublicAPI.Unshipped.txt"), "#nullable enable\n" + listed, ct);
 
             // Without reused nodes and compiler server nothing keeps the output streams open.
             var start = new ProcessStartInfo("dotnet")

@@ -92,6 +92,48 @@ public sealed class BridgeRuleTests
         Assert.Equal(expected, TopAt(deck, east), 0.01);
     }
 
+    // The other points of the table on the design page: crossing in the middle (30), at a quarter (15) and two
+    // crossings (15 and 40), each with the clearance mapped and assumed. Ends lie at 400 m.
+    [Theory]
+    [InlineData(30, 0, true, 0, 400)]
+    [InlineData(30, 0, true, 12.5, 402.25)]
+    [InlineData(30, 0, true, 35, 404.5)]
+    [InlineData(30, 0, true, 60, 400)]
+    [InlineData(30, 0, false, 0, 400)]
+    [InlineData(30, 0, false, 35, 402.5)]
+    [InlineData(30, 0, false, 60, 400)]
+    [InlineData(15, 0, true, 0, 400)]
+    [InlineData(15, 0, true, 10, 404.5)]
+    [InlineData(15, 0, false, 10, 401)]
+    [InlineData(15, 0, false, 60, 400)]
+    [InlineData(15, 40, true, 20, 405.3)]
+    [InlineData(15, 40, true, 60, 400)]
+    [InlineData(15, 40, false, 20, 402)]
+    public void TheDeckHasTheListedHeightsAndIsMarkedAsEstimated(
+        double first, double second, bool mapped, double east, double expected)
+    {
+        static double? Terrain(PlanePoint p) => p.EastMetres is <= 1 or >= 59 ? 400 : p.EastMetres > 30.5 ? 401 : 399;
+        double? clearance = mapped ? 4.5 : null;
+        var ways = new List<MapWay>
+        {
+            Way("osm:way/1", 0, 0, 60, 0, bridge: true),
+            Way("osm:way/2", first, -20, first, 20, physical: clearance),
+        };
+        if (second > 0)
+        {
+            ways.Add(Way("osm:way/3", second, -20, second, 20, physical: clearance));
+        }
+
+        var counts = new NoticeCounts();
+
+        BridgeDeck deck = Assert.Single(BridgeRule.Build(new MapData { Ways = [.. ways] }, Plane, Terrain, "osm", counts));
+
+        Assert.Equal(expected, TopAt(deck, east), 0.01);
+        Assert.Equal(ValueOrigin.Estimated, deck.Sections.Origin);
+        Assert.Equal("bridge/1", deck.Sections.Method);
+        Assert.Equal(1, counts.Count("bridge.estimated"));
+    }
+
     [Fact]
     public void ADeckOverASlopingDeckClearsItsHighestPointWithinTheCrossing()
     {
