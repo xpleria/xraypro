@@ -1,10 +1,12 @@
 # Xraypro
 
+<!--
 classification: [ATTN-PUBLIC]
+-->
 
 Xraypro is a C# library that makes the pictures and reports of an airborne radar: SAR images, moving targets, weather and ground pictures. It takes real places from OpenStreetMap and free elevation data, and simulates the aircraft, vehicles, vessels and rain around them.
 
-It is meant for programs that need believable radar products without a radar, such as games, training tools and demonstrations. The geometry is calculated; how bright things look is simplified.
+It is meant for programs that need believable radar products without a radar, such as simulations and demonstrations. The geometry is calculated; how bright things look is simplified.
 
 ## State
 
