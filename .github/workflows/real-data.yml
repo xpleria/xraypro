@@ -3,9 +3,6 @@
 name: Real data
 on:
   workflow_dispatch:
-  # Only while this is built.
-  push:
-    branches: [slice/real-data-check]
 permissions:
   contents: read
 concurrency:

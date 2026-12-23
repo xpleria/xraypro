@@ -16,7 +16,7 @@ Approved on 2026-12-22.
 - Expected values come from geometry or a published source, never from the program's own earlier output.
 - Each guard test includes a case that must fail, so it is known to be able to.
 - No stored reference images compared bit by bit: they would differ between operating systems (see [40-simulation.md](40-simulation.md)) and say nothing about correctness.
-- Every push runs the build and all tests on Windows and Linux. Real data and long runs are separate and local.
+- Every push runs the build and all tests on Windows and Linux. Long runs are separate and local. Real data run locally, or on GitHub's machines with the workflow `Real data`, which is started by hand.
 
 ## Known answers
 
@@ -177,7 +177,18 @@ Three tests need the raw files and are skipped without `XRAYPRO_DATA`. Run on Wi
 - `ReadsOptionalCopernicusTile` and `RealTileTests`: the real terrain tiles are read and give a grid.
 - `MeasureBuildingParts`: 2,851 buildings of the extract have parts. In 734 of them the parts cover less than 90 % of the outline; in the test place 11 of 13.
 
-**Between Windows and Linux** results can differ slightly; how much is not measured. No test compares the two systems; each runs the same tests. This is the same rule as in [40-simulation.md](40-simulation.md).
+**Between Windows and Linux** results can differ slightly. No test of the repository compares the two systems; each runs the same tests. This is the same rule as in [40-simulation.md](40-simulation.md).
+
+The workflow `Real data`, started by hand, measures the difference. Both systems load the same map extract and terrain files from their publishers, one system after the other, and check them. The demo then answers for the test place. It reports differences and does not fail because of them. Result of 2026-12-23 at `50e8be3`, one run on GitHub's machines (x64, 4 processors each):
+
+| Answer | Difference between the systems |
+| --- | --- |
+| Air, ground, ships | The same 16, 87 and 5 tracks and 13, 23 and 2 plots; positions less than 0.00001 mm apart |
+| Weather, PPI | None in 24,000 and 153,720 blocks |
+| SAR image of the demo, 1000 x 1000, 256 grey values | None |
+| SAR image of the sample, 2000 x 2000, 65,536 grey values from -30 to 0 dB | 138 of 4,000,000 pixels, each by one step (0.0005 dB) |
+
+Values below -30 dB and above 0 dB are cut off in these images, so a difference there would not be seen.
 
 ## Open points
 
