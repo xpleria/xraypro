@@ -22,13 +22,15 @@ public sealed class PpiMeasurements
 
     /// <summary>
     /// Buildings one by one against built-up areas, both on the estimated ground, radius 10 km: how many blocks are
-    /// hidden in one and visible in the other, for several assumed heights; and how much brighter towns are.
+    /// hidden in one and visible in the other, for several assumed heights; how much brighter towns are; and how high
+    /// the steps of the estimated ground in large woods are.
     /// </summary>
     [Fact]
     public async Task MeasureAreasAgainstSingleBuildings()
     {
         await RunAsync(async (map, surface, say, folder, ct) =>
         {
+            await StepsAsync(map, surface, say, ct);
             var scenes = new GeoSceneSource(map, [surface]);
             var single = new Held(scenes, SceneObjects.Single);
             var areas = new Held(scenes, SceneObjects.AsAreas);
@@ -122,6 +124,104 @@ public sealed class PpiMeasurements
                 }
             }
         });
+    }
+
+    // Steps between neighbouring cells of the estimated ground whose height comes from the fixed tiles: across the edge
+    // of two tiles, and where such cells meet the ones that were estimated from open ground near them. Beside them the
+    // steps of the surface at the same places.
+    private static async Task StepsAsync(PbfMapSource map, IElevationSource surface, Action<string> say, CancellationToken ct)
+    {
+        const int tileCells = 64;
+        const double north = 10_000 / 111_200.0, east = 10_000 / 75_000.0;
+        var around = new GeoBounds(
+            Place.LatitudeDegrees - north, Place.LongitudeDegrees - east,
+            Place.LatitudeDegrees + north, Place.LongitudeDegrees + east);
+        GroundEstimate estimate = await new GroundEstimator(surface, map).EstimateAsync(around, 30, -1, ct);
+        ElevationGrid grid = estimate.Grid, raw = await surface.GetElevationAsync(around, 30, ct);
+        Assert.Equal((grid.Columns, grid.Rows, grid.WestX, grid.SouthY), (raw.Columns, raw.Rows, raw.WestX, raw.SouthY));
+        Lattice lattice = Lattice.Of(grid);
+        long Tile(long cell) => (long)Math.Floor((double)cell / tileCells);
+
+        // One list for each edge of two tiles; its key is the tile to the west or south, and the direction.
+        var edges = new Dictionary<(long X, long Y, bool East), List<(int Cell, double Step)>>();
+        var across = new List<double>();
+        var acrossSurface = new List<double>();
+        var rim = new List<double>();
+        var rimSurface = new List<double>();
+        for (int row = 0; row < grid.Rows - 1; row++)
+        {
+            for (int column = 0; column < grid.Columns - 1; column++)
+            {
+                int cell = (row * grid.Columns) + column;
+                foreach (bool toEast in new[] { true, false })
+                {
+                    int next = toEast ? cell + 1 : cell + grid.Columns;
+                    double step = grid.Heights.Span[next] - grid.Heights.Span[cell];
+                    double seen = Math.Abs(raw.Heights.Span[next] - raw.Heights.Span[cell]);
+                    if (!double.IsFinite(step) || !estimate.Marked[cell] || !estimate.Marked[next]
+                        || (!estimate.Distant[cell] && !estimate.Distant[next]))
+                    {
+                        continue;
+                    }
+
+                    if (estimate.Distant[cell] != estimate.Distant[next])
+                    {
+                        rim.Add(Math.Abs(step));
+                        rimSurface.Add(seen);
+                        continue;
+                    }
+
+                    long x = lattice.FirstColumn + column, y = lattice.FirstRow + row;
+                    if (toEast ? Tile(x) == Tile(x + 1) : Tile(y) == Tile(y + 1))
+                    {
+                        continue;
+                    }
+
+                    across.Add(Math.Abs(step));
+                    acrossSurface.Add(seen);
+                    (long, long, bool) key = (Tile(x), Tile(y), toEast);
+                    if (!edges.TryGetValue(key, out List<(int Cell, double Step)>? steps))
+                    {
+                        edges[key] = steps = [];
+                    }
+
+                    steps.Add((cell, step));
+                }
+            }
+        }
+
+        say(F($"steps of the estimated ground: {estimate.Cells} cells, {estimate.Near} from open ground near, {estimate.Far} from fixed tiles, {estimate.None} without a height"));
+        Show("between two fixed tiles, by cells", across);
+        Show("  the surface there", acrossSurface);
+        Show("between fixed tile and near estimate, by cells", rim);
+        Show("  the surface there", rimSurface);
+
+        // The middle step of each edge, so that a long edge counts once.
+        (double Step, int Cells, int At)[] whole =
+        [
+            .. edges.Values.Where(steps => steps.Count >= 5).Select(steps =>
+            {
+                (int cell, double step) = steps.OrderBy(s => s.Step).ElementAt(steps.Count / 2);
+                return (Math.Abs(step), steps.Count, cell);
+            }).OrderByDescending(edge => edge.Item1),
+        ];
+        Show("between two fixed tiles, by edges of 5 cells and more", [.. whole.Select(edge => edge.Step)]);
+        foreach ((double step, int cells, int at) in whole.Take(5))
+        {
+            say(F($"  {step:F1} m over {cells} cells near {grid.SouthY + (at / grid.Columns * grid.SpacingY):F3} N, {grid.WestX + (at % grid.Columns * grid.SpacingX):F3} E"));
+        }
+
+        void Show(string what, List<double> steps)
+        {
+            if (steps.Count == 0)
+            {
+                say(F($"  {what}: none"));
+                return;
+            }
+
+            steps.Sort();
+            say(F($"  {what}: {steps.Count}, middle {steps[steps.Count / 2]:F1} m, 90 % below {steps[steps.Count * 9 / 10]:F1} m, greatest {steps[^1]:F1} m"));
+        }
     }
 
     private static ValueTask<SpokeSet> Scan(
