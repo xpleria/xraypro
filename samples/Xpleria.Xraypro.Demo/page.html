@@ -26,7 +26,7 @@
 </style>
 </head>
 <body>
-<header><h1>Xraypro demo</h1><div class="muted">A radar aircraft flies over a region: see the moving air targets and the rain its radar picks up, and step through time. Everything shown is simulated. Directions count from true north; north is up.</div></header>
+<header><h1>Xraypro demo</h1><div class="muted">A radar aircraft flies over a region: see the moving targets in the air, on the ground and on water and the rain its radar picks up, and step through time. Everything shown is simulated. Directions count from true north; north is up.</div></header>
 <main>
   <div>
     <section>
@@ -36,6 +36,7 @@
         <button id="back">−1 min</button><button id="forward">+1 min</button><button id="show">Go to time</button>
       </div>
       <label class="row"><input id="live" type="checkbox"> Live: follow the clock</label>
+      <label class="row"><input id="close" type="checkbox"> Close view: 30 km around the aircraft</label>
       <div class="row"><button id="example">Load example</button><button id="cancel" disabled>Cancel</button></div>
       <p id="state" class="muted" role="status"></p>
     </section>
@@ -43,6 +44,8 @@
       <h2>Legend</h2>
       <div class="key"><svg width="16" height="16"><rect x="3" y="3" width="10" height="10" fill="none" stroke="#ffd34d" stroke-width="2"/></svg>Plot: one measurement</div>
       <div class="key"><svg width="16" height="16"><path d="M8 2 13 13 3 13Z" fill="#5ce1ff"/></svg>Track: position and course. Its line shows the direction only, not the speed.</div>
+      <div class="key"><svg width="16" height="16"><path d="M8 2 13 13 3 13Z" fill="#7dff8a"/></svg>The same, on the ground</div>
+      <div class="key"><svg width="16" height="16"><path d="M8 2 13 13 3 13Z" fill="#ff9be0"/></svg>The same, on water</div>
       <div class="key"><svg width="16" height="16"><path d="M8 1 10 7 15 9 10 10 9 14 7 14 6 10 1 9 6 7Z" fill="#fff"/></svg>Radar aircraft</div>
       <div class="key"><svg width="16" height="16"><rect width="16" height="16" fill="#3c78d8"/></svg>Rain, brighter is heavier</div>
       <div class="key"><svg width="16" height="16"><path d="M0 8H16" stroke="#c9d1dd" stroke-width="2" stroke-dasharray="4 3"/></svg>Flight path of the radar aircraft</div>
@@ -57,7 +60,10 @@
   <div>
     <section><h2>Air targets (MTI)</h2><div id="mti" class="muted"></div></section>
     <section><h2>Weather</h2><div id="weather" class="muted"></div><p class="muted">The radar looks from level down to 6° below. Close to the aircraft the beam passes above the rain.</p></section>
-    <section><h2>Ground and sea targets, radar image</h2><div class="muted">Not built yet.</div></section>
+    <section><h2>Ground targets (MTI)</h2><div id="ground" class="muted"></div></section>
+    <section><h2>Ships (MTI)</h2><div id="sea" class="muted"></div></section>
+    <section><h2>Map</h2><div id="water" class="muted"></div></section>
+    <section><h2>Radar image (SAR)</h2><div class="muted">Not built yet.</div></section>
     <section><h2>Round radar picture (PPI)</h2><div class="muted">Not built yet.</div></section>
   </div>
 </main>
@@ -72,6 +78,9 @@ const products = {
   aircraft: { url: "/api/aircraft?", box: "where" },
   weather: { url: "/api/weather?", box: "weather" },
   mti: { url: "/api/mti?type=air&", box: "mti" },
+  ground: { url: "/api/mti?type=ground&", box: "ground", needsMap: true },
+  sea: { url: "/api/mti?type=sea&", box: "sea", needsMap: true },
+  water: { url: "/api/water?", box: "water", needsMap: true, once: true },
 };
 
 const radians = degrees => degrees * Math.PI / 180;
@@ -134,8 +143,9 @@ async function ask(name) {
     const answer = await get(product.url + "time=" + encodeURIComponent(time.toISOString()), mine.signal);
     if (mine !== product.request) return;
     product.answer = answer;
-    if (name !== "aircraft") credits(product.box, answer, name === "mti"
-      ? `${answer.product.plots.length} plots, ${answer.product.tracks.length} tracks` : null);
+    if (name === "water") note(product.box, ["Water outlines. Credits: " + answer.credits]);
+    else if (name !== "aircraft") credits(product.box, answer, name === "weather"
+      ? null : `${answer.product.plots.length} plots, ${answer.product.tracks.length} tracks`);
   } catch (error) {
     if (mine !== product.request) return;
     product.failed = !error.retry;
@@ -149,13 +159,35 @@ async function ask(name) {
 
 function show() {
   stop();
+  const wanted = [];
   for (const [name, product] of Object.entries(products)) {
-    product.answer = null;
     product.failed = false;
-    note(product.box, ["Computing…"]);
+    if (product.once && product.answer) continue;
+    product.answer = null;
+    const waiting = product.needsMap && status.data.state !== "Ready";
+    note(product.box, [waiting ? status.data.message : "Computing…"]);
+    if (!waiting) wanted.push(name);
   }
   paint();
-  for (const name of Object.keys(products)) ask(name);
+  wanted.forEach(ask);
+}
+
+// While the map data are being prepared, the page stays usable and looks again now and then.
+async function watch() {
+  try {
+    status = await get("/api/status");
+  } catch {
+    setTimeout(watch, 3000);
+    return;
+  }
+
+  const state = status.data.state;
+  for (const [name, product] of Object.entries(products)) {
+    if (!product.needsMap) continue;
+    if (state === "Ready") ask(name);
+    else note(product.box, [status.data.message], state === "Failed");
+  }
+  if (state === "Preparing") setTimeout(watch, 3000);
 }
 
 function follow() { setTime(Date.now()); show(); }
@@ -168,9 +200,10 @@ function credits(id, answer, count) {
 }
 
 function paint() {
-  const centre = status.place, size = canvas.width;
-  const perMetre = size / 2 / (status.rangeMetres * 1.3);
-  const aircraft = products.aircraft.answer;
+  const size = canvas.width, aircraft = products.aircraft.answer;
+  const close = $("close").checked && aircraft;
+  const centre = close ? aircraft.state.position : status.place;
+  const perMetre = size / 2 / (close ? 30000 : status.rangeMetres * 1.3);
 
   // Metres east and north of one position from another, with the cosine of the mean latitude.
   const offset = (from, to) => [
@@ -187,6 +220,16 @@ function paint() {
     : middle;
   const at = position => place(around, position);
   draw.clearRect(0, 0, size, size);
+
+  draw.fillStyle = "#16324f";
+  for (const body of products.water.answer?.outlines ?? []) {
+    draw.beginPath();
+    for (const ring of [body.outline, ...body.islands]) {
+      ring.forEach((position, i) => i ? draw.lineTo(...at(position)) : draw.moveTo(...at(position)));
+      draw.closePath();
+    }
+    draw.fill("evenodd");
+  }
 
   if (aircraft) {
     const radar = around.pixel;
@@ -216,10 +259,10 @@ function paint() {
     draw.setLineDash([]);
   }
 
-  const mti = products.mti.answer?.product;
-  draw.fillStyle = draw.strokeStyle = "#5ce1ff";
+  const kinds = [["mti", "#5ce1ff"], ["ground", "#7dff8a"], ["sea", "#ff9be0"]];
   draw.lineWidth = 2;
-  for (const track of mti?.tracks ?? []) {
+  for (const [name, colour] of kinds) for (const track of products[name].answer?.product.tracks ?? []) {
+    draw.fillStyle = draw.strokeStyle = colour;
     const [x, y] = at(track.position);
     draw.save();
     draw.translate(x, y);
@@ -234,7 +277,7 @@ function paint() {
   }
 
   draw.strokeStyle = "#ffd34d";
-  for (const plot of mti?.plots ?? []) {
+  for (const [name] of kinds) for (const plot of products[name].answer?.product.plots ?? []) {
     const [x, y] = at(plot.position);
     draw.strokeRect(x - 8, y - 8, 16, 16);
   }
@@ -253,7 +296,8 @@ function paint() {
     $("where").textContent =
       `Radar aircraft at ${(aircraft.state.position.heightMetres / 1000).toFixed(1)} km above sea level, `
       + `heading ${Math.round(aircraft.state.headingDegrees ?? 0)}°; its region has a radius of ${aircraft.regionRadiusMetres / 1000} km. `
-      + `The middle of the picture is ${centre.latitudeDegrees}°\u00a0N, ${centre.longitudeDegrees}°\u00a0E.`;
+      + `Ground targets and ships are looked for within 25 km of it. `
+      + `The example is at ${status.place.latitudeDegrees}°\u00a0N, ${status.place.longitudeDegrees}°\u00a0E.`;
   }
 
   // North and a scale of 50 km.
@@ -264,9 +308,10 @@ function paint() {
   draw.beginPath();
   draw.moveTo(size - 28, 62); draw.lineTo(size - 28, 30); draw.lineTo(size - 34, 40);
   draw.moveTo(size - 28, 30); draw.lineTo(size - 22, 40);
-  draw.moveTo(20, size - 22); draw.lineTo(20 + 50000 * perMetre, size - 22);
+  const scale = close ? 10000 : 50000;
+  draw.moveTo(20, size - 22); draw.lineTo(20 + scale * perMetre, size - 22);
   draw.stroke();
-  draw.fillText("50 km", 20, size - 30);
+  draw.fillText(scale / 1000 + " km", 20, size - 30);
 }
 
 function step(seconds) {
@@ -288,6 +333,7 @@ $("show").onclick = () => {
   show();
 };
 $("example").onclick = () => { $("live").checked = false; setTime(status.time); show(); };
+$("close").onchange = paint;
 $("live").onchange = () => $("live").checked ? follow() : clearTimeout(timer);
 $("cancel").onclick = () => {
   $("live").checked = false;
@@ -299,6 +345,7 @@ get("/api/status").then(answer => {
   status = answer;
   setTime(status.time);
   show();
+  if (status.data.state === "Preparing") setTimeout(watch, 3000);
 }).catch(error => say(error.message, true));
 </script>
 </body>

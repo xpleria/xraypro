@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
 
   <ItemGroup>
+    <ProjectReference Include="../../src/Xpleria.Xraypro.Geo/Xpleria.Xraypro.Geo.csproj" />
     <ProjectReference Include="../../src/Xpleria.Xraypro.Mti/Xpleria.Xraypro.Mti.csproj" />
     <ProjectReference Include="../../src/Xpleria.Xraypro.Weather/Xpleria.Xraypro.Weather.csproj" />
     <ProjectReference Include="../../src/Xpleria.Xraypro.World/Xpleria.Xraypro.World.csproj" />
@@ -8,6 +9,8 @@
 
   <ItemGroup>
     <EmbeddedResource Include="page.html" LogicalName="page.html" />
+    <!-- Reading a data folder is the same as in the command line sample. -->
+    <Compile Include="../Xpleria.Xraypro.Sar.Demo/DataFolder.cs" Link="DataFolder.cs" />
   </ItemGroup>
 
 </Project>

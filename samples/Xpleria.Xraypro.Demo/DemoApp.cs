@@ -12,6 +12,7 @@ public static class DemoApp
 {
     private const string Aircraft = "radar-1";
     private const double RangeMetres = 100_000;
+    private const double SurfaceRangeMetres = 25_000;
     private const string Address = "http://127.0.0.1:5080";
 
     /// <summary>Builds the program; it listens on this machine only unless another address is set.</summary>
@@ -27,7 +28,14 @@ public static class DemoApp
         builder.Services.ConfigureHttpJsonOptions(
             json => json.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
         WebApplication app = builder.Build();
-        var scene = new Example();
+        var scene = new Example(Place(builder.Configuration["place"]));
+        string cache = builder.Configuration["cache"] is { Length: > 0 } named
+            ? named
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "xraypro-demo");
+        var data = new MapFiles(builder.Configuration["data"], cache, app.Logger);
+        app.Lifetime.ApplicationStarted.Register(
+            () => _ = Task.Run(() => PrepareAsync(data, scene, app.Logger, app.Lifetime.ApplicationStopping)));
+        (IReadOnlyList<object> Outlines, string Credits)? water = null;
 
         app.Use(async (context, next) =>
         {
@@ -60,6 +68,7 @@ public static class DemoApp
             place = scene.Place,
             time = Example.Start,
             rangeMetres = RangeMetres,
+            data = new { state = data.State.ToString(), message = data.Message },
         });
 
         app.MapGet("/api/aircraft", (string? time) =>
@@ -78,21 +87,37 @@ public static class DemoApp
 
         app.MapGet("/api/mti", async (string? type, string? time, CancellationToken ct) =>
         {
-            if (type is not null and not "air")
+            TargetType kind = type switch
             {
-                throw new InvalidRequestException(nameof(type), "only air is possible without a map.");
+                null or "air" => TargetType.Air,
+                "ground" => TargetType.Ground,
+                "sea" => TargetType.Maritime,
+                _ => throw new InvalidRequestException(nameof(type), "air, ground or sea is expected."),
+            };
+            MtiRadar radar = kind == TargetType.Air ? scene.Mti : data.Require().Mti;
+            MtiScan scan = await radar.ScanAsync(Request(kind, Time(time)), ct);
+            return new { product = scan, credits = scan.Info.Credits.ToDisplayText() };
+        });
+
+        // The outlines of the larger water areas around the place, so that one can tell where ships are.
+        app.MapGet("/api/water", async (CancellationToken ct) =>
+        {
+            if (water is null)
+            {
+                var bounds = new GeoBounds(
+                    scene.Place.LatitudeDegrees - 0.5, scene.Place.LongitudeDegrees - 0.75,
+                    scene.Place.LatitudeDegrees + 0.5, scene.Place.LongitudeDegrees + 0.75);
+                var map = await data.Require().Map.GetFeaturesAsync(bounds, MapLayers.Water, ct);
+                water = (
+                    [.. map.Water.Where(body => Large(body.Outline)).Select(body => (object)new
+                    {
+                        outline = body.Outline,
+                        islands = body.Islands.Where(Large),
+                    })],
+                    map.Credits.ToDisplayText());
             }
 
-            MtiScan scan = await scene.Mti.ScanAsync(
-                new MtiRequest
-                {
-                    PlatformId = Aircraft,
-                    Time = Time(time),
-                    Type = TargetType.Air,
-                    Scan = Scan.Create(new Sector(0, 360, 0, 180, 0, RangeMetres), 2),
-                },
-                ct);
-            return new { product = scan, credits = scan.Info.Credits.ToDisplayText() };
+            return new { outlines = water.Value.Outlines, credits = water.Value.Credits };
         });
 
         app.MapGet("/api/weather", async (string? time, CancellationToken ct) =>
@@ -110,6 +135,57 @@ public static class DemoApp
         });
 
         return app;
+    }
+
+    private static MtiRequest Request(TargetType type, DateTimeOffset time) => new()
+    {
+        PlatformId = Aircraft,
+        Time = time,
+        Type = type,
+        Scan = Scan.Create(
+            new Sector(0, 360, 0, 180, 0, type == TargetType.Air ? RangeMetres : SurfaceRangeMetres), 2),
+    };
+
+    // Opens the map data and asks once for ground targets and ships, so that the first view comes faster.
+    private static async Task PrepareAsync(MapFiles data, Example scene, ILogger logger, CancellationToken ct)
+    {
+        await data.LoadAsync(scene.CreateWorld, ct);
+        if (data.State != DataState.Ready)
+        {
+            return;
+        }
+
+        foreach (TargetType type in new[] { TargetType.Ground, TargetType.Maritime })
+        {
+            try
+            {
+                await data.Require().Mti.ScanAsync(Request(type, Example.Start), ct);
+            }
+            catch (Exception error) when (!ct.IsCancellationRequested)
+            {
+                logger.LogInformation("The first {Type} targets are not ready yet: {Reason}", type, error.Message);
+            }
+        }
+    }
+
+    private static bool Large(System.Collections.Immutable.ImmutableArray<GeoPoint> ring) =>
+        ring.Length > 2
+        && (ring.Max(p => p.LatitudeDegrees) - ring.Min(p => p.LatitudeDegrees) > 0.005
+            || ring.Max(p => p.LongitudeDegrees) - ring.Min(p => p.LongitudeDegrees) > 0.007);
+
+    private static GeoPoint Place(string? text)
+    {
+        if (string.IsNullOrEmpty(text))
+        {
+            return new GeoPoint(47.65, 9.48);
+        }
+
+        string[] parts = text.Split(',');
+        return parts.Length == 2
+            && double.TryParse(parts[0], CultureInfo.InvariantCulture, out double latitude)
+            && double.TryParse(parts[1], CultureInfo.InvariantCulture, out double longitude)
+            ? new GeoPoint(latitude, longitude)
+            : throw new ArgumentException("--place expects latitude,longitude, such as 47.65,9.48.");
     }
 
     private static DateTimeOffset Time(string? text)
@@ -141,12 +217,12 @@ public static class DemoApp
     {
         public static readonly DateTimeOffset Start = new(2026, 6, 1, 12, 0, 0, TimeSpan.Zero);
 
-        public Example()
+        public Example(GeoPoint place)
         {
-            World = new RadarWorld(new WorldOptions { Seed = 1 });
+            Place = place;
             Trajectory = new RacetrackTrajectory(
                 new GeoPoint(Place.LatitudeDegrees, Place.LongitudeDegrees), 8_000, 200, 90, 20_000, 5_000, Start);
-            World.AddOrUpdate(new RadarPlatform(Aircraft, Trajectory, RangeMetres));
+            World = CreateWorld(null);
             Mti = new MtiRadar(World, World);
             var above = new GeoPosition(
                 Place.LatitudeDegrees, Place.LongitudeDegrees, 1_500, VerticalReference.MeanSeaLevel);
@@ -155,7 +231,15 @@ public static class DemoApp
             Weather = new WeatherRadar(new WeatherField(new WeatherFieldOptions { Seed = rain }), World);
         }
 
-        public GeoPoint Place { get; } = new(47.65, 9.48);
+        public GeoPoint Place { get; }
+
+        // The same seed and the same aircraft, with or without a map.
+        public RadarWorld CreateWorld(IMapSource? map)
+        {
+            var world = new RadarWorld(new WorldOptions { Seed = 1 }, map);
+            world.AddOrUpdate(new RadarPlatform(Aircraft, Trajectory, RangeMetres));
+            return world;
+        }
 
         public RadarWorld World { get; }
 

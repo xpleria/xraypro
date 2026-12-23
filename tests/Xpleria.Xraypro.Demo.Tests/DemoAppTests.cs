@@ -49,6 +49,23 @@ public sealed class DemoAppTests
         response.EnsureSuccessStatusCode();
     }
 
+    [Theory]
+    [InlineData("/api/mti?type=ground")]
+    [InlineData("/api/mti?type=sea")]
+    [InlineData("/api/water")]
+    public async Task WithoutDataTheMapProductsSayWhatIsMissing(string path)
+    {
+        (int status, string body) = await WithApp(async client =>
+        {
+            using HttpResponseMessage response = await client.GetAsync(path, TestContext.Current.CancellationToken);
+            return ((int)response.StatusCode, await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+        });
+
+        // Asking again would not help, so this is not 503.
+        Assert.Equal(404, status);
+        Assert.Contains("No map data", body, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task AWrongRequestIsAnsweredInPlainWords()
     {
