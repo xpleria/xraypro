@@ -29,6 +29,7 @@ public sealed class GroundEstimatorTests
         Notice notice = Assert.Single(scene.Report.Notices, n => n.Code == "ground.estimated-from-surface");
         Assert.Contains("one place only", notice.Text, StringComparison.Ordinal);
         Assert.Contains("slopes", notice.Text, StringComparison.Ordinal);
+        Assert.Contains("With a ground model", notice.Text, StringComparison.Ordinal);
         Assert.Contains(scene.Credits, c => c.SourceId == "map");
         Assert.NotEmpty(scene.Solids);
 
@@ -73,7 +74,7 @@ public sealed class GroundEstimatorTests
         var city = new Town(600, 600) { Roofs = [], Woods = [(20, 20, 380, 380)] };
         GroundEstimate deep = await Estimate(city, 199, 199, 201, 201);
         Assert.Equal((0L, deep.Cells, deep.Cells), (deep.Near, deep.Far, deep.Usual));
-        Assert.All(deep.Grid.Heights.ToArray(), height => Assert.Equal(500 + Roof - 5, height, 0.001));
+        Assert.All(deep.Grid.Heights.ToArray(), height => Assert.Equal(500 + Roof - 2, height, 0.001));
 
         var scenes = new GeoSceneSource(city, [city]);
         SceneRequest request = Request(city, 195, 195, 205, 205);
@@ -83,7 +84,7 @@ public sealed class GroundEstimatorTests
 
         // All of the source in reach is at 512 m, so the extent holds only because it allows for the cover.
         HeightExtent extent = await scenes.GetHeightExtentAsync(request, Token);
-        Assert.Equal(500 + Roof - 50, extent.LowestGroundMetres, 0.01);
+        Assert.Equal(500 + Roof - 25, extent.LowestGroundMetres, 0.01);
         Assert.All(Heights(scene), height => Assert.InRange(height, extent.LowestGroundMetres, extent.HighestGroundMetres));
     }
 
@@ -105,35 +106,50 @@ public sealed class GroundEstimatorTests
     }
 
     [Fact]
-    public async Task ADifferenceThatNoWoodCanHaveCountsAsTheGreatestOne()
+    public async Task NoEstimateTakesOffMoreThanTheGreatestCover()
     {
         // A wood on a rock 300 m high. What the estimates at its edge take off is no cover, and they reach the middle.
         var town = new Town(400, 400)
         {
             Ground = (x, y) => x is > 43 and < 245 && y is > 25 and < 167 ? 800 : 500, Roofs = [], Woods = [(44, 26, 244, 166)],
         };
-        GroundEstimate estimate = await Estimate(town, 143, 95, 145, 97);
-        Assert.True(estimate.Limited > 0);
+        // Six cells behind the last estimates these count almost alone; the usual height still takes a little part.
+        GroundEstimate estimate = await Estimate(town, 143, 49, 145, 51);
+        Assert.Equal((0L, 0L), (estimate.Near, estimate.Limited));
+        Assert.Equal(800 + Roof - 24.716, At(estimate.Grid, 144, 50), 0.01);
+
+        // Beside the edge the plane of the open cells would lead to 500 m.
+        GroundEstimate edge = await Estimate(town, 50, 90, 54, 94);
+        Assert.Equal((0L, edge.Cells, edge.Cells), (edge.Far, edge.Near, edge.Limited));
+        Assert.All(edge.Grid.Heights.ToArray(), height => Assert.Equal(800 + Roof - 25, height, 0.01));
 
         // The extent sees only the top of the rock. Without the limit the ground would be far below it.
         var scenes = new GeoSceneSource(town, [town]);
         SceneRequest request = Request(town, 142, 94, 146, 98);
         Scene scene = await scenes.GetSceneAsync(request, Token);
         HeightExtent extent = await scenes.GetHeightExtentAsync(request, Token);
-        Assert.Equal(800 + Roof - 50, extent.LowestGroundMetres, 0.01);
+        Assert.Equal(800 + Roof - 25, extent.LowestGroundMetres, 0.01);
         Assert.All(Heights(scene), height => Assert.InRange(height, extent.LowestGroundMetres, extent.HighestGroundMetres));
     }
 
-    [Fact]
-    public async Task TheSameCellHasTheSameBitsForDifferentAreas()
-    {
-        // Uneven ground, houses, a wood and a hall whose middle is far from open cells.
-        var town = new Town(400, 400)
+    // Uneven ground, houses, a wood and a hall whose middle is far from open cells. If even, a hall alone whose western
+    // half loses 12 m and whose eastern half 18 m. Its middle cell, (144, 96), sees both with the same weight, because
+    // the column through it is shared between the halves.
+    private static Town WithAHall(bool even) => even
+        ? new Town(400, 400) { Ground = (x, y) => x < 170 && y is > 70 and < 122 && (x > 144 || (x == 144 && y < 96)) ? 506 : 500, Roofs = [], Halls = [(120, 72, 168, 120)] }
+        : new Town(400, 400)
         {
             Ground = (x, y) => 500 + (3 * Math.Sin(x / 7)) + (2 * Math.Cos(y / 5)) + (0.1 * x),
             Woods = [(100.3, 60.2, 111.7, 80.9)],
             Halls = [(120, 72, 168, 120)],
         };
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TheSameCellHasTheSameBitsForDifferentAreas(bool even)
+    {
+        Town town = WithAHall(even);
         GroundEstimate whole = await Estimate(town, 90, 60, 180, 130);
         Assert.True(whole.Far > 0);
         ElevationGrid wide = whole.Grid;
@@ -160,15 +176,22 @@ public sealed class GroundEstimatorTests
         }
     }
 
-    [Fact]
-    public async Task TheSameBitsForAnyNumberOfThreads()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TheSameBitsForAnyNumberOfThreads(bool even)
     {
-        var town = new Town(200, 200) { Ground = (x, y) => 500 + (3 * Math.Sin(x / 7)) + (0.1 * y) };
+        Town town = WithAHall(even);
         var estimator = new GroundEstimator(town, town);
-        GeoBounds area = Bounds(60, 60, 140, 140);
-        Assert.Equal(
-            (await estimator.EstimateAsync(area, 30, 1, Token)).Grid.Heights.ToArray(),
-            (await estimator.EstimateAsync(area, 30, 8, Token)).Grid.Heights.ToArray());
+        GeoBounds area = Bounds(100, 60, 180, 130);
+        GroundEstimate one = await estimator.EstimateAsync(area, 30, 1, Token);
+        Assert.True(one.Far > 0);
+        foreach (int threads in new[] { 2, 3, 8, -1 })
+        {
+            GroundEstimate more = await estimator.EstimateAsync(area, 30, threads, Token);
+            Assert.Equal(one.Grid.Heights.ToArray(), more.Grid.Heights.ToArray());
+            Assert.Equal((one.Near, one.Far, one.Usual, one.Limited), (more.Near, more.Far, more.Usual, more.Limited));
+        }
     }
 
     [Fact]

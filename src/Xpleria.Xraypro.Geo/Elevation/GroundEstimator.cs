@@ -16,7 +16,7 @@ internal sealed class GroundEstimator(IElevationSource surface, IMapSource map)
 
     /// <summary>For the notice; the table is on page 35 of the design.</summary>
     internal const string MeasuredError =
-        "Measured at one place only, a lakeside town, against a real ground model: at buildings and woodland the error is 2.5 m (root mean square), 2.2 m on slopes below 2 percent, 2.6 m at 2 to 5 percent, 3.0 m at 5 to 10 percent and 3.6 m at 10 to 20 percent. Above 10 percent the surface itself was nearer to the ground.";
+        "Measured at one place only, a lakeside town, against a real ground model: at buildings and woodland the error is 2.5 m (root mean square), 2.2 m on slopes below 2 percent, 2.7 m at 2 to 5 percent, 3.2 m at 5 to 10 percent and 3.6 m at 10 to 20 percent. Above 10 percent the surface itself was nearer to the ground.";
 
     /// <summary>
     /// No cell is lower than the lowest one of the source within this many cells, the search and the smoothing, less
@@ -25,18 +25,22 @@ internal sealed class GroundEstimator(IElevationSource surface, IMapSource map)
     internal const int ReachCells = LastSearch + SeamCells + 1;
 
     /// <summary>
-    /// No wood or town is thicker than this as the mean of a cell, so a larger difference is a bad estimate and counts
-    /// as this much. It also bounds how far the ground can lie below the surface.
+    /// No estimate takes more than this off the surface. More is hardly ever a wood or a town, but open ground at the
+    /// foot of a hill carried under it. It also bounds how far the ground can lie below the surface.
     /// </summary>
-    internal const double MostCoverMetres = 50;
+    internal const double MostCoverMetres = 25;
 
     // The estimates within this many cells give a far cell its difference; their weight falls to zero there.
     private const int FarReach = 80;
 
     // What woods and towns take off the ground where no estimate is near: the middle of the differences at the test
     // place. Its weight is half of all at 48 cells, about 1.5 km, from a straight edge of estimated cells.
-    private const double UsualCoverMetres = 5;
+    private const double UsualCoverMetres = 2;
     private const double UsualWeight = 0.03;
+
+    // The middle of the differences is found in steps of a centimetre.
+    private const int StepsPerMetre = 100;
+    private const int Steps = ((int)MostCoverMetres * StepsPerMetre) + 1;
 
     private const int FirstSearch = 5;
     private const int LastSearch = 20;
@@ -90,6 +94,7 @@ internal sealed class GroundEstimator(IElevationSource surface, IMapSource map)
         int left = Math.Max(0, west - SeamCells), right = Math.Min(grid.Columns, west + columns + SeamCells);
         int bottom = Math.Max(0, south - SeamCells), top = Math.Min(grid.Rows, south + rows + SeamCells);
         float[] heights = grid.Heights.ToArray();
+        var cut = new bool[heights.Length];
         var wider = new List<(int Column, int Row)>();
         var parallel = new ParallelOptions { CancellationToken = ct, MaxDegreeOfParallelism = threads };
         Parallel.For(bottom, Math.Max(bottom, top), parallel, () => new List<(int, int)>(), (row, _, missing) =>
@@ -104,7 +109,8 @@ internal sealed class GroundEstimator(IElevationSource surface, IMapSource map)
 
                 if (field.Around(column, row, near) is float ground)
                 {
-                    heights[field.At(column, row)] = Math.Min(ground, grid.At(column, row));
+                    heights[field.At(column, row)] = ground;
+                    cut[field.At(column, row)] = ground <= Lowest(grid.At(column, row));
                 }
                 else
                 {
@@ -122,8 +128,8 @@ internal sealed class GroundEstimator(IElevationSource surface, IMapSource map)
         });
 
         // Too few open cells within reach: the surface less a difference.
-        (bool[] assumed, long limited) = wider.Count > 0
-            ? await FarAsync(field, wider, heights, parallel, ct).ConfigureAwait(false) : ([], 0);
+        bool[] assumed = wider.Count > 0
+            ? await FarAsync(field, wider, heights, parallel, ct).ConfigureAwait(false) : [];
 
         float[] smooth = (float[])heights.Clone();
         Parallel.For(Math.Max(0, south), Math.Max(0, Math.Min(grid.Rows, south + rows)), parallel, row =>
@@ -137,7 +143,7 @@ internal sealed class GroundEstimator(IElevationSource surface, IMapSource map)
             }
         });
 
-        long all = 0, marked = 0, far = 0, usual = 0;
+        long all = 0, marked = 0, far = 0, usual = 0, limited = 0;
         for (int i = 0; i < wider.Count; i++)
         {
             (int column, int row) = wider[i];
@@ -170,6 +176,7 @@ internal sealed class GroundEstimator(IElevationSource surface, IMapSource map)
                         float height = smooth[field.At(column, row)];
                         all += float.IsFinite(grid.At(column, row)) ? 1 : 0;
                         marked += field.IsMarked(column, row) ? 1 : 0;
+                        limited += cut[field.At(column, row)] ? 1 : 0;
                         estimated[(j * answer.Columns) + i] |= field.IsMarked(column, row);
                         distant[(j * answer.Columns) + i] |= beyond.Contains((column, row));
                         if (float.IsFinite(height))
@@ -226,11 +233,12 @@ internal sealed class GroundEstimator(IElevationSource surface, IMapSource map)
             field.Holds(c, r) && !field.IsWet(c, r) && float.IsFinite(heights[field.At(c, r)]);
     }
 
-    // Gives each of these cells the surface less the mean difference of the estimates around it, and says for each
-    // whether the usual difference had more than half of the weight. Limited counts the estimates around them that would
-    // take off more than any wood or town can have. The estimates are made for a window of their own,
-    // because they reach farther than the search; only an area with such cells pays for it.
-    private async ValueTask<(bool[] Assumed, long Limited)> FarAsync(
+    private static float Lowest(float surface) => surface - (float)MostCoverMetres;
+
+    // Gives each of these cells the surface less the weighted median of what the estimates around it take off, and says
+    // for each whether the usual difference had more than half of the weight. The estimates are made for a window of
+    // their own, because they reach farther than the search; only an area with such cells pays for it.
+    private async ValueTask<bool[]> FarAsync(
         Field field, List<(int Column, int Row)> cells, float[] heights, ParallelOptions parallel, CancellationToken ct)
     {
         ElevationGrid grid = field.Grid;
@@ -246,7 +254,6 @@ internal sealed class GroundEstimator(IElevationSource surface, IMapSource map)
         // What each estimate takes off the surface; NaN where there is none.
         var taken = new float[wide.Grid.Heights.Length];
         Array.Fill(taken, float.NaN);
-        long limited = 0;
         Parallel.For(
             Math.Max(0, south + up - FarReach), Math.Min(wide.Grid.Rows, north + up + FarReach + 1), parallel,
             () => new List<(int, int, float)>(), (r, _, near) =>
@@ -255,12 +262,7 @@ internal sealed class GroundEstimator(IElevationSource surface, IMapSource map)
                 {
                     if (wide.IsMarked(c, r) && wide.Around(c, r, near) is float ground)
                     {
-                        double difference = wide.Grid.At(c, r) - ground;
-                        taken[wide.At(c, r)] = (float)Math.Clamp(difference, 0, MostCoverMetres);
-                        if (difference > MostCoverMetres)
-                        {
-                            Interlocked.Increment(ref limited);
-                        }
+                        taken[wide.At(c, r)] = wide.Grid.At(c, r) - ground;
                     }
                 }
 
@@ -268,12 +270,13 @@ internal sealed class GroundEstimator(IElevationSource surface, IMapSource map)
             }, _ => { });
 
         var assumed = new bool[cells.Count];
-        Parallel.For(0, cells.Count, parallel, i =>
+        Parallel.For(0, cells.Count, parallel, () => new double[Steps], (i, _, weights) =>
         {
             (int c, int r) = cells[i];
+            Array.Clear(weights);
 
             // Always in the same order, so the bits do not depend on the window.
-            double sum = UsualWeight * UsualCoverMetres, all = UsualWeight;
+            double all = 0;
             for (int dy = -FarReach; dy <= FarReach; dy++)
             {
                 for (int dx = -FarReach; dx <= FarReach; dx++)
@@ -288,16 +291,25 @@ internal sealed class GroundEstimator(IElevationSource surface, IMapSource map)
                     if (!float.IsNaN(difference))
                     {
                         double weight = Weights[((dy + FarReach) * ((2 * FarReach) + 1)) + dx + FarReach];
-                        sum += weight * difference;
+                        weights[Math.Clamp((int)Math.Round(difference * StepsPerMetre), 0, Steps - 1)] += weight;
                         all += weight;
                     }
                 }
             }
 
-            heights[field.At(c, r)] = (float)(grid.At(c, r) - (sum / all));
-            assumed[i] = UsualWeight > all - UsualWeight;
-        });
-        return (assumed, limited);
+            int middle = 0;
+            for (double below = weights[0]; below < all / 2 && middle < Steps - 1; below += weights[middle])
+            {
+                middle++;
+            }
+
+            // The usual difference stays out of the median: inside it, the ground would jump where it gets the upper hand.
+            double cover = ((all * middle / StepsPerMetre) + (UsualWeight * UsualCoverMetres)) / (all + UsualWeight);
+            heights[field.At(c, r)] = (float)(grid.At(c, r) - cover);
+            assumed[i] = UsualWeight > all;
+            return weights;
+        }, _ => { });
+        return assumed;
     }
 
     // Without limit towards the cell itself, so that the ground runs into the estimates beside it, and zero at the reach.
@@ -476,6 +488,7 @@ internal sealed class GroundEstimator(IElevationSource surface, IMapSource map)
             return (column, row);
         }
 
+        /// <summary>The ground from the open cells within the search, neither above the surface nor too far below it.</summary>
         internal float? Around(int column, int row, List<(int X, int Y, float Height)> near)
         {
             near.Clear();
@@ -496,7 +509,8 @@ internal sealed class GroundEstimator(IElevationSource surface, IMapSource map)
 
                 if (reach >= FirstSearch && near.Count >= Fewest)
                 {
-                    return OnPlane(near);
+                    float seen = Grid.At(column, row);
+                    return Math.Clamp(OnPlane(near), Lowest(seen), seen);
                 }
             }
 
@@ -513,7 +527,7 @@ internal sealed class GroundEstimator(IElevationSource surface, IMapSource map)
 /// <param name="Near">Estimated from open cells within the search.</param>
 /// <param name="Far">Surface less the difference of the estimates around, because too few open cells are near.</param>
 /// <param name="Usual">Those of them that mostly take the usual difference, because hardly any estimate is near.</param>
-/// <param name="Limited">Estimates around the far cells whose difference was cut to the greatest one.</param>
+/// <param name="Limited">Those estimated from near open cells that would have lost more than the greatest cover.</param>
 /// <param name="Credits">Credits of the map.</param>
 internal sealed record GroundEstimate(
     ElevationGrid Grid, bool[] Marked, bool[] Distant, long Cells, long Near, long Far, long Usual, long Limited, CreditSet Credits);

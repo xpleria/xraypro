@@ -154,6 +154,8 @@ public sealed class PpiMeasurements
         var rimSurface = new List<double>();
         var inside = new List<double>();
         var insideSurface = new List<double>();
+        var nearOnly = new List<double>();
+        var nearSurface = new List<double>();
         var high = new List<(double Step, double Seen, bool Rim, int Cell)>();
         for (int row = 0; row < grid.Rows - 1; row++)
         {
@@ -165,6 +167,13 @@ public sealed class PpiMeasurements
                     int next = toEast ? cell + 1 : cell + grid.Columns;
                     double step = grid.Heights.Span[next] - grid.Heights.Span[cell];
                     double seen = Math.Abs(raw.Heights.Span[next] - raw.Heights.Span[cell]);
+                    if (double.IsFinite(step) && estimate.Marked[cell] && estimate.Marked[next]
+                        && !estimate.Distant[cell] && !estimate.Distant[next])
+                    {
+                        nearOnly.Add(Math.Abs(step));
+                        nearSurface.Add(seen);
+                    }
+
                     if (!double.IsFinite(step) || !estimate.Marked[cell] || !estimate.Marked[next]
                         || (!estimate.Distant[cell] && !estimate.Distant[next]))
                     {
@@ -205,6 +214,8 @@ public sealed class PpiMeasurements
         Show("  the surface there", acrossSurface);
         Show("between far cell and near estimate, by cells", rim);
         Show("  the surface there", rimSurface);
+        Show("between two near estimates", nearOnly);
+        Show("  the surface there", nearSurface);
         Show("between any two far cells", inside);
         Show("  the surface there", insideSurface);
         foreach ((double step, double seen, bool atRim, int at) in high.OrderByDescending(h => h.Step).Take(10))
