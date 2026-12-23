@@ -2,6 +2,12 @@
 
 classification: [ATTN-PUBLIC]
 
+- **Scope:** What changed from one version to the next?
+- **Keywords:** changes, versions, release
+- **Status:** current
+- **Updated:** 2026-12-23
+- **Sources:** the merges into `main`
+
 ## 0.1.0 (not released yet)
 
 First version. There is no earlier one, so this lists what it holds.
