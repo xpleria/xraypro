@@ -66,7 +66,7 @@ public sealed class TerrainBuilder
     }
 
     /// <summary>Threads for one build; -1 is as many as there are processors. The result is the same.</summary>
-    internal int Threads { get; init; } = -1;
+    internal int Threads { get; set; } = -1;
 
     // For a measuring run.
     internal Action<string>? Trace { get; set; }
