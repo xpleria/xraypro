@@ -774,7 +774,7 @@ public sealed class SarImagerTests
         var sink = new Listener(header => Assert.Throws<NotSupportedException>(() => ((IList<Notice>)header.Notices).Clear()));
         ProductInfo info = await new SarImager(new Country())
             .RenderAsync(Request(radar: Radar(3000, 3000, new Velocity(200, 0, 0))), sink, Token);
-        Assert.Equal(["sar.moving-not-drawn", "sar.virtual-path"], info.Notices.Select(notice => notice.Code));
+        Assert.Single(info.Notices);
         Assert.Equal("complete", sink.Calls[^1]);
     }
 
@@ -792,9 +792,7 @@ public sealed class SarImagerTests
         parts.Solids.Add(LineTracerTests.Box(100, 106, -10, 10, top));
         SarImage image = await new SarImager(new FixedSceneSource(Scene.Create(parts)))
             .RenderAsync(Request(10, Radar(300, 300)), Token);
-        Assert.Equal(
-            reported ? ["sar.moving-not-drawn", "sar.high-top"] : ["sar.moving-not-drawn"],
-            image.Info.Notices.Select(notice => notice.Code));
+        Assert.Equal(reported ? ["sar.high-top"] : [], image.Info.Notices.Select(notice => notice.Code));
 
         // Heights in the scene are not above sea level, so none is given.
         Assert.All(image.Info.Notices, notice => Assert.DoesNotContain(notice.Text, char.IsDigit));
@@ -886,7 +884,7 @@ public sealed class SarImagerTests
         Assert.InRange(((last + 1) * 0.5) - 100, 66.5, 67.5);
         Assert.Equal("test", image.Info.VerticalDatum);
         Assert.Contains("visual/2", image.Info.Profiles);
-        Assert.Equal("sar.moving-not-drawn", Assert.Single(image.Info.Notices).Code);
+        Assert.Empty(image.Info.Notices);
     }
 
     [Fact]
@@ -924,8 +922,8 @@ public sealed class SarImagerTests
     {
         SarImage beside = await Fly(new Velocity(0, 200, 0));
         SarImage towards = await Fly(new Velocity(200, 0, 0));
-        Assert.Equal("sar.moving-not-drawn", Assert.Single(beside.Info.Notices).Code);
-        Notice notice = Assert.Single(towards.Info.Notices, notice => notice.Code != "sar.moving-not-drawn");
+        Assert.Empty(beside.Info.Notices);
+        Notice notice = Assert.Single(towards.Info.Notices);
         Assert.Equal("sar.virtual-path", notice.Code);
         Assert.Contains("90 degrees", notice.Text, StringComparison.Ordinal);
         Assert.True(beside.Intensity.Span.SequenceEqual(towards.Intensity.Span));

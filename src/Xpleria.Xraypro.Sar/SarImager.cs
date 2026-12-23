@@ -430,7 +430,7 @@ public sealed class SarImager
         double? collected = vehicles is not null && geometry.PathSpeedMetresPerSecond >= Exposure.SlowestMetresPerSecond
             ? exposure.Seconds
             : null;
-        if (MovingNotDrawn(vehicles, collected) is Notice missing)
+        if (MovingNotDrawn(request, vehicles, collected) is Notice missing)
         {
             notices.Add(missing);
         }
@@ -544,9 +544,10 @@ public sealed class SarImager
         }
     }
 
-    private static Notice? MovingNotDrawn(FoundVehicles? vehicles, double? exposureSeconds)
+    // Whoever gives no source of vehicles misses nothing, unless the request has an exposure for them.
+    private static Notice? MovingNotDrawn(SarRequest request, FoundVehicles? vehicles, double? exposureSeconds)
     {
-        string? reason = vehicles is null ? "there is no source of vehicles"
+        string? reason = vehicles is null ? (request.ExposureSeconds is null ? null : "there is no source of vehicles")
             : exposureSeconds is null ? "the aircraft is too slow, or its speed is not known"
             : vehicles.Moving.IsEmpty ? null
             : "this version does not draw them"; // Goes when they are drawn.

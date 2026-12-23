@@ -29,7 +29,7 @@ public sealed class VehicleSourceTests
         Assert.Equal(alone.Asked, beside.Asked);
         Assert.Equal(alone.Given, beside.Given);
         AssertSamePicture(without, with);
-        Assert.Equal([NotDrawn], Codes(without));
+        Assert.Empty(without.Info.Notices);
         Assert.Empty(with.Info.Notices);
     }
 
