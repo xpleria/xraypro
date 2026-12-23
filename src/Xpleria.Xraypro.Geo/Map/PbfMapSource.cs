@@ -21,7 +21,7 @@ namespace Xpleria.Xraypro.Geo.Map;
 /// </remarks>
 public sealed partial class PbfMapSource : IMapSource
 {
-    private const int FormatVersion = 4;
+    private const int FormatVersion = 5;
     private const double TileNorth = 0.02;
     private const double TileEast = 0.03;
 
@@ -367,7 +367,7 @@ public sealed partial class PbfMapSource : IMapSource
             }
         }
 
-        writeCoasts(CoastBytes(coasts));
+        writeCoasts(CoastBytes(coasts, header));
         foreach ((long id, Way way) in ways)
         {
             if (Relevant(way.Tags) && Extent(way.Nodes ?? []) is Box box)

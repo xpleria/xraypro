@@ -225,7 +225,7 @@ public sealed partial class PbfMapSource
             }
         }
 
-        File.WriteAllBytes(Path.Combine(work, CoastFile), CoastBytes(coasts));
+        File.WriteAllBytes(Path.Combine(work, CoastFile), CoastBytes(coasts, header));
         PlaceRelations(relations, memberBoxes, spool, memberFile, ct);
         spool.Flush();
         var summaries = new Summaries();

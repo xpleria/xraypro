@@ -50,8 +50,289 @@ internal static class SeaBuilder
         public bool Holds(Point p) => p.X >= West && p.X <= East && p.Y >= South && p.Y <= North;
     }
 
+    /// <summary>The side of a sea cell in degrees.</summary>
+    public const double Side = 0.25;
+
+    // Columns of cells around the Earth.
+    private const int Around = 1440;
+
+    internal enum CellState : byte
+    {
+        Land,
+        Sea,
+        Unsettled,
+        Coast,
+    }
+
+    // Rows and columns count cells from latitude and longitude 0; columns come round at 180. Outside is land.
+    internal sealed record Grid(int South, int West, int Rows, int Columns, CellState[] States)
+    {
+        public CellState At(int row, int column) =>
+            IndexOf(row, column) is int index and >= 0 ? States[index] : CellState.Land;
+
+        public int IndexOf(int row, int column)
+        {
+            int up = row - South, across = (((column - West) % Around) + Around) % Around;
+            return up >= 0 && up < Rows && across < Columns ? (up * Columns) + across : -1;
+        }
+
+        public GeoBounds Bounds(int index)
+        {
+            int column = West + (index % Columns);
+            column = column >= Around / 2 ? column - Around : column;
+            double south = (South + (index / Columns)) * Side, west = column * Side;
+            return new GeoBounds(south, west, south + Side, west + Side);
+        }
+    }
+
     public static Sea Build(IEnumerable<ImmutableArray<GeoPoint>> ways, GeoBounds cell, GeoBounds? extract) =>
         Build(() => Join(ways), [cell], extract)[0];
+
+    // Cells with a coast across them are settled by it. The others take the state of the shared edges of their
+    // neighbours, in rounds, each decided from the rounds before; where two differ the cell is left open. What no
+    // settled cell reaches goes by the side of the nearest coast.
+    public static Grid Settle(Func<IEnumerable<ImmutableArray<GeoPoint>>> chains, GeoBounds? extract)
+    {
+        Grid grid = Empty(chains, extract);
+        int count = grid.States.Length;
+        var cells = new Cell?[count];
+        var any = false;
+        foreach (ImmutableArray<GeoPoint> line in chains())
+        {
+            any = true;
+            var chain = Chain.Of(line, extract);
+            var met = new HashSet<int>();
+            foreach (Extent e in chain.Runs)
+            {
+                for (int row = (int)Math.Floor(e.South / Side); row <= (int)Math.Floor(e.North / Side); row++)
+                {
+                    for (int column = (int)Math.Floor(e.West / Side); column <= (int)Math.Floor(e.East / Side); column++)
+                    {
+                        if (grid.IndexOf(row, column) is int index and >= 0)
+                        {
+                            met.Add(index);
+                        }
+                    }
+                }
+            }
+
+            foreach (int index in met)
+            {
+                (cells[index] ??= Cell.Of(grid.Bounds(index), extract))?.Add(chain);
+            }
+        }
+
+        if (!any)
+        {
+            return grid;
+        }
+
+        var known = new CellState?[count];
+        var edges = new bool[count][];
+        var settled = new List<int>();
+        for (int i = 0; i < count; i++)
+        {
+            known[i] = cells[i]?.Own;
+            if (known[i] == CellState.Coast)
+            {
+                edges[i] = cells[i]!.Edges();
+                settled.Add(i);
+            }
+
+            cells[i] = null;
+        }
+
+        // What a cell says to its neighbour across edge `side`; null where it says nothing.
+        bool? Says(int index, int side) => known[index] switch
+        {
+            CellState.Coast => edges[index][side],
+            CellState.Land => false,
+            CellState.Sea => true,
+            _ => null,
+        };
+
+        int Beside(int index, int side)
+        {
+            int row = grid.South + (index / grid.Columns), column = grid.West + (index % grid.Columns);
+            return grid.IndexOf(
+                row + (side == 0 ? 1 : side == 2 ? -1 : 0), column + (side == 1 ? 1 : side == 3 ? -1 : 0));
+        }
+
+        while (settled.Count > 0)
+        {
+            var next = new SortedSet<int>(
+                settled.SelectMany(i => Enumerable.Range(0, 4).Select(side => Beside(i, side)))
+                    .Where(i => i >= 0 && known[i] is null));
+            var round = new List<(int Index, CellState State)>(next.Count);
+            foreach (int i in next)
+            {
+                bool sea = false, land = false;
+                for (int side = 0; side < 4; side++)
+                {
+                    if (Beside(i, side) is int other and >= 0 && Says(other, (side + 2) % 4) is bool said)
+                    {
+                        sea |= said;
+                        land |= !said;
+                    }
+                }
+
+                if (sea || land)
+                {
+                    round.Add((i, sea && land ? CellState.Unsettled : sea ? CellState.Sea : CellState.Land));
+                }
+            }
+
+            foreach ((int index, CellState state) in round)
+            {
+                known[index] = state;
+            }
+
+            settled = [.. round.Where(r => r.State != CellState.Unsettled).Select(r => r.Index)];
+        }
+
+        Nearest(chains, extract, grid, known);
+        for (int i = 0; i < count; i++)
+        {
+            grid.States[i] = known[i] ?? CellState.Land;
+        }
+
+        return grid;
+    }
+
+    // The grid over the box of the extract; without one, over the coast lines and one cell around them.
+    private static Grid Empty(Func<IEnumerable<ImmutableArray<GeoPoint>>> chains, GeoBounds? extract)
+    {
+        double south = 90, west = double.MaxValue, north = -90, east = double.MinValue;
+        int around = 0;
+        if (extract is GeoBounds box)
+        {
+            (south, west, north, east) = (box.SouthDegrees, box.WestDegrees, box.NorthDegrees, box.EastDegrees);
+            east += east < west ? 360 : 0;
+        }
+        else
+        {
+            around = 1;
+            foreach (ImmutableArray<GeoPoint> line in chains())
+            {
+                Extent all = Chain.Of(line, null).All;
+                (south, west) = (Math.Min(south, all.South), Math.Min(west, all.West));
+                (north, east) = (Math.Max(north, all.North), Math.Max(east, all.East));
+            }
+
+            if (north < south)
+            {
+                return new Grid(0, 0, 0, 0, []);
+            }
+        }
+
+        int bottom = Math.Max((int)(-90 / Side), (int)Math.Floor(south / Side) - around);
+        int top = Math.Min((int)(90 / Side), (int)Math.Ceiling(north / Side) + around);
+        int left = (int)Math.Floor(west / Side) - around;
+        int columns = Math.Min(Around, (int)Math.Ceiling(east / Side) + around - left);
+        int rows = Math.Max(0, top - bottom);
+        return new Grid(bottom, left, rows, columns, new CellState[rows * columns]);
+    }
+
+    // For the cells that nothing reached: the side of the nearest coast, unless the coast is lost there.
+    private static void Nearest(
+        Func<IEnumerable<ImmutableArray<GeoPoint>>> chains, GeoBounds? extract, Grid grid, CellState?[] known)
+    {
+        var open = new List<(int Index, Point Middle, double East)>();
+        for (int i = 0; i < known.Length; i++)
+        {
+            if (known[i] is null && Cell.Of(grid.Bounds(i), extract) is Cell cell)
+            {
+                Rectangle r = cell.Bounds;
+                double y = (r.South + r.North) / 2;
+                open.Add((i, new Point((r.West + r.East) / 2, y), Math.Cos(y * Math.PI / 180)));
+            }
+        }
+
+        if (open.Count == 0)
+        {
+            return;
+        }
+
+        double[] best = [.. Enumerable.Repeat(double.PositiveInfinity, open.Count)];
+        var found = new CellState[open.Count];
+        foreach (ImmutableArray<GeoPoint> line in chains())
+        {
+            var chain = Chain.Of(line, extract);
+            for (int k = 0; k < open.Count; k++)
+            {
+                (_, Point m, double east) = open[k];
+                double turn = 360 * Math.Round((m.X - ((chain.All.West + chain.All.East) / 2)) / 360);
+
+                // From the middle of the cell, in degrees of latitude.
+                Point From(Point p) => new((p.X + turn - m.X) * east, p.Y - m.Y);
+
+                for (int run = 0; run < chain.Runs.Length; run++)
+                {
+                    Extent e = chain.Runs[run];
+                    Point low = From(new Point(e.West, e.South)), high = From(new Point(e.East, e.North));
+                    double dx = Math.Max(0, Math.Max(low.X, -high.X)), dy = Math.Max(0, Math.Max(low.Y, -high.Y));
+                    if ((dx * dx) + (dy * dy) >= best[k])
+                    {
+                        continue;
+                    }
+
+                    int last = Math.Min(chain.Points.Length - 1, (run + 1) * Chain.Run);
+                    for (int i = (run * Chain.Run) + 1; i <= last; i++)
+                    {
+                        Point a = From(chain.Points[i - 1]), b = From(chain.Points[i]);
+                        double x = b.X - a.X, y = b.Y - a.Y, length = (x * x) + (y * y);
+                        double at = length == 0 ? 0 : Math.Clamp(-((a.X * x) + (a.Y * y)) / length, 0, 1);
+                        double px = a.X + (at * x), py = a.Y + (at * y), far = (px * px) + (py * py);
+                        if (far < best[k])
+                        {
+                            best[k] = far;
+                            found[k] = SideOf(chain, i, at, From);
+                        }
+                    }
+                }
+            }
+        }
+
+        for (int k = 0; k < open.Count; k++)
+        {
+            if (double.IsFinite(best[k]))
+            {
+                known[open[k].Index] = found[k];
+            }
+        }
+    }
+
+    // The side of the point 0, 0, whose nearest point of the chain is at share `at` of the segment ending at i.
+    private static CellState SideOf(Chain chain, int i, double at, Func<Point, Point> from)
+    {
+        static double Cross(Point a, Point b) => (a.X * b.Y) - (a.Y * b.X);
+        static Point Step(Point a, Point b) => new(b.X - a.X, b.Y - a.Y);
+
+        Point[] points = chain.Points;
+        Point first = from(points[i - 1]), second = from(points[i]);
+
+        // The sea lies on the right, so a point to the right of the way along is at sea.
+        CellState Along() => Cross(Step(first, second), new Point(-first.X, -first.Y)) < 0
+            ? CellState.Sea : CellState.Land;
+
+        if (at is > 0 and < 1)
+        {
+            return Along();
+        }
+
+        int v = at <= 0 ? i - 1 : i;
+        bool ring = points[0] == points[^1];
+        if (!ring && (v == 0 || v == points.Length - 1))
+        {
+            return chain.Loose.Contains(points[v]) ? CellState.Unsettled : Along();
+        }
+
+        // Nearest to a corner: the point is on its outer side, which a turn to the left has on the right.
+        Point u = from(points[v == 0 ? points.Length - 2 : v - 1]), here = from(points[v]);
+        Point w = from(points[v == points.Length - 1 ? 1 : v + 1]);
+        double turned = Cross(Step(u, here), Step(here, w));
+        return turned > 0 ? CellState.Sea : turned < 0 ? CellState.Land : Along();
+    }
 
     // The chains are read once, however many cells are asked for.
     public static Sea[] Build(
@@ -184,11 +465,7 @@ internal static class SeaBuilder
         private readonly List<List<Point>> _crossing = [];
         private readonly List<List<Point>> _rings = [];
 
-        // The nearest coast to the east, north, west and south of the middle, and whether it has the middle at sea.
-        private readonly double[] _nearest = [.. Enumerable.Repeat(double.PositiveInfinity, 4)];
-        private readonly bool[] _atSea = new bool[4];
         private int _broken;
-        private bool _any;
 
         private Cell(Rectangle rectangle) => _rectangle = rectangle;
 
@@ -212,11 +489,8 @@ internal static class SeaBuilder
 
         public void Add(Chain given)
         {
-            _any = true;
             double middle = (_rectangle.West + _rectangle.East) / 2;
             Chain chain = given.Shifted(360 * Math.Round((middle - ((given.All.West + given.All.East) / 2)) / 360));
-            Look(chain);
-
             // Only the cell that holds a loose end cannot be settled; elsewhere the line goes from edge to edge.
             _broken += chain.Loose.Count(_rectangle.Holds);
             if (!chain.All.Meets(_rectangle))
@@ -235,92 +509,27 @@ internal static class SeaBuilder
             _crossing.AddRange(Clip(chain, _rectangle));
         }
 
-        // A line has the land on its left: going north it has the land to its west.
-        private void Look(Chain chain)
+        // What the cell holds by itself; null where it needs its neighbours.
+        public CellState? Own => _broken > 0 ? CellState.Unsettled
+            : _crossing.Count > 0 || _rings.Count > 0 ? CellState.Coast : null;
+
+        public Rectangle Bounds => _rectangle;
+
+        private (List<List<Point>> Outlines, List<List<Point>>[] Islands) Shapes()
         {
-            double x0 = (_rectangle.West + _rectangle.East) / 2, y0 = (_rectangle.South + _rectangle.North) / 2;
-            for (int turn = 0; turn < 4; turn++)
-            {
-                // A quarter turn keeps the sides.
-                Point Turned(Point q) => turn switch
-                {
-                    0 => new(q.X - x0, q.Y - y0),
-                    1 => new(q.Y - y0, x0 - q.X),
-                    2 => new(x0 - q.X, y0 - q.Y),
-                    _ => new(y0 - q.Y, q.X - x0),
-                };
-
-                for (int run = 0; run < chain.Runs.Length; run++)
-                {
-                    Extent e = chain.Runs[run];
-                    bool across = turn is 0 or 2 ? e.South <= y0 && e.North >= y0 : e.West <= x0 && e.East >= x0;
-                    (double near, double far) = turn switch
-                    {
-                        0 => (e.West - x0, e.East - x0),
-                        1 => (e.South - y0, e.North - y0),
-                        2 => (x0 - e.East, x0 - e.West),
-                        _ => (y0 - e.North, y0 - e.South),
-                    };
-                    if (!across || far <= 0 || near >= _nearest[turn])
-                    {
-                        continue;
-                    }
-
-                    int last = Math.Min(chain.Points.Length - 1, (run + 1) * Chain.Run);
-                    Point a = Turned(chain.Points[run * Chain.Run]);
-                    for (int i = (run * Chain.Run) + 1; i <= last; i++)
-                    {
-                        Point b = Turned(chain.Points[i]);
-                        if ((a.Y > 0) != (b.Y > 0))
-                        {
-                            double x = a.X - (a.Y / (b.Y - a.Y) * (b.X - a.X));
-                            if (x > 0 && x < _nearest[turn])
-                            {
-                                _nearest[turn] = x;
-                                _atSea[turn] = b.Y < a.Y;
-                            }
-                        }
-
-                        a = b;
-                    }
-                }
-            }
-        }
-
-        public Sea Finish()
-        {
-            // A shore is never guessed: where a line ends in the cell, all of it is land.
-            if (_broken > 0)
-            {
-                return new Sea([], _broken);
-            }
-
             Rectangle r = _rectangle;
             var outlines = new List<List<Point>>(Close(_crossing, r));
             outlines.AddRange(_rings.Where(ring => ring.Count >= 3 && Area(ring) < 0));
             List<List<Point>> islands = [.. _rings.Where(ring => ring.Count >= 3 && Area(ring) > 0)];
-            int undecided = 0;
 
-            // Without a coast line across it, the rectangle is sea or land as a whole.
-            if (_crossing.Count == 0)
+            // Around rings alone the sea or the land is what the largest of them does not hold.
+            if (_crossing.Count == 0 && _rings.Count > 0 && Area(_rings.MaxBy(ring => Math.Abs(Area(ring)))!) > 0)
             {
-                double largest = _rings.Count == 0 ? 0 : Area(_rings.MaxBy(ring => Math.Abs(Area(ring)))!);
-                // Every direction that meets a coast has a say: through a gap in one of them a ray can pass.
-                bool[] said = [.. Enumerable.Range(0, 4).Where(i => double.IsFinite(_nearest[i])).Select(i => _atSea[i])];
-                bool agreed = said.Distinct().Count() == 1;
-                if (largest > 0 || (largest == 0 && agreed && said[0]))
-                {
-                    outlines.Add(
-                        [new(r.West, r.North), new(r.East, r.North), new(r.East, r.South), new(r.West, r.South)]);
-                }
-                else if (largest == 0 && !agreed && _any)
-                {
-                    undecided = 1;
-                }
+                outlines.Add(Corners(r));
             }
 
             // Each island belongs to the smallest sea around it.
-            var inside = outlines.Select(_ => new List<List<Point>>()).ToList();
+            List<List<Point>>[] inside = [.. outlines.Select(_ => new List<List<Point>>())];
             foreach (List<Point> island in islands)
             {
                 int[] around = [.. Enumerable.Range(0, outlines.Count).Where(i => Contains(outlines[i], island[0]))];
@@ -330,12 +539,48 @@ internal static class SeaBuilder
                 }
             }
 
+            return (outlines, inside);
+        }
+
+        // Whether the middle of each edge is at sea, in the order north, east, south, west. No coast crosses an
+        // edge that the cell beyond it has no coast on, so the middle speaks for the whole edge.
+        public bool[] Edges()
+        {
+            (List<List<Point>> outlines, List<List<Point>>[] islands) = Shapes();
+            Rectangle r = _rectangle;
+            double x = (r.West + r.East) / 2, y = (r.South + r.North) / 2;
+            const double In = 1e-9;
+            Point[] places = [new(x, r.North - In), new(r.East - In, y), new(x, r.South + In), new(r.West + In, y)];
+            return
+            [
+                .. places.Select(p => Enumerable.Range(0, outlines.Count)
+                    .Any(i => Contains(outlines[i], p) && !islands[i].Any(island => Contains(island, p)))),
+            ];
+        }
+
+        public Sea Finish()
+        {
+            // A shore is never guessed: where a line ends in the cell, all of it is land.
+            if (_broken > 0)
+            {
+                return new Sea([], 1);
+            }
+
+            (List<List<Point>> outlines, List<List<Point>>[] islands) = Shapes();
             return new Sea(
                 [.. outlines.Select((outline, i) =>
-                    new Part(Degrees(Shared(outline, r)), [.. inside[i].Select(Degrees)]))],
-                undecided);
+                    new Part(Degrees(Shared(outline, _rectangle)), [.. islands[i].Select(Degrees)]))],
+                0);
         }
     }
+
+    private static List<Point> Corners(Rectangle r) =>
+        [new(r.West, r.North), new(r.East, r.North), new(r.East, r.South), new(r.West, r.South)];
+
+    // A cell that is sea as a whole.
+    public static Sea Open(GeoBounds cell, GeoBounds? extract) => Cell.Of(cell, extract) is Cell found
+        ? new Sea([new Part(Degrees(Shared(Corners(found.Bounds), found.Bounds)), [])], 0)
+        : new Sea([], 0);
 
     private static List<Point> Shared(List<Point> ring, Rectangle r)
     {

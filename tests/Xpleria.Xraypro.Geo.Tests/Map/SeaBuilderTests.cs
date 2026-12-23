@@ -91,15 +91,6 @@ public sealed class SeaBuilderTests
     }
 
     [Fact]
-    public void ACellWithoutACoastIsSeaOrLandByTheNearestOneInLine()
-    {
-        Assert.True(Water(Sea(Line((-0.5, -0.9), (-0.5, 1.9))), 0.5, 0.5));
-        Assert.False(Water(Sea(Line((-0.5, 1.9), (-0.5, -0.9))), 0.5, 0.5));
-        Assert.False(Water(Sea(Line((1.9, 1.5), (-0.9, 1.5))), 0.5, 0.5));
-        Assert.Empty(Sea().Parts);
-    }
-
-    [Fact]
     public void ACoastCutByTheExtractIsClosedAlongItsEdge()
     {
         var extract = new GeoBounds(0.2, 0, 0.8, 1);
@@ -118,17 +109,12 @@ public sealed class SeaBuilderTests
 
         Assert.Empty(sea.Parts);
         Assert.Equal(1, sea.Undecided);
-
-        // A cell that the line does not reach is still decided by it.
-        SeaBuilder.Sea east = SeaBuilder.Build([Line((-0.1, -0.5), (-0.1, 0.5))], Cell, Extract);
-        Assert.True(Water(east, 0.5, 0.1));
-        Assert.Equal(0, east.Undecided);
     }
 
     [Fact]
     public void TwoCellsShareThePointsOfTheirEdge()
     {
-        ImmutableArray<GeoPoint> coast = Line((-0.1, -0.5), (-0.1, 1.5));
+        ImmutableArray<GeoPoint> coast = Line((-0.1, 0.1), (0.6, 0.1));
         SeaBuilder.Sea[] cells = SeaBuilder.Build(
             () => [coast], [new GeoBounds(0, 0, 0.25, 0.25), new GeoBounds(0, 0.25, 0.25, 0.5)], Extract);
 
@@ -136,7 +122,7 @@ public sealed class SeaBuilderTests
             [.. Assert.Single(sea.Parts).Outline.Where(p => p.LongitudeDegrees == 0.25).Select(p => p.LatitudeDegrees).Order()];
 
         Assert.Equal(Edge(cells[0]), Edge(cells[1]));
-        Assert.Equal(51, Edge(cells[0]).Length);
+        Assert.Equal(21, Edge(cells[0]).Length);
     }
 
     [Fact]
@@ -162,18 +148,70 @@ public sealed class SeaBuilderTests
         }
     }
 
-    [Fact]
-    public void ACellWhoseDirectionsDisagreeIsLandAndCounted()
-    {
-        // Going north the sea lies to the east: the line to the west has the middle at sea, the one to the east on land.
-        SeaBuilder.Sea torn = Sea(Line((-0.1, -0.5), (-0.1, 1.5)), Line((1.1, -0.5), (1.1, 1.5)));
-        Assert.Empty(torn.Parts);
-        Assert.Equal(1, torn.Undecided);
+    private static SeaBuilder.Grid Settle(GeoBounds extract, params ImmutableArray<GeoPoint>[] coasts) =>
+        SeaBuilder.Settle(() => SeaBuilder.Join(coasts), extract);
 
-        // Both directions agree.
-        SeaBuilder.Sea sea = Sea(Line((-0.1, -0.5), (-0.1, 1.5)), Line((1.1, 1.5), (1.1, -0.5)));
-        Assert.True(Water(sea, 0.5, 0.5));
-        Assert.Equal(0, sea.Undecided);
+    [Fact]
+    public void TheOpenSeaIsFoundFromOneIslandSeveralCellsAway()
+    {
+        SeaBuilder.Grid grid = Settle(
+            new GeoBounds(0, 0, 1.25, 1.25),
+            Line((0.1, 0.1), (0.15, 0.1), (0.15, 0.15), (0.1, 0.15), (0.1, 0.1)));
+
+        Assert.Equal(SeaBuilder.CellState.Coast, grid.At(0, 0));
+        Assert.Equal(24, grid.States.Count(state => state == SeaBuilder.CellState.Sea));
+    }
+
+    // Columns 0 to 2: a coast with the sea to the east in column 0, and one in column 2 with the land or the sea
+    // to the west.
+    [Fact]
+    public void TwoNeighboursThatDifferLeaveTheCellOpen()
+    {
+        var box = new GeoBounds(0, 0, 0.25, 0.75);
+        ImmutableArray<GeoPoint> west = Line((0.1, 0), (0.1, 0.25));
+
+        SeaBuilder.Grid torn = Settle(box, west, Line((0.6, 0), (0.6, 0.25)));
+        SeaBuilder.Grid agreed = Settle(box, west, Line((0.6, 0.25), (0.6, 0)));
+
+        Assert.Equal(SeaBuilder.CellState.Unsettled, torn.At(0, 1));
+        Assert.Equal(SeaBuilder.CellState.Sea, agreed.At(0, 1));
+    }
+
+    [Fact]
+    public void ARiverWhoseNearBankIsMissingDoesNotFloodTheLandBesideItSilently()
+    {
+        // Column 0 holds the river. Its west bank is whole; the east bank, the one beside column 1, stops in the
+        // third cell from the top.
+        SeaBuilder.Grid grid = Settle(
+            new GeoBounds(0, 0, 1, 0.5), Line((0.1, 0), (0.1, 1)), Line((0.15, 1), (0.15, 0.6)));
+
+        Assert.Equal(SeaBuilder.CellState.Unsettled, grid.At(2, 0));
+        Assert.Equal(SeaBuilder.CellState.Land, grid.At(3, 1));
+        Assert.Equal(SeaBuilder.CellState.Unsettled, grid.At(2, 1));
+
+        // The known limit: nothing but the far bank speaks for these.
+        Assert.Equal(SeaBuilder.CellState.Sea, grid.At(0, 1));
+    }
+
+    [Fact]
+    public void WhatNoSettledCellReachesGoesByTheNearestCoast()
+    {
+        // The one coast ends in the middle column, which therefore says nothing.
+        var box = new GeoBounds(0, 0, 0.25, 0.75);
+
+        SeaBuilder.Grid grid = Settle(box, Line((0.3, 0), (0.3, 0.2)));
+
+        Assert.Equal(SeaBuilder.CellState.Unsettled, grid.At(0, 1));
+        Assert.Equal(SeaBuilder.CellState.Land, grid.At(0, 0));
+        Assert.Equal(SeaBuilder.CellState.Sea, grid.At(0, 2));
+    }
+
+    [Fact]
+    public void WhereTheNearestPointOfTheCoastIsALooseEndTheCellIsOpen()
+    {
+        SeaBuilder.Grid grid = Settle(new GeoBounds(0, 0, 0.25, 0.75), Line((0.3, 0), (0.3, 0.05)));
+
+        Assert.Equal(SeaBuilder.CellState.Unsettled, grid.At(0, 0));
     }
 
     [Fact]

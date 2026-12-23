@@ -4,14 +4,14 @@ using Xpleria.Xraypro.Geo.Rules;
 
 namespace Xpleria.Xraypro.Geo.Map;
 
-// The sea. Preparing joins the coast lines and keeps them in one file. A request reads that file once for the
-// cells of a fixed grid that it has not met, so that a place gets the same polygons whatever is asked.
+// The sea. Preparing joins the coast lines, settles every cell of a fixed grid over the extract and keeps both
+// in one file. A request reads the coast lines only for cells with a coast that it has not met, so that a place
+// gets the same polygons whatever is asked.
 public sealed partial class PbfMapSource
 {
     private const string CoastFile = "coast.bin";
 
-    // The side of a sea cell in degrees.
-    private const double SeaCell = 0.25;
+    private const double SeaCell = SeaBuilder.Side;
 
     // Cells of one request, and points of sea outlines kept for later requests.
     private const long SeaCellsAtMost = 10_000;
@@ -22,6 +22,8 @@ public sealed partial class PbfMapSource
         public Dictionary<(int Row, int Column), SeaBuilder.Sea> Cells { get; } = [];
 
         public long Points { get; set; }
+
+        public SeaBuilder.Grid? Grid { get; set; }
     }
 
     private static bool IsCoast(OsmSharp.Tags.TagsCollectionBase? tags) =>
@@ -49,12 +51,27 @@ public sealed partial class PbfMapSource
         }
     }
 
-    private static byte[] CoastBytes(List<ImmutableArray<GeoPoint>> ways)
+    // The states of the cells, then the chains.
+    private byte[] CoastBytes(List<ImmutableArray<GeoPoint>> ways, GeoBounds? box)
     {
+        ImmutableArray<GeoPoint>[] chains =
+        [
+            .. SeaBuilder.Join(ways).Select(chain => ImmutableArray.CreateRange(chain, p => new GeoPoint(
+                Math.Round(p.LatitudeDegrees * 1e7) / 1e7, Math.Round(p.LongitudeDegrees * 1e7) / 1e7))),
+        ];
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        SeaBuilder.Grid grid = SeaBuilder.Settle(() => chains, box);
+        Trace?.Invoke(FormattableString.Invariant(
+            $"sea states of {grid.States.Length} cells: {clock.Elapsed.TotalSeconds:F2} s"));
         using var bytes = new MemoryStream();
         using (var into = new BinaryWriter(bytes))
         {
-            foreach (ImmutableArray<GeoPoint> chain in SeaBuilder.Join(ways))
+            into.Write(grid.South);
+            into.Write(grid.West);
+            into.Write(grid.Rows);
+            into.Write(grid.Columns);
+            into.Write(System.Runtime.InteropServices.MemoryMarshal.AsBytes(grid.States.AsSpan()));
+            foreach (ImmutableArray<GeoPoint> chain in chains)
             {
                 into.Write(chain.Length);
                 foreach (GeoPoint point in chain)
@@ -68,13 +85,24 @@ public sealed partial class PbfMapSource
         return bytes.ToArray();
     }
 
+    private static BinaryReader CoastReader(Prepared prepared) => new(prepared.Folder is string folder
+        ? File.OpenRead(Path.Combine(folder, CoastFile))
+        : new MemoryStream(prepared.Coast, false));
+
+    private static SeaBuilder.Grid States(BinaryReader from)
+    {
+        int south = from.ReadInt32(), west = from.ReadInt32(), rows = from.ReadInt32(), columns = from.ReadInt32();
+        var states = new SeaBuilder.CellState[rows * columns];
+        from.BaseStream.ReadExactly(System.Runtime.InteropServices.MemoryMarshal.AsBytes(states.AsSpan()));
+        return new SeaBuilder.Grid(south, west, rows, columns, states);
+    }
+
     // One chain in memory at a time.
     private static IEnumerable<ImmutableArray<GeoPoint>> Chains(Prepared prepared, CancellationToken ct)
     {
-        using Stream stream = prepared.Folder is string folder
-            ? File.OpenRead(Path.Combine(folder, CoastFile))
-            : new MemoryStream(prepared.Coast, false);
-        using var from = new BinaryReader(stream);
+        using BinaryReader from = CoastReader(prepared);
+        States(from);
+        Stream stream = from.BaseStream;
         while (stream.Position < stream.Length)
         {
             ct.ThrowIfCancellationRequested();
@@ -128,18 +156,35 @@ public sealed partial class PbfMapSource
 
             if (missing.Length > 0)
             {
-                SeaBuilder.Sea[] built = SeaBuilder.Build(
-                    () => Chains(prepared, ct), [.. missing.Select(CellBounds)], prepared.Box);
-                for (int i = 0; i < missing.Length; i++)
+                if (cache.Grid is null)
                 {
-                    long points = 1 + built[i].Parts.Sum(p => p.Outline.Length + p.Islands.Sum(r => (long)r.Length));
+                    using BinaryReader from = CoastReader(prepared);
+                    cache.Grid = States(from);
+                }
+
+                SeaBuilder.Grid grid = cache.Grid;
+                (int Row, int Column)[] coastal =
+                    [.. missing.Where(key => grid.At(key.Row, key.Column) == SeaBuilder.CellState.Coast)];
+                SeaBuilder.Sea[] made = coastal.Length == 0 ? [] : SeaBuilder.Build(
+                    () => Chains(prepared, ct), [.. coastal.Select(CellBounds)], prepared.Box);
+                var ofCoast = coastal.Zip(made).ToDictionary(pair => pair.First, pair => pair.Second);
+                foreach ((int Row, int Column) key in missing)
+                {
+                    SeaBuilder.Sea one = grid.At(key.Row, key.Column) switch
+                    {
+                        SeaBuilder.CellState.Coast => ofCoast[key],
+                        SeaBuilder.CellState.Sea => SeaBuilder.Open(CellBounds(key), prepared.Box),
+                        SeaBuilder.CellState.Unsettled => new SeaBuilder.Sea([], 1),
+                        _ => new SeaBuilder.Sea([], 0),
+                    };
+                    long points = 1 + one.Parts.Sum(p => p.Outline.Length + p.Islands.Sum(r => (long)r.Length));
                     if (cache.Points + points > SeaPointsKept)
                     {
                         cache.Cells.Clear();
                         cache.Points = 0;
                     }
 
-                    cache.Cells[missing[i]] = found[missing[i]] = built[i];
+                    cache.Cells[key] = found[key] = one;
                     cache.Points += points;
                 }
             }
