@@ -58,11 +58,20 @@ public sealed class MemoryCountTests
             }
         }
 
+        long left = await InUseAsync();
+        string shared = $"shared process {left}";
+        for (int i = 0; left > 8_000_000 && i < 20; i++)
+        {
+            await Task.Delay(100, Token);
+            shared += $" {GC.GetTotalMemory(true)}";
+        }
+
         // Now with exactly that much allowed, in a process where no other test has left anything behind.
         long[] seen = await InOwnProcessAsync(kind, count);
         (long most, long before, long after) = (seen[0], seen[1], seen[2]);
         string report = $"{kind}: {count} bytes counted, {most} held, {before} before, {after} after, {seen[3]} rays in {seen[4]} calls";
         TestContext.Current.TestOutputHelper!.WriteLine(report);
+        await File.AppendAllTextAsync(Path.Combine(AppContext.BaseDirectory, "loop.txt"), $"{report}; {shared}{Environment.NewLine}", Token);
 
         // What was in use before the image and is gone after it would hide as much of the image's own memory.
         Assert.True(before - after <= count / 100, $"The start value cannot be trusted, so nothing is measured. {report}");

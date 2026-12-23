@@ -1,15 +1,16 @@
-name: Build
-on: [push, pull_request]
+name: Loop
+on: push
 permissions:
   contents: read
 jobs:
-  build:
+  loop:
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
+        part: [1, 2, 3, 4]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 40
     env:
       DOTNET_NOLOGO: true
       DOTNET_CLI_TELEMETRY_OPTOUT: true
@@ -18,11 +19,13 @@ jobs:
       - uses: actions/setup-dotnet@v6
         with:
           global-json-file: global.json
-      - run: dotnet build Xpleria.Xraypro.slnx -c Release
-      - run: dotnet test --solution Xpleria.Xraypro.slnx -c Release --no-build 2>&1 | tee test.log
-        shell: bash
-      # Only shows that the image measurement runs; its times mean nothing here.
-      - run: dotnet run --project benchmarks/Xpleria.Xraypro.Benchmarks -c Release --no-build -- image 60 0.5 2 1
-      - run: bash tools/ci/annotate_failures.sh test.log
-        if: failure()
-        shell: bash
+      - run: dotnet build tests/Xpleria.Xraypro.Sar.Tests -c Release
+      - shell: bash
+        run: |
+          red=0
+          for i in 1 2 3 4 5; do
+            dotnet test --project tests/Xpleria.Xraypro.Sar.Tests -c Release --no-build > test.log 2>&1 || { red=$((red+1)); bash tools/ci/annotate_failures.sh test.log; }
+          done
+          text=$(tr -d '\r' < tests/Xpleria.Xraypro.Sar.Tests/bin/Release/net10.0/loop.txt | sed ':a;N;$!ba;s/\n/%0A/g')
+          echo "::notice title=Loop, $red of 5 red::$text"
+          exit $red
