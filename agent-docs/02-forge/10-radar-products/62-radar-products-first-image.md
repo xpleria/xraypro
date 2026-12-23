@@ -14,7 +14,7 @@ classification: [ATTN-PUBLIC]
 - **Direction and sides are right:** north is up, nothing is mirrored, and shadows fall away from the radar.
 - **Look: `visual/2`,** with darker walls and brighter streets than `visual/1`.
 - **Time:** a first image of 0.5 m takes 25 to 29 s, a repeated one 9 to 11 s. Loading, not imaging, sets the peak memory.
-- **Adjoining squares match:** pixels with a series, content without one. One fault was found: five estimated roof heights can differ between free requests.
+- **Adjoining squares match:** pixels with a series, content without one. One fault was found and corrected: five estimated roof heights differed between free requests.
 
 ## What was imaged
 
@@ -107,7 +107,39 @@ Measured on `1556dbd` at 0.5 m, `visual/2`, with speckle: the test block, its ne
 | Height above the base differs by more than 1 mm | 3 | 4 |
 
 - **The base** follows the terrain grid of each scene, which page [53](50-radar-products-design/53-sar-area-and-neighbours.md) allows. The greatest difference is at `way/906873890`, where the ground steps by 2.9 m within 1 m.
-- **The height above the base should be equal. This is a fault, still open.** It concerns `way/857533577` (363 mm), `way/181009946` (202 mm), `way/217685533` (20 mm), `way/93784331` (9 mm) and `way/371319722` (1.5 mm). Their roof height is estimated from the shorter side of the smallest enclosing rectangle, and each outline has two such rectangles of equal area. Rounding decides between them.
+- **The height above the base should be equal. This was a fault; it is corrected, see the next section.** It concerned `way/857533577` (363 mm), `way/181009946` (202 mm), `way/217685533` (20 mm), `way/93784331` (9 mm) and `way/371319722` (1.5 mm). Their roof height is estimated from the shorter side of the smallest enclosing rectangle, and each outline has two such rectangles of equal area. Rounding decided between them.
+
+## The roof rule after the correction
+
+Page [35](50-radar-products-design/35-height-and-terrain-rules.md) now says which of several equal rectangles counts. The same free requests again, on `7c4070d`:
+
+| | East | North |
+| --- | --- | --- |
+| Building parts in both scenes | 631 | 1,080 |
+| Height above the base differs by more than 1 mm | 0 | 0 |
+| Greatest difference of that height | 0.18 mm | 0.98 mm |
+
+- **The rule alone,** run by the library on the 1,711 pairs of outlines: no roof height differs by more than 1 mm and no direction by more than 0.2 degrees.
+- **The margin of 0.0003:** between two frames the ratio of two areas moved by up to 0.000196. In a trial of several margins the first differences came back at 0.0005.
+- **What it changed:** of 844 pitched roofs at most 31 got another estimated height, 25 lower and 6 higher, and at most 21 another direction, by up to 24 degrees. Roofs with a tagged height or direction are counted too, although the rule does not touch them. The greatest change is `way/857533577`, 363 mm lower.
+
+## Where the heights come from
+
+All 904 buildings and building parts with a corner in the test block:
+
+| Height of the top | Number | Share |
+| --- | --- | --- |
+| Tagged | 2 | 0.2 % |
+| From the number of levels | 265 | 29.3 % |
+| Estimated | 637 | 70.5 % |
+
+So shadows and wall strips in this image mostly show estimated heights. The shape of the roof is tagged on 172 of them.
+
+## The museum at the harbour
+
+In the first images `way/35929714` was missing, because only its small tower was drawn as a building part. Since the outline is drawn as well where parts cover less than 90 % of it, the museum has its roof, its west wall and its shadow, and the tower `way/738264366` stands out of it.
+
+One wall of it stays dark, and that is right. The south-west wall of 20 m at rows 1075 to 1106 is in the scene and faces the radar. `way/208914624`, whose top lies at 418.9 m, stands 46 to 72 m in front of it. It shades 87 % of the wall, and from row 1080 to 1099 its whole height up to the roof at 407.0 m. The parallel wall north of it, at rows 1054 to 1075, is lit at 93 %.
 
 ## What the sampling leaves open
 
