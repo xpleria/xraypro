@@ -1,7 +1,6 @@
 using System.Collections.Concurrent;
 using System.Collections.Immutable;
 using System.Text;
-using OsmSharp.Streams;
 using Xpleria.Xraypro.Core;
 using Xpleria.Xraypro.Geo.Elevation;
 using Xpleria.Xraypro.Geo.Rules;
@@ -54,6 +53,7 @@ public sealed partial class PbfMapSource : ISummarisedMapSource
     private sealed class Summaries
     {
         private readonly HashSet<(EntryKind, string, Box)> _seen = [];
+        private readonly PbfTileReader _reader = new();
 
         // The blocks of lines already walked: a large body lies in many tiles.
         private readonly ConcurrentDictionary<(EntryKind, string, Box), (ImmutableArray<ImmutableArray<GeoPoint>> Lines, long[] Blocks)> _walked = new();
@@ -66,8 +66,7 @@ public sealed partial class PbfMapSource : ISummarisedMapSource
             if (Counts(key))
             {
                 ct.ThrowIfCancellationRequested();
-                using var source = new PBFOsmStreamSource(new MemoryStream(tile));
-                objects.Add([.. source]);
+                objects.Add([.. _reader.Read(tile)]);
             }
 
             Add(Of(key, objects, ct));

@@ -1,6 +1,6 @@
+using System.Collections.Concurrent;
 using System.Runtime.ExceptionServices;
 using OsmSharp;
-using OsmSharp.Streams;
 using Xpleria.Xraypro.Core;
 
 namespace Xpleria.Xraypro.Geo.Map;
@@ -9,6 +9,9 @@ public sealed partial class PbfMapSource
 {
     // How many tiles are parsed at once, at most.
     internal int ParseThreads { get; init; } = Math.Min(4, Environment.ProcessorCount);
+
+    // Readers that are not in use; at most as many as tiles were ever parsed at once.
+    private readonly ConcurrentBag<PbfTileReader> _readers = [];
 
     // For tests: called after each tile that was parsed.
     internal Action? TileParsed { get; set; }
@@ -78,13 +81,13 @@ public sealed partial class PbfMapSource
     {
         try
         {
-            using var source = new PBFOsmStreamSource(new MemoryStream(bytes));
-            var objects = new List<OsmGeo>();
-            while (source.MoveNext())
+            // A reader that failed in a tile is not put back.
+            PbfTileReader reader = _readers.TryTake(out PbfTileReader? free) ? free : new PbfTileReader();
+            List<OsmGeo> objects = reader.Read(bytes);
+            _readers.Add(reader);
+            foreach (OsmGeo item in objects)
             {
-                OsmGeo item = source.Current();
                 item.UserName = null;
-                objects.Add(item);
             }
 
             return objects.Count > 0 ? [.. objects] : throw new InvalidDataException("It holds no object.");
