@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Collections.Immutable;
+using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 using OsmSharp;
@@ -7,6 +8,7 @@ using OsmSharp.Streams;
 using OsmSharp.Tags;
 using Xpleria.Xraypro.Core;
 using Xpleria.Xraypro.Geo.Elevation;
+using Xpleria.Xraypro.Geo.Rules;
 
 namespace Xpleria.Xraypro.Geo.Map;
 
@@ -152,6 +154,7 @@ public sealed partial class PbfMapSource
 
         string temporary = Path.Combine(work, "sort");
         Directory.CreateDirectory(temporary);
+        var laps = new Laps(Trace, "sort");
         using ExtractStream stream = ExtractStream.Open(_file, Descriptor.Id);
         using var source = new PBFOsmStreamSource(stream);
         var relations = new Dictionary<long, Relation>();
@@ -169,12 +172,14 @@ public sealed partial class PbfMapSource
             }
         }
 
+        laps.Done("relations");
         var spool = new Spool(temporary, BatchBytes);
         string nodeFile = Path.Combine(temporary, "nodes");
         string tagFile = Path.Combine(temporary, "tags");
         string tagIndex = Path.Combine(temporary, "tag-index");
         source.Reset();
         SortNodes(source, spool, nodeFile, tagFile, tagIndex, Descriptor.Id, ct);
+        laps.Done("nodes");
 
         string memberFile = Path.Combine(temporary, "members");
         var memberWays = new HashSet<long>();
@@ -225,21 +230,35 @@ public sealed partial class PbfMapSource
             }
         }
 
+        laps.Done("ways");
         File.WriteAllBytes(Path.Combine(work, CoastFile), CoastBytes(coasts, header));
+        laps.Done("coast and sea states");
         PlaceRelations(relations, memberBoxes, spool, memberFile, ct);
         spool.Flush();
+        laps.Done("relations into the spools");
+        long building = 0, summing = 0, bytes = 0;
         var summaries = new Summaries();
         foreach (string key in spool.Keys)
         {
             ct.ThrowIfCancellationRequested();
+            long from = Stopwatch.GetTimestamp();
             byte[] tile = BuildTile(Path.Combine(temporary, key));
             File.WriteAllBytes(Path.Combine(work, key + ".pbf"), tile);
+            long built = Stopwatch.GetTimestamp();
             summaries.Add(key, tile, ct);
+            building += built - from;
+            summing += Stopwatch.GetTimestamp() - built;
+            bytes += tile.Length;
         }
+
+        laps.Done("all tiles");
+        Trace?.Invoke(FormattableString.Invariant(
+            $"  sort of {spool.Keys.Count} tiles, {bytes} bytes: building them {(double)building / Stopwatch.Frequency:F2} s, summaries {(double)summing / Stopwatch.Frequency:F2} s"));
 
         File.WriteAllBytes(Path.Combine(work, SummaryFile), summaries.ToBytes());
 
         Directory.Delete(temporary, true);
+        laps.Done("summary file and clearing up");
         return header;
     }
 
