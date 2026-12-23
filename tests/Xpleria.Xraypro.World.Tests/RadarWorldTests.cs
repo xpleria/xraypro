@@ -275,7 +275,7 @@ public sealed class RadarWorldTests
         Assert.Equal("roads.unavailable", Assert.Single(ground.Notices).Code);
         SourceResult<Target> vessels = await world.GetTargetsAsync(
             new TargetQuery(area, TargetType.Maritime, [Noon], null), ct);
-        Assert.Equal("targets.unsupported", Assert.Single(vessels.Notices).Code);
+        Assert.Equal("water.unavailable", Assert.Single(vessels.Notices).Code);
         SourceResult<Prop> props = await world.GetPropsAsync(area, ct);
         Assert.Equal("map.unavailable", Assert.Single(props.Notices).Code);
 

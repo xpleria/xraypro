@@ -65,7 +65,7 @@ This file is the single source of status for the topic.
 - **Accepted, not merged:** none
 - **Implemented, awaiting owner check:** none yet
 - **Blocked on an owner answer:** none yet
-- **In work:** W3; G1 (worldwide terrain)
+- **In work:** G1 (worldwide terrain); the check of milestone M3
 - **Queued:** P1, D1 and R1, then steps 5 and 6
 
 ## Notes for S5
@@ -163,4 +163,11 @@ Built in `World`: `RadarWorld`, `RadarPlatform`, `ITrajectory`, `RacetrackTrajec
 ## M1 handoff
 
 Built in `Mti`: `MtiRadar`, plots, `SimulationTracks`, `ITrackSource`, profiles `mti/1`; terrain masking in `TerrainMask.cs`, from an `ISceneSource`. Start values are on page 60. Ground and maritime targets come from a hand-made source in the tests until W2 and W3. No independent review yet. Time for a wide sector with real terrain: in the measuring test, not yet run.
+
+## W3 handoff
+
+On `slice/w3-maritime`, CI green, not merged: `World/Maritime/` (`WaterNetwork`, `VesselRoute`, `MaritimeTargets`), start values on page 40.
+
+- Tested on synthetic water only (`MaritimeTests`): no vessel on land, every trip fits its period, a shared edge of two water areas is passable, query order, no water.
+- Not done: a run on real map data; time and memory, also whether a region of 100 km radius at sea is ready within `RouteTimeout` on the first request. No independent review.
 

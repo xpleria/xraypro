@@ -2,19 +2,23 @@ using System.Collections.Immutable;
 using Xpleria.Xraypro.Core;
 using Xpleria.Xraypro.World.Air;
 using Xpleria.Xraypro.World.Ground;
+using Xpleria.Xraypro.World.Maritime;
 using Xpleria.Xraypro.World.Props;
 
 namespace Xpleria.Xraypro.World;
 
 /// <summary>
 /// The world around radar aircraft. Everything in it is computed from seed, place and time: nothing is stored
-/// or stepped forward, and aircraft do not change it. This version simulates air targets and props.
+/// or stepped forward, and aircraft do not change it. Ground and maritime targets need a map.
 /// </summary>
 public sealed class RadarWorld : IPlatformSource, ITargetSource, IPropExtentSource
 {
     private readonly AirCells _air;
     private readonly PropSource? _props;
     private readonly GroundTargets? _ground;
+    private readonly MaritimeTargets? _maritime;
+
+    internal MaritimeTargets? Maritime => _maritime;
 
     // For a measuring run.
     internal (long Cells, long Nodes) RoadsLoaded => _ground?.Loaded ?? default;
@@ -35,10 +39,13 @@ public sealed class RadarWorld : IPlatformSource, ITargetSource, IPropExtentSour
         _air = new AirCells(options);
         _props = map is null ? null : new PropSource(options.Seed, map);
         _ground = map is null ? null : new GroundTargets(options, map);
+        _maritime = map is null ? null : new MaritimeTargets(options, map);
     }
 
     IReadOnlyList<SeedUse> ITargetSource.Seeds =>
-        _ground is null ? [AirCells.Seed(_seed)] : [AirCells.Seed(_seed), GroundTargets.Seed(_seed)];
+        _ground is null
+        ? [AirCells.Seed(_seed)]
+        : [AirCells.Seed(_seed), GroundTargets.Seed(_seed), MaritimeTargets.Seed(_seed)];
 
     IReadOnlyList<SeedUse> IPropSource.Seeds => _props?.Seeds ?? [];
 
@@ -109,9 +116,10 @@ public sealed class RadarWorld : IPlatformSource, ITargetSource, IPropExtentSour
 
         if (query.Type == TargetType.Maritime)
         {
-            return ValueTask.FromResult(new SourceResult<Target>(
-                [], new CreditSet([]),
-                [new Notice("targets.unsupported", "this version simulates air and ground targets only")]));
+            return _maritime?.InAsync(query.Area, [.. query.Times], ct)
+                ?? ValueTask.FromResult(new SourceResult<Target>(
+                    [], new CreditSet([]),
+                    [new Notice("water.unavailable", "there are no maritime targets without a map")]));
         }
 
         if (query.Type == TargetType.Ground)
