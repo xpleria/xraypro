@@ -115,8 +115,11 @@ const products = {
 
 const radians = degrees => degrees * Math.PI / 180;
 
-async function get(url, signal) {
-  const response = await fetch(url, { signal });
+async function get(url, options) {
+  const response = await fetch(url, options).catch(error => {
+    if (error.name === "AbortError") throw error;
+    throw new Error("The program does not answer. Is it still running?");
+  });
   const body = await response.json().catch(() => ({ message: "The program gave no readable answer." }));
   if (!response.ok) throw Object.assign(new Error(body.message), { retry: response.status === 503 });
   return body;
@@ -160,7 +163,9 @@ function settle() {
   }
 
   const failed = all.some(product => product.failed);
-  say((failed ? "Not everything could be shown: " : "Shown: ") + time.toISOString().slice(11, 19) + " UTC", failed);
+  // What needs the map is still to come while the map is being prepared.
+  const shown = status.data.state === "Preparing" ? "Shown without the map so far: " : "Shown: ";
+  say((failed ? "Not everything could be shown: " : shown) + time.toISOString().slice(11, 19) + " UTC", failed);
 }
 
 async function ask(name) {
@@ -169,7 +174,7 @@ async function ask(name) {
   product.retry = null;
   settle();
   try {
-    const answer = await get(product.url + "time=" + encodeURIComponent(time.toISOString()), mine.signal);
+    const answer = await get(product.url + "time=" + encodeURIComponent(time.toISOString()), { signal: mine.signal });
     if (mine !== product.request) return;
     product.answer = answer;
     if (name === "water") note(product.box, ["Water outlines. Credits: " + answer.credits]);
@@ -567,16 +572,14 @@ async function sarLook(id) {
 }
 
 $("sarMake").onclick = async () => {
-  if (sarJob) await fetch("/api/sar/" + sarJob, { method: "DELETE" });
+  if (sarJob) await fetch("/api/sar/" + sarJob, { method: "DELETE" }).catch(() => {});
   sarEnd();
   $("sarPictures").hidden = true;
   note("sar", []);
   const query = new URLSearchParams({
     place: $("sarPlace").value, look: $("sarLook").value, size: $("sarSize").value, time: time.toISOString() });
   try {
-    const response = await fetch("/api/sar?" + query, { method: "POST" });
-    const body = await response.json();
-    if (!response.ok) throw new Error(body.message);
+    const body = await get("/api/sar?" + query, { method: "POST" });
     sarJob = body.id;
     sarCaption = `Simulated radar image of ${query.get("place")}, looking towards ${query.get("look")}°, `
       + `side ${$("sarSize").selectedOptions[0].text}. The arrow shows where the radar looks; north is marked.`;
@@ -590,7 +593,7 @@ $("sarMake").onclick = async () => {
 $("sarCancel").onclick = async () => {
   const id = sarJob;
   sarEnd();
-  if (id) await fetch("/api/sar/" + id, { method: "DELETE" });
+  if (id) await fetch("/api/sar/" + id, { method: "DELETE" }).catch(() => {});
   sarSay("Cancelled.");
 };
 
