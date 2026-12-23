@@ -12,7 +12,7 @@ internal static class OsmFeatures
 {
     internal static MapData Read(
         IReadOnlyDictionary<long, Node> nodes, IReadOnlyDictionary<long, Way> ways,
-        IReadOnlyCollection<Relation> relations, GeoBounds? extractBox, NoticeCounts counts, MapLayers layers)
+        IReadOnlyCollection<Relation> relations, GeoBounds? extractBox, NoticeCounts counts, MapLayers layers = MapLayers.All)
     {
         var reader = new Reader(nodes, ways, extractBox, counts, layers);
         return reader.Read(relations);
