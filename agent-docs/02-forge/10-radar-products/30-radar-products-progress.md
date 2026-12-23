@@ -51,6 +51,7 @@ This file is the single source of status for the topic.
   - G1, worldwide terrain (`b763466`). It goes to the two reviewers after 2026-12-26, 22:56
   - The setting `Objects`, single objects or areas (`d028148`). It goes to the two reviewers with P1
   - L1, large images (`861d090`). It goes to the two reviewers after 2026-12-26, 22:56. Not measured: 5 x 5 km of real terrain and buildings
+  - Merged after `861d090`: P1, PPI (`7274718`); track course of standing targets (`f0b36ce`); less memory for wide scenes (`4acd5f5`); D1, web demo (`a17fd19`); ground estimate `ground/2` (`3924138`); wide picture without bridge decks (`c5f75e7`); one reader and one writer for many map tiles (`d7c4ba4`, `8e714bf`); usual elevation of each product (`8c3f39c`); notices in plain words (`fc5b4a1`); heights of false MTI plots and of far terrain (`96a729d`); the region's edge over the curved Earth (`39b7da5`)
 - **Under "Verified done", but without an independent review either:** S2 (`1683114`), S3 (`52bcd0e`), S6 (`4a352aa`) and the faster terrain grid (`e9bc6d4`). What was checked there, and by whom, is in their entries.
 
 ## Broken
@@ -64,14 +65,14 @@ This file is the single source of status for the topic.
 ## Standing list
 
 - **Accepted:** the design, 2026-12-22, with conditions on [the build order page](50-radar-products-design/85-build-order.md); slice S1 (skeleton), checked and merged by the Orchestrator on 2026-12-22: seven empty modules with test projects, the build workflow, the module rule and the public API files (`bbf8def`); the first real image (milestone M2), 2026-12-23
-- **Merged into `main`:** S1 to S8, S7b, W0 to W3, M1, E1, C1, L1, G1 and the setting `Objects` of a scene request; commits under "Built but unverified"
-- **Built, not merged:** P1 (PPI), on made-up scenes only; the measurement on real data is written and not run yet
+- **Merged into `main`:** S1 to S8, S7b, W0 to W3, M1, E1, C1, L1, G1, P1, D1, the documents of R1 and the setting `Objects` of a scene request; commits under "Built but unverified"
+- **Built, not merged:** none
 - **Accepted, not merged:** none
 - **Implemented, awaiting owner check:** none yet
 - **Blocked on an owner answer:** none yet
 - **Milestone M3:** met. The first ground scan is measured at 10, 25 and 50 km from two radar places ([page 90](50-radar-products-design/90-choices-and-risks.md)).
-- **In work:** D1, the web demo (`samples/Xpleria.Xraypro.Demo`): built; a last look with real data and the merge remain.
-- **Queued:** R1, then steps 5 and 6
+- **In work:** R1, the release: the dry run against the nine criteria on [the build order page](50-radar-products-design/85-build-order.md).
+- **Queued:** V1 and V2 (step 5), on a branch that is not merged before the tag; then step 6
 
 ## Notes for S5
 
@@ -125,7 +126,7 @@ Two tests of [page 53](50-radar-products-design/53-sar-area-and-neighbours.md) n
 ## Next actions
 
 1. Research (step 1) is complete.
-2. L1, and the merge of W2. The rest is in the standing list.
+2. The verdict of the two reviewers, then the release. The rest is in the standing list.
 3. Test block, approved 2026-12-22: the lakefront block around the town hall and the K42 media centre, near 47.651 north, 9.481 east. Report the share of tagged, level-based and otherwise estimated building heights with the first image.
 
 ## Slice S7, map data
