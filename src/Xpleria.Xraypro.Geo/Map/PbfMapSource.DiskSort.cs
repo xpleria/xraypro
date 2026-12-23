@@ -1,8 +1,10 @@
 using System.Buffers.Binary;
+using System.Collections.Concurrent;
 using System.Collections.Immutable;
 using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
+using Microsoft.Win32.SafeHandles;
 using OsmSharp;
 using OsmSharp.Streams;
 using OsmSharp.Tags;
@@ -13,9 +15,10 @@ using Xpleria.Xraypro.Geo.Rules;
 namespace Xpleria.Xraypro.Geo.Map;
 
 // The sort on disk: its memory does not grow with the nodes and ways of the extract. Every node goes to
-// a file in the order of its id; each way looks its nodes up there and is appended to the spool file of
-// every tile it reaches. The tiles are then built one at a time from their spools. Relations, the boxes
-// of their member ways and one spooled tile are held in memory.
+// a file in the order of its id; each way looks its nodes up there and is appended to the spool of every
+// tile it reaches. The spools lie in a few group files, so that few files are opened. The tiles are then
+// built group by group, several at a time. Relations, the boxes of their member ways and the spooled tiles
+// being built are held in memory.
 public sealed partial class PbfMapSource
 {
     private const byte NodeRecord = 1;
@@ -29,6 +32,15 @@ public sealed partial class PbfMapSource
     internal int BlockRecords { get; set; } = 4096;
 
     internal int BatchBytes { get; set; } = 64 << 20;
+
+    // The threads that build tiles, and the most spooled bytes they hold at once. A larger tile is built
+    // alone. The objects of a tile take several times its spooled bytes.
+    internal int SortThreads { get; set; } = Math.Min(Environment.ProcessorCount, 8);
+
+    internal long TileMemoryBytes { get; set; } = 64L << 20;
+
+    // For tests: called on the building thread for every finished tile.
+    internal Action<string>? TileBuilt { get; set; }
 
     // For tests: keeps the temporary files until the sort ends.
     internal bool KeepSortFiles { get; set; }
@@ -211,6 +223,7 @@ public sealed partial class PbfMapSource
         string memberFile = Path.Combine(temporary, "members");
         var memberWays = new HashSet<long>();
         var coasts = new List<ImmutableArray<GeoPoint>>();
+        long looking = 0;
         using (var nodes = new Records(nodeFile, BlockRecords, CacheBytes))
         using (var index = new Records(tagIndex, BlockRecords, BlockRecords * 16L * 16))
         using (var tags = new BinaryReader(File.OpenRead(tagFile), Encoding.UTF8))
@@ -238,7 +251,9 @@ public sealed partial class PbfMapSource
                         ? new GeoPoint(Degrees((int)at), Degrees((int)(at >> 32))) : null);
                 }
 
+                long asked = Stopwatch.GetTimestamp();
                 (byte[] chunk, Box? box) = Chunk(way, id, nodes, index, tags);
+                looking += Stopwatch.GetTimestamp() - asked;
                 if (relevant && box is Box own)
                 {
                     foreach (string key in TileKeys(own, way.Tags))
@@ -258,6 +273,8 @@ public sealed partial class PbfMapSource
         }
 
         laps.Done("ways");
+        Trace?.Invoke(FormattableString.Invariant(
+            $"  in the ways: node look-ups and way records {(double)looking / Stopwatch.Frequency:F2} s; so far {spool.Cost}"));
         Size("the ways");
         Used(nodeFile, tagFile, tagIndex);
         File.WriteAllBytes(Path.Combine(work, CoastFile), CoastBytes(coasts, header));
@@ -265,33 +282,91 @@ public sealed partial class PbfMapSource
         PlaceRelations(relations, memberBoxes, spool, memberFile, ct);
         spool.Flush();
         laps.Done("relations into the spools");
+        Trace?.Invoke(FormattableString.Invariant($"  after the relations: {spool.Cost}"));
         Size("the relations");
         Used(memberFile);
         now = Trace is null ? 0 : new DirectoryInfo(work).EnumerateFiles("*", SearchOption.AllDirectories).Sum(file => file.Length);
         long building = 0, summing = 0, bytes = 0;
         var summaries = new Summaries();
-        foreach (string key in spool.Keys)
+        var found = new ConcurrentDictionary<string, List<Found>>(StringComparer.Ordinal);
+
+        int Build(SafeFileHandle group, string key)
         {
             ct.ThrowIfCancellationRequested();
             long from = Stopwatch.GetTimestamp();
-            byte[] tile = BuildTile(Path.Combine(temporary, key));
+            var objects = new Objects();
+            byte[] tile = BuildTile(spool.Read(group, key), objects);
             File.WriteAllBytes(Path.Combine(work, key + ".pbf"), tile);
             long built = Stopwatch.GetTimestamp();
-            summaries.Add(key, tile, ct);
-            building += built - from;
-            summing += Stopwatch.GetTimestamp() - built;
-            bytes += tile.Length;
+            found[key] = summaries.Of(key, objects, ct);
+            Interlocked.Add(ref building, built - from);
+            Interlocked.Add(ref summing, Stopwatch.GetTimestamp() - built);
+            TileBuilt?.Invoke(key);
+            return tile.Length;
+        }
 
-            string spooled = Path.Combine(temporary, key);
-            now += tile.Length;
-            most = Math.Max(most, now);
+        foreach (IGrouping<int, string> group in spool.Keys.GroupBy(Spool.Group).OrderBy(g => g.Key))
+        {
+            string spooled = spool.PathOf(group.Key);
+            using (SafeFileHandle file = File.OpenHandle(spooled))
+            {
+                var running = new List<(Task<int> Task, long Size)>();
+                long held = 0;
+                void TakeOne()
+                {
+                    int i = Task.WaitAny(running.Select(r => (Task)r.Task).ToArray(), CancellationToken.None);
+                    (Task<int> task, long size) = running[i];
+                    running.RemoveAt(i);
+                    held -= size;
+                    int length = task.GetAwaiter().GetResult();
+                    bytes += length;
+                    now += length;
+                    most = Math.Max(most, now);
+                }
+
+                try
+                {
+                    foreach (string key in group)
+                    {
+                        long size = spool.Size(key);
+                        while (running.Count > 0
+                            && (running.Count >= Math.Max(1, SortThreads) || held + size > TileMemoryBytes))
+                        {
+                            TakeOne();
+                        }
+
+                        held += size;
+                        running.Add((Task.Run(() => Build(file, key), CancellationToken.None), size));
+                    }
+
+                    while (running.Count > 0)
+                    {
+                        TakeOne();
+                    }
+                }
+                finally
+                {
+                    // After a failure: no thread may still write when the folder is removed.
+                    foreach ((Task<int> task, _) in running)
+                    {
+                        ((IAsyncResult)task).AsyncWaitHandle.WaitOne();
+                    }
+                }
+            }
+
             now -= Trace is null || KeepSortFiles ? 0 : new FileInfo(spooled).Length;
             Used(spooled);
         }
 
+        // In the order of the keys, whatever order the tiles were built in.
+        foreach (string key in spool.Keys)
+        {
+            summaries.Add(found[key]);
+        }
+
         laps.Done("all tiles");
         Trace?.Invoke(FormattableString.Invariant(
-            $"  sort of {spool.Keys.Count} tiles, {bytes} bytes: building them {(double)building / Stopwatch.Frequency:F2} s, summaries {(double)summing / Stopwatch.Frequency:F2} s"));
+            $"  sort of {spool.Keys.Count} tiles, {bytes} bytes, on {SortThreads} threads together: building them {(double)building / Stopwatch.Frequency:F2} s, summaries {(double)summing / Stopwatch.Frequency:F2} s"));
 
         File.WriteAllBytes(Path.Combine(work, SummaryFile), summaries.ToBytes());
 
@@ -451,14 +526,14 @@ public sealed partial class PbfMapSource
         }
     }
 
-    private static byte[] BuildTile(string spoolFile)
+    private static byte[] BuildTile(byte[] spooled, Objects objects)
     {
         var members = new Members();
         var relations = new Dictionary<long, Relation>();
         var ways = new Dictionary<long, Way>();
         var nodes = new Dictionary<long, (double North, double East)>();
         var points = new Dictionary<long, TagsCollectionBase>();
-        using (var spool = new BinaryReader(new BufferedStream(File.OpenRead(spoolFile), 1 << 16), Encoding.UTF8))
+        using (var spool = new BinaryReader(new MemoryStream(spooled), Encoding.UTF8))
         {
             long end = spool.BaseStream.Length;
             while (spool.BaseStream.Position < end)
@@ -505,7 +580,7 @@ public sealed partial class PbfMapSource
             }
         }
 
-        return Tile(members, relations, ways, nodes, points);
+        return Tile(members, relations, ways, nodes, points, objects);
     }
 
     // The tiles of an object with these tags; points pass none and are kept in the full tiles only.
@@ -587,13 +662,58 @@ public sealed partial class PbfMapSource
         return tags;
     }
 
-    // Appends to many spool files without keeping any of them open.
+    // Collects the records of many tiles and appends them to a few group files, one block for each tile
+    // and flush, without keeping a file open. Where the blocks lie is held in memory.
     private sealed class Spool(string folder, int batchBytes)
     {
+        private const int Groups = 64;
+
         private readonly Dictionary<string, List<byte[]>> _waiting = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, List<(long At, int Length)>> _blocks = new(StringComparer.Ordinal);
         private long _size;
 
         public SortedSet<string> Keys { get; } = new(StringComparer.Ordinal);
+
+        // For a measuring run.
+        private long _ticks, _flushes, _opened, _written;
+
+        public string Cost => FormattableString.Invariant(
+            $"{_flushes} flushes, {_opened} files opened, {_written} bytes written, {(double)_ticks / Stopwatch.Frequency:F2} s");
+
+        // The same from start to start, unlike the hash of a string (FNV-1a).
+        public static int Group(string key)
+        {
+            uint hash = 2166136261;
+            foreach (char c in key)
+            {
+                hash = unchecked((hash ^ c) * 16777619);
+            }
+
+            return (int)(hash % Groups);
+        }
+
+        public string PathOf(int group) => Path.Combine(folder, FormattableString.Invariant($"spool-{group}"));
+
+        public long Size(string key) => _blocks[key].Sum(block => (long)block.Length);
+
+        // The records of one tile in the order they were added. May be called from several threads.
+        public byte[] Read(SafeFileHandle group, string key)
+        {
+            var bytes = new byte[checked((int)Size(key))];
+            int filled = 0;
+            foreach ((long at, int length) in _blocks[key])
+            {
+                for (int done = 0; done < length;)
+                {
+                    int read = RandomAccess.Read(group, bytes.AsSpan(filled + done, length - done), at + done);
+                    done += read > 0 ? read : throw new EndOfStreamException("A spool file is cut off.");
+                }
+
+                filled += length;
+            }
+
+            return bytes;
+        }
 
         public void Add(string key, byte[] record)
         {
@@ -613,17 +733,33 @@ public sealed partial class PbfMapSource
 
         public void Flush()
         {
-            foreach ((string key, List<byte[]> records) in _waiting)
+            long from = Stopwatch.GetTimestamp();
+            _flushes++;
+            _written += _size;
+            foreach (IGrouping<int, string> group in _waiting.Keys.Order(StringComparer.Ordinal).GroupBy(Group))
             {
-                using var file = new FileStream(Path.Combine(folder, key), FileMode.Append, FileAccess.Write);
-                foreach (byte[] record in records)
+                _opened++;
+                using var file = new FileStream(PathOf(group.Key), FileMode.Append, FileAccess.Write);
+                foreach (string key in group)
                 {
-                    file.Write(record);
+                    long at = file.Position;
+                    foreach (byte[] record in _waiting[key])
+                    {
+                        file.Write(record);
+                    }
+
+                    if (!_blocks.TryGetValue(key, out List<(long At, int Length)>? blocks))
+                    {
+                        _blocks[key] = blocks = [];
+                    }
+
+                    blocks.Add((at, checked((int)(file.Position - at))));
                 }
             }
 
             _waiting.Clear();
             _size = 0;
+            _ticks += Stopwatch.GetTimestamp() - from;
         }
     }
 
