@@ -49,6 +49,7 @@ This file is the single source of status for the topic.
   - Faster repeated MTI scan (`0240b05`)
   - Faster sort of a map extract (`0f72f11`, merged as `415968c`): 151.9 s instead of 555.3 s, tiles identical
   - G1, worldwide terrain (`b763466`). It goes to the two reviewers after 2026-12-26, 22:56
+  - The setting `Objects`, single objects or areas (`d028148`). It goes to the two reviewers with P1
   - L1, large images (`861d090`). It goes to the two reviewers after 2026-12-26, 22:56. Not measured: 5 x 5 km of real terrain and buildings
 - **Under "Verified done", but without an independent review either:** S2 (`1683114`), S3 (`52bcd0e`), S6 (`4a352aa`) and the faster terrain grid (`e9bc6d4`). What was checked there, and by whom, is in their entries.
 
@@ -63,8 +64,8 @@ This file is the single source of status for the topic.
 ## Standing list
 
 - **Accepted:** the design, 2026-12-22, with conditions on [the build order page](50-radar-products-design/85-build-order.md); slice S1 (skeleton), checked and merged by the Orchestrator on 2026-12-22: seven empty modules with test projects, the build workflow, the module rule and the public API files (`bbf8def`); the first real image (milestone M2), 2026-12-23
-- **Merged into `main`:** S1 to S8, S7b, W0 to W3, M1, E1, C1, L1 and G1; commits under "Built but unverified"
-- **Built, not merged:** the setting `Objects` of a scene request (single objects or areas), needed by P1
+- **Merged into `main`:** S1 to S8, S7b, W0 to W3, M1, E1, C1, L1, G1 and the setting `Objects` of a scene request; commits under "Built but unverified"
+- **Built, not merged:** P1 (PPI), on made-up scenes only; the measurement on real data is written and not run yet
 - **Accepted, not merged:** none
 - **Implemented, awaiting owner check:** none yet
 - **Blocked on an owner answer:** none yet

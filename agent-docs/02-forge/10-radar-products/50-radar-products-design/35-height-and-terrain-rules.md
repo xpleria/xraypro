@@ -243,6 +243,7 @@ Published filters for laser scans work on dense points and expect bare ground be
 - On slopes above 10 percent the result can be worse than the untouched surface (3.56 against 2.66 m). There is no special case for that: the test place has too few such cells to choose a limit from.
 - Beside a long straight block on a slope that rises across it, the estimate has no slope in that direction. Five cells from the open ground on a slope of 7 percent it is then about 7 m too low or too high, and never above the surface.
 - Where open cells are found only in the fixed tiles, the estimate is poor: on average 2.7 m too low.
+- **Straight steps inside large woods:** more than 20 cells from open ground all cells of a fixed tile get one height, and the next tile gets another. The edge between them is a step in the ground, exactly north to south or east to west for GLO-30. Two such edges show as bright lines in a PPI picture of the test place.
 - The error is measured at one place only, with a constant difference of 0.56 m between the two height datums removed.
 
 **Test of the error:** at the test place both a ground model and the worldwide surface model exist. The estimate is compared with the ground model after removing the constant difference between the two height datums. The measured error goes into the notice text, which says that it comes from one place and names the slopes.
