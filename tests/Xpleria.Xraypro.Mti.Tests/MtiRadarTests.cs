@@ -223,14 +223,14 @@ public sealed class MtiRadarTests
     public async Task FalseAlarmsLieInTheSectorAndHaveNoTrack()
     {
         MtiScan scan = await Run(
-            Request(scan: Scan(maximum: 50_000, centre: 90, opening: 30)),
+            Request(scan: Core.Scan.Create(new Sector(90, 30, 0, 180, 10_000, 50_000), 2)),
             new MtiOptions { FalseAlarmsPerScan = 200 });
 
         Assert.Equal(200, scan.Plots.Count);
         Assert.Empty(scan.Tracks);
         Assert.All(scan.Plots, p =>
         {
-            Assert.InRange(p.SlantRangeMetres, 0, 50_000);
+            Assert.InRange(p.SlantRangeMetres, 10_000, 50_000);
             Assert.InRange(p.AzimuthDegrees, 75, 105);
             Assert.True(Math.Abs(p.LineOfSightSpeedMetresPerSecond) >= 2);
         });
