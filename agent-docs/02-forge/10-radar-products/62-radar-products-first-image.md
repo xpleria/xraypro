@@ -141,6 +141,15 @@ In the first images `way/35929714` was missing, because only its small tower was
 
 One wall of it stays dark, and that is right. The south-west wall of 20 m at rows 1075 to 1106 is in the scene and faces the radar. `way/208914624`, whose top lies at 418.9 m, stands 46 to 72 m in front of it. It shades 87 % of the wall, and from row 1080 to 1099 its whole height up to the roof at 407.0 m. The parallel wall north of it, at rows 1054 to 1075, is lit at 93 %.
 
+## Bright wedges at the railway underpass
+
+Where Eckenerstrasse passes under the railway, columns 781 to 889 and rows 591 to 681, the image has bright wedges on both sides of the tracks. This is a limit of the elevation data, not a fault.
+
+- **What the rays meet:** 88 % of the first hits there are terrain steeper than 30 degrees. Its median grey value is 150, that of level ground at the height of the tracks 82.
+- **Why it is steep:** the road lies at 397.5 to 398.8 m, the ground beside it at 403.4 to 403.8 m. DGM1 has a height every metre and no vertical walls, so the side of the cutting is a slope with up to 2.0 m of rise in 1 m. The side that faces the radar is bright. Whether a wall or a bank stands there is in neither the map nor DGM1.
+- **The decks are there:** `way/28132755`, `way/115656844` and `way/119724926` have their tops at 403.4 to 404.1 m, the footbridge `way/640857478` at 403.0 to 403.6 m, all estimated. The ground under them is open, down to 398.8 m below the rails and 397.5 m below the footbridge.
+- **The same at the pedestrian underpass** `way/16719838`: its ramps at columns 614 to 719 rise by up to 1.4 m in 1 m, with median grey values of 110 north of the tracks and 71 to 80 south of them. DGM1 is closed above the tunnel, so the ground runs across it.
+
 ## What the sampling leaves open
 
 The test block at 0.5 m on `1556dbd`, `visual/2`, without speckle, made twice: as usual and with shifted rays. Only pixels above the noise floor in at least one of the two images count, 3.18 million of 4 million. Without a shift the two images are equal.
