@@ -39,7 +39,7 @@ internal sealed record FoundVehicles(
                     nameof(Target.States), $"one state for each of the {times.Length} times is expected from the target source.");
             }
 
-            if (radar.IsInRegion(vehicle.States[exposure.Steps / 2].Position.Point))
+            if (radar.IsInRegion(vehicle.States[exposure.CentreMoment].Position.Point))
             {
                 (IsWaiting(vehicle) ? waiting : moving).Add(vehicle);
             }

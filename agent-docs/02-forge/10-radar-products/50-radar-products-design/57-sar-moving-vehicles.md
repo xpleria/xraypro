@@ -72,13 +72,14 @@ The centre time and the path speed are already part of `SarGeometry`. Only the d
 
 The exposure is divided into *n* equal steps between *n* + 1 moments:
 
-- **A step lasts at most 0.5 s, and there are at least 16 and at most 64 steps** (start values): *n* = *T* / 0.5 s, rounded up, within these bounds. Up to 8 s it stays at 16 steps and 17 moments.
+- **A step lasts at most 0.5 s, and there are at least 16 and at most 64 steps** (start values): *n* = *T* / 0.5 s, rounded up to an even number, within these bounds. Up to 8 s it stays at 16 steps and 17 moments.
+- **Why even:** only then is one of the moments the centre time. The region of the aircraft is checked there, as in MTI, and a vehicle's place and displacement belong to it. With 31 steps the nearest moment lies 0.25 s beside it, which is 9 m at 36 m/s: a vehicle at the edge of the region could be in MTI and missing in the image.
 - **Above 32 s, 32 s are used for the vehicles,** around the same centre time, with the notice `sar.exposure-shortened` if a moving vehicle is drawn. The header states the 32 s. This holds for a calculated duration and for one that was set.
 
 | Radar, distance, resolution | *T* | Steps |
 | --- | --- | --- |
 | 100 m/s, 10.4 km, 0.75 m | 2.2 s | 16 |
-| 200 m/s, 100 km, 0.5 m | 15.5 s | 31 |
+| 200 m/s, 100 km, 0.5 m | 15.5 s | 32 |
 | 200 m/s, 200 km, 0.5 m | 31 s | 62 |
 | 20 m/s, 100 km, 0.5 m | 155 s, shortened to 32 s | 64 |
 

@@ -76,7 +76,7 @@ public interface ITargetSource
     /// <summary>Seeds that have an influence on the answers.</summary>
     IReadOnlyList<SeedUse> Seeds { get; }
 
-    /// <summary>The targets of a query.</summary>
+    /// <summary>The targets of a query, each with an identity that no other target of the answer has.</summary>
     ValueTask<SourceResult<Target>> GetTargetsAsync(TargetQuery query, CancellationToken ct);
 }
 

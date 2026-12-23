@@ -53,6 +53,24 @@ public sealed class FoundVehiclesTests
     }
 
     [Fact]
+    public async Task TheRegionCountsAtTheCentreTime()
+    {
+        Exposure exposure = Exposure.Of(15.5);
+        var source = new Listed();
+        await FoundVehicles.FindAsync(source, Area, Radar, exposure, Token);
+        IReadOnlyList<DateTimeOffset> times = source.Asked!.Times;
+
+        // One degree of longitude, 72 km, lies far outside the region.
+        Target insideThen = Vehicle(1, _ => 10, i => times[i] == Radar.Time ? 0 : 1, times.Count);
+        Target outsideThen = Vehicle(2, _ => 10, i => times[i] == Radar.Time ? 1 : 0, times.Count);
+        FoundVehicles found = await FoundVehicles.FindAsync(
+            new Listed(insideThen, outsideThen), Area, Radar with { RegionRadiusMetres = 11_000 }, exposure, Token);
+
+        Assert.Equal([1UL], found.Moving.Select(v => v.Id));
+        Assert.Empty(found.Waiting);
+    }
+
+    [Fact]
     public async Task ASourceThatLeavesOutMomentsIsRefused()
     {
         Target vehicle = Vehicle(1, _ => 0);
@@ -63,9 +81,9 @@ public sealed class FoundVehiclesTests
     }
 
     // At the target point, with a speed to the east for each moment.
-    private static Target Vehicle(ulong id, Func<int, double> speed, Func<int, double>? moved = null) => new(
+    private static Target Vehicle(ulong id, Func<int, double> speed, Func<int, double>? moved = null, int moments = 17) => new(
         id, TargetType.Ground, new TargetSize(4.5, 1.8, 1.5),
-        [.. Enumerable.Range(0, Exposure.Moments).Select(i => new TargetState(
+        [.. Enumerable.Range(0, moments).Select(i => new TargetState(
             new GeoPosition(50, 9 + (moved?.Invoke(i) ?? 0), 0, VerticalReference.MeanSeaLevel),
             new Velocity(speed(i), 0, 0), new Acceleration(0, 0, 0), 90))])
     {
