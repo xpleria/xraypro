@@ -5,8 +5,8 @@ classification: [ATTN-PUBLIC]
 - **Scope:** How do I make a radar image of a real place with this sample, and what does it write?
 - **Keywords:** sample, command line, SAR, OpenStreetMap, DGM1, GLO-30, PNG, credits, series
 - **Status:** active
-- **Updated:** 2026-12-22
-- **Sources:** [Program.cs](Program.cs)
+- **Updated:** 2026-12-23
+- **Sources:** [Program.cs](Program.cs), [MarksSink.cs](MarksSink.cs), [LGL Open GeoData](https://www.lgl-bw.de/Produkte/Open-Data/index.html)
 
 ## Data
 
@@ -28,11 +28,18 @@ dotnet run -c Release --project samples/Xpleria.Xraypro.Sar.Demo -- --data <fold
 
 ## What it writes
 
-- **`image.png`:** the image, with the credits in its text fields.
+- **`image.png`:** the image, with the credits in its text fields. The box in its lower left corner shows north, the direction in which the radar looks (`RADAR`) and a scale. It covers the image there; `--marks off` leaves it out, for example to measure in the image or to lay it over the map.
 - **`image.info.json`:** time, seeds, credits, notices, and where the building heights come from.
 - **`image.placement.json`:** the corners, the size and the series. Pass it with `--series` to make an adjoining image that matches.
 - **`map.svg`, if asked for:** the map of the same area in the same pixels. Higher ground and everything that stands on the ground appear nearer to the radar in the image than on the map.
 
+## Known limits
+
+- **Ramps, cuttings and underpasses have no vertical walls.** The ground is a grid of heights 1 m apart. A retaining wall becomes a slope of one to three metres in width. Where it faces the radar it appears as a bright strip or wedge.
+- **The ground under a bridge is open only where the elevation data are.** Where they are closed above a tunnel, the ground runs across it.
+
 ## Credits
 
 The program prints one line with the credits. Whoever shows the image shows that line with it. The map drawing holds OpenStreetMap data and stays under their licence, the ODbL.
+
+The credit of the bare ground begins with "Datenquelle" in every language. The survey office prescribes the wording: "Die Namensnennung hat in folgender Weise zu erfolgen: „Datenquelle: LGL, www.lgl-bw.de, dl-de/by-2-0“".

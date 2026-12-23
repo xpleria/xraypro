@@ -64,12 +64,12 @@ This file is the single source of status for the topic.
 
 ## Notes for S8
 
-**State, 2026-12-23:** the sample and the first image of the test block exist. [Page 62](62-radar-products-first-image.md) has the positions of eleven walls with the cause of every difference, the way to the look `visual/2`, and loading and imaging measured apart. Adjoining squares match, the tolerance for the graphics card is set, and the roof rule gives equal heights in every scene. Open: the second test below, and what `ResolveAsync` spends its first seconds on.
+**State, 2026-12-23:** the sample and the first image of the test block exist. [Page 62](62-radar-products-first-image.md) has the positions of eleven walls with the cause of every difference, the way to the look `visual/2`, and loading and imaging measured apart. Adjoining squares match, the tolerance for the graphics card is set, and the roof rule gives equal heights in every scene. Open: what `ResolveAsync` spends its first seconds on.
 
 Two tests of [page 53](50-radar-products-design/53-sar-area-and-neighbours.md) need real map data and terrain, so they belong to S8 and not to S4:
 
 - a building and a wood that lie across the edge between two images: measured on page 62 with two pairs of squares, not an automatic test
-- two images across the border of the detailed terrain: not done yet
+- two images across the border of the detailed terrain: done, an automatic test with made-up terrain (`SarTerrainBorderTests`)
 
 ## To verify
 

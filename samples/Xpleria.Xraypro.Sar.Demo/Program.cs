@@ -24,6 +24,7 @@ const string Usage = """
       --seed <number>      seed of the trees, cars and speckle (default 1)
       --speckle <on|off>   the grain of a real radar image (default on)
       --bits <8|16>        grey values (default 8)
+      --marks <on|off>     north arrow, direction of the radar and scale bar in the image (default on)
       --map <file.svg>     also draws the map of the same area, pixel for pixel
       --series <file>      a placement.json written before; the image then matches that one
     """;
@@ -71,6 +72,7 @@ static async Task RunAsync(Arguments given, CancellationToken ct)
     ulong seed = given.Seed("seed", 1);
     bool speckle = given.OneOf("speckle", "on", "off") == "on";
     bool sixteen = given.OneOf("bits", "8", "16") == "16";
+    bool marked = given.OneOf("marks", "on", "off") == "on";
     string? mapFile = given.TextOrNull("map");
     string? seriesFile = given.TextOrNull("series");
     given.CheckAllKnown();
@@ -116,10 +118,13 @@ static async Task RunAsync(Arguments given, CancellationToken ct)
     }
 
     PlacementSink sink;
+    MarksSink? marks;
     ProductInfo info;
     await using (FileStream file = File.Create(output))
     {
-        sink = new PlacementSink(new PngWriter(file, new PngOptions { SixteenBits = sixteen }));
+        var png = new PngWriter(file, new PngOptions { SixteenBits = sixteen });
+        marks = marked ? new MarksSink(png) : null;
+        sink = new PlacementSink(marks is null ? png : marks);
         info = await imager.RenderAsync(request, sink, ct);
     }
 
@@ -135,6 +140,11 @@ static async Task RunAsync(Arguments given, CancellationToken ct)
     {
         MapData map = await files.Map.GetFeaturesAsync(GeoBounds.From(header.Grid.Corners.Corners), MapLayers.All, ct);
         await File.WriteAllTextAsync(mapFile, MapDrawing.Draw(map, header.Grid), ct);
+    }
+
+    if (marks is { Drawn: false })
+    {
+        Say($"The image is too small for the marks, so it has none.");
     }
 
     using Process process = Process.GetCurrentProcess();
