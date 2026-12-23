@@ -349,9 +349,9 @@ internal static class OsmFeatures
                 double.IsFinite(value) && (includeMin ? value >= min : value > min) && value < max) return value;
             Invalid(); Reject(o, key); return null;
         }
-        private void Invalid() => counts.Add("map.tag.invalid", "map tag values could not be read");
-        private void Broken(string key) => counts.Add("map.geometry.invalid", $"map geometry could not be read ({key})");
-        private void MissingWater(string key, string? name) => counts.Add("map.water.open." + key, $"water body {key}{(name is null ? "" : " (" + name + ")")} has an open outline");
+        private void Invalid() => counts.Add("map.tag.invalid", "map tag values could not be read", "map tag value could not be read");
+        private void Broken(string key) => counts.Add("map.geometry.invalid", $"map geometries could not be read ({key})", $"map geometry could not be read ({key})");
+        private void MissingWater(string key, string? name) => counts.Add("map.water.open." + key, $"parts of water body {key}{(name is null ? "" : " (" + name + ")")} have an open outline", $"water body {key}{(name is null ? "" : " (" + name + ")")} has an open outline");
 
         private static bool Point(Node node, out GeoPoint point)
         {
