@@ -121,6 +121,20 @@ public sealed class DoubleReflectionTests
         }
     }
 
+    [Theory]
+    [InlineData(90)]
+    [InlineData(180)]
+    public async Task AWallTurnedSidewaysOrAwayGivesNoMirrorEcho(double turn)
+    {
+        // The wall's face turns about its own foot: at 90 degrees it is seen edge-on, at 180 it looks away from the
+        // radar. Neither gives an echo over the ground where the unturned face gives its own.
+        (double sine, double cosine) = Math.SinCos(turn * Math.PI / 180);
+        PlanePoint[] corners = [.. new[] { (0.0, -40.0), (20, -40), (20, 40), (0, 40) }.Select(
+            p => new PlanePoint((float)((p.Item1 * cosine) - (p.Item2 * sine)), (float)((p.Item1 * sine) + (p.Item2 * cosine))))];
+        Solid wall = Wall() with { Outline = [.. corners] };
+        Assert.Equal(0, Sum(await Added(LineTracerTests.Mesh((_, _) => 0, wall), Near)));
+    }
+
     [Fact]
     public async Task WhatHidesTheWayBackEndsTheEcho()
     {

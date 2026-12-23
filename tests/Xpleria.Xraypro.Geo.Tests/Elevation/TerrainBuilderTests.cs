@@ -221,6 +221,48 @@ public sealed class TerrainBuilderTests : IDisposable
         Assert.Equal("a", result.Terrain.Origin!.SourceId);
     }
 
+    // Design page "Testing": a lake without data whose shore has none either, up to the given distance.
+    [Theory]
+    [InlineData(30, true)]
+    [InlineData(240, false)]
+    public async Task ALakeWithoutShoreDataTakesItsLevelFromTheWiderSearch(int bare, bool found)
+    {
+        // The lake covers 10 to 100 m; land values start the given distance east of it.
+        ElevationTileSource source = Source("a", (x, y) => x >= 100 + bare ? 397 : null);
+        LocalFrame frame = Frame(60, 200, 400);
+        SceneRequest request = Request(frame, 30, 180, 80, 220);
+        WaterBody lake = Water("lake", WaterKind.Standing, 10, 150, 100, 250);
+
+        if (found)
+        {
+            TerrainBuildResult result = await Build(source, request, lake);
+            Assert.Equal(397, Above(frame, result, 40, 200), 0.01);
+            Assert.Equal(397, Above(frame, result, 70, 190), 0.01);
+        }
+        else
+        {
+            var error = await Assert.ThrowsAsync<DataUnavailableException>(() => Build(source, request, lake));
+            Assert.Contains("does not cover", error.Message, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public async Task ALakeWithoutDataInTheFirstSourceIsFlatAtItsShore()
+    {
+        ElevationTileSource fine = Source("a", (x, y) => x is >= 100 and < 300 && y is >= 100 and < 300 ? null : 400);
+        LocalFrame frame = Frame(200, 200, 400);
+        var builder = new TerrainBuilder([fine, new Flat("b", 500)]);
+        TerrainBuildResult result = await builder.BuildAsync(
+            Request(frame, 50, 50, 350, 350), [Water("lake", WaterKind.Standing, 99, 99, 301, 301)],
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal("a", result.Terrain.Origin!.SourceId);
+        foreach ((double x, double y) in new[] { (105.0, 105.0), (200.0, 200.0), (290.0, 130.0), (150.0, 290.0), (295.0, 295.0) })
+        {
+            Assert.Equal(400, Above(frame, result, x, y), 0.01);
+        }
+    }
+
     private sealed class Counted(ElevationTileSource inner) : IElevationCoverageSource
     {
         public int Requests { get; private set; }
