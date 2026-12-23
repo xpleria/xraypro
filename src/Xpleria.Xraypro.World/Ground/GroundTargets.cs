@@ -92,7 +92,7 @@ internal sealed class GroundTargets
     }
 
     // The bits of band and column taken in turn.
-    private static ulong Together((int Band, int Column) cell)
+    internal static ulong Together((int Band, int Column) cell)
     {
         ulong key = 0;
         for (int bit = 0; bit < 32; bit++)

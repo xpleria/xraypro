@@ -89,3 +89,17 @@ Xpleria.Xraypro.World.WorldOptions.MaxCachedRoadBytes.get -> long
 Xpleria.Xraypro.World.WorldOptions.MaxCachedRoadBytes.init -> void
 Xpleria.Xraypro.World.WorldOptions.MaxCachedRouteBytes.get -> long
 Xpleria.Xraypro.World.WorldOptions.MaxCachedRouteBytes.init -> void
+Xpleria.Xraypro.World.WorldOptions.MaritimeCellMetres.get -> double
+Xpleria.Xraypro.World.WorldOptions.MaritimeCellMetres.init -> void
+Xpleria.Xraypro.World.WorldOptions.MaritimeTargetsPerSquareKilometre.get -> double
+Xpleria.Xraypro.World.WorldOptions.MaritimeTargetsPerSquareKilometre.init -> void
+Xpleria.Xraypro.World.WorldOptions.MaritimeReachMetres.get -> double
+Xpleria.Xraypro.World.WorldOptions.MaritimeReachMetres.init -> void
+Xpleria.Xraypro.World.WorldOptions.MaritimePeriod.get -> System.TimeSpan
+Xpleria.Xraypro.World.WorldOptions.MaritimePeriod.init -> void
+Xpleria.Xraypro.World.WorldOptions.MinimumVesselSpeed.get -> double
+Xpleria.Xraypro.World.WorldOptions.MinimumVesselSpeed.init -> void
+Xpleria.Xraypro.World.WorldOptions.MaximumVesselSpeed.get -> double
+Xpleria.Xraypro.World.WorldOptions.MaximumVesselSpeed.init -> void
+Xpleria.Xraypro.World.WorldOptions.MaxCachedWaterBytes.get -> long
+Xpleria.Xraypro.World.WorldOptions.MaxCachedWaterBytes.init -> void

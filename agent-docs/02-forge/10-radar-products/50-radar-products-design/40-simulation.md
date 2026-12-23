@@ -170,7 +170,6 @@ If it is too slow, the fallback is a fixed set of routes per cell that targets s
 - Waypoint loops pass inside their waypoints by an arc; a racetrack turns right. A route whose legs are too short for the arcs is refused.
 - Air targets know no terrain, because `World` has none: between 1,500 and 11,500 m, one can be inside a high mountain. Accepted as a simplification; MTI counts a target below the terrain as hidden.
 - Trajectories: radii, legs and waypoints up to 1,000 km.
-- Until W3, maritime requests return nothing, with the notice `targets.unsupported`.
 
 **Further start values of the ground part** (chosen in slice W2; no source gives them, and all may change):
 
@@ -180,6 +179,14 @@ If it is too slow, the fallback is a fixed set of routes per cell that targets s
 - Routes of equal time, and the order of roads and nodes, are decided by the positions of the nodes. Lengths are taken in a plane per cell and travel times in whole milliseconds.
 - A vehicle that is in a tunnel at any of the times of a request is left out of it.
 - **Memory bound.** Road networks and allowed points share one cache of at most `MaxCachedRoadBytes` estimated bytes (start value 256 MB), and planned routes have their own of at most `MaxCachedRouteBytes` (128 MB); in each the least recently used goes first. A request whose routes are all kept builds no network, and whenever a network is at hand the trips after the ones asked for are planned too. A request works on 4 cells at once and a world asks the map for 2 areas at once, whatever the number of processors. So the ground targets hold at most: the two caches, 4 networks in use, 2 map requests with their network builds, and the map source's own tile cache. Besides, the vehicles of every cell asked for stay (a few hundred bytes a cell), and the result of the request. What one map request holds is set by the map source and is not yet measured.
+
+**Further start values of the maritime part** (chosen in slice W3; no source gives them, and all may change):
+
+- Water is read as a grid of places 50 m apart. A vessel keeps 25 m to the shore on its straight stretches and at least half of that on arcs, so narrower water than about 90 m is not used. Where two water areas meet, as two cells of the sea, their common edge is no shore. Waterway lines without an area are not water.
+- A way is the shortest over the grid, then straightened where a clear line allows. It only gets shorter by this, so the bound of the trip holds.
+- Speed: 2 to 15 m/s, one for each vessel; it sets how far its allowed places lie. Arcs turn by 3 degrees per second; where the legs or the shore leave less room, the radius is halved until the arc is clear, and the speed falls with it down to half.
+- The water of a cell, for the density, is its navigable places. Vessels are 8 to 50 m long, a quarter of that wide and a fifth high. A moored vessel that does not move between two periods lies on a drawn course.
+- Water networks and allowed places share `MaxCachedWaterBytes` (256 MB); routes of vessels have their own `MaxCachedRouteBytes`, besides those of vehicles.
 
 ## Props
 

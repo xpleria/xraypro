@@ -59,8 +59,32 @@ public sealed record WorldOptions
     /// <summary>Length of the period of one trip and the wait after it; at least 100 s.</summary>
     public TimeSpan GroundPeriod { get; init; } = TimeSpan.FromMinutes(20);
 
+    /// <summary>Side of a home cell of maritime targets.</summary>
+    public double MaritimeCellMetres { get; init; } = 20_000;
+
+    /// <summary>Vessels for each square kilometre of water.</summary>
+    public double MaritimeTargetsPerSquareKilometre { get; init; } = 0.01;
+
+    /// <summary>A vessel stays within this distance of the centre of its home cell.</summary>
+    public double MaritimeReachMetres { get; init; } = 20_000;
+
+    /// <summary>Length of the period of one trip and the wait after it; at least 300 s.</summary>
+    public TimeSpan MaritimePeriod { get; init; } = TimeSpan.FromMinutes(60);
+
+    /// <summary>Lowest speed of a vessel in metres per second.</summary>
+    public double MinimumVesselSpeed { get; init; } = 2;
+
+    /// <summary>Highest speed of a vessel in metres per second.</summary>
+    public double MaximumVesselSpeed { get; init; } = 15;
+
     /// <summary>
-    /// A request for ground targets whose routes are not ready in this time ends with
+    /// Estimated bytes of water networks and allowed places kept for later requests. The vessels of the cells
+    /// asked for are kept besides.
+    /// </summary>
+    public long MaxCachedWaterBytes { get; init; } = 256L << 20;
+
+    /// <summary>
+    /// A request for ground or maritime targets whose routes are not ready in this time ends with
     /// <see cref="DataUnavailableException"/>; finished routes are kept for the next attempt. A map that has to be
     /// prepared first should be prepared before.
     /// </summary>
@@ -73,8 +97,8 @@ public sealed record WorldOptions
     public long MaxCachedRoadBytes { get; init; } = 256L << 20;
 
     /// <summary>
-    /// Estimated bytes of planned routes kept for later requests, a few kilobytes for each. A request whose
-    /// routes are all kept builds no road network.
+    /// Estimated bytes of planned routes kept for later requests, a few kilobytes for each, for vehicles and for
+    /// vessels apart. A request whose routes are all kept builds no network.
     /// </summary>
     public long MaxCachedRouteBytes { get; init; } = 128L << 20;
 
@@ -112,6 +136,18 @@ public sealed record WorldOptions
         // A route takes at most 0.8 of the period, and starting and stopping add 20 s.
         Require(GroundPeriod >= TimeSpan.FromSeconds(100) && GroundPeriod <= TimeSpan.FromDays(1),
             nameof(GroundPeriod), "a period from 100 s to a day");
+        Require(MaritimeCellMetres is >= 1_000 and <= 100_000, nameof(MaritimeCellMetres), "a side from 1 to 100 km");
+        Require(MaritimeTargetsPerSquareKilometre >= 0
+            && MaritimeTargetsPerSquareKilometre * MaritimeCellMetres * MaritimeCellMetres / 1e6 <= 1_000,
+            nameof(MaritimeTargetsPerSquareKilometre), "0 or more, and at most 1,000 targets per cell,");
+        Require(MaritimeReachMetres is >= 1_000 and <= 50_000, nameof(MaritimeReachMetres), "1 to 50 km");
+
+        // A route takes at most 0.4 of the period, twice that at half speed, and starting and stopping add 60 s.
+        Require(MaritimePeriod >= TimeSpan.FromSeconds(300) && MaritimePeriod <= TimeSpan.FromDays(1),
+            nameof(MaritimePeriod), "a period from 300 s to a day");
+        Require(MinimumVesselSpeed >= 0.5 && MaximumVesselSpeed >= MinimumVesselSpeed && MaximumVesselSpeed <= 50,
+            nameof(MaximumVesselSpeed), "speeds from 0.5 to 50 m/s, the lowest first,");
+        Require(MaxCachedWaterBytes >= 0, nameof(MaxCachedWaterBytes), "0 or more");
         Require(RouteTimeout > TimeSpan.Zero && RouteTimeout <= TimeSpan.FromDays(1),
             nameof(RouteTimeout), "a time above 0 and at most a day");
         Require(MaxCachedRoadBytes >= 0, nameof(MaxCachedRoadBytes), "0 or more");

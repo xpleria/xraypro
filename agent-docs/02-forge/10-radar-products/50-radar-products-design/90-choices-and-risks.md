@@ -108,6 +108,10 @@ The approver chose (a), the recommendation, for all four on 2026-12-22.
 | A licence duty that the design does not foresee | Changes to result types | Credits carry duties as data; sources are never merged in storage |
 | `Core` grows into a store for everything | Modules become coupled again | Rule in [10-modules-and-packages.md](10-modules-and-packages.md), and a public API file under review |
 
+## Open measurements
+
+- **First request for targets near the time limit of 30 s:** vessels at Lake Constance, radius 25 km, took 28.8 s in one run and 19.6 s in the run before; map requests and grids both took about twice as long, summed. Four grids built at once or other load on the machine: not separated. Ground targets are above 30 s at a radius of 50 km.
+
 ## Open licence questions
 
 - How exported MTI tracks and raw PPI spokes are classed under the ODbL.

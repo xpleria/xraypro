@@ -31,7 +31,7 @@ This file is the single source of status for the topic.
 
 - The approved design, on paper only: [50-radar-products-design/](50-radar-products-design/00-radar-products-design-index.md). The Orchestrator accepted the structure of its first part and asked for corrections, which are included. The independent review of the whole design asked for changes. They are written, and so are the ten corrections from the second check, which the Orchestrator compared with the pages; findings, rulings and answers: [60-radar-products-design-review.md](60-radar-products-design-review.md).
 
-**State of `main` at `92c2335`.** "Independent review" means the two reviewers who did not build the library. They have seen the design and slice S4, nothing else.
+**State of `main` at `861d090`.** "Independent review" means the two reviewers who did not build the library. They have seen the design and slice S4, nothing else.
 
 - **S4, image geometry** (`e98348b`): both reviewers read `dab97f1` and asked for changes ([page 61](61-radar-products-s4-code-review.md)). The changes are made and were checked by reviewers of the implementer's own model family. **The verdict of the two reviewers on them is open.** The Orchestrator counted the dark strip behind the box in the first picture (`9fd6a67`): 145 fully dark pixels of 0.5 m and two partly dark ones, which fits the calculated 73.10 m.
 - **No independent review yet,** each named with its merge into `main`:
@@ -39,13 +39,17 @@ This file is the single source of status for the topic.
   - S7b, height bounds, and W0, trees and parked cars (`ff63918`)
   - W1, radar aircraft and air targets (`a3461d8`)
   - M1, MTI (`f0afe31`)
+  - W3, maritime targets (`069e098`)
   - S5, look of the image (`eba6892`)
   - E1, weather (`0a29f58`)
   - Early coverage check (`37e6f09`), and the water index for the terrain grid (`910ebe6`)
   - C1, sea from coast lines (`a4cb3c3`, `80259cc`)
   - S8, first real image, and the roof rule (`0591888`); terrain border test and marks in the picture (`92c2335`)
+  - W2, ground targets on the road network (`cc50794`)
+  - Faster repeated MTI scan (`0240b05`)
+  - Faster sort of a map extract (`0f72f11`, merged as `415968c`): 151.9 s instead of 555.3 s, tiles identical
+  - L1, large images (`861d090`). It goes to the two reviewers after 2026-12-26, 22:56. Not measured: 5 x 5 km of real terrain and buildings
 - **Under "Verified done", but without an independent review either:** S2 (`1683114`), S3 (`52bcd0e`), S6 (`4a352aa`) and the faster terrain grid (`e9bc6d4`). What was checked there, and by whom, is in their entries.
-- **Not merged:** W2, ground targets. Its goals are met and it is accepted at `65615a7`, on `slice/w2-ground`. No independent review.
 
 ## Broken
 
@@ -58,12 +62,12 @@ This file is the single source of status for the topic.
 ## Standing list
 
 - **Accepted:** the design, 2026-12-22, with conditions on [the build order page](50-radar-products-design/85-build-order.md); slice S1 (skeleton), checked and merged by the Orchestrator on 2026-12-22: seven empty modules with test projects, the build workflow, the module rule and the public API files (`bbf8def`); the first real image (milestone M2), 2026-12-23
-- **Merged into `main`:** S1 to S8, S7b, W0, W1, M1, E1 and C1; commits under "Built but unverified"
-- **Accepted, not merged:** W2 (`65615a7`)
+- **Merged into `main`:** S1 to S8, S7b, W0 to W3, M1, E1, C1 and L1; commits under "Built but unverified"
+- **Accepted, not merged:** none
 - **Implemented, awaiting owner check:** none yet
 - **Blocked on an owner answer:** none yet
-- **In work:** L1 (large images), on `slice/l1-large-images`: all parts are built; a faster repeated MTI scan, on `slice/mti-repeat`
-- **Queued:** W3, G1, P1, D1 and R1, then steps 5 and 6
+- **In work:** G1 (worldwide terrain); the check of milestone M3
+- **Queued:** P1, D1 and R1, then steps 5 and 6
 
 ## Notes for S5
 
@@ -161,3 +165,10 @@ Built in `World`: `RadarWorld`, `RadarPlatform`, `ITrajectory`, `RacetrackTrajec
 
 Built in `Mti`: `MtiRadar`, plots, `SimulationTracks`, `ITrackSource`, profiles `mti/1`; terrain masking in `TerrainMask.cs`, from an `ISceneSource`. Start values are on page 60. Ground and maritime targets come from a hand-made source in the tests until W2 and W3. No independent review yet. Time for a wide sector with real terrain: in the measuring test, not yet run.
 
+## W3 handoff
+
+Merged into `main` (`069e098`): `World/Maritime/` (`WaterNetwork`, `VesselRoute`, `MaritimeTargets`), start values on page 40.
+
+- Tested on synthetic water (`MaritimeTests`). Measured on a lake, Malta and a made-up open sea (`MeasureMaritimeTargets`): no vessel on land, 100 km of open sea first answered in 11.2 s, turns at most 6.6 degrees per second.
+- Open: the first request at Lake Constance ([page 90](50-radar-products-design/90-choices-and-risks.md)). No independent review.
+- The check of milestone M3 is `MilestoneM3Tests` in the World tests, on a made-up map. The measured first ground scan of that milestone is not part of it.
