@@ -5,7 +5,7 @@ classification: [ATTN-PUBLIC]
 - **Scope:** How is correctness shown, and with which known answers?
 - **Keywords:** tests, known answers, shadow length, repeatability, concurrency, property tests, reference scene, performance, CI, Windows, Linux
 - **Status:** forge: active
-- **Updated:** 2026-12-22
+- **Updated:** 2026-12-23
 - **Sources:** [requirements](../../../../docs/02-requirements.md); arithmetic on this page; Random123 test vectors, linked in place, read 2026-12-22
 
 Approved on 2026-12-22.
@@ -173,3 +173,7 @@ Run locally, because no extracts are committed:
 - The look of the image is judged by the approver.
 
 **Tolerance between Windows and Linux:** set from the first measured differences, in slice S4. Identities and random draws must be equal; calculated numbers may differ within that tolerance. A decision that compares a calculated number with a threshold must be equal unless the number lies within the tolerance of it; the tests leave those cases out and count them. This is the same rule as in [40-simulation.md](40-simulation.md).
+
+## Open points
+
+- **What holds memory after earlier tests is not known.** The memory test therefore measures in a process of its own. In 32 of 60 measurements on Windows the process of the tests still held more than 8 MB before the image, and in none of 60 on Linux.
