@@ -1,6 +1,7 @@
 using Xpleria.Xraypro.Core;
 using Xpleria.Xraypro.Sar.Appearance;
 using Xpleria.Xraypro.Sar.Tests.Imaging;
+using Xpleria.Xraypro.Sar.Tracing;
 
 namespace Xpleria.Xraypro.Sar.Tests.Moving;
 
@@ -68,12 +69,19 @@ public sealed class MovingVehicleTests
     // Double reflections are off, because a moving vehicle has none yet. Only metal returns anything, so the ground that
     // the parked one hides does not count.
     [Theory]
-    [InlineData(0, 1)]
-    [InlineData(0.5, 0)]
-    public async Task AMovingVehicleIsAsBrightAsAParkedOne(double east, double north)
+    [InlineData(0, 1, 0, 0)]
+    [InlineData(0.5, 0, 0, 0)]
+    [InlineData(0, 1, 0.2, 0)]
+    [InlineData(0, 1, -0.2, 0)]
+    [InlineData(0, 1, 0, 0.2)]
+    [InlineData(0.5, 0, -0.2, 0.1)]
+    public async Task AMovingVehicleIsAsBrightAsAParkedOne(double east, double north, double risesEast, double risesNorth)
     {
         SarOptions options = SarImagerTests.Plain with { MaxReflectionMetres = 0, Brightness = new OnlyMetal() };
-        var size = new TargetSize(16.5, 2.55, 4);
+
+        // Whole numbers of image lines, 0.25 m apart. Otherwise the parked one is hit by a line too many or too few.
+        var size = new TargetSize(16.5, 2.5, 4);
+        FixedSceneSource slope = SarImagerTests.Fixed((e, n) => (risesEast * e) + (risesNorth * n), []);
 
         Target vehicle = Vehicle(1, size, 0, 0, east, north);
 
@@ -85,7 +93,25 @@ public sealed class MovingVehicleTests
         Assert.InRange(moving / parked, 0.98, 1.02);
 
         Task<SarImage> Render(Target vehicle) =>
-            new SarImager(Level(), options: options, targets: new Vehicles(vehicle)).RenderAsync(Request(100), Token);
+            new SarImager(slope, options: options, targets: new Vehicles(vehicle)).RenderAsync(Request(100), Token);
+    }
+
+    // The shape of a vehicle reaches into the ground. Without reflections, the only question whether anything is in the
+    // way is that for the vehicle, and on open level ground nothing is.
+    [Theory]
+    [InlineData(0, 5)]
+    [InlineData(0.5, 0)]
+    public async Task NoRaysAreWastedOnThePartOfAVehicleInTheGround(double east, double north)
+    {
+        var tracer = new CountsHidden();
+        var imager = new SarImager(
+            Level(), options: SarImagerTests.Plain with { MaxReflectionMetres = 0 }, tracer: tracer,
+            targets: new Vehicles(Vehicle(1, new TargetSize(16.5, 2.55, 4), 0, 0, east, north)));
+
+        await imager.RenderAsync(Request(100), Token);
+
+        Assert.True(tracer.Asked > 1000);
+        Assert.InRange((double)tracer.Hidden / tracer.Asked, 0, 0.05);
     }
 
     // The radar looks down at 45 degrees from the west. The wall is 30 m high and ends 5 m before the vehicle.
@@ -365,6 +391,52 @@ public sealed class MovingVehicleTests
         public double EchoPerBeamArea(SurfaceClass material, double cosine) => material == SurfaceClass.Metal ? 1 : 0;
 
         public double ReflectedShare(SurfaceClass material) => 0;
+    }
+
+    /// <summary>Counts how often it is asked whether the static scene is in the way, and how often it is.</summary>
+    private sealed class CountsHidden : IRayTracer
+    {
+        private readonly ProcessorRayTracer _inner = new();
+        private long _asked;
+        private long _hidden;
+
+        public string Name => _inner.Name;
+
+        public long Asked => _asked;
+
+        public long Hidden => _hidden;
+
+        public async ValueTask<IRayScene> PrepareAsync(RayGeometry geometry, CancellationToken ct)
+        {
+            IRayScene scene = await _inner.PrepareAsync(geometry, ct);
+            return geometry.Terrain is null ? scene : new Counted(this, scene);
+        }
+
+        private sealed class Counted(CountsHidden owner, IRayScene inner) : IRayScene
+        {
+            public int PreferredBatchSize => inner.PreferredBatchSize;
+
+            public long SizeBytes => inner.SizeBytes;
+
+            public async ValueTask TraceAsync(
+                ReadOnlyMemory<Ray> rays, Memory<RayHit> hits, RayQuery query, CancellationToken ct)
+            {
+                await inner.TraceAsync(rays, hits, query, ct);
+                if (query == RayQuery.AnyHit)
+                {
+                    int hidden = 0;
+                    foreach (RayHit hit in hits.Span[..rays.Length])
+                    {
+                        hidden += hit.IsMiss ? 0 : 1;
+                    }
+
+                    Interlocked.Add(ref owner._asked, rays.Length);
+                    Interlocked.Add(ref owner._hidden, hidden);
+                }
+            }
+
+            public ValueTask DisposeAsync() => inner.DisposeAsync();
+        }
     }
 
     /// <summary>Moves vehicles from the Unix epoch with the acceleration of their state.</summary>

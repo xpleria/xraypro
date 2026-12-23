@@ -182,7 +182,7 @@ Only vehicles are queried there, not buildings. At the start density of 0.05 per
 
 ### Measured
 
-One image of 1 x 1 km at the test place on 2026-12-23, with V1 as it is on its branch:
+One image of 1 x 1 km at the test place on 2026-12-23, with V1 on its branch:
 
 - **Settings:** 2,000 x 2,000 pixels of 0.5 m, radar 3,000 m high and 10 km away, 100 m/s, exposure 2.14 s in 16 steps. Double reflections and speckle on, usual limits.
 - **Machine:** Intel Core i7-12700K, Windows 11, shared with other programs, below normal priority. **Compare these times only with each other.** The processor time varies least.
@@ -194,12 +194,13 @@ One image of 1 x 1 km at the test place on 2026-12-23, with V1 as it is on its b
 | Usual (none in this area) | 2 | 7.3 to 7.4 s | 22.3 to 24.5 s | 1,169 to 1,195 MB |
 | 10 | 1 | 8.0 s | 23.3 to 24.6 s | 1,186 MB |
 | 100 | 1 | 8.3 s | 24.8 to 28.1 s | 1,147 MB |
-| 1,000 | 4 | 16.2 to 19.3 s | 49.1 to 52.1 s | 1,152 to 1,251 MB |
+| 1,000, first version | 4 | 16.2 to 19.3 s | 49.1 to 52.1 s | 1,152 to 1,251 MB |
+| 1,000, without rays into the ground | 3 | 13.0 to 13.3 s | 41.8 to 43.9 s | 1,159 to 1,203 MB |
 
 - **Usual traffic costs nothing measurable per image.** Only the first image at a new place waits 3.4 to 3.8 s for the source, which loads the roads.
-- **1,000 vehicles take about 2.1 times the processor time.** The difference in memory is smaller than that between two runs.
-- **Where it goes:** the vehicles need 34.0 million rays, and 29.9 million more ask whether the scene hides the place. The whole static image needs 24.5 million. The phase of the vehicles lasts 7.4 to 8.7 s, that of the image lines 5.1 to 6.3 s. Building the vehicles' search trees takes 0.2 s.
-- More than a third of the vehicles' rays aim at the part of the box that lies in the ground. [Note 64](../64-radar-products-moving-vehicles-v2.md) proposes to save them.
+- **1,000 vehicles take about 1.8 times the processor time,** 2.1 times in the first version. The difference in memory is smaller than that between two runs.
+- **Where it goes:** the vehicles need 22.1 million rays, and 20.1 million more ask whether the scene hides the place (34.0 and 29.9 in the first version). The whole static image needs 24.5 million. The phase of the vehicles lasts 5.3 to 5.6 s, that of the image lines 5.1 to 5.9 s. Building the vehicles' search trees takes 0.2 s.
+- **What was saved:** the box of a vehicle reaches into the ground, so that no gap opens on a slope. The first version aimed rays at that part too. Now they end 0.05 m (start value) below the lowest ground at the vehicle.
 
 ## Limits
 

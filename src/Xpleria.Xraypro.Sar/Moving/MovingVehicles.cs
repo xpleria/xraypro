@@ -28,6 +28,9 @@ internal sealed class MovingVehicles
     private const double LayerHeight = 500;
     private const double Room = 1;
 
+    // Rays reach this far below the lowest ground at a vehicle, so that rounding cuts nothing off (start value).
+    private const double Buried = 0.05;
+
     // Below this cosine of its angle from straight down, a ray needs no closer neighbours; about one degree.
     private const double LeastCosine = 0.02;
 
@@ -121,7 +124,7 @@ internal sealed class MovingVehicles
             foreach (Track track in _tracks)
             {
                 int first = builder.Vertices.Length;
-                if (TryAdd(builder, track, step, out LocalPoint foot) && WindowOf(builder.Vertices[first..]) is Window window)
+                if (TryAdd(builder, track, step, out LocalPoint foot) is Vector3[] corners && WindowOf(corners) is Window window)
                 {
                     shapes.Add(new Shape(track, foot, first / 3, builder.Vertices.Length / 3, window));
                 }
@@ -161,12 +164,11 @@ internal sealed class MovingVehicles
         long rays = 0;
         for (int step = 0; step < _exposure.Steps; step++)
         {
-            var builder = new MeshBuilder();
-            if (TryAdd(builder, track, step, out LocalPoint foot) && WindowOf(builder.Vertices) is Window window)
+            if (TryAdd(new MeshBuilder(), track, step, out LocalPoint foot) is Vector3[] corners && WindowOf(corners) is Window window)
             {
                 // One ray for the vehicle, and one that asks whether the scene hides the place.
                 rays += 2L * window.Lines * window.Angles;
-                Include(extent, track, step, foot, builder.Vertices);
+                Include(extent, track, step, foot, corners);
             }
         }
 
@@ -221,8 +223,9 @@ internal sealed class MovingVehicles
         return track;
     }
 
-    // The vehicle in the middle of a step. It has none if there is no ground below it.
-    private bool TryAdd(MeshBuilder builder, Track track, int step, out LocalPoint foot)
+    // Adds the vehicle in the middle of a step and gives the corners of the part above the ground. There is none if there
+    // is no ground below it.
+    private Vector3[]? TryAdd(MeshBuilder builder, Track track, int step, out LocalPoint foot)
     {
         (Moment start, Moment end) = (track.Moments[step], track.Moments[step + 1]);
         foot = new LocalPoint(
@@ -230,7 +233,7 @@ internal sealed class MovingVehicles
             (start.Foot.UpMetres + end.Foot.UpMetres) / 2);
         if (!start.OnGround || !end.OnGround)
         {
-            return false;
+            return null;
         }
 
         // Two opposite directions have no middle; then the one at the start counts.
@@ -242,8 +245,17 @@ internal sealed class MovingVehicles
             length = Math.Sqrt((east * east) + (north * north));
         }
 
-        PropShapes.AddVehicle(builder, _ground, foot, (east / length, north / length), track.Size);
-        return true;
+        int first = builder.Vertices.Length;
+        double hidden = PropShapes.AddVehicle(builder, _ground, foot, (east / length, north / length), track.Size) - Buried;
+
+        // The walls are upright, so the lower corners only move up.
+        Vector3[] corners = builder.Vertices[first..].ToArray();
+        for (int i = 0; i < corners.Length; i++)
+        {
+            corners[i].Z = Math.Max(corners[i].Z, (float)hidden);
+        }
+
+        return corners;
     }
 
     // The rays that hold the whole vehicle; none if a part of it is as high as the radar or lies behind it.

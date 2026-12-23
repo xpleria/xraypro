@@ -4,10 +4,10 @@ classification: [ATTN-PUBLIC]
 
 - **Scope:** What do shadow, double reflection and vehicles from outside the loaded scene add to a SAR image, what do they cost, and in which order should they be built?
 - **Keywords:** moving vehicles, shadow, double reflection, search area, small scenes, LineTracer, V2, cost, known answers
-- **Status:** forge: active, proposal
+- **Status:** forge: active, approved; built step by step
 - **Updated:** 2026-12-23
 - **Sources:** [page 57](50-radar-products-design/57-sar-moving-vehicles.md); the code of V1 on `slice/v1-moving`; own measurements and calculations of 2026-12-23, described below
-- **Sign-off:** none yet. Nothing of this is built. Page 57 changes only after approval
+- **Sign-off:** all five decisions below approved as proposed by the Orchestrator, 2026-12-23. What is built moves to page 57
 
 ## Proposal in short
 
@@ -139,10 +139,10 @@ So at best 1.4 decibels, for few directions, on an echo that is smeared as well.
 1,000 vehicles need 2.1 times the processor time of the image without them ([page 57](50-radar-products-design/57-sar-moving-vehicles.md#measured)). Part of it is wasted: the box of a vehicle reaches into the ground so that no gap opens on a slope, by a quarter of its length. The rays aim at this buried part too, and the terrain then hides it.
 
 - **Change:** aim only down to the lowest ground below the vehicle.
-- **Effect, calculated for level ground:** 38 % fewer vehicle rays (19.6 instead of 31.8 million; measured are 34.0 million), and so also fewer questions whether the scene hides the place. The factor should fall from 2.1 to about 1.7.
+- **Effect, calculated for level ground:** 38 % fewer vehicle rays (19.6 instead of 31.8 million; measured are 34.0 million), and so also fewer questions whether the scene hides the place. The factor should fall from 2.1 to about 1.7. **Built and measured the same day:** 22.1 million rays, factor 1.8.
 - **Risk:** the rays shift a little, so the pixels of moving vehicles change slightly. Images without them do not change. All known answers must still hold.
 
-## Decisions needed
+## Decisions, approved 2026-12-23
 
 1. **Order:** vehicles from outside first, then the shadow. Reason: without them most echoes are missing. The two do not depend on each other.
 2. **Shadow by direct calculation** instead of windows traced once for each step; page 57 changes.
