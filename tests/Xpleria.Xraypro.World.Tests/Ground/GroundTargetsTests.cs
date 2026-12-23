@@ -281,7 +281,7 @@ public sealed class GroundTargetsTests
         Assert.Contains(none.Notices, n => n.Code == "roads.unavailable");
 
         RadarWorld world = World(new Map(Grid()));
-        Assert.Equal(2, ((ITargetSource)world).Seeds.Count);
+        Assert.Equal(3, ((ITargetSource)world).Seeds.Count);
         Assert.Contains((await Ask(world, Everywhere, Noon)).Credits, c => c.SourceId == "map");
 
         Assert.Throws<ArgumentException>(
