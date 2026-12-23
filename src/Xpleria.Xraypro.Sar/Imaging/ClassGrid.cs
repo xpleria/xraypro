@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Runtime.InteropServices;
 using Xpleria.Xraypro.Core;
 
 namespace Xpleria.Xraypro.Sar.Imaging;
@@ -34,7 +35,7 @@ internal sealed class ClassGrid
     private readonly List<byte[]> _chunks = [];
     private int _tiles;
 
-    private ClassGrid(TerrainLayout layout, double spacing, IReadOnlyList<Part> patches, CancellationToken ct)
+    private ClassGrid(TerrainLayout layout, double spacing, Scratch patches, CancellationToken ct)
     {
         _spacing = spacing;
         (_firstColumn, _columns) = Cells(layout.WestMetres, layout.Columns);
@@ -45,7 +46,7 @@ internal sealed class ClassGrid
             _side *= 2;
         }
 
-        _root = Divide(patches, 0, 0, _side, ct);
+        _root = Divide(patches, 0, patches.Parts.Count, 0, 0, _side, ct);
 
         // Cells are counted from the origin; the first one is the one that holds the terrain's edge.
         (double First, long Count) Cells(double edge, int corners)
@@ -71,7 +72,7 @@ internal sealed class ClassGrid
             return null;
         }
 
-        var patches = new List<Part>(scene.Surfaces.Length);
+        var patches = new Scratch();
         for (int i = 0; i < scene.Surfaces.Length; i++)
         {
             ct.ThrowIfCancellationRequested();
@@ -83,7 +84,9 @@ internal sealed class ClassGrid
                 throw Triangulation.Refused(nameof(Scene.Surfaces), name);
             }
 
-            patches.Add(new Part((byte)patch.Class, 0, [], Sides(rings)));
+            int first = patches.Sides.Count;
+            AddSides(rings, patches.Sides);
+            patches.Parts.Add(new Part((byte)patch.Class, 0, 0, 0, first, patches.Sides.Count - first));
         }
 
         return new ClassGrid(scene.Terrain.Layout, spacing, patches, ct);
@@ -111,9 +114,8 @@ internal sealed class ClassGrid
     }
 
     // A side that runs south opens the area to its east, one that runs north closes it. Holes run the other way round.
-    private static List<Side> Sides(IReadOnlyList<PlanePoint>[] rings)
+    private static void AddSides(IReadOnlyList<PlanePoint>[] rings, List<Side> sides)
     {
-        var sides = new List<Side>(rings.Sum(ring => ring.Count));
         foreach (IReadOnlyList<PlanePoint> ring in rings)
         {
             for (int i = 0; i < ring.Count; i++)
@@ -123,12 +125,11 @@ internal sealed class ClassGrid
                 sides.Add(a.NorthMetres > b.NorthMetres ? new Side(b, a, 1) : new Side(a, b, -1));
             }
         }
-
-        return sides;
     }
 
-    // Gives the number of a square. The patches are those that may cover a part of the square around it.
-    private int Divide(IReadOnlyList<Part> around, long firstRow, long firstColumn, long side, CancellationToken ct)
+    // Gives the number of a square. The parts from first to end are the patches that may cover some of the square around
+    // it. What this square adds to the lists is taken off again, so they stay as short as one path down to a tile.
+    private int Divide(Scratch scratch, int first, int end, long firstRow, long firstColumn, long side, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         if (firstRow >= _rows || firstColumn >= _columns)
@@ -137,11 +138,12 @@ internal sealed class ClassGrid
         }
 
         // From the last patch to the first: below one that covers the whole square nothing is seen.
-        var parts = new List<Part>();
+        List<Part> parts = scratch.Parts;
+        (int own, int steps, int sides) = (parts.Count, scratch.Steps.Count, scratch.Sides.Count);
         int below = (int)SurfaceClass.UnknownGround;
-        for (int i = around.Count - 1; i >= 0; i--)
+        for (int i = end - 1; i >= first; i--)
         {
-            Part part = Within(around[i], firstRow, firstColumn, side);
+            Part part = Within(scratch, parts[i], firstRow, firstColumn, side);
             if (!part.IsEven)
             {
                 parts.Add(part);
@@ -153,27 +155,33 @@ internal sealed class ClassGrid
             }
         }
 
-        if (parts.Count == 0)
+        if (parts.Count == own)
         {
             return ~below;
         }
 
         if (below != (int)SurfaceClass.UnknownGround)
         {
-            parts.Add(new Part((byte)below, 1, [], []));
+            parts.Add(new Part((byte)below, 1, 0, 0, 0, 0));
         }
 
-        parts.Reverse();
-        if (side == TileSide)
-        {
-            return Tile(parts, firstRow, firstColumn);
-        }
+        int ownEnd = parts.Count;
+        parts.Reverse(own, ownEnd - own);
+        int square = side == TileSide
+            ? Tile(scratch, own, ownEnd, firstRow, firstColumn)
+            : Quarters(scratch, own, ownEnd, firstRow, firstColumn, side / 2, ct);
+        parts.RemoveRange(own, ownEnd - own);
+        scratch.Steps.RemoveRange(steps, scratch.Steps.Count - steps);
+        scratch.Sides.RemoveRange(sides, scratch.Sides.Count - sides);
+        return square;
+    }
 
-        long half = side / 2;
-        int southWest = Divide(parts, firstRow, firstColumn, half, ct);
-        int southEast = Divide(parts, firstRow, firstColumn + half, half, ct);
-        int northWest = Divide(parts, firstRow + half, firstColumn, half, ct);
-        int northEast = Divide(parts, firstRow + half, firstColumn + half, half, ct);
+    private int Quarters(Scratch scratch, int first, int end, long firstRow, long firstColumn, long half, CancellationToken ct)
+    {
+        int southWest = Divide(scratch, first, end, firstRow, firstColumn, half, ct);
+        int southEast = Divide(scratch, first, end, firstRow, firstColumn + half, half, ct);
+        int northWest = Divide(scratch, first, end, firstRow + half, firstColumn, half, ct);
+        int northEast = Divide(scratch, first, end, firstRow + half, firstColumn + half, half, ct);
         if (southWest is < 0 and >= ~byte.MaxValue && southWest == southEast && southWest == northWest && southWest == northEast)
         {
             return southWest;
@@ -184,18 +192,21 @@ internal sealed class ClassGrid
     }
 
     // What a patch is within a square. Sides to the west of it only change how deep whole rows lie in the patch.
-    private Part Within(Part part, long firstRow, long firstColumn, long side)
+    // Its steps and sides go to the end of the lists; an even part adds none.
+    private Part Within(Scratch scratch, Part part, long firstRow, long firstColumn, long side)
     {
         int depth = part.Depth;
-        var steps = new List<Step>();
-        foreach (Step step in part.Steps)
+        List<Step> steps = scratch.Steps;
+        List<Side> sides = scratch.Sides;
+        (int firstStep, int firstSide) = (steps.Count, sides.Count);
+        for (int i = part.FirstStep; i < part.FirstStep + part.StepCount; i++)
         {
-            Add(step.Row, step.Turn);
+            Add(steps[i].Row, steps[i].Turn);
         }
 
-        var cutting = new List<Side>();
-        foreach (Side line in part.Cutting)
+        for (int i = part.FirstSide; i < part.FirstSide + part.SideCount; i++)
         {
+            Side line = sides[i];
             long from = Math.Max(FirstCentre(line.Low.NorthMetres, _firstRow), firstRow);
             long to = Math.Min(FirstCentre(line.High.NorthMetres, _firstRow), firstRow + side);
             if (from >= to)
@@ -212,14 +223,14 @@ internal sealed class ClassGrid
             }
             else if (Math.Min(a, b) < firstColumn + side)
             {
-                cutting.Add(line);
+                sides.Add(line);
             }
         }
 
         // Where one side ends and the next begins, the two steps cancel out.
-        steps.Sort((a, b) => a.Row.CompareTo(b.Row));
-        int kept = 0;
-        for (int i = 0; i < steps.Count;)
+        CollectionsMarshal.AsSpan(steps)[firstStep..].Sort(static (a, b) => a.Row.CompareTo(b.Row));
+        int kept = firstStep;
+        for (int i = firstStep; i < steps.Count;)
         {
             (long row, int turn) = (steps[i].Row, 0);
             for (; i < steps.Count && steps[i].Row == row; i++)
@@ -234,7 +245,7 @@ internal sealed class ClassGrid
         }
 
         steps.RemoveRange(kept, steps.Count - kept);
-        return new Part(part.Material, depth, steps, cutting);
+        return new Part(part.Material, depth, firstStep, kept - firstStep, firstSide, sides.Count - firstSide);
 
         void Add(long row, int turn)
         {
@@ -249,25 +260,28 @@ internal sealed class ClassGrid
         }
     }
 
-    private int Tile(List<Part> parts, long firstRow, long firstColumn)
+    private int Tile(Scratch scratch, int first, int end, long firstRow, long firstColumn)
     {
+        ReadOnlySpan<Step> steps = CollectionsMarshal.AsSpan(scratch.Steps);
+        ReadOnlySpan<Side> sides = CollectionsMarshal.AsSpan(scratch.Sides);
         Span<byte> cells = stackalloc byte[TileCells];
         Span<int> turns = stackalloc int[TileSide];
         cells.Clear();
-        foreach (Part part in parts)
+        foreach (Part part in CollectionsMarshal.AsSpan(scratch.Parts)[first..end])
         {
+            ReadOnlySpan<Step> own = steps.Slice(part.FirstStep, part.StepCount);
             int depth = part.Depth;
             int next = 0;
             for (int row = 0; row < TileSide; row++)
             {
-                for (; next < part.Steps.Count && part.Steps[next].Row <= firstRow + row; next++)
+                for (; next < own.Length && own[next].Row <= firstRow + row; next++)
                 {
-                    depth += part.Steps[next].Turn;
+                    depth += own[next].Turn;
                 }
 
                 turns.Clear();
                 turns[0] = depth;
-                foreach (Side line in part.Cutting)
+                foreach (Side line in sides.Slice(part.FirstSide, part.SideCount))
                 {
                     if (firstRow + row >= FirstCentre(line.Low.NorthMetres, _firstRow)
                         && firstRow + row < FirstCentre(line.High.NorthMetres, _firstRow))
@@ -325,8 +339,19 @@ internal sealed class ClassGrid
     private readonly record struct Step(long Row, int Turn);
 
     // A patch within a square: how deep its first row lies in it, how that changes, and the sides that cut the square.
-    private sealed record Part(byte Material, int Depth, List<Step> Steps, List<Side> Cutting)
+    // Steps and sides are ranges of the lists that all parts share.
+    private readonly record struct Part(byte Material, int Depth, int FirstStep, int StepCount, int FirstSide, int SideCount)
     {
-        public bool IsEven => Steps.Count == 0 && Cutting.Count == 0;
+        public bool IsEven => StepCount == 0 && SideCount == 0;
+    }
+
+    // Only needed while the grid is built. New lists for each square would be 930 MB of garbage at 5 x 5 km.
+    private sealed class Scratch
+    {
+        public List<Part> Parts { get; } = [];
+
+        public List<Step> Steps { get; } = [];
+
+        public List<Side> Sides { get; } = [];
     }
 }

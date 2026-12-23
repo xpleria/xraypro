@@ -7,7 +7,9 @@ namespace Xpleria.Xraypro.Benchmarks;
 /// An invented town without end, of which every request gets the part it asks for: rolling ground at 1 m with slopes of
 /// about 5 degrees (standard deviation) and 741 buildings per square kilometre, each of three parts with gabled roofs.
 /// </summary>
-internal sealed class TownSource : ISceneSource
+/// <param name="mastTop">Top of a mast 6 m wide in the middle from west to east; 0 means none.</param>
+/// <param name="mastNorth">How far north of the middle it stands. It is in the scene wherever it stands.</param>
+internal sealed class TownSource(float mastTop = 0, double mastNorth = 0) : ISceneSource
 {
     // One building in each square of this side: 741 per square kilometre.
     private const double Lot = 36.736;
@@ -15,7 +17,7 @@ internal sealed class TownSource : ISceneSource
     private static readonly TerrainOrigin Origin = new("invented", "1", null);
 
     public ValueTask<HeightExtent> GetHeightExtentAsync(SceneRequest request, CancellationToken ct) =>
-        new(new HeightExtent(-28, 28, 42));
+        new(new HeightExtent(-28, 28, Math.Max(42, mastTop)));
 
     public ValueTask<TerrainResult> GetTerrainAsync(SceneRequest request, CancellationToken ct) =>
         new(new TerrainResult(request.Frame, Terrain(request), Origin, CreditSet.None, []));
@@ -38,6 +40,21 @@ internal sealed class TownSource : ISceneSource
             {
                 AddBuilding(parts, column, row);
             }
+        }
+
+        if (mastTop > 0)
+        {
+            parts.Solids.Add(new Solid
+            {
+                Outline =
+                [
+                    new(0, (float)mastNorth), new(6, (float)mastNorth), new(6, (float)mastNorth + 6), new(0, (float)mastNorth + 6),
+                ],
+                BaseUpMetres = -28,
+                TopUpMetres = new Sourced<float>(mastTop, ValueOrigin.Tagged, "invented", "invented", null),
+                RoofHeightMetres = new Sourced<float>(0, ValueOrigin.Tagged, "invented", "invented", null),
+                Roof = new Sourced<RoofShape>(RoofShape.Flat, ValueOrigin.Tagged, "invented", "invented", null),
+            });
         }
 
         return new ValueTask<Scene>(Scene.Create(parts));

@@ -106,6 +106,12 @@ internal sealed record ImageFrame
     /// <summary>First ray of a line and the one after its last.</summary>
     public (int First, int End) RaysOf(int line) => Sections is null ? (0, RaysPerLine) : Sections[line + (BorderRows * Density)];
 
+    /// <summary>
+    /// Greatest height that the first rays of each line can meet, see <see cref="LineTops"/>; null means that of the whole
+    /// scene. The list starts with the lines of the rows before the image.
+    /// </summary>
+    public double[]? Tops { get; init; }
+
     /// <summary>Across of the place on the reference surface that a first ray points to.</summary>
     public double TargetAcross(int ray) => (FirstRay + ray) * LineSpacingMetres;
 

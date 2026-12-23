@@ -47,6 +47,9 @@ internal sealed class TurnedImage : IPixelRows
         _states = new byte[_values.Length];
     }
 
+    /// <summary>The picture, row after row.</summary>
+    public (float[] Values, byte[] States) Arrays => (_values, _states);
+
     public int Rows { get; }
 
     public int Columns { get; }

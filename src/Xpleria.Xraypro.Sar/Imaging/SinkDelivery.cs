@@ -140,11 +140,21 @@ internal sealed class ImageCollector : ISarImageSink
     /// <summary>The image, once it is complete.</summary>
     public SarImage? Image { get; private set; }
 
+    /// <summary>
+    /// Lets the image take the place of the picture it is made from. The picture is at least as large in both directions,
+    /// and its rows are read in order before the same rows of the image come. So nothing is lost that is still needed.
+    /// </summary>
+    public void Reuse((float[] Values, byte[] States) picture) => (_intensity, _mask) = picture;
+
     public ValueTask BeginAsync(SarImageHeader header, CancellationToken ct)
     {
         _header = header;
-        _intensity = new float[checked(header.Rows * header.Columns)];
-        _mask = new byte[_intensity.Length];
+        int count = checked(header.Rows * header.Columns);
+        if (_intensity.Length < count)
+        {
+            (_intensity, _mask) = (new float[count], new byte[count]);
+        }
+
         return default;
     }
 
@@ -159,7 +169,8 @@ internal sealed class ImageCollector : ISarImageSink
 
     public ValueTask CompleteAsync(ProductInfo info, CancellationToken ct)
     {
-        Image = new SarImage(_header!, _intensity, _mask, info);
+        int count = _header!.Rows * _header.Columns;
+        Image = new SarImage(_header, _intensity.AsMemory(0, count), _mask.AsMemory(0, count), info);
         return default;
     }
 

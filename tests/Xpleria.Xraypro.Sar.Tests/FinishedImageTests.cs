@@ -63,6 +63,45 @@ public sealed class FinishedImageTests
         Assert.True(plain.Mask.Span.SequenceEqual(image.Mask.Span));
     }
 
+    // In memory a turned image takes the place of the picture it is made from.
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData(0.5, true)]
+    [InlineData(0.0, false)]
+    [InlineData(3.0, true)]
+    public async Task ATurnedImageInMemoryIsTheOneThatASinkGets(double? resolution, bool speckle)
+    {
+        var options = new SarOptions { Speckle = speckle };
+        SarRequest request = Request(30) with { ResolutionMetres = resolution };
+        SarImage image = await Render(request, options);
+        var sink = new Copy();
+        await new SarImager(new SarImagerTests.Country(), options: options).RenderAsync(request, sink, Token);
+        Assert.Equal(image.Grid.Rows * image.Grid.Columns, image.Intensity.Length);
+        Assert.True(image.Intensity.Span.SequenceEqual(sink.Intensity.ToArray()));
+        Assert.True(image.Mask.Span.SequenceEqual(sink.Mask.ToArray()));
+    }
+
+    private sealed class Copy : ISarImageSink
+    {
+        public List<float> Intensity { get; } = [];
+
+        public List<byte> Mask { get; } = [];
+
+        public ValueTask BeginAsync(SarImageHeader header, CancellationToken ct) => default;
+
+        public ValueTask WriteRowsAsync(
+            int firstRow, ReadOnlyMemory<float> intensity, ReadOnlyMemory<byte> mask, CancellationToken ct)
+        {
+            Intensity.AddRange(intensity.Span);
+            Mask.AddRange(mask.Span);
+            return default;
+        }
+
+        public ValueTask CompleteAsync(ProductInfo info, CancellationToken ct) => default;
+
+        public ValueTask AbortAsync(Exception reason) => default;
+    }
+
     [Fact]
     public async Task SeedPlaceAndTimeOfTheRadarChangeTheSpeckle()
     {

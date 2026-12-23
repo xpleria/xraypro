@@ -162,7 +162,7 @@ public sealed class SeriesImageTests
             }
 
             return both.Task;
-        }));
+        }), options: new SarOptions { MaxConcurrentImages = 2 });
         SarImage[] together = await Task.WhenAll(shared.RenderAsync(one, Token), shared.RenderAsync(two, Token));
         Equal(forwards[0], backwards[1]);
         Equal(forwards[1], backwards[0]);

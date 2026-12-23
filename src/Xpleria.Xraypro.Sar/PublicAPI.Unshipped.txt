@@ -124,6 +124,8 @@ Xpleria.Xraypro.Sar.SarOptions.Brightness.init -> void
 Xpleria.Xraypro.Sar.SarOptions.Clock.get -> System.TimeProvider!
 Xpleria.Xraypro.Sar.SarOptions.Clock.init -> void
 Xpleria.Xraypro.Sar.SarOptions.Equals(Xpleria.Xraypro.Sar.SarOptions? other) -> bool
+Xpleria.Xraypro.Sar.SarOptions.MaxConcurrentImages.get -> int
+Xpleria.Xraypro.Sar.SarOptions.MaxConcurrentImages.init -> void
 Xpleria.Xraypro.Sar.SarOptions.MaxDegreeOfParallelism.get -> int?
 Xpleria.Xraypro.Sar.SarOptions.MaxDegreeOfParallelism.init -> void
 Xpleria.Xraypro.Sar.SarOptions.MaxMemoryBytes.get -> long
@@ -241,3 +243,25 @@ Xpleria.Xraypro.Sar.Tracing.RayTracerException.RayTracerException(string! messag
 ~override Xpleria.Xraypro.Sar.Tracing.Ray.ToString() -> string
 ~override Xpleria.Xraypro.Sar.Tracing.RayHit.Equals(object obj) -> bool
 ~override Xpleria.Xraypro.Sar.Tracing.RayHit.ToString() -> string
+override Xpleria.Xraypro.Sar.SarEstimate.Equals(object? obj) -> bool
+override Xpleria.Xraypro.Sar.SarEstimate.GetHashCode() -> int
+override Xpleria.Xraypro.Sar.SarEstimate.ToString() -> string!
+static Xpleria.Xraypro.Sar.SarEstimate.operator !=(Xpleria.Xraypro.Sar.SarEstimate? left, Xpleria.Xraypro.Sar.SarEstimate? right) -> bool
+static Xpleria.Xraypro.Sar.SarEstimate.operator ==(Xpleria.Xraypro.Sar.SarEstimate? left, Xpleria.Xraypro.Sar.SarEstimate? right) -> bool
+Xpleria.Xraypro.Sar.SarEstimate
+Xpleria.Xraypro.Sar.SarEstimate.<Clone>$() -> Xpleria.Xraypro.Sar.SarEstimate!
+Xpleria.Xraypro.Sar.SarEstimate.Equals(Xpleria.Xraypro.Sar.SarEstimate? other) -> bool
+Xpleria.Xraypro.Sar.SarEstimate.SarEstimate() -> void
+Xpleria.Xraypro.Sar.SarEstimate.Pixels.get -> long
+Xpleria.Xraypro.Sar.SarEstimate.Pixels.init -> void
+Xpleria.Xraypro.Sar.SarEstimate.Rays.get -> long
+Xpleria.Xraypro.Sar.SarEstimate.Rays.init -> void
+Xpleria.Xraypro.Sar.SarEstimate.MemoryBytes.get -> long
+Xpleria.Xraypro.Sar.SarEstimate.MemoryBytes.init -> void
+Xpleria.Xraypro.Sar.SarEstimate.InMemoryBytes.get -> long
+Xpleria.Xraypro.Sar.SarEstimate.InMemoryBytes.init -> void
+Xpleria.Xraypro.Sar.SarEstimate.FittingPixelSpacingMetres.get -> double?
+Xpleria.Xraypro.Sar.SarEstimate.FittingPixelSpacingMetres.init -> void
+Xpleria.Xraypro.Sar.SarImager.Estimate(Xpleria.Xraypro.Sar.SarRequest! request) -> Xpleria.Xraypro.Sar.SarEstimate!
+Xpleria.Xraypro.Sar.SarOptions.MaxRays.get -> long?
+Xpleria.Xraypro.Sar.SarOptions.MaxRays.init -> void

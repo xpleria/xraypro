@@ -5,7 +5,7 @@ classification: [ATTN-PUBLIC]
 - **Scope:** How does an area become a SAR image, through which stages and interfaces, and what does it cost?
 - **Keywords:** SAR, ray tracing, BVH, height field, virtual path, margins, coverage, tiling, memory, cancellation, cost, graphics card, IRayTracer
 - **Status:** forge: active
-- **Updated:** 2026-12-22
+- **Updated:** 2026-12-23
 - **Sources:** [requirements, "SAR images"](../../../../docs/02-requirements.md); [note 42](../42-radar-products-sar-geometry.md); papers linked in place, read 2026-12-22 (abstracts and the parts quoted by the search service, not every full text); arithmetic on this page
 
 Approved on 2026-12-22. What a hit contributes to the image is on [55-sar-image-formation.md](55-sar-image-formation.md).
@@ -233,7 +233,7 @@ Device handles, buffer types and a fixed memory layout are deliberately not part
 | Speed | Vector instructions from .NET, wider tree nodes | Second step, only if the measured speed calls for it |
 
 - **Precision:** first rays do not start at a radar 100 km away, where a `float` is too coarse, but above the ground, computed in `double`.
-- **First rays run through fixed layers.** The layers are 500 m high (start value) and counted from the reference height; the lowest one reaches down to the lowest ground. In each layer the ray starts anew at the layer's upper limit, or at the radar if that is lower, and ends 0.1 m below the layer's lower limit, so that no gap opens. The first layer from above with a hit counts. Layers above the scene's highest place are left out.
+- **First rays run through fixed layers.** The layers are 500 m high (start value) and counted from the reference height; the lowest one reaches down to the lowest ground. In each layer the ray starts anew at the layer's upper limit, or at the radar if that is lower, and ends 0.1 m below the layer's lower limit, so that no gap opens. The first layer from above with a hit counts. Layers above the highest place that a line can meet are left out, see "Large areas".
   - Why: the start is rounded to `float`. If it depended on the scene's highest place, a mast or mountain outside the image would move the rays, and at edges some would hit another surface. In a test with two start heights, 1 % of the pixels differed by more than a series allows.
   - The 0.1 m must stay below the 1 m that is added to the highest place when layers are left out. Then whatever a layer can hit is also found when another scene has more layers.
   - A scene that rises less than 500 m above the reference height has one layer and costs nothing extra.
@@ -271,11 +271,24 @@ Planning figures: 4 first rays per pixel, on flat ground 2.5 rays in total per f
 | 5 x 5 km | 23.6 s; first image 24.9 and 25.1 s | 1 and 2 | 453 million | 1,249 to 1,290 MB |
 | 5 x 5 km, picture turned by 30° | 27.5 s, a first image | 1 | 462 million | 1,676 MB |
 
-- **Grid of ground materials:** 4.3 MB and 0.03 to 0.09 s to build for 1 x 1 km, 88 MB and 0.9 to 1.1 s for 5 x 5 km. One value per cell would take 5.0 and 104 MB, so with this many small patches the grid saves only about 15 %. Building it allocates 930 MB in passing for 5 x 5 km. One question takes 15 to 18 ns. With patches, a 1 x 1 km image takes 0.10 s longer on average (1.14 instead of 1.04 s), and 0.01 s of that is tracing.
+- **Grid of ground materials:** 4.3 MB and 0.03 to 0.09 s to build for 1 x 1 km, 88 MB and 0.9 to 1.1 s for 5 x 5 km. One value per cell would take 5.0 and 104 MB, so with this many small patches the grid saves only about 15 %. Building it allocated 930 MB in passing for 5 x 5 km. Since slice L1 all squares share their lists: with 62,500 made-up patches on 5 x 5 km it is 233 instead of 1,051 MB, in 1.9 instead of 2.7 s (one run each, with the copy of the patches in the scene). One question takes 15 to 18 ns. With patches, a 1 x 1 km image takes 0.10 s longer on average (1.14 instead of 1.04 s), and 0.01 s of that is tracing.
 - **A turned picture** of 1 x 1 km takes 17 % longer at 30° and 19 % at 45°, with 9 % more rays.
-- **A mast outside the image** costs time but changes no pixel: 1.7 s with 600 m and 3.2 s with 1,200 m, instead of 1.0 s. Before the ray layers it was 1.3 and 1.8 s, and the mast changed the picture.
-  - **Why it costs time:** one greatest height holds for the whole scene. Every line therefore aims far enough behind the image to find a top of that height there, and traces each ray once per 500 m layer. Rays in millions: 21.4 without a mast, 128.5 with 600 m, 417.1 with 1,200 m. Only lines whose plane meets the mast need them, about 24 of 4,000 for one 6 m wide.
-  - **Planned for L1: a greatest height per image line.** A first ray stays in the plane of its line, so only what crosses that plane can be hit. Layers and the reach behind the image then follow from that height. The starting points stay fixed, so no pixel may change. The height must be an upper bound for everything that can cross the plane, terrain included, with the width of the ray fan and the rounding at the line's edge; if in doubt, the neighbouring lines count too. Reflected rays leave the plane and are not covered by it.
+- **A mast costs almost nothing, in the image or outside it,** since slice L1 gives every image line its own greatest height. Before, one height held for the whole scene: every line aimed far enough behind the image to find a top of that height there, and traced each ray once per 500 m layer.
+  - **How:** a first ray stays in the plane of its line, so only what crosses that plane can be hit. The layers and the reach behind the image follow from the greatest height there. The starting points stay fixed, so no pixel changes. Reflected rays leave the plane and are not covered by it.
+  - **The height is an upper bound.** Every triangle counts with its highest corner for all lines it touches and one more on each side. Terrain corners are collected in strips along the path, at least one cell wide, and a line takes all strips that a cell crossing it can touch.
+  - **Measured on 2026-12-23,** artificial town, 1 x 1 km, 0.5 m pixels, 19 threads, with double reflections; the mast is 6 m wide. The check value over all pixel values is the same before and after in each row, and with the mast outside it is that of the image without a mast:
+
+    | Scene | Million rays before | after | Tracing before | after |
+    | --- | --- | --- | --- | --- |
+    | No mast | 30.5 | 29.4 | 8.3 s | 7.7 s |
+    | Mast of 600 m in the image | 150.2 | 31.0 | 14.0 s | 8.8 s |
+    | 600 m, outside | 150.0 | 30.1 | 13.1 s | 8.9 s |
+    | 1,200 m, outside (first image) | 469.7 | 30.1 | 26.9 s | 11.2 s |
+    | Turned by 25° | 34.4 | 32.5 | 8.9 s | 8.8 s |
+    | Turned by 25°, 600 m in the image | 185.9 | 33.6 | 17.1 s | 9.8 s |
+
+  - **Compare these times only with each other.** The runs had a lower priority than other programs, which makes them several times slower than the other tables on this page. Unless stated, it is the second image of a process, one run each.
+  - The test block of milestone M2 has the same pixels as before and takes the same time within the spread of the runs. It has no high tops.
 - **The corrections after the first review,** among them the wider test against boxes, cost about 4 % of the tracing time (0.89 instead of 0.86 s; single images spread by 6 to 10 %).
 
 **The finished image, with double reflections, resolution and speckle, measured on 2026-12-22** in slice S5 at `76aacda` (same machine and settings, ground patches, 0.5 m pixels, 19 threads, usual limits, each time the first image of a process):
@@ -287,7 +300,19 @@ Planning figures: 4 first rays per pixel, on flat ground 2.5 rays in total per f
 | Turned by 30°, returned in memory | 111.6 s | 632 million | 2,112 MB |
 
 - 1 x 1 km takes 1.6 to 1.9 s after the first image (at `fea8124`). Resolution and speckle add no time that can be measured: without them 5 x 5 km took 37.0 to 38.6 s, turned 39.7 to 41.1 s.
-- **Use a sink or `PngWriter` for large turned pictures.** Returned in memory, the turned picture and the result take 0.5 GB each. By calculation that leaves room for only a few of the 19 threads below `MaxMemoryBytes`, which fits the processor time used. L1 lets both share their memory.
+- **A turned picture returned in memory took so long because it was held twice,** 0.5 GB each. By calculation that left room for only a few of the 19 threads below `MaxMemoryBytes`. Since slice L1 the result takes the place of the picture.
+
+**Large images after slice L1, measured on 2026-12-23** (5 x 5 km, 0.5 m, 19 threads, artificial town without ground patches, one run each). The runs had a lower priority than other programs, so compare these times only with each other. The check values over all pixels are the same before and after:
+
+| 5 x 5 km | Time before | after | Peak memory of the process before | after |
+| --- | --- | --- | --- | --- |
+| Straight, to a sink | 194 s | 200 s | 802 MB | 794 MB |
+| Straight, to `PngWriter` | not measured | 204 s | not measured | 819 MB |
+| Turned by 25°, to a sink | not measured | 188 s | not measured | 1,450 MB |
+| Turned by 25°, returned in memory | 211 s | 211 s | 1,846 MB | 1,429 MB |
+
+- **The turned picture in memory did not get faster here.** The gain in time that the table above suggests has not been shown.
+- **Cancelled within 81 ms** at worst, in 48 images of 5 x 5 km given up after 0.25 to 6 s, half of them turned. That covers loading, building and the start of the tracing.
 - **Large arrays are kept and used again.** The filter first created its arrays anew in every call, by calculation 1.1 GB over the turned picture. .NET clears such arrays late, and the peak was 2,711 and 2,729 MB.
 
 **With double reflections, measured on 2026-12-22** in slice S5 (same machine and settings, 1 x 1 km, no ground patches; the first image of the process left out, both versions one after the other):
@@ -343,11 +368,24 @@ Sloping ground adds rays by halving. The factor below is the mean over slopes wi
 
 - `Estimate` gives the **expected** number of rays without reading data, for flat ground. After the scene is loaded, the estimate is repeated with its real slopes, before the first ray. If it is above the limit, the request is refused then.
 - **The greatest possible cost** is far higher: 64 parts per first pair, each with a reflection and a return path. A limit on it would refuse nearly every request. So the number is not predicted but **counted**: when an image has used `MaxRays` (default: 4 times the repeated estimate), it stops with `RequestTooLargeException`, naming the finished share.
+- **How the estimate is made** (built in slice L1): the number of first rays is known exactly. It is multiplied by 1.7 for edges, reflections and return paths (start value, 1.65 measured on the artificial town). With the scene, up to 250,000 places of its terrain add the halvings that their slopes cause. That takes about 10 ms.
+- **How good it is,** in million rays, 1 x 1 km at 0.5 m:
+
+    | Scene | On level ground | With its slopes | Used |
+    | --- | --- | --- | --- |
+    | Artificial town | 30.1 | not noted | 29.4 |
+    | Artificial town, turned by 25° | 31.2 | not noted | 32.5 |
+    | Test block of milestone M2 | 30.1 | 33.0 | 24.5 |
+
+  **Not measured:** a real place in steep mountains. On made-up even slopes the factor lies within 0.7 to 1.4 times the counted one.
+- **Without `MaxRays` nothing is refused by an estimate,** only stopped by the count. With it, the estimate for level ground already refuses before the scene is loaded.
+- A refusal by the estimate names a pixel size that fits. A stop by the count names none, because the need is not known then.
 - Memory has no such spread. Blocks, batches and waiting lists have a fixed greatest size, and scene and tree are measured before tracing starts, so `MaxMemoryBytes` is checked against real sizes. What is counted:
-  - Everything that is kept while the rays are traced. What building the mesh and the tree needs for a moment is not part of it; slice L1 compares the count with the real use.
-  - **The limit counts what is kept, so the process can need more for a time:** .NET does not clear memory at once. Measured with the usual 2,000 MB: 2,112 MB for the turned 5 x 5 km picture returned in memory, 6 % more. Whoever has little memory should leave room for that.
+  - Everything that is kept while the rays are traced. What building the mesh and the tree needs for a moment is not part of it.
+  - **The count lies above the real use,** because it takes every waiting list as full. Measured on level ground: 86 MB counted and 61 MB used (1.5 x 1.5 km, 1 thread), 160 and 130 MB (the same, turned), about 915 and 601 MB (5 x 5 km, 19 threads). The counts here are calculated from the estimate, the measured scene and the size of a block. Steep ground fills the lists further; that is not measured.
+  - **The limit counts what is kept, so the process can need more for a time:** .NET does not clear memory at once. Measured with the usual 2,000 MB before slice L1: 2,112 MB for the turned 5 x 5 km picture returned in memory, 6 % more. Whoever has little memory should leave room for that.
   - **Too many cores are no reason to refuse.** Every block in progress takes about 18 MB for its rays, so fewer blocks run at once if the memory is short. The image stays the same.
-  - A refusal names a pixel size that keeps to both limits, as far as the scene is known then. **With a tight limit there can be two refusals, not more.** The first comes before anything is loaded. How many buildings and how much terrain there are is known only from the scene, and no safe upper bound exists without it. The second counts the loaded scene and the greatest possible size of the tree, so the size it names passes. With another tracer than the built-in one, that tree size is an estimate.
+  - A refusal names a pixel size that keeps to all limits, as far as the scene is known then. **With a tight limit there can be two refusals, not more.** The first comes before anything is loaded. How many buildings and how much terrain there are is known only from the scene, and no safe upper bound exists without it. The second counts the loaded scene and the greatest possible size of the tree, so the size it names passes. With another tracer than the built-in one, that tree size is an estimate.
   - Contributions that land far away are kept in a list. It may use what the rest leaves; beyond that the image is refused.
 
 ### Memory
@@ -434,4 +472,4 @@ public interface ISarImageSink {
 
 ## Open until measured
 
-The time and memory of an image with reflections (after slice S5) and with real terrain and buildings (after S8). The size limits on [70-backend-use.md](70-backend-use.md) are provisional until slice L1 of [85-build-order.md](85-build-order.md). The default pixel spacing is 0.5 m; 1 m serves as a quick preview with about a quarter of the rays.
+The time and memory of an image with reflections (after slice S5) and with real terrain and buildings (after S8). The size limits on [70-backend-use.md](70-backend-use.md) are settled with slice L1; a 5 x 5 km image with real terrain and buildings is not measured. The default pixel spacing is 0.5 m; 1 m serves as a quick preview with about a quarter of the rays.
