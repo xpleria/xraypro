@@ -13,7 +13,7 @@ classification: [ATTN-PUBLIC]
 ## All products
 
 - Echo strengths and rain are invented, not measured.
-- The same inputs give the same result with the same library version and data. Between Windows and Linux results can differ slightly; how much is not measured.
+- The same inputs give the same result with the same library version and data. Between Windows and Linux results can differ slightly. In one comparison with real data (December 2026) all targets were practically the same, weather and PPI were the same, and 138 of 4 million SAR pixels differed, by 0.0005 dB.
 - No downloads, no radar exchange formats, no GeoTIFF output, no graphics card.
 
 ## Real places
@@ -45,5 +45,14 @@ classification: [ATTN-PUBLIC]
 - Tracks come from the simulation and are exact. There is no tracker.
 - Very far away, a ridge can fail to hide an MTI target: the line of sight is up to 16 m too high at 400 km and 75 m at 1,000 km.
 - A wide ground picture takes long: first picture 26 s, the same again 16 s, at most 2.2 GB of memory (full circle to 50 km, blocks of 50 m, real data, Intel Core i7-12700K, Windows 11, shared with other work, measured 2026-12-23). Sorting the map comes once on top. A radar that has moved needs the time of a repeat or more, because the scene is built anew for each place.
+- **First and repeated requests for targets,** as the [demo](../../samples/Xpleria.Xraypro.Demo) asks them: full circle from an aircraft at 8 km, beam 2°, air targets to 100 km (13 plots, 16 tracks), ground targets and ships to 25 km (22 and 86, 2 and 5). Intel Core i7-12700K, Windows 11, a quiet machine, commit `c36bba6`, middle of three runs; memory is the highest of the whole program.
+
+  | Request | First | Repeated | Memory |
+  |---|---|---|---|
+  | Air targets | 0.08 s | 0.01 s | 0.1 GB |
+  | Ground targets | 10.3 s | 0.9 s | 1.4 GB |
+  | Ships | 9.2 s | 0.9 s | 1.0 GB |
+
+  First means: the map is sorted, the program is new and has loaded nothing. The operating system may still hold the files in memory from an earlier run, so a first request after starting the PC can take longer. The first request loads the roads or the water around the area piece by piece and computes the heights; later requests find both in memory. Ground targets and ships were each measured in a program of their own; asked in one program, the second is faster.
 - A scan is one moment; the turning of the antenna is not simulated.
 - The first request for ground or maritime targets in a wide area can be refused once ([ask again](80-web-backend.md#ask-again)).

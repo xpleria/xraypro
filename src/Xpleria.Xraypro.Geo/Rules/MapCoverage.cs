@@ -25,8 +25,10 @@ internal static class MapCoverage
 
         // Rounded down: more may be hidden, by a lake or a wood that reaches over the edge of the map.
         return cells >= FewestCells && share > 0.03
-            ? new Notice("map.no-data", FormattableString.Invariant(
-                $"At least {Math.Floor(100 * share):0} % of the area has no map data; it is treated as open land."))
+            ? new Notice("map.no-data", share < 1
+                ? FormattableString.Invariant(
+                    $"At least {Math.Floor(100 * share):0} % of the area has no map data; it is treated as open land.")
+                : "The area has no map data; it is treated as open land.")
             : null;
     }
 
