@@ -38,10 +38,10 @@ public sealed class PartIndexTests
             };
         }
 
-        // The buildings come in the order of their way ids.
+        // The buildings come in the order of their ids as text.
         var expected = new Dictionary<string, List<string>>();
         var taken = new HashSet<int>();
-        for (int b = 0; b < boxes.Count; b += 2)
+        foreach (int b in Enumerable.Range(0, 200).Select(i => 2 * i).OrderBy(i => $"osm:way/{i + 1}", StringComparer.Ordinal))
         {
             var (_, west, south, east, north) = boxes[b];
             int[] inside =
