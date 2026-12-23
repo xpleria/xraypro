@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Runtime.InteropServices;
 using Xpleria.Xraypro.Core;
 using Xpleria.Xraypro.Sar.Tracing;
 
@@ -10,6 +11,9 @@ internal sealed class MeshBuilder
     private readonly List<Vector3> _vertices = [];
     private readonly List<Face> _faces = [];
     private readonly List<int> _faceOfTriangle = [];
+
+    /// <summary>The corners of all triangles so far, three for each.</summary>
+    public ReadOnlySpan<Vector3> Vertices => CollectionsMarshal.AsSpan(_vertices);
 
     /// <summary>Starts a flat surface; the triangles that follow belong to it.</summary>
     public void Begin(SurfaceClass material, Vector3 normal) => _faces.Add(new Face(material, normal));
@@ -50,7 +54,14 @@ internal sealed class MeshBuilder
     }
 
     /// <summary>Finishes the mesh.</summary>
-    public SceneMesh ToMesh(HeightField terrain, ClassGrid? classes, long objectBytes)
+    public SceneMesh ToMesh(HeightField terrain, ClassGrid? classes, long objectBytes) =>
+        new(ToGeometry(terrain), [.. _faces], [.. _faceOfTriangle], classes, objectBytes);
+
+    /// <summary>The flat surface of a triangle.</summary>
+    public Face FaceOf(int triangle) => _faces[_faceOfTriangle[triangle]];
+
+    /// <summary>What the rays hit.</summary>
+    public RayGeometry ToGeometry(HeightField? terrain = null)
     {
         var indices = new uint[_vertices.Count];
         for (int i = 0; i < indices.Length; i++)
@@ -58,7 +69,6 @@ internal sealed class MeshBuilder
             indices[i] = (uint)i;
         }
 
-        return new SceneMesh(
-            new RayGeometry(_vertices.ToArray(), indices, terrain), [.. _faces], [.. _faceOfTriangle], classes, objectBytes);
+        return new RayGeometry(_vertices.ToArray(), indices, terrain);
     }
 }

@@ -106,6 +106,21 @@ internal sealed class RowSums : IPixelRows
         }
     }
 
+    /// <summary>Adds stored integers to neighbouring pixels. One of 0 adds nothing, so its pixel stays as it is.</summary>
+    public void AddRaw(int row, int firstColumn, ReadOnlySpan<long> values)
+    {
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual((uint)(row - FirstRow), (uint)Rows, nameof(row));
+        for (int i = 0; i < values.Length; i++)
+        {
+            if (values[i] != 0)
+            {
+                int index = Index(row, firstColumn + i);
+                _sums[index] = checked(_sums[index] + values[i]);
+                _lit[index] = true;
+            }
+        }
+    }
+
     private void Put(int row, int column, double energy)
     {
         int index = Index(row, column);

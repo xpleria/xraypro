@@ -164,10 +164,18 @@ Only vehicles are queried there, not buildings. At the start density of 0.05 per
 **There already:**
 
 - time, path speed, direction and side in `SarGeometry`;
-- `DistantContributions`: contributions for a row other than the one being traced. A row is finished only after all of them are in. Slice S4 tests this without any vehicle;
-- in `BlockRenderer`, a step before the first block that may add to any row. `SarImager` does not use it yet.
+- `DistantContributions`: contributions for a row other than the one being traced. A row is finished only after all of them are in. Slice S4 tests this without any vehicle. V1 does not need it, because each vehicle keeps its own sums.
 
 **V1 adds** the duration, the optional `ITargetSource` of `SarImager`, waiting vehicles, and the echoes of moving vehicles inside the area with their smear. This changes the public API.
+
+**How V1 draws a moving vehicle** (`MovingVehicles`, `EchoRuns`):
+
+- **A grid of rays of its own in each step,** with the density of the image's first rays and at least 16 by 16 (start value). Each ray that meets the vehicle gets a second one that asks whether the static scene hides the place. The lines of the static scene are traced as before and do not know the vehicle, so nothing around it changes.
+- **The echo of a ray is spread along the straight line** between its places at the start and the end of the step, widened by the strip of surface that the ray stands for. Otherwise gaps would open between two rays.
+- **Before the first block all vehicles are traced,** several at a time but each by one thread. Their sums are integers and are added to a row before it is finished. Neither the order nor the number of threads changes a bit.
+- **Heights:** the tops of all vehicles count for the choice of the area, waiting and moving ones, a moving one with its highest moment. The rays start above the highest place of the scene and of the vehicle.
+- **A moving vehicle beside the terrain** has no echo in the steps in which there is no ground below it.
+- **Only a vehicle whose echo would touch the image** counts for the limit, the memory and the notice.
 
 - **`0.1.0` has none of it,** also not the notice `sar.moving-not-drawn`. Its guide says that moving vehicles are not drawn (decided 2026-12-23).
 - **In V1 a moving vehicle has no shadow and no double reflections.** Its rays see the static scene, so buildings hide it. Steps 2 and 4 of "Drawing" and the tracing of the ground once per step belong to V2: `LineTracer` traces a line as a whole and cannot leave a part out yet.

@@ -167,6 +167,11 @@ internal sealed class SizeLimits
         return (1 + more, left - (more * each));
     }
 
+    /// <summary>
+    /// Memory that is left beside a scene with one block at a time. It does not depend on the number of threads.
+    /// </summary>
+    public long Left(long scene) => Math.Max(0, _mostBytes - Bytes(_rows, _columns, _spacing, scene));
+
     private static long BlockBytes(long radarColumns) => BlockRenderer.UsualRows * radarColumns * SumBytes;
 
     // A line of the radar's grid around a turned picture is at most as long as the picture's diagonal.

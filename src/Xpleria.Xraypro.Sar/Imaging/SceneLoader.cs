@@ -45,7 +45,7 @@ internal static class SceneLoader
         while (find is not null)
         {
             vehicles = await find(loaded).ConfigureAwait(false);
-            (double height, double top) = WaitingVehicles.Reach(vehicles.Waiting);
+            (double height, double top) = vehicles.Reach();
             if (height <= room && top <= highestTop)
             {
                 break;

@@ -161,21 +161,6 @@ public sealed class VehicleSourceTests
     }
 
     [Fact]
-    public async Task AMovingVehicleIsReportedAsMissing()
-    {
-        Target waiting = Waiting(1, 4, null);
-        Target moving = waiting with
-        {
-            Id = 2, States = [.. waiting.States.Select(state => state with { Velocity = new Velocity(10, 0, 0) })],
-        };
-
-        SarImage image = await new SarImager(Level(), targets: new Vehicles(moving)).RenderAsync(Request(), Token);
-
-        Assert.Equal([NotDrawn], Codes(image));
-        AssertSamePicture(await new SarImager(Level()).RenderAsync(Request(), Token), image);
-    }
-
-    [Fact]
     public async Task TheImageNamesWhatTheVehiclesComeFrom()
     {
         var source = new Vehicles { Notices = [new Notice("test.roads", "Few roads.")] };

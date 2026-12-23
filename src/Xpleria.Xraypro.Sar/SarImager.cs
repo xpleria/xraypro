@@ -141,6 +141,9 @@ public sealed class SarImager
     // Rays an image may use for each one estimated, unless the settings give a number.
     private const long RaysPerEstimated = 4;
 
+    // Share of the free memory that moving vehicles may take (start value).
+    private const double MovingShare = 0.5;
+
     private const int MostLooks = 64;
     private const double MostResolutionPixels = 16;
 
@@ -422,17 +425,45 @@ public sealed class SarImager
             mesh.LowestMetres, mesh.HighestMetres, _reflection, aimed => LineTops.Of(mesh, aimed, ct));
 
         (long expected, long coarser) = RayEstimate.On(mesh.Geometry.Terrain!, frame, ct);
-        limits.Check(mesh.SizeBytes, ProcessorRayScene.GreatestBytes(mesh.Geometry), expected, coarser);
+        long prepares = ProcessorRayScene.GreatestBytes(mesh.Geometry);
+        limits.Check(mesh.SizeBytes, prepares, expected, coarser);
+        double? collected = vehicles is not null && geometry.PathSpeedMetresPerSecond >= Exposure.SlowestMetresPerSecond
+            ? exposure.Seconds
+            : null;
+
+        // The threads get what the vehicles do not need. The other way round the image would depend on their number.
+        MovingVehicles? moving = collected is null || vehicles!.Moving.IsEmpty
+            ? null
+            : MovingVehicles.Choose(
+                scene, mesh, frame, geometry, exposure, vehicles.Moving,
+                (long)(MovingShare * limits.Left(mesh.SizeBytes + prepares)), ct);
+        if (moving is not null)
+        {
+            expected += moving.Rays;
+            limits.Check(mesh.SizeBytes, prepares, expected, coarser + moving.Rays);
+        }
+
         var budget = new RayBudget(_mostRays ?? (RaysPerEstimated * expected), frame.Rows);
 
         var notices = new List<Notice>(scene.Report.Notices);
         notices.AddRange((vehicles?.Notices ?? []).Except(notices));
-        double? collected = vehicles is not null && geometry.PathSpeedMetresPerSecond >= Exposure.SlowestMetresPerSecond
-            ? exposure.Seconds
-            : null;
         if (MovingNotDrawn(request, vehicles, collected) is Notice missing)
         {
             notices.Add(missing);
+        }
+
+        if (moving is { LeftOut: > 0 })
+        {
+            notices.Add(new Notice("sar.vehicles-left-out", string.Create(
+                CultureInfo.InvariantCulture,
+                $"{moving.LeftOut} moving vehicles are missing: there are more than {MovingVehicles.Most}, too little memory is left, or they are too fast for this aircraft.")));
+        }
+
+        if (moving is { Count: > 0 } && exposure.IsShortened)
+        {
+            notices.Add(new Notice("sar.exposure-shortened", string.Create(
+                CultureInfo.InvariantCulture,
+                $"Moving vehicles are drawn with an exposure of {exposure.Seconds} s instead of a longer one, so they are smeared too little.")));
         }
 
         if (VirtualPath(geometry, scene.Frame) is Notice notice)
@@ -496,8 +527,20 @@ public sealed class SarImager
             {
                 long size = mesh.SizeBytes + prepared.SizeBytes;
                 limits.Check(size);
+                if (moving is not null)
+                {
+                    // Only a tracer that keeps more than the processor's can fail here.
+                    size += moving.SizeBytes;
+                    limits.Check(size);
+                }
+
                 (int threads, long left) = limits.Share(size, _threads);
                 cores.Release(threads);
+                if (moving is not null)
+                {
+                    await moving.TraceAsync(_tracer, prepared, _brightness, budget, threads, stop).ConfigureAwait(false);
+                }
+
                 var renderer = new BlockRenderer(
                     () => new LineTracer(mesh, prepared, frame, _brightness, Batch, budget: budget), threads, reach: frame.BorderRows,
                     mostDistantBytes: left, cores: cores);
@@ -505,6 +548,7 @@ public sealed class SarImager
                     frame.Rows, frame.Columns,
                     async (sums, first, rows, token) =>
                     {
+                        moving?.AddTo(sums, first, rows);
                         await deliver(sums, first, rows, token).ConfigureAwait(false);
                         budget.Finish(rows);
                     },
@@ -549,8 +593,7 @@ public sealed class SarImager
     {
         string? reason = vehicles is null ? (request.ExposureSeconds is null ? null : "there is no source of vehicles")
             : exposureSeconds is null ? "the aircraft is too slow, or its speed is not known"
-            : vehicles.Moving.IsEmpty ? null
-            : "this version does not draw them"; // Goes when they are drawn.
+            : null;
         return reason is null ? null : new Notice("sar.moving-not-drawn", $"Moving vehicles are missing: {reason}.");
     }
 
