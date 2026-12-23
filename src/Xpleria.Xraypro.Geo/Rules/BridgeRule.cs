@@ -403,14 +403,16 @@ internal static class BridgeRule
 
             if (reduced)
             {
-                counts.Add("bridge.clearance-short", "bridge decks leave less room than the clearance");
+                counts.Add("bridge.clearance-short", "bridge decks leave less room than the clearance",
+                    one: "bridge deck leaves less room than the clearance");
             }
 
             double greatest = GreatestSlope(chain.Kind, chain.Class);
             if (profile.Zip(profile.Skip(1))
                 .Any(p => Math.Abs(p.Second.Up - p.First.Up) > (greatest * (p.Second.S - p.First.S)) + 0.001))
             {
-                counts.Add("bridge.steep", "bridge decks are steeper than the greatest slope of their kind");
+                counts.Add("bridge.steep", "bridge decks are steeper than the greatest slope of their kind",
+                    one: "bridge deck is steeper than the greatest slope of its kind");
             }
 
             trace?.Invoke("  profile " + string.Join(", ", profile.Select(p => Say($"{p.S:F1} m: {p.Up:F2}")))
@@ -435,7 +437,9 @@ internal static class BridgeRule
 
         if (estimated > 0)
         {
-            counts.Add("bridge.estimated", "bridge decks have an estimated height", estimated);
+            counts.Add(
+                "bridge.estimated", "bridge decks have an estimated height", estimated,
+                "bridge deck has an estimated height");
         }
 
         return [.. result.OrderBy(d => d.Id!.Value.Value, StringComparer.Ordinal)];

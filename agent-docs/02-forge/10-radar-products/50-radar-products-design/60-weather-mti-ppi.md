@@ -83,6 +83,7 @@ public sealed record MtiScan : IRadarProduct {
 - **Order of work:** targets of this type in the sector, then range and region limits, visibility, speed along the line of sight against the mode's minimum, a random detection decision, and measurement errors.
 - **The smallest speed counts both ways:** a target is dropped if the *amount* of its speed along the line of sight is below the minimum, whether it approaches or recedes. It is the target's own speed over ground; the radar's motion is taken out first.
 - **A target without a plot can still have a track.** Simulation tracks need only sector, region and visibility, because they come from the simulation and not from detection. So a vehicle crossing the line of sight has a track and no plot.
+- **A target that stands** has no course over ground. Its simulation track carries the heading of its state as course.
 - The random draws depend on measurement seed, radar, time and target. The same request gives the same plots; the next scan gives new errors.
 - A scan is a snapshot: all plots carry the time of the request. The turning of an antenna is not simulated.
 

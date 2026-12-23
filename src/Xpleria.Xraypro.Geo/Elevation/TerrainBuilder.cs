@@ -195,7 +195,7 @@ public sealed class TerrainBuilder
     {
         Terrain = result.Terrain with
         {
-            Notices = result.Terrain.Notices.Add(new Notice("terrain.fallback", $"The terrain comes from {id}.")),
+            Notices = result.Terrain.Notices.Add(new Notice("terrain.fallback", $"The preferred terrain source was not used; {id} was used instead.")),
         },
     };
 
