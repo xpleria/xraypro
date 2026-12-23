@@ -5,10 +5,10 @@ classification: [ATTN-PUBLIC]
 - **Scope:** Where and how does a moving vehicle appear in a SAR image, and what must the first image already prepare for it?
 - **Keywords:** moving vehicles, displacement, smear, exposure, path speed, radial speed, shadow, acceleration, margins, parked cars, ITargetSource
 - **Status:** forge: active
-- **Updated:** 2026-12-22
+- **Updated:** 2026-12-23
 - **Sources:** [requirements, "SAR images"](../../../../docs/02-requirements.md); [plan, step 5](../20-radar-products-plan.md); Weihing et al. 2006 and two texts on shadows, linked in place, read 2026-12-22 (the first in long extracts, the other two in the parts quoted by the search service); arithmetic on this page
 
-**Decided:** the first images show parked cars only. Moving vehicles follow in step 5 of the plan and are required before the project counts as finished. They are the same vehicles as in MTI. How this is done was approved with this page on 2026-12-22.
+**Decided:** the first images show parked cars only. Moving vehicles follow in step 5 of the plan and are required before the project counts as finished. They are the same vehicles as in MTI. How this is done was approved with this page on 2026-12-22. On 2026-12-23 it was compared with the finished image code and changed: exposure, waiting vehicles, memory, rays, and what V1 has to add.
 
 ## What a real SAR shows
 
@@ -58,18 +58,33 @@ Radar 3,000 m high, 10,000 m away on the ground, *V* = 100 m/s, *T* = 2 s. **All
 
 ## The exposure
 
-```csharp
-public sealed record SarExposure(
-    DateTimeOffset CentreTime, double DurationSeconds, double PathSpeedMetresPerSecond);
-```
+The centre time and the path speed are already part of `SarGeometry`. Only the duration is new: `SarRequest.ExposureSeconds` sets it, and `SarImageHeader` states the one used. There is no type `SarExposure`; it would hold the other two values a second time.
 
 - **Centre time** is the time of the `SarArea`, and so of the aircraft's position. A request has no other time.
 - **Path speed** is the aircraft's real speed over ground at that time, applied along the virtual path of [50-sar-pipeline.md](50-sar-pipeline.md). The direction along that path is the one closer to the real course; if both are equally close, the radar looks to the right.
   Using only the part of the speed that lies along the virtual path was rejected: an aircraft flying towards the area would get nearly zero and unlimited displacements.
-- **Duration** follows from the resolution *ρ* along the path: *T = λ · R / (2 · V · ρ)*, from the azimuth frequency rate in the paper above. The wavelength *λ* is an option (start value 0.031 m). With the values above and *ρ* = 0.75 m this gives 2.16 s.
+- **Duration** follows from the resolution *ρ* along the path: *T = λ · R / (2 · V · ρ)*, from the azimuth frequency rate in the paper above. The wavelength *λ* is an option (start value 0.031 m). With the values above and *ρ* = 0.75 m this gives 2.16 s. *ρ* is the resolution used for the image, but at least one pixel: a request may ask for the resolution 0, which would give an endless exposure.
 - In a series of images all share centre time and path speed. The duration uses the distance of the series' anchor, so with equal resolution an echo at a shared edge appears the same in both (see [53-sar-area-and-neighbours.md](53-sar-area-and-neighbours.md)).
-- An application can set the duration itself with `ExposureSeconds`. The product's metadata always contain it.
+- An application can set the duration itself with `ExposureSeconds`. It must be finite and above 0, otherwise the request is refused.
 - If the path speed is unknown or below 20 m/s (start value), no moving vehicles are drawn, with a notice.
+
+### Moments, and the longest exposure
+
+The exposure is divided into *n* equal steps between *n* + 1 moments:
+
+- **A step lasts at most 0.5 s, and there are at least 16 and at most 64 steps** (start values): *n* = *T* / 0.5 s, rounded up, within these bounds. Up to 8 s it stays at 16 steps and 17 moments.
+- **Above 32 s, 32 s are used for the vehicles,** around the same centre time, with the notice `sar.exposure-shortened` if a moving vehicle is drawn. The header states the 32 s. This holds for a calculated duration and for one that was set.
+
+| Radar, distance, resolution | *T* | Steps |
+| --- | --- | --- |
+| 100 m/s, 10.4 km, 0.75 m | 2.2 s | 16 |
+| 200 m/s, 100 km, 0.5 m | 15.5 s | 31 |
+| 200 m/s, 200 km, 0.5 m | 31 s | 62 |
+| 20 m/s, 100 km, 0.5 m | 155 s, shortened to 32 s | 64 |
+
+**Why not always 17 moments:** at 155 s they lie nearly 10 s apart, and a vehicle passes a whole corner between two of them. With 0.5 s, a car that turns with 2.5 m/s² is at most 0.08 m beside the straight line between two moments.
+
+**What shortening changes:** the vehicle's place and its displacement stay right, because they belong to the centre time. Its smear is too short and therefore too bright; in the last row only about a fifth of the exposure counts.
 
 The exposure affects moving vehicles only. The static scene keeps the simple line-by-line geometry.
 
@@ -77,23 +92,42 @@ The exposure affects moving vehicles only. The static scene keeps the simple lin
 
 `Sar` takes an optional `ITargetSource` from `Core`, the same interface that `Mti` uses. The module rule holds: `Sar` does not know `World`.
 
-- `Sar` asks for ground vehicles with their states at 17 moments across the exposure (start value). Position, velocity and acceleration come from the same function of seed, place and time as in MTI. So both products agree by construction, not by copying.
+- `Sar` asks for ground vehicles with their states at all moments of the exposure. Position, velocity and acceleration come from the same function of seed, place and time as in MTI. So both products agree by construction, not by copying.
 - The region of the aircraft limits the vehicles, as in MTI.
 - A vehicle that stands on the ground (`Target.StandsOnGround`) takes its height from the terrain of the scene, in the same way as in MTI ([60-weather-mti-ppi.md](60-weather-mti-ppi.md)).
-- Without an `ITargetSource`, or before step 5 is built, the image carries the notice `sar.moving-not-drawn`.
+- Without an `ITargetSource` the image carries the notice `sar.moving-not-drawn`.
 - Vessels are an option for later: the rule is the same, but their rolling adds effects that it does not cover.
 
-**A waiting vehicle** has speed zero and appears as a normal, sharp vehicle in its true place. It must not also appear as a parked prop; [40-simulation.md](40-simulation.md) keeps the two apart.
+**A waiting vehicle** has speed zero and the same place at **all** moments. It belongs to the static scene everywhere, like a parked car: the same shape as `PropKind.Car`, the same surface, the ground of the scene below it.
+
+- It counts for the margins, for `LineTops`, for the estimate of the rays and for the memory of the scene. Before the scene is loaded its top is not known; the highest ground plus the tallest waiting vehicle is used, which may be too high but never too low.
+- So "a standing vehicle gives the same pixels as a prop" holds by construction, and it has its normal shadow and double reflections already in V1.
+- It is not one of the 1,000 vehicles below and is never left out.
+- It must not also appear as a parked prop; [40-simulation.md](40-simulation.md) keeps the two apart.
+
+A vehicle that stops or starts during the exposure is a moving one.
 
 ## Drawing
 
 1. **Find candidates** in the search area below. Calculate for each where its echo and its shadow fall. Keep those that touch the image with either.
 2. **Mark windows:** the parts of the image lines that a kept vehicle, its shadow or its reflections touch at its true place during the exposure.
-3. **Trace the windows once per time step** instead of once, with all vehicles at their place at that moment and the weight 1/16 each (16 steps between the 17 moments). Everything outside the windows is traced once, as before.
+3. **Trace the windows once per time step** instead of once, with all vehicles at their place in the middle of the step and the weight 1/*n* each. Everything outside the windows is traced once, as before.
 4. **Hits on the static scene** go to their normal place.
 5. **Hits on a vehicle** go where the rule puts them, spread evenly between the places at the start and end of the time step, so no gaps appear. A double reflection that involves a vehicle moves as a whole with it.
 
 The vehicles form a small geometry of their own per time step, prepared by the same `IRayTracer`. The nearer hit of both geometries counts; at equal distance the static scene wins. **The ray-tracing interface needs no change**, also not for a graphics card.
+
+### Memory, rays and heights
+
+A picture without moving vehicles must stay the same, bit for bit, and **which vehicles are drawn must not depend on the number of threads.**
+
+- **Each vehicle adds up its echoes by itself first:** for every image row that they touch, one run of columns. Only the sums go to the rows. One entry per echo, as for double reflections, would be too much: about 2.7 MB for one braking car with 198 m of smear.
+- **The size of these runs is calculated before any ray,** as an upper bound from the vehicle's states and size.
+- **The vehicles' share comes first.** It is at most half (start value) of what `MaxMemoryBytes` leaves after the scene and one block at a time. That number does not contain the threads. The threads get what the vehicles do not need, so vehicles can cost speed, but an image is never refused because of their memory.
+- **If the share is not enough,** the vehicles are taken in the order of their `Id`; one that no longer fits is left out, and the next one is tried. The same request with the same settings always leaves out the same ones. The notice `sar.vehicles-left-out` gives their number. The limit of 1,000 vehicles uses the same order and the same notice.
+- An image returned in memory leaves less than one handed over row by row. Close to the limit the two can therefore differ in their vehicles, never without the notice.
+- **Rays:** once the vehicles are known, theirs are added to the estimate from which the limit follows. `SarImager.Estimate` loads no data and does not contain them.
+- **Heights:** `LineTops` and the margins of the static scene do not know moving vehicles. Their rays get tops and margins of their own, which include the vehicle. Otherwise a tall lorry would be cut off at the edge of a height layer, or would change the picture around it.
 
 ### The shadow
 
@@ -120,17 +154,21 @@ The margins of page 50 do not cover displaced vehicles. The search area for vehi
 Only vehicles are queried there, not buildings. At the start density of 0.05 per square kilometre, a 1 km image centred at 10 km has less than one vehicle in its search area of 16.5 km²; at a hundred times that density about 83.
 
 - A kept vehicle outside the loaded scene may still be hidden by a building. For it, a small scene is loaded around its true place, reaching towards the radar as far as the shadow margin.
-- At most 1,000 vehicles are drawn per image (start value); above that the request continues without the rest, with a notice.
+- At most 1,000 moving vehicles are drawn per image (start value); above that the request continues without the rest, with a notice.
 - A vehicle inside the area whose echo falls outside leaves only its shadow.
 
-## What the first image must already contain
+## What the image code has, and what V1 adds
 
-So that step 5 adds code and changes none:
+**There already:**
 
-- `SarExposure` in the request and in the metadata;
-- the optional `ITargetSource` parameter of `SarImager`, with the notice while it has no effect;
-- accumulation that accepts a weight and a target position different from the hit's own line, which double reflections need anyway;
-- a line counts as finished only after all contributions from other lines are in. Vehicles can land far away, so their windows are traced **before** the normal blocks, and their contributions are kept in a list by target line. **Slice S4 tests this without any vehicle:** a hand-made contribution with the weight 1/4 for a line 500 lines away arrives exactly once in a streamed image, and that line is not released before.
+- time, path speed, direction and side in `SarGeometry`;
+- `DistantContributions`: contributions for a row other than the one being traced. A row is finished only after all of them are in. Slice S4 tests this without any vehicle;
+- in `BlockRenderer`, a step before the first block that may add to any row. `SarImager` does not use it yet.
+
+**V1 adds** the duration, the optional `ITargetSource` of `SarImager`, waiting vehicles, and the echoes of moving vehicles inside the area with their smear. This changes the public API.
+
+- **`0.1.0` has none of it,** also not the notice `sar.moving-not-drawn`. Its guide says that moving vehicles are not drawn (decided 2026-12-23).
+- **In V1 a moving vehicle has no shadow and no double reflections.** Its rays see the static scene, so buildings hide it. Steps 2 and 4 of "Drawing" and the tracing of the ground once per step belong to V2: `LineTracer` traces a line as a whole and cannot leave a part out yet.
 
 ## Limits
 
@@ -141,7 +179,9 @@ So that step 5 adds code and changes none:
 - The vehicle is rigid. Turning wheels and vibration are left out.
 - The virtual path is straight and level, and so is its speed constant.
 - The rule describes a processor that corrects nothing for moving targets, which is the usual product.
-- A vehicle driving behind a building during the exposure is handled correctly in steps of 1/16.
+- A vehicle driving behind a building during the exposure is handled correctly in whole time steps.
+- **An exposure above 32 s is shortened for the vehicles,** see above.
+- **A vehicle on a bridge stands on the terrain below it,** as in MTI, because its source says only that it stands on the ground. The deck can hide it.
 
 ## Rejected alternatives
 
@@ -150,3 +190,6 @@ So that step 5 adds code and changes none:
 | Draw vehicles in place and shift them in the finished picture | Loses hiding by buildings and the shadow that stays behind |
 | Simulate the raw signal for vehicles only | Exact, but a second imaging chain; the rule reproduces its result to within the smear's edge |
 | First-order formulas only | Same cost, but no acceleration and no range shift: 50 m in the example |
+| Always 17 moments | Above about 8 s of exposure a vehicle turns corners between two of them |
+| As many moments as the exposure needs, without an end | 310 for the 155 s above, and in V2 the windows are traced once for each |
+| The memory left over by the threads | Which vehicles are drawn would depend on the computer |
