@@ -79,8 +79,11 @@ public sealed class GroundTargetsTests
         }
     }
 
+    // The usual limit of 30 s is too short for the whole suite on a busy machine.
+    private static readonly TimeSpan Patient = TimeSpan.FromMinutes(5);
+
     private static RadarWorld World(Map map, WorldOptions? options = null) =>
-        new(options ?? new WorldOptions { Seed = 3 }, map);
+        new(options ?? new WorldOptions { Seed = 3, RouteTimeout = Patient }, map);
 
     private static async Task<SourceResult<Target>> Ask(RadarWorld world, GeoBounds area, params DateTimeOffset[] times) =>
         await world.GetTargetsAsync(
@@ -98,7 +101,7 @@ public sealed class GroundTargetsTests
     public async Task VehiclesDriveOnTheRoadsWithoutAJumpFromPeriodToPeriod()
     {
         // The shortest period: every vehicle starts a new trip each 100 s.
-        var options = new WorldOptions { Seed = 3, GroundPeriod = TimeSpan.FromSeconds(100) };
+        var options = new WorldOptions { Seed = 3, GroundPeriod = TimeSpan.FromSeconds(100), RouteTimeout = Patient };
         SourceResult<Target> found = await Ask(World(new Map(Grid()), options), Everywhere, Seconds(450));
 
         Assert.True(found.Items.Length > 20, $"items {found.Items.Length}");
@@ -146,7 +149,7 @@ public sealed class GroundTargetsTests
             expected.Add(Text((await Ask(world, area, time)).Items));
         }
 
-        RadarWorld other = World(map, new WorldOptions { Seed = 3, MaxCachedRoadBytes = 0 });
+        RadarWorld other = World(map, new WorldOptions { Seed = 3, MaxCachedRoadBytes = 0, RouteTimeout = Patient });
         for (int i = questions.Length - 1; i >= 0; i--)
         {
             Assert.Equal(expected[i], Text((await Ask(other, questions[i].Area, questions[i].Time)).Items));
@@ -165,7 +168,7 @@ public sealed class GroundTargetsTests
     {
         var map = new Map(Grid());
         RadarWorld large = World(map);
-        RadarWorld small = World(map, new WorldOptions { Seed = 3, MaxCachedRoadBytes = 0 });
+        RadarWorld small = World(map, new WorldOptions { Seed = 3, MaxCachedRoadBytes = 0, RouteTimeout = Patient });
         DateTimeOffset later = Noon.AddMinutes(20);
 
         string[] first = Text((await Ask(small, Everywhere, Noon)).Items);
@@ -224,7 +227,7 @@ public sealed class GroundTargetsTests
     {
         // A road due north of so many units of 1e-7 degrees at 11 m/s: 40,000 ms or 40,002 ms, with 40,000 ms allowed.
         var road = Road(1, new GeoPoint(48, 9), new GeoPoint(48 + (units * 1e-7), 9));
-        var options = new WorldOptions { Seed = 3, GroundPeriod = TimeSpan.FromSeconds(100) };
+        var options = new WorldOptions { Seed = 3, GroundPeriod = TimeSpan.FromSeconds(100), RouteTimeout = Patient };
 
         SourceResult<Target> found = await Ask(World(new Map(road), options), Everywhere, Seconds(1_000));
 

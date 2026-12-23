@@ -5,7 +5,7 @@ classification: [ATTN-PUBLIC]
 - **Scope:** Which modules exist, what may each depend on, and how are they packaged?
 - **Keywords:** modules, dependencies, Core, Geo, World, Weather, Mti, Ppi, Sar, .NET 10, packages, licences, repository layout
 - **Status:** forge: active
-- **Updated:** 2026-12-22
+- **Updated:** 2026-12-23
 - **Sources:** [requirements, "Constraints"](../../../../docs/02-requirements.md); .NET release list and NuGet package metadata, linked in place, read 2026-12-22
 
 Approved on 2026-12-22. `net10.0` as the only target is **provisional** until the first user's .NET version is known.
@@ -81,7 +81,7 @@ The rule: permissive licence, commercial use free of charge, managed code where 
 | --- | --- | --- | --- | --- |
 | Triangulate building footprints with holes (`Sar`) | [LibTessDotNet](https://www.nuget.org/packages/LibTessDotNet) 1.1.15 | package MIT; tessellator code under [SGI Free Software License B 2.0](https://github.com/speps/LibTessDotNet/blob/master/LICENSE.txt) | managed | Accepts self-touching outlines, which real map data contains. Kept behind one internal class |
 | Read OSM extracts, PBF format (`Geo`) | [OsmSharp](https://www.nuget.org/packages/OsmSharp) 6.2.0 | [MIT](https://github.com/OsmSharp/core/blob/develop/LICENSE.md); depends on protobuf-net (Apache-2.0) | managed | [note 41](../41-radar-products-data-sources.md) recommends regional PBF extracts |
-| Read GeoTIFF elevation (`Geo`) | [BitMiracle.LibTiff.NET](https://www.nuget.org/packages/BitMiracle.LibTiff.NET) 2.4.660 | [BSD 3-clause style](https://github.com/BitMiracle/libtiff.net/blob/master/license.txt) | managed | GLO-30 comes as GeoTIFF. DGM1 of the test place comes as XYZ text ([note 45](../45-radar-products-test-references.md)), which the library reads itself without a package. Reading a real GLO-30 tile is still to be tried |
+| Read GeoTIFF elevation (`Geo`) | [BitMiracle.LibTiff.NET](https://www.nuget.org/packages/BitMiracle.LibTiff.NET) 2.4.660 | [BSD 3-clause style](https://github.com/BitMiracle/libtiff.net/blob/master/license.txt) | managed | GLO-30 comes as GeoTIFF. DGM1 of the test place comes as XYZ text ([note 45](../45-radar-products-test-references.md)), which the library reads itself without a package. A real GLO-30 tile was read on 2026-12-23: 3,600 x 3,600 cells, at the expected place |
 | Tests | [xunit.v3](https://www.nuget.org/packages/xunit.v3) 4.0.4, [CsCheck](https://www.nuget.org/packages/CsCheck) 5.0.2 | Apache-2.0 | managed | Not shipped |
 | Public API file (all modules) | [Microsoft.CodeAnalysis.PublicApiAnalyzers](https://www.nuget.org/packages/Microsoft.CodeAnalysis.PublicApiAnalyzers) 5.6.0 | MIT | yes | Build only, not shipped. Added in slice S1: a public type missing from `PublicAPI.Unshipped.txt` breaks the build |
 | Benchmarks | [BenchmarkDotNet](https://www.nuget.org/packages/BenchmarkDotNet) 0.15.8 | MIT | yes | Not shipped |
