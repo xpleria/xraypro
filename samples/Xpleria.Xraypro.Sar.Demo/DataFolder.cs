@@ -31,7 +31,7 @@ internal sealed record DataFolder(PbfMapSource Map, IReadOnlyList<IElevationSour
         {
             elevation.Add(new ElevationTileSource(ground, new ElevationDescriptor(
                 Dgm1(groundDate), ElevationKind.Ground, ElevationCrs.Utm(32, north: true), 1,
-                new VerticalDatum("DHHN2016"), null)));
+                new VerticalDatum("DHHN2016"), null), new ElevationCacheOptions(cache)));
         }
 
         string surface = Path.Combine(cache, "glo30");
@@ -48,7 +48,8 @@ internal sealed record DataFolder(PbfMapSource Map, IReadOnlyList<IElevationSour
         if (Newest(surface, "*.tif") is string surfaceDate)
         {
             elevation.Add(new ElevationTileSource(surface, new ElevationDescriptor(
-                Glo30(surfaceDate), ElevationKind.Surface, ElevationCrs.Wgs84, 30, new VerticalDatum("EGM2008"), null)));
+                Glo30(surfaceDate), ElevationKind.Surface, ElevationCrs.Wgs84, 30, new VerticalDatum("EGM2008"), null),
+                new ElevationCacheOptions(cache)));
         }
 
         return elevation.Count > 0

@@ -23,7 +23,10 @@ public enum TargetType
 public sealed record TargetSize(double LengthMetres, double WidthMetres, double HeightMetres);
 
 /// <summary>A target at one time.</summary>
-/// <remarks>Speeds and accelerations are along east, north and up at <paramref name="Position"/>.</remarks>
+/// <remarks>
+/// Speeds and accelerations are along east, north and up at <paramref name="Position"/>. The height of the position
+/// means nothing for a target with <see cref="Target.StandsOnGround"/>.
+/// </remarks>
 /// <param name="Position">Position.</param>
 /// <param name="Velocity">Velocity.</param>
 /// <param name="Acceleration">Acceleration.</param>
@@ -42,7 +45,14 @@ public sealed record TargetState(
 public sealed record Target(
     [property: JsonNumberHandling(JsonNumberHandling.AllowReadingFromString | JsonNumberHandling.WriteAsString)]
     ulong Id,
-    TargetType Type, TargetSize Size, IReadOnlyList<TargetState> States);
+    TargetType Type, TargetSize Size, IReadOnlyList<TargetState> States)
+{
+    /// <summary>
+    /// The target stands on the ground, and its source knows no terrain: the height of its positions is 0 and means
+    /// nothing. Take the ground of your own terrain instead.
+    /// </summary>
+    public bool StandsOnGround { get; init; }
+}
 
 /// <summary>What a source answers, with the credits and notices that go into the product.</summary>
 /// <typeparam name="T">Kind of the items.</typeparam>

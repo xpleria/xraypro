@@ -120,9 +120,11 @@ public sealed class MtiRadar
         PhiloxKey key = RandomKeys.ForMeasurement(request.MeasurementSeed, Purpose, radar.Position, time);
         var plots = ImmutableArray.CreateBuilder<Plot>();
         var seen = ImmutableArray.CreateBuilder<Target>();
-        foreach (Target target in found.Items.Where(t => t.Type == request.Type).OrderBy(t => t.Id))
+        bool heightAssumed = false;
+        foreach (Target item in found.Items.Where(t => t.Type == request.Type).OrderBy(t => t.Id))
         {
             ct.ThrowIfCancellationRequested();
+            (Target target, bool onTerrain) = Placed(item, mask);
             TargetState state = target.States[0];
             LocalPoint at = frame.ToLocal(state.Position);
             PolarPoint polar = PolarPoint.Between(default, at);
@@ -133,9 +135,21 @@ public sealed class MtiRadar
                 || Math.Abs(Math.IEEERemainder(polar.AzimuthDegrees - sector.CentreAzimuthDegrees, 360))
                     > (sector.AzimuthOpeningDegrees / 2) + 1e-9
                 || Math.Abs(polar.ElevationDegrees - sector.CentreElevationDegrees) > sector.ElevationOpeningDegrees / 2
-                || !radar.IsInRegion(state.Position.Point)
-                || !(mask?.Sees(radar.Position, state.Position, target.Size.HeightMetres)
-                    ?? AboveHorizon(radar.Position, state.Position)))
+                || !radar.IsInRegion(state.Position.Point))
+            {
+                continue;
+            }
+
+            heightAssumed |= target.StandsOnGround && mask is null;
+            if (mask is not null && !onTerrain)
+            {
+                mask.HasGaps = true;
+            }
+
+            bool visible = mask is not null && onTerrain
+                ? mask.Sees(radar.Position, state.Position, target.Size.HeightMetres)
+                : AboveHorizon(radar.Position, state.Position);
+            if (!visible)
             {
                 continue;
             }
@@ -171,6 +185,13 @@ public sealed class MtiRadar
 
         IReadOnlyList<Track> tracks = await _options.TrackSource.GetTracksAsync(
             new TrackContext(plots.ToImmutable(), scan, radar, time, seen.ToImmutable()), ct).ConfigureAwait(false);
+
+        if (heightAssumed)
+        {
+            notices.Add(new Notice(
+                "mti.ground-height-assumed",
+                "the height of targets on the ground is taken as 0 m; their range and position are off by the ground's height"));
+        }
 
         if (mask?.HasGaps == true)
         {
@@ -221,6 +242,24 @@ public sealed class MtiRadar
 
         DateTimeOffset time = request.Time ?? _options.Clock.GetUtcNow();
         return (_platforms.GetState(request.PlatformId!, time), time);
+    }
+
+    // A target that stands on the ground gets the ground of the terrain, at the same place. The second value is
+    // false if there is no ground to compare with: then the target is treated as without terrain.
+    private static (Target Target, bool OnTerrain) Placed(Target target, TerrainMask? mask)
+    {
+        if (!target.StandsOnGround)
+        {
+            return (target, true);
+        }
+
+        TargetState state = target.States[0];
+        double ground = mask?.HeightAt(state.Position) ?? double.NaN;
+        bool known = double.IsFinite(ground);
+        GeoPosition place = new(
+            state.Position.LatitudeDegrees, state.Position.LongitudeDegrees, known ? ground : 0,
+            VerticalReference.MeanSeaLevel);
+        return (target with { States = [state with { Position = place }] }, known);
     }
 
     // What the sector covers, whatever targets there are: a scene source may pick its data by the area.

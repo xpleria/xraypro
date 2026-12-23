@@ -12,15 +12,23 @@ internal static class OsmFeatures
 {
     internal static MapData Read(
         IReadOnlyDictionary<long, Node> nodes, IReadOnlyDictionary<long, Way> ways,
-        IReadOnlyCollection<Relation> relations, GeoBounds? extractBox, NoticeCounts counts)
+        IReadOnlyCollection<Relation> relations, GeoBounds? extractBox, NoticeCounts counts, MapLayers layers = MapLayers.All)
     {
-        var reader = new Reader(nodes, ways, extractBox, counts);
+        var reader = new Reader(nodes, ways, extractBox, counts, layers);
         return reader.Read(relations);
     }
 
+    internal static MapLayers LayerOf(MapAreaKind kind) => kind switch
+    {
+        MapAreaKind.Parking => MapLayers.Parking,
+        MapAreaKind.Square => MapLayers.Roads,
+        _ => MapLayers.LandCover,
+    };
+
+    // Only what the asked layers hold is made; notices are about these features only.
     private sealed class Reader(
         IReadOnlyDictionary<long, Node> nodes, IReadOnlyDictionary<long, Way> ways,
-        GeoBounds? box, NoticeCounts counts)
+        GeoBounds? box, NoticeCounts counts, MapLayers layers)
     {
         private readonly List<MapBuilding> buildings = [];
         private readonly List<MapBuilding> parts = [];
@@ -32,11 +40,37 @@ internal static class OsmFeatures
         private readonly List<(string Id, ImmutableArray<GeoPoint> Line)> coasts = [];
         private readonly HashSet<long> areaMembers = [];
 
+        private bool Has(MapLayers layer) => (layers & layer) != 0;
+
+        // The layers an area feature can show in; one that shows in none is read with the land cover.
+        private static MapLayers Shown(OsmGeo o)
+        {
+            MapLayers shown = (IsBuilding(o) || IsPart(o) ? MapLayers.Buildings : MapLayers.None)
+                | (WaterType(o) is not null ? MapLayers.Water : MapLayers.None)
+                | (Tag(o, "man_made") == "bridge" ? MapLayers.Bridges : MapLayers.None)
+                | (AreaClass(o) is (MapAreaKind kind, _) ? LayerOf(kind) : MapLayers.None);
+            return shown == MapLayers.None ? MapLayers.LandCover : shown;
+        }
+
+        // The layers a way can show in as a line; to be kept in step with AddWay.
+        private static MapLayers ShownAsLine(Way way)
+        {
+            MapLayers shown = Tag(way, "natural") == "coastline" ? MapLayers.Water : MapLayers.None;
+            MapLayers line = Tag(way, "highway") is not null && Tag(way, "area") != "yes" ? MapLayers.Roads
+                : Tag(way, "railway") is "rail" or "light_rail" or "narrow_gauge" or "tram" ? MapLayers.Roads
+                : Tag(way, "waterway") is "stream" or "river" or "canal" or "ditch" ? MapLayers.Water
+                : MapLayers.None;
+            return line == MapLayers.None ? shown
+                : shown | line | (Yes(Tag(way, "bridge")) ? MapLayers.Bridges : MapLayers.None);
+        }
+
+        private bool AsArea(OsmGeo o) => IsAreaFeature(o) && Has(Shown(o));
+
         internal MapData Read(IReadOnlyCollection<Relation> relations)
         {
             foreach (Relation relation in relations.OrderBy(r => r.Id))
             {
-                if (relation.Id is not long id || Tag(relation, "type") != "multipolygon" || !IsAreaFeature(relation)) continue;
+                if (relation.Id is not long id || Tag(relation, "type") != "multipolygon" || !AsArea(relation)) continue;
                 string key = Id("relation", id).Value;
                 bool isWater = WaterType(relation) is not null;
                 List<MapPolygon> polygons = RelationPolygons(relation, key, isWater);
@@ -48,13 +82,13 @@ internal static class OsmFeatures
                         areaMembers.Add(member.Id);
             }
 
-            foreach (var pair in ways.OrderBy(p => p.Key))
+            foreach (var pair in ways.Where(p => Has(ShownAsLine(p.Value)) || AsArea(p.Value)).OrderBy(p => p.Key))
             {
                 Way way = pair.Value;
                 string key = Id("way", pair.Key).Value;
-                if (Tag(way, "natural") == "coastline" && TryLine(way.Nodes, out var coast)) coasts.Add((key, coast));
-                AddWay(way, key);
-                if (!areaMembers.Contains(pair.Key) && IsAreaFeature(way))
+                if (Has(MapLayers.Water) && Tag(way, "natural") == "coastline" && TryLine(way.Nodes, out var coast)) coasts.Add((key, coast));
+                if (Has(ShownAsLine(way))) AddWay(way, key);
+                if (!areaMembers.Contains(pair.Key) && AsArea(way))
                 {
                     List<GeoPoint> ring = Coordinates(way.Nodes, key);
                     if (FinishRing(ring, key, WaterType(way) is not null, Tag(way, "name")))
@@ -62,7 +96,8 @@ internal static class OsmFeatures
                 }
             }
 
-            foreach (var pair in nodes.OrderBy(p => p.Key)) AddPoint(pair.Value, Id("node", pair.Key).Value);
+            if (Has(MapLayers.Trees | MapLayers.WindPower))
+                foreach (var pair in nodes.Where(p => p.Value.Tags is { Count: > 0 }).OrderBy(p => p.Key)) AddPoint(pair.Value, Id("node", pair.Key).Value);
             var assigned = new HashSet<MapBuilding>();
             var index = new PartIndex(parts);
             var outputBuildings = new List<MapBuilding>();
@@ -123,16 +158,16 @@ internal static class OsmFeatures
         private void AddArea(OsmGeo item, string key, MapPolygon polygon)
         {
             var id = new FeatureId(key);
-            if (IsBuilding(item) || IsPart(item))
+            if (Has(MapLayers.Buildings) && (IsBuilding(item) || IsPart(item)))
             {
                 MapBuilding building = Building(item, id, polygon);
                 if (IsPart(item)) parts.Add(building); else buildings.Add(building);
             }
-            if (WaterType(item) is WaterKind kind)
+            if (Has(MapLayers.Water) && WaterType(item) is WaterKind kind)
                 water.Add(new WaterBody(id, kind, polygon.Outer, polygon.Holes.Select(h => (IEnumerable<GeoPoint>)h)));
-            if (Tag(item, "man_made") == "bridge")
+            if (Has(MapLayers.Bridges) && Tag(item, "man_made") == "bridge")
                 bridges.Add(new MapBridgeOutline { Id = id, Area = polygon, HeightMetres = Height(item, "height"), Layer = Integer(item, "layer") });
-            if (AreaClass(item) is (MapAreaKind areaKind, SurfaceClass surface))
+            if (AreaClass(item) is (MapAreaKind areaKind, SurfaceClass surface) && Has(LayerOf(areaKind)))
                 areas.Add(new MapArea { Id = id, Area = polygon, Kind = areaKind, Class = surface });
         }
 
@@ -215,17 +250,27 @@ internal static class OsmFeatures
             {
                 Id = new FeatureId(key), Kind = kind, Class = value!, Line = line,
                 WidthMetres = Height(way, "width"), Lanes = Levels(way, "lanes"), Bridge = bridge,
+                Direction = kind == MapWayKind.Road ? DirectionOf(way) : WayDirection.Both,
                 Tunnel = Yes(Tag(way, "tunnel")), Layer = Integer(way, "layer") ?? (bridge ? 1 : 0),
                 MaxPhysicalHeightMetres = Height(way, "maxheight:physical"),
             });
         }
+
+        // A tag wins over what the kind of road says without one; a value that means neither way only is both.
+        private static WayDirection DirectionOf(Way way) => Tag(way, "oneway") switch
+        {
+            "yes" or "true" or "1" => WayDirection.Forward,
+            "-1" or "reverse" => WayDirection.Backward,
+            null when Tag(way, "highway") == "motorway" || Tag(way, "junction") == "roundabout" => WayDirection.Forward,
+            _ => WayDirection.Both,
+        };
 
         private void AddPoint(Node node, string key)
         {
             MapPointKind? kind = Tag(node, "natural") == "tree" ? MapPointKind.Tree :
                 Tag(node, "power") == "generator" && Tag(node, "generator:source") == "wind" ? MapPointKind.WindTurbine :
                 Tag(node, "man_made") == "windmill" ? MapPointKind.Windmill : null;
-            if (kind is null) return;
+            if (kind is null || !Has(kind == MapPointKind.Tree ? MapLayers.Trees : MapLayers.WindPower)) return;
             if (!Point(node, out GeoPoint position)) { Broken(key); return; }
             points.Add(new MapPoint { Id = new FeatureId(key), Kind = kind.Value, Position = position,
                 HeightMetres = Height(node, "height"), HubHeightMetres = Height(node, "height:hub"), RotorDiameterMetres = Height(node, "rotor:diameter") });

@@ -109,6 +109,8 @@ Xpleria.Xraypro.Geo.Elevation.IElevationExtentSource
 Xpleria.Xraypro.Geo.Elevation.IElevationExtentSource.GetExtentAsync(Xpleria.Xraypro.Core.GeoBounds bounds, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<Xpleria.Xraypro.Geo.Elevation.ElevationExtent?>
 Xpleria.Xraypro.Geo.Scenes.GeoSceneSource
 Xpleria.Xraypro.Geo.Scenes.GeoSceneSource.GeoSceneSource(Xpleria.Xraypro.Core.IMapSource! map, System.Collections.Generic.IEnumerable<Xpleria.Xraypro.Geo.Elevation.IElevationSource!>! sources, Xpleria.Xraypro.Core.SurfaceModelPolicy defaultPolicy = Xpleria.Xraypro.Core.SurfaceModelPolicy.EstimateGround, Xpleria.Xraypro.Core.IPropSource? props = null, string? cacheFolder = null) -> void
+Xpleria.Xraypro.Geo.Scenes.GeoSceneSource.MaxCachedWaterBytes.get -> long
+Xpleria.Xraypro.Geo.Scenes.GeoSceneSource.MaxCachedWaterBytes.init -> void
 Xpleria.Xraypro.Geo.Scenes.GeoSceneSource.GetTerrainAsync(Xpleria.Xraypro.Core.SceneRequest! request, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<Xpleria.Xraypro.Core.TerrainResult!>
 Xpleria.Xraypro.Geo.Scenes.GeoSceneSource.GetSceneAsync(Xpleria.Xraypro.Core.SceneRequest! request, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<Xpleria.Xraypro.Core.Scene!>
 Xpleria.Xraypro.Geo.Scenes.GeoSceneSource.GetHeightExtentAsync(Xpleria.Xraypro.Core.SceneRequest! request, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<Xpleria.Xraypro.Core.HeightExtent!>
