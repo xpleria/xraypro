@@ -81,7 +81,7 @@ public sealed record SarOptions
     public long MaxPixels { get; init; } = 110_000_000;
 
     /// <summary>
-    /// Memory for one image with its scene (start value). It is checked before the scene is loaded and again when its
+    /// Memory for one image with its scene. It is checked before the scene is loaded and again when its
     /// size is known. If it is short, fewer cores are used before the image is refused.
     /// It counts what is kept while the image is made. The process can need more for a time, because .NET does not clear
     /// memory at once; leave room for that.
@@ -488,6 +488,7 @@ public sealed class SarImager
                 },
                 stop).ConfigureAwait(false);
             image.Complete();
+            (sink as ImageCollector)?.Reuse(image.Arrays);
             return image;
         }
     }

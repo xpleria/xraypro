@@ -181,13 +181,14 @@ internal sealed class SizeLimits
         double metres => Math.Max(1, metres / spacing),
     };
 
-    // With one block at a time. The filter needs a wider picture than the image; a turned one is made as a whole first.
+    // With one block at a time. The filter needs a wider picture than the image; a turned one is made as a whole first,
+    // and an image in memory then takes its place.
     private long Bytes(long rows, long columns, double spacing, long scene)
     {
         double pixels = ResolutionPixels(spacing);
         long around = 2L * ImageFinish.Border(pixels);
         long radarColumns = RadarColumns(rows + around, columns + around);
-        long whole = (_collected ? rows * columns : 0) + (_turned ? (rows + around) * (columns + around) : 0);
+        long whole = _turned ? (rows + around) * (columns + around) : _collected ? rows * columns : 0;
         long held = BlockRenderer.Held(Math.Ceiling(_reflection / 2 / spacing));
         long delivered = BlockRenderer.UsualRows * columns * PixelBytes;
         long turning = _turned ? (BlockRenderer.UsualRows + 1) * radarColumns * PixelBytes : 0;

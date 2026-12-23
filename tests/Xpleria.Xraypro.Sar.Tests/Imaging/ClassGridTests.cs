@@ -97,6 +97,23 @@ public sealed class ClassGridTests
         }
     }
 
+    [Fact]
+    public void BuildingItLeavesLittleBehind()
+    {
+        // 2,500 small patches on 1 x 1 km. The copy of the patches in the scene is counted as well.
+        var random = new Random(5);
+        SurfacePatch[] patches = [.. Enumerable.Range(0, 2500).Select(i => Patch(
+            (SurfaceClass)(1 + (i % 6)), Star(random, (i % 50 * 20) - 490, (i / 50 * 20) - 490, 3, 12, 8)))];
+        _ = Grid(-500, -500, 1000, 0.5, patches[..10]);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        _ = Grid(-500, -500, 1000, 0.5);
+        long scene = GC.GetAllocatedBytesForCurrentThread();
+        ClassGrid grid = Grid(-500, -500, 1000, 0.5, patches);
+        long built = GC.GetAllocatedBytesForCurrentThread() - scene;
+        TestContext.Current.TestOutputHelper!.WriteLine($"{built} bytes for a grid of {grid.SizeBytes}, {scene - before} without patches");
+        Assert.InRange(built, grid.SizeBytes, 4 * grid.SizeBytes);
+    }
+
     [Theory]
     [InlineData(8)]
     [InlineData(100)]

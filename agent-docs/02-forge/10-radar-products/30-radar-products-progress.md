@@ -62,7 +62,7 @@ This file is the single source of status for the topic.
 - **Accepted, not merged:** W2 (`65615a7`)
 - **Implemented, awaiting owner check:** none yet
 - **Blocked on an owner answer:** none yet
-- **In work:** L1 (large images), first the greatest height per image line; a faster repeated MTI scan, on `slice/mti-repeat`
+- **In work:** L1 (large images), on `slice/l1-large-images`: all parts are built; a faster repeated MTI scan, on `slice/mti-repeat`
 - **Queued:** W3, G1, P1, D1 and R1, then steps 5 and 6
 
 ## Notes for S5
@@ -72,8 +72,8 @@ This file is the single source of status for the topic.
 - **`DistantContributions` counts towards `MaxMemoryBytes`** and refuses beyond it. Double reflections that land in another block use it. If images are refused for it, contributions to the same pixels can be added together.
 - **Double reflections are in the code** (`LineTracer`), also for rows beside the image (`ImageFrame.BorderRows`). The two parts are not kept apart; page 55 says how to get them from two images. **The brightness profile can be exchanged** (`SarOptions.Brightness`, default `VisualBrightness`, `visual/2`).
 - **At most two refusals for memory in a row** are possible, each with a coarser pixel: before loading, and with the scene. The second leaves room for the greatest possible ray tree.
-- **`MaxPixels` 110 million is final** for 0.5 m on the measured computer. `MaxMemoryBytes` 2,000 MB stays provisional until L1.
-- **A turned picture is held twice when it is returned in memory:** once while it is made and once in the result. `Estimate` has to count both.
+- **`MaxPixels` 110 million is final** for 0.5 m on the measured computer. `MaxMemoryBytes` 2,000 MB is final since L1.
+- **A turned picture returned in memory is held once** since L1: the result takes the place of the picture.
 - **`ProductInfo` and `ImageGrid` of an image go through `System.Text.Json`**, with tests on a real image; the info also comes back unchanged. `SarRequest.MeasurementSeed` is text in JSON, because JavaScript rounds large numbers.
 - **`PngWriter` writes 8 or 16-bit PNG files**, row by row as a sink or from an image in memory. The credits are in the text fields `Copyright` (the line to show) and `Source` (changes, licence, address, version).
 - **Noise, resolution and speckle are in the code** (`ImageFinish`). It takes the rows of a wider picture (`ImagePlacement.Widened`) and shares the cores with the tracing. Time and memory for 5 x 5 km are on page 50.

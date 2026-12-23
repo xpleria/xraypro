@@ -43,8 +43,8 @@ One large image can occupy every core for minutes. `SarOptions` therefore has:
 | --- | --- | --- |
 | `MaxDegreeOfParallelism` | Cores for one image | All but one |
 | `MaxConcurrentImages` | Images worked on at once; others wait and can be cancelled while waiting | 1 |
-| `MaxPixels` | Largest image accepted | 110 million, provisional: 5 x 5 km at 0.5 m has 100 million, and a few more rows must not refuse it |
-| `MaxMemoryBytes` | Memory for one image; checked again when the scene is loaded. If it is short, fewer cores are used before the image is refused | 2 GB, provisional: 1.1 GB measured for 5 x 5 km at 0.5 m delivered to a sink, about 1.6 GB calculated for a `SarImage` in memory |
+| `MaxPixels` | Largest image accepted | 110 million: 5 x 5 km at 0.5 m has 100 million, and a few more rows must not refuse it |
+| `MaxMemoryBytes` | Memory for one image; checked again when the scene is loaded. If it is short, fewer cores are used before the image is refused | 2 GB: with 19 threads 5 x 5 km at 0.5 m took 0.8 GB delivered to a sink and 1.4 GB turned and returned in memory (whole process, artificial town). The rest is room for real terrain, ground patches and more cores |
 | `MaxReflectionMetres` | Greatest distance between the two surfaces of a double reflection, 0 to 1,000 m; 0 leaves them out | 100 m, start value |
 | `Brightness` | How bright surfaces are; an own `IBrightnessProfile` is checked when the imager is created | `VisualBrightness` (`visual/2`) |
 | `Speckle` | The grain of a real radar image; without it the image shows the mean | On |

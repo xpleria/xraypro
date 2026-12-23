@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Globalization;
 using Xpleria.Xraypro.Core;
 using Xpleria.Xraypro.Sar;
+using Xpleria.Xraypro.Sar.Output;
 using Xpleria.Xraypro.Sar.Tracing;
 
 namespace Xpleria.Xraypro.Benchmarks;
@@ -14,7 +15,10 @@ internal static class ImageMeasurement
 {
     /// <summary>
     /// Arguments: side in metres, pixel in metres, threads, number of images, top of a mast in metres (0 for none), how far
-    /// north of the middle it stands, and the direction of the picture's upper edge in degrees (left out: that of the radar).
+    /// north of the middle it stands, the direction of the picture's upper edge in degrees (left out or "-": that of the
+    /// radar), and what happens with the image: "sink" (usual) only reads it, "png" writes a file to nowhere, "memory"
+    /// returns it, "live" also measures the memory in use (slow; with one thread it can be compared with the estimate),
+    /// "cancel" gives each image up 250 ms later than the one before.
     /// </summary>
     public static async Task RunAsync(string[] args)
     {
@@ -32,19 +36,21 @@ internal static class ImageMeasurement
         var inputs = new SarInputs
         {
             CentrePoint = centre, SwathWidthMetres = side, AlongTrackLengthMetres = side,
-            OrientationDegrees = args.Length > 6 ? Number(6, 0) : null,
+            OrientationDegrees = args.Length > 6 && args[6] != "-" ? Number(6, 0) : null,
         };
+        string mode = args.Length > 7 ? args[7] : "sink";
 
         Say($"{side} m, pixel {pixel} m, {threads} threads, {Environment.ProcessorCount} logical processors, .NET {Environment.Version}");
         Say($"image,resolve_ms,source_ms,mesh_ms,trees_ms,trace_ms,first_rows_ms,total_ms,rays_million,mrays_per_s,calls,in_tracer_ms,check");
         for (int image = 1; image <= images; image++)
         {
             var source = new TimedSource(new TownSource((float)Number(4, 0), Number(5, 0)));
-            var tracer = new TimedTracer(new ProcessorRayTracer());
-            var sink = new TimedSink();
+            var tracer = new TimedTracer(new ProcessorRayTracer(), mode == "live");
+            var sink = new TimedSink(mode == "png" ? new PngWriter(Stream.Null) : null);
             var options = new SarOptions
             {
-                MaxDegreeOfParallelism = threads, MaxPixels = long.MaxValue, MaxMemoryBytes = long.MaxValue,
+                MaxDegreeOfParallelism = threads, MaxPixels = long.MaxValue,
+                MaxMemoryBytes = mode == "memory" ? new SarOptions().MaxMemoryBytes : long.MaxValue,
             };
             var imager = new SarImager(source, options: options, tracer: tracer);
             long start = Stopwatch.GetTimestamp();
@@ -54,11 +60,34 @@ internal static class ImageMeasurement
             if (image == 1)
             {
                 SarEstimate estimate = imager.Estimate(request);
-                Say($"estimate: {estimate.Rays / 1e6:0.00} million rays, {estimate.MemoryBytes / 1e6:0} MB without the scene");
+                Say($"estimate: {estimate.Rays / 1e6:0.00} million rays, {estimate.MemoryBytes / 1e6:0} MB without the scene, {estimate.InMemoryBytes / 1e6:0} MB in memory");
                 resolved = Stopwatch.GetTimestamp();
             }
 
-            await imager.RenderAsync(request, sink).ConfigureAwait(false);
+            if (mode == "cancel")
+            {
+                await CancelAsync(imager, request, sink, image * 250).ConfigureAwait(false);
+                continue;
+            }
+
+            long live = mode == "live" ? GC.GetTotalMemory(true) : 0;
+            if (mode == "memory")
+            {
+                SarImage whole = await imager.RenderAsync(request).ConfigureAwait(false);
+                await sink.WriteRowsAsync(0, whole.Intensity, whole.Mask, default).ConfigureAwait(false);
+                await sink.CompleteAsync(whole.Info, default).ConfigureAwait(false);
+            }
+            else
+            {
+                await imager.RenderAsync(request, sink).ConfigureAwait(false);
+            }
+
+            if (mode == "live")
+            {
+                Say($"live memory: scene {(tracer.LiveReady - live) / 1e6:0} MB, greatest while tracing {(tracer.LiveMost - live) / 1e6:0} MB");
+            }
+
+            Say($"allocated while the scene is prepared: {(tracer.Allocated - source.Allocated) / 1e6:0} MB");
             double trace = Milliseconds(tracer.Ready, sink.Completed);
             Say($"{image},{Milliseconds(start, resolved):0.0},{Milliseconds(source.Asked, source.Given):0.0},{Milliseconds(source.Given, tracer.Asked):0.0},{Milliseconds(tracer.Asked, tracer.Ready):0.0},{trace:0.0},{Milliseconds(tracer.Ready, sink.Begun):0.0},{Milliseconds(resolved, sink.Completed):0.0},{tracer.Rays / 1e6:0.00},{tracer.Rays / 1e3 / trace:0.00},{tracer.Calls},{tracer.InTracer:0},{sink.Check:x16}");
         }
@@ -68,6 +97,24 @@ internal static class ImageMeasurement
 
         double Number(int index, double usual) =>
             index < args.Length ? double.Parse(args[index], CultureInfo.InvariantCulture) : usual;
+    }
+
+    private static async Task CancelAsync(SarImager imager, SarRequest request, ISarImageSink sink, int after)
+    {
+        using var stop = new CancellationTokenSource();
+        Task<ProductInfo> work = imager.RenderAsync(request, sink, stop.Token);
+        await Task.WhenAny(work, Task.Delay(after)).ConfigureAwait(false);
+        long asked = Stopwatch.GetTimestamp();
+        await stop.CancelAsync().ConfigureAwait(false);
+        try
+        {
+            await work.ConfigureAwait(false);
+            Say($"after {after} ms: finished before");
+        }
+        catch (OperationCanceledException)
+        {
+            Say($"after {after} ms: ended within {Milliseconds(asked, Stopwatch.GetTimestamp()):0.0} ms");
+        }
     }
 
     private static void Say(FormattableString text) => Console.WriteLine(FormattableString.Invariant(text));
@@ -80,6 +127,8 @@ internal static class ImageMeasurement
 
         public long Given { get; private set; }
 
+        public long Allocated { get; private set; }
+
         public ValueTask<TerrainResult> GetTerrainAsync(SceneRequest request, CancellationToken ct) => inner.GetTerrainAsync(request, ct);
 
         public ValueTask<HeightExtent> GetHeightExtentAsync(SceneRequest request, CancellationToken ct) => inner.GetHeightExtentAsync(request, ct);
@@ -88,13 +137,16 @@ internal static class ImageMeasurement
         {
             Asked = Stopwatch.GetTimestamp();
             Scene scene = await inner.GetSceneAsync(request, ct).ConfigureAwait(false);
+            Allocated = GC.GetTotalAllocatedBytes();
             Given = Stopwatch.GetTimestamp();
             return scene;
         }
     }
 
-    private sealed class TimedTracer(IRayTracer inner) : IRayTracer
+    private sealed class TimedTracer(IRayTracer inner, bool live) : IRayTracer
     {
+        private const int CallsPerLook = 200;
+        private readonly Lock _look = new();
         private long _rays;
         private long _calls;
         private long _ticks;
@@ -109,15 +161,36 @@ internal static class ImageMeasurement
 
         public long Calls => Interlocked.Read(ref _calls);
 
+        public long Allocated { get; private set; }
+
+        /// <summary>Memory in use when the scene is ready.</summary>
+        public long LiveReady { get; private set; }
+
+        /// <summary>Greatest memory in use while rays are traced.</summary>
+        public long LiveMost { get; private set; }
+
         /// <summary>Milliseconds inside the tracer, all threads together.</summary>
         public double InTracer => Interlocked.Read(ref _ticks) * 1000.0 / Stopwatch.Frequency;
 
         public async ValueTask<IRayScene> PrepareAsync(RayGeometry geometry, CancellationToken ct)
         {
+            Allocated = GC.GetTotalAllocatedBytes();
             Asked = Stopwatch.GetTimestamp();
             IRayScene scene = await inner.PrepareAsync(geometry, ct).ConfigureAwait(false);
             Ready = Stopwatch.GetTimestamp();
+            LiveReady = live ? GC.GetTotalMemory(true) : 0;
             return new Counted(this, scene);
+        }
+
+        private void Look()
+        {
+            if (live)
+            {
+                lock (_look)
+                {
+                    LiveMost = Math.Max(LiveMost, GC.GetTotalMemory(true));
+                }
+            }
         }
 
         private sealed class Counted(TimedTracer owner, IRayScene inner) : IRayScene
@@ -129,7 +202,11 @@ internal static class ImageMeasurement
             public async ValueTask TraceAsync(ReadOnlyMemory<Ray> rays, Memory<RayHit> hits, RayQuery query, CancellationToken ct)
             {
                 Interlocked.Add(ref owner._rays, rays.Length);
-                Interlocked.Increment(ref owner._calls);
+                if (Interlocked.Increment(ref owner._calls) % CallsPerLook == 0)
+                {
+                    owner.Look();
+                }
+
                 long start = Stopwatch.GetTimestamp();
                 await inner.TraceAsync(rays, hits, query, ct).ConfigureAwait(false);
                 Interlocked.Add(ref owner._ticks, Stopwatch.GetTimestamp() - start);
@@ -140,7 +217,7 @@ internal static class ImageMeasurement
     }
 
     /// <summary>Reads every value once, like a writer of files, and keeps a check number of them.</summary>
-    private sealed class TimedSink : ISarImageSink
+    private sealed class TimedSink(ISarImageSink? next = null) : ISarImageSink
     {
         public long Begun { get; private set; }
 
@@ -151,7 +228,7 @@ internal static class ImageMeasurement
         public ValueTask BeginAsync(SarImageHeader header, CancellationToken ct)
         {
             Begun = Stopwatch.GetTimestamp();
-            return default;
+            return next?.BeginAsync(header, ct) ?? default;
         }
 
         public ValueTask WriteRowsAsync(int firstRow, ReadOnlyMemory<float> intensity, ReadOnlyMemory<byte> mask, CancellationToken ct)
@@ -163,15 +240,19 @@ internal static class ImageMeasurement
             }
 
             Check = check;
-            return default;
+            return next?.WriteRowsAsync(firstRow, intensity, mask, ct) ?? default;
         }
 
-        public ValueTask CompleteAsync(ProductInfo info, CancellationToken ct)
+        public async ValueTask CompleteAsync(ProductInfo info, CancellationToken ct)
         {
+            if (next is not null)
+            {
+                await next.CompleteAsync(info, ct).ConfigureAwait(false);
+            }
+
             Completed = Stopwatch.GetTimestamp();
-            return default;
         }
 
-        public ValueTask AbortAsync(Exception reason) => default;
+        public ValueTask AbortAsync(Exception reason) => next?.AbortAsync(reason) ?? default;
     }
 }
