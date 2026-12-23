@@ -45,6 +45,8 @@
       <div class="key"><svg width="16" height="16"><path d="M8 2 13 13 3 13Z" fill="#5ce1ff"/></svg>Track: position and course</div>
       <div class="key"><svg width="16" height="16"><path d="M8 1 10 7 15 9 10 10 9 14 7 14 6 10 1 9 6 7Z" fill="#fff"/></svg>Radar aircraft</div>
       <div class="key"><svg width="16" height="16"><rect width="16" height="16" fill="#3c78d8"/></svg>Rain, brighter is heavier</div>
+      <div class="key"><svg width="16" height="16"><path d="M0 8H16" stroke="#8b93a1" stroke-width="2" stroke-dasharray="4 3"/></svg>Track the radar aircraft flies</div>
+      <div class="key"><svg width="16" height="16"><circle cx="8" cy="8" r="6" fill="none" stroke="#666e7c" stroke-width="2"/></svg>Edge of its region</div>
       <p class="muted">A track without a plot is normal: the radar does not measure every target in every scan, for instance one that hardly moves towards it or away from it.</p>
     </section>
     <section><h2>Not here</h2><ul id="missing" class="muted"></ul></section>
@@ -55,7 +57,7 @@
   </div>
   <div>
     <section><h2>Air targets (MTI)</h2><div id="mti" class="muted"></div></section>
-    <section><h2>Weather</h2><div id="weather" class="muted"></div></section>
+    <section><h2>Weather</h2><div id="weather" class="muted"></div><p class="muted">The radar looks from level down to 6° below. Close to the aircraft the beam passes above the rain.</p></section>
     <section><h2>Ground and sea targets, radar image</h2><div class="muted">Not built yet.</div></section>
     <section><h2>PPI</h2><div class="muted">Not built yet.</div></section>
   </div>
@@ -209,7 +211,7 @@ function paint(aircraft, weather, mti) {
   $("where").textContent =
     `Radar aircraft at ${(aircraft.state.position.heightMetres / 1000).toFixed(1)} km above sea level, `
     + `heading ${Math.round(aircraft.state.headingDegrees ?? 0)}°; its region has a radius of ${aircraft.regionRadiusMetres / 1000} km. `
-    + `The middle of the picture is ${centre.latitudeDegrees}° N ${centre.longitudeDegrees}° E.`;
+    + `The middle of the picture is ${centre.latitudeDegrees}°\u00a0N, ${centre.longitudeDegrees}°\u00a0E.`;
 }
 
 function step(seconds) {

@@ -67,7 +67,8 @@ This file is the single source of status for the topic.
 - **Accepted, not merged:** none
 - **Implemented, awaiting owner check:** none yet
 - **Blocked on an owner answer:** none yet
-- **In work:** the check of milestone M3
+- **Milestone M3:** met. The first ground scan is measured at 10, 25 and 50 km from two radar places ([page 90](50-radar-products-design/90-choices-and-risks.md)).
+- **In work:** D1, the web demo (`samples/Xpleria.Xraypro.Demo`)
 - **Queued:** P1, D1 and R1, then steps 5 and 6
 
 ## Notes for S5
@@ -172,7 +173,7 @@ Merged into `main` (`069e098`): `World/Maritime/` (`WaterNetwork`, `VesselRoute`
 
 - Tested on synthetic water (`MaritimeTests`). Measured on a lake, Malta and a made-up open sea (`MeasureMaritimeTargets`): no vessel on land, 100 km of open sea first answered in 11.2 s, turns at most 6.6 degrees per second.
 - Open: the first request at Lake Constance ([page 90](50-radar-products-design/90-choices-and-risks.md)). No independent review.
-- The check of milestone M3 is `MilestoneM3Tests` in the World tests, on a made-up map. The measured first ground scan of that milestone is not part of it.
+- The check of milestone M3 is `MilestoneM3Tests` in the World tests, on a made-up map. The first ground scan of that milestone is measured by `MeasureGroundScan`; M3 is met.
 
 ## G1 handoff
 
