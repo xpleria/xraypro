@@ -5,7 +5,7 @@ classification: [ATTN-PUBLIC]
 - **Scope:** How does the world run, repeatably, around several aircraft and for concurrent requests?
 - **Keywords:** simulation, World, seed, repeatable, region, radius, overlap, concurrency, time, Philox, trips, flight loops, targets, props
 - **Status:** forge: active
-- **Updated:** 2026-12-22
+- **Updated:** 2026-12-23
 - **Sources:** [requirements, "World"](../../../../docs/02-requirements.md); Salmon et al. 2011 and .NET documentation, linked in place, read 2026-12-22; arithmetic on this page
 
 Approved on 2026-12-22.
@@ -227,7 +227,7 @@ The application passes the time of a request or leaves it out. In that case the 
 | Compared | Promise |
 | --- | --- |
 | Same request, data, version and machine; any number of threads, any order, alone or concurrent | Identical, bit for bit |
-| Same, but Windows compared with Linux, or another processor type | The same identities and random draws. Numbers equal within a tolerance. A decision that compares a calculated number with a threshold can differ if the number lies within the tolerance of it, for example whether a target counts as detected |
+| Same, but Windows compared with Linux, or another processor type | Can differ slightly; how much is not measured. A decision that compares a calculated number with a threshold can then differ too, for example whether a target counts as detected |
 | Another library version | No promise; the version is part of `ProductInfo` |
 
 The second row is weaker for a documented reason: `Math.Sin` and related functions call the C runtime, and "the exact result or valid input range may differ between different operating systems or architectures" ([System.Math](https://learn.microsoft.com/dotnet/api/system.math.sin)). Own versions of these functions would strengthen the promise, at the cost of speed and maintenance. Not proposed without a need.

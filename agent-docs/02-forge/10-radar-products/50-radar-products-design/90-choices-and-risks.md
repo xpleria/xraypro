@@ -41,7 +41,7 @@ Decided with the approval of the design on 2026-12-22. Two exceptions: **P-02 is
 | P-06 | Each building attribute has its own origin and an ordered list of sources | One height field with an "estimated" flag: no room for a second source or for roofs | [30](30-data-sources.md) |
 | P-07 | Credits are a required part of every result and every file | A global credits text: wrong as soon as two sources are mixed | [30](30-data-sources.md) |
 | P-08 | The world is a function of seed, place and time | A stepped simulation: conflicts with repeatability, overlap and concurrency | [40](40-simulation.md) |
-| P-09 | Bit-identical on one machine, within tolerance across systems | Bit-identical everywhere: needs own versions of the mathematical functions | [40](40-simulation.md) |
+| P-09 | Bit-identical on one machine; across systems results can differ slightly, how much is not measured | Bit-identical everywhere: needs own versions of the mathematical functions | [40](40-simulation.md) |
 | P-10 | Ray tracing directly into the image, line by line | Raw signal simulation: far more cost than the required realism needs | [50](50-sar-pipeline.md) |
 | P-11 | The ray-tracing interface takes batches of rays | "Render a block": faster on a card, but the physics exists twice | [50](50-sar-pipeline.md) |
 | P-12 | Own ray tracer in C#, terrain as a height field | Embree: faster, but native and not C# | [50](50-sar-pipeline.md) |
@@ -117,6 +117,7 @@ The approver chose (a), the recommendation, for all four on 2026-12-22.
 
 ## Possible improvements after 0.1.0
 
+- **Measure how much results differ between Windows and Linux,** and state a figure if it is useful. Until then nothing is promised across systems.
 - **Vehicles stand for much of each 20-minute period;** more traffic on the move is a possible change after `0.1.0`.
 - **Map features kept per tile, for a radar that moves:** a wide PPI picture reads the map tiles of its area again for each request, because the area has far more than the tile cache may hold. Only the finished land cover and water of each tile would be kept. After one minute of flight most of the area is the same. Estimated, not measured: 50 to 100 MB held.
 - **Not planned: keeping the finished wide scene.** It lies in a frame with its origin below the radar, so it is of no use once the radar has moved. For an exact repeat the application can keep the finished picture. Measured on 2026-12-23 at 50 km: 0.3 s with a kept scene, 16 s without.

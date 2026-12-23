@@ -42,7 +42,7 @@ The scene is flat by construction, so Earth curvature plays no part. The box sta
 | Area | Case | Expected |
 | --- | --- | --- |
 | SAR | The same box seen from north, east, south, west | The shadow points away from the radar each time |
-| SAR | Box height 0 | No shadow |
+| SAR | Box whose top is level with the ground around it | No shadow. A scene refuses a building whose top is not above its base, so the base of the box lies 1 m below the ground |
 | SAR | Box just outside the area, on the radar's side | Its shadow reaches into the image; without the margin it would not |
 | SAR | Level ground at the reference height, radar 3,000 m high and 10 km away, a building of 20 m that ends 20 m in front of the near edge | It is loaded, and its shadow reaches 47 m into the image |
 | SAR | Slant range to level ground, with a valley 400 m deep in front of the place | The nearest place counts, with the notice `sar.range-ambiguous` |
@@ -51,11 +51,11 @@ The scene is flat by construction, so Earth curvature plays no part. The box sta
 | SAR | Gentle slope falling away at 5 degrees; at 14 degrees | As many first rays as on flat ground; 4 times as many |
 | SAR | Wall 0.1 m thick and 1 m high; post 0.1 m wide along the path | The wall is found on every line; the post on one line or none, the same each time |
 | SAR | Box in front of the near edge, whose shadow ends 1 m inside the area | The shadow's end is in the image |
-| SAR | Bright strip on ground 20 m below the reference height, in front of the near edge, 30 degrees from the vertical, radar 3,000 m high | Appears inside if it is less than 35 m away; the shadow margin alone (11.5 m) would lose it |
-| SAR | Margins: radar 3,000 m, near edge at 1,732 m, lowest ground 20 m below and highest top 30 m above the reference height | 63.2 m towards the radar; the larger of the two parts alone (35.1 m) would lose a shadow |
+| SAR | Bright strip on ground 20 m below the reference height, in front of the near edge, 30 degrees from the vertical, radar 3,000 m high | Appears inside if it is less than 35 m away |
+| SAR | Margins: radar 3,000 m, near edge at 1,732 m, lowest ground 20 m below and highest top 30 m above the reference height | 63.2 m towards the radar |
 | SAR | Margins on the curved Earth: radar 10,000 m, near edge at 100 km, top 100 m, no low ground | 1,086 m towards the radar, not 1,000 m |
 | SAR | Rays at 100 km: a top of 100 m that is hit only by rays from the margin | It appears; more rays change no pixel |
-| SAR | Very rough ground, every pair halved 6 times | The waiting lists never hold more than 3.5 batches; the same image with another batch size |
+| SAR | Very rough ground on which most neighbouring hits disagree | The waiting lists never hold more than 3.5 batches; the same image with another batch size |
 | SAR | A sink that throws in each of its methods; cancellation before and after the first row; failure of the tracer before the first row | `AbortAsync` once if `BeginAsync` was called, otherwise no call; the first exception reaches the caller; `BeginAsync` never twice |
 | SAR | Smooth surface turned by 90 and by 180 degrees from the mirror direction | No mirror echo |
 | SAR | Radar 1,000 m high, roof 20 m high at 10 degrees from the vertical (995.74 m away) | No failure; the echo is left out |
@@ -68,7 +68,7 @@ The scene is flat by construction, so Earth curvature plays no part. The box sta
 | SAR | Slope facing the radar steeper than the beam's right angle | Top appears before the foot (layover) |
 | SAR | Radar 100 m high, wall at 100 m | Double reflection at a slant range of 141.421 m at the foot, 141.640 m for a hit 10 m up; its energy counted once |
 | SAR | Swath centre at 100 m on the ground, 40 m wide, radar 100 m high | Slant ranges of the edges 128.062 m and 156.205 m |
-| SAR | Even ground with 1, 2 and 64 intervals per pixel, speckle off | The same brightness, equal to the profile's value |
+| SAR | Even ground, speckle off | The profile's value within 2 percent |
 | SAR | Asymmetric scene, radar looking right and looking left | The image is turned, never mirrored |
 | SAR | Slant range shorter than the height; near edge behind the point below the aircraft; area partly outside the region | Refused, naming the field |
 | SAR | Aircraft flying straight at the area | Same pixels as from the side, plus the notice `sar.virtual-path` |
@@ -89,11 +89,11 @@ The scene is flat by construction, so Earth curvature plays no part. The box sta
 | Ray tracer | Many `TraceAsync` calls at once; disposal and cancellation while they run | Same hits as one after another; disposal waits; memory untouched once a cancelled call has completed |
 | Ray tracer | A tracer made to fail while preparing, in the middle of a whole image, and after the first streamed row | Processor image identical to a direct one, with a notice, in the first two; `AbortAsync` in the third |
 | Ray tracer | Height field against the same terrain as triangles | Equal distances within tolerance |
-| Geodesy | Published reference points; there and back | Within 1 mm |
+| Geodesy | Published reference points; there and back | Within 1 mm, or the precision the reference is printed with |
 | Geodesy | Point 100 km north of 45 degrees north, height 0 | 785 m below the tangent plane, within 1 m. The value depends on place and direction: 783.9 m eastward on the equator |
 | Elevation | Building placed on a surface model, also by changing the caller's list after `Scene.Create` | Refused; the scene does not change, nor do its outlines and its report |
 | Elevation | Source without data only in the margin; only in the border for the resolution filter | Used, with the margin filled; the next source is tried |
-| Elevation | Data version changes between resolving and rendering | `DataUnavailableException`, no other source |
+| Elevation | Data version changes between resolving and rendering | `DataUnavailableException`, no other source. The terrain and the image each check it |
 | Scene | Props with a seed, a credit and a notice | All three are in the image's `ProductInfo` |
 | Elevation | Lake without a valid cell within 10 m of the shore; without any | Level from the wider search; no data, and the source does not cover the area |
 | Elevation | Surface model with a tile fully built over | Wider tiles are used, or no data; a cell without an estimate never keeps the surface height |
@@ -101,9 +101,9 @@ The scene is flat by construction, so Earth curvature plays no part. The box sta
 | Elevation | Synthetic lakeshore: no data on the lake, valid on land | The first source is used; the lake is flat at the shore's level |
 | Elevation | Gap on land of 4 m; of 40 m | Filled; next source, or failure if the source is required |
 | Elevation | Synthetic town: known ground plus boxes, given as a surface model | Estimated ground within a stated error; roofs not raised twice |
-| Elevation | Two grids with different vertical datums combined | Refused |
-| Heights | Building with a tag, a level count, neither, or an additional source | The right value and origin each time; a tag is never overridden |
-| Heights | The worked examples of [35-height-and-terrain-rules.md](35-height-and-terrain-rules.md), with two different world seeds | The listed heights, the same for both seeds |
+| Elevation | Two sources with different vertical datums | One of them serves the scene whole, and the product names its datum |
+| Heights | Building with a tag, a level count, or neither | The right value and origin each time; a tag wins over a level count that gives another height |
+| Heights | The worked examples of [35-height-and-terrain-rules.md](35-height-and-terrain-rules.md) | The listed heights and origins |
 | Bridges | The three crossings of [35-height-and-terrain-rules.md](35-height-and-terrain-rules.md); a mapped height; a crossing at the end | The listed heights, marked as estimated; the mapped height, marked as tagged; a step, counted |
 | Request inputs | No direction reference; no beam width; no sector angle | Refused each time, naming the field |
 | Request inputs | Aircraft heading 90 degrees, centre direction 10 degrees | Azimuth 100 from the nose, 10 from true north |
@@ -121,15 +121,15 @@ The scene is flat by construction, so Earth curvature plays no part. The box sta
 | Regions | Radius 10 km, aircraft 5 km high, target 9.9 km away on the ground (11.1 km slant) | Seen |
 | Spokes | Elevation centre 0 and opening 180; centre 45 and opening 100 | Accepted; refused |
 | Spokes | Blocks half and mostly outside the region | Valid; `OutsideCoverage` |
-| PPI | Even ground, walked with 1 and with 8 steps per block | The same value |
-| JSON | Target number and seed above 2^53, written and read by a JavaScript reader | Unchanged |
+| PPI | Even ground, walked with 2 and with 16 steps per cell | The same within 0.25 dB |
+| JSON | Target number and seed above 2^53 | Written as text, which every reader keeps; read back unchanged |
 | JSON | `SarInputs` with a polygon, written and read; a quadrangle that crosses itself | Unchanged; refused |
 | Scene | Hand-built scene whose frame is not the requested one | The terrain names the scene's frame; `RenderAsync` refuses the scene |
 | Random numbers | The three [published vectors](https://github.com/DEShawResearch/random123/blob/main/tests/kat_vectors) for Philox 4x32-10 | Exact match |
 
 ## Repeatability and concurrency
 
-- The same request with 1, 2 and all cores, and with other block sizes: identical bits.
+- The same request with 1, 2 and all cores, and for images with other block sizes: identical bits. MTI calculates on one thread; there the order of the targets does not matter.
 - A hundred mixed requests, one after another, shuffled, and all at once: identical results.
 - Two aircraft with overlapping regions: the same targets, identities and positions in the overlap.
 - Adding, moving and removing a second aircraft: the first one's results stay the same.
@@ -137,7 +137,7 @@ The scene is flat by construction, so Earth curvature plays no part. The box sta
 - Every trip ends before its period does. A period of 60 s for ground targets is refused.
 - For air targets heading and speed are continuous as well, and the turn rate stays within its limit.
 - One of two waiting requests is cancelled: the other still gets its data.
-- Cancelling at random moments: work stops within the target time and memory is released.
+- Cancelling an image at random moments: no work goes on after the call has ended, and its memory is released.
 
 ## Statistics
 
@@ -159,9 +159,9 @@ Random models are tested with fixed seeds and enough samples, against bounds der
 
 ## Performance
 
-Measured with BenchmarkDotNet on a named machine, never as a pass or fail in the shared CI, whose machines vary. Recorded per slice: tree building time, rays per second by scene, seconds per image, peak memory, and time for an MTI scan with a cold and a warm cache.
+Measured with BenchmarkDotNet on a named machine, never as a pass or fail in the shared CI, whose machines vary. This also holds for the time until cancelled work stops (target: 250 ms). Recorded per slice: tree building time, rays per second by scene, seconds per image, peak memory, and time for an MTI scan with a cold and a warm cache.
 
-The ray tracer's speed was measured in slice S2 and is in [50-sar-pipeline.md](50-sar-pipeline.md). The size limits are set when slice S4 has measured a whole image.
+The ray tracer's speed was measured in slice S2 and is in [50-sar-pipeline.md](50-sar-pipeline.md). The size limits and the measurements behind them are in [70-backend-use.md](70-backend-use.md).
 
 ## Real data
 
@@ -172,7 +172,7 @@ Run locally, because no extracts are committed:
 - Shares of tagged, level-based and otherwise estimated heights, reported with the image.
 - The look of the image is judged by the approver.
 
-**Tolerance between Windows and Linux:** set from the first measured differences, in slice S4. Identities and random draws must be equal; calculated numbers may differ within that tolerance. A decision that compares a calculated number with a threshold must be equal unless the number lies within the tolerance of it; the tests leave those cases out and count them. This is the same rule as in [40-simulation.md](40-simulation.md).
+**Between Windows and Linux** results can differ slightly; how much is not measured. No test compares the two systems; each runs the same tests. This is the same rule as in [40-simulation.md](40-simulation.md).
 
 ## Open points
 

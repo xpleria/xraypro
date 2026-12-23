@@ -13,7 +13,7 @@ classification: [ATTN-PUBLIC]
 ## All products
 
 - Echo strengths and rain are invented, not measured.
-- The same inputs give the same result with the same library version and data; across systems only within a tolerance.
+- The same inputs give the same result with the same library version and data. Between Windows and Linux results can differ slightly; how much is not measured.
 - No downloads, no radar exchange formats, no GeoTIFF output, no graphics card.
 
 ## Real places
