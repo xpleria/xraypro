@@ -113,9 +113,10 @@ public sealed class GroundEstimatorTests
         {
             Ground = (x, y) => x is > 43 and < 245 && y is > 25 and < 167 ? 800 : 500, Roofs = [], Woods = [(44, 26, 244, 166)],
         };
-        GroundEstimate estimate = await Estimate(town, 143, 95, 145, 97);
+        // Six cells behind the last estimates these count almost alone; the usual height still takes a little part.
+        GroundEstimate estimate = await Estimate(town, 143, 49, 145, 51);
         Assert.Equal((0L, 0L), (estimate.Near, estimate.Limited));
-        Assert.Equal(800 + Roof - 25, At(estimate.Grid, 144, 96), 1);
+        Assert.Equal(800 + Roof - 24.716, At(estimate.Grid, 144, 50), 0.01);
 
         // Beside the edge the plane of the open cells would lead to 500 m.
         GroundEstimate edge = await Estimate(town, 50, 90, 54, 94);
@@ -132,9 +133,10 @@ public sealed class GroundEstimatorTests
     }
 
     // Uneven ground, houses, a wood and a hall whose middle is far from open cells. If even, a hall alone whose western
-    // half loses 12 m and whose eastern half 18 m: the cells in its middle see both with exactly the same weight.
+    // half loses 12 m and whose eastern half 18 m. Its middle cell, (144, 96), sees both with the same weight, because
+    // the column through it is shared between the halves.
     private static Town WithAHall(bool even) => even
-        ? new Town(400, 400) { Ground = (x, y) => x is > 144 and < 170 && y is > 70 and < 122 ? 506 : 500, Roofs = [], Halls = [(120, 72, 168, 120)] }
+        ? new Town(400, 400) { Ground = (x, y) => x < 170 && y is > 70 and < 122 && (x > 144 || (x == 144 && y < 96)) ? 506 : 500, Roofs = [], Halls = [(120, 72, 168, 120)] }
         : new Town(400, 400)
         {
             Ground = (x, y) => 500 + (3 * Math.Sin(x / 7)) + (2 * Math.Cos(y / 5)) + (0.1 * x),
