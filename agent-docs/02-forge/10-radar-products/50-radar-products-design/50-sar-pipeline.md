@@ -356,11 +356,23 @@ Sloping ground adds rays by halving. The factor below is the mean over slopes wi
 
 - `Estimate` gives the **expected** number of rays without reading data, for flat ground. After the scene is loaded, the estimate is repeated with its real slopes, before the first ray. If it is above the limit, the request is refused then.
 - **The greatest possible cost** is far higher: 64 parts per first pair, each with a reflection and a return path. A limit on it would refuse nearly every request. So the number is not predicted but **counted**: when an image has used `MaxRays` (default: 4 times the repeated estimate), it stops with `RequestTooLargeException`, naming the finished share.
+- **How the estimate is made** (built in slice L1): the number of first rays is known exactly. It is multiplied by 1.7 for edges, reflections and return paths (start value, 1.65 measured on the artificial town). With the scene, up to 250,000 places of its terrain add the halvings that their slopes cause. That takes about 10 ms.
+- **How good it is,** in million rays, 1 x 1 km at 0.5 m:
+
+    | Scene | On level ground | With its slopes | Used |
+    | --- | --- | --- | --- |
+    | Artificial town | 30.1 | not noted | 29.4 |
+    | Artificial town, turned by 25° | 31.2 | not noted | 32.5 |
+    | Test block of milestone M2 | 30.1 | 33.0 | 24.5 |
+
+  **Not measured:** a real place in steep mountains. On made-up even slopes the factor lies within 0.7 to 1.4 times the counted one.
+- **Without `MaxRays` nothing is refused by an estimate,** only stopped by the count. With it, the estimate for level ground already refuses before the scene is loaded.
+- A refusal by the estimate names a pixel size that fits. A stop by the count names none, because the need is not known then.
 - Memory has no such spread. Blocks, batches and waiting lists have a fixed greatest size, and scene and tree are measured before tracing starts, so `MaxMemoryBytes` is checked against real sizes. What is counted:
   - Everything that is kept while the rays are traced. What building the mesh and the tree needs for a moment is not part of it; slice L1 compares the count with the real use.
   - **The limit counts what is kept, so the process can need more for a time:** .NET does not clear memory at once. Measured with the usual 2,000 MB: 2,112 MB for the turned 5 x 5 km picture returned in memory, 6 % more. Whoever has little memory should leave room for that.
   - **Too many cores are no reason to refuse.** Every block in progress takes about 18 MB for its rays, so fewer blocks run at once if the memory is short. The image stays the same.
-  - A refusal names a pixel size that keeps to both limits, as far as the scene is known then. **With a tight limit there can be two refusals, not more.** The first comes before anything is loaded. How many buildings and how much terrain there are is known only from the scene, and no safe upper bound exists without it. The second counts the loaded scene and the greatest possible size of the tree, so the size it names passes. With another tracer than the built-in one, that tree size is an estimate.
+  - A refusal names a pixel size that keeps to all limits, as far as the scene is known then. **With a tight limit there can be two refusals, not more.** The first comes before anything is loaded. How many buildings and how much terrain there are is known only from the scene, and no safe upper bound exists without it. The second counts the loaded scene and the greatest possible size of the tree, so the size it names passes. With another tracer than the built-in one, that tree size is an estimate.
   - Contributions that land far away are kept in a list. It may use what the rest leaves; beyond that the image is refused.
 
 ### Memory

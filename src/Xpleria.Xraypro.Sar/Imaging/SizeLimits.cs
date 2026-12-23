@@ -12,6 +12,9 @@ internal sealed class SizeLimits
     // Blocks beside those being traced: two that wait and one that is handed over.
     private const int MoreBlocks = 3;
 
+    // For rounding: the rays of a coarser image are calculated from those of this one.
+    private const double RayReserve = 1.01;
+
     // A 32-bit value and a state.
     private const int PixelBytes = sizeof(float) + sizeof(byte);
 
@@ -32,6 +35,7 @@ internal sealed class SizeLimits
     private readonly int _batch;
     private readonly long _mostPixels;
     private readonly long _mostBytes;
+    private readonly long _mostRays;
 
     /// <param name="placement">The image.</param>
     /// <param name="collected">Whether the image is returned in memory.</param>
@@ -42,9 +46,10 @@ internal sealed class SizeLimits
     /// <param name="reflection">Greatest distance over which a reflection is followed.</param>
     /// <param name="mostPixels">Limit for the pixels.</param>
     /// <param name="mostBytes">Limit for the memory.</param>
+    /// <param name="mostRays">Limit for the rays.</param>
     public SizeLimits(
         ImagePlacement placement, bool collected, double? resolution, bool speckle, int looks, int batch, double reflection,
-        long mostPixels, long mostBytes)
+        long mostPixels, long mostBytes, long mostRays = long.MaxValue)
     {
         (_rows, _columns, _spacing) = (placement.Grid.Rows, placement.Grid.Columns, placement.Grid.PixelSpacingMetres);
         (_width, _height) = (_columns * _spacing, _rows * _spacing);
@@ -54,7 +59,14 @@ internal sealed class SizeLimits
         _reflection = reflection;
         _mostPixels = mostPixels;
         _mostBytes = mostBytes;
+        _mostRays = mostRays;
     }
+
+    /// <summary>Pixels of the image.</summary>
+    public long Pixels => _rows * _columns;
+
+    /// <summary>Memory that is kept for the image without its scene, with one block at a time.</summary>
+    public long LeastBytes => Bytes(_rows, _columns, _spacing, 0);
 
     private long MostPixels => _collected || _turned ? Math.Min(_mostPixels, Array.MaxLength) : _mostPixels;
 
@@ -63,13 +75,18 @@ internal sealed class SizeLimits
     /// <param name="later">
     /// What will be added at most. It is no reason to refuse, but the pixel size that a refusal names leaves room for it.
     /// </param>
+    /// <param name="rays">Rays expected, 0 if they are not known.</param>
+    /// <param name="coarser">
+    /// Rays that a coarser image must be calculated from, if they are more: large pixels can need more rays for each.
+    /// </param>
     /// <exception cref="RequestTooLargeException">The image is too large.</exception>
-    public void Check(long scene, long later = 0)
+    public void Check(long scene, long later = 0, long rays = 0, long coarser = 0)
     {
+        coarser = Math.Max(rays, coarser);
         long pixels = _rows * _columns;
         if (pixels > MostPixels)
         {
-            throw Refused(scene, later, MostPixels < _mostPixels
+            throw Refused(scene, later, coarser, MostPixels < _mostPixels
                 ? string.Create(CultureInfo.InvariantCulture, $"{pixels} pixels; an image in memory can have {MostPixels}")
                 : string.Create(CultureInfo.InvariantCulture, $"{pixels} pixels; MaxPixels allows {MostPixels}"));
         }
@@ -77,8 +94,59 @@ internal sealed class SizeLimits
         long bytes = Bytes(_rows, _columns, _spacing, scene);
         if (bytes > _mostBytes)
         {
-            throw Refused(scene, later, string.Create(
+            throw Refused(scene, later, coarser, string.Create(
                 CultureInfo.InvariantCulture, $"{bytes} bytes of memory; MaxMemoryBytes allows {_mostBytes}"));
+        }
+
+        if (rays > _mostRays)
+        {
+            throw Refused(scene, later, coarser, string.Create(
+                CultureInfo.InvariantCulture, $"about {rays} rays; MaxRays allows {_mostRays}"));
+        }
+    }
+
+    /// <summary>Whether the image keeps to all limits, as far as they are known without its scene.</summary>
+    public bool Within(long rays) => Pixels <= MostPixels && LeastBytes <= _mostBytes && rays <= _mostRays;
+
+    /// <summary>A pixel size that keeps to all limits; null if there is none.</summary>
+    /// <param name="scene">Memory of the scene.</param>
+    /// <param name="rays">Rays expected with the size of now.</param>
+    public double? Fitting(long scene, long rays)
+    {
+        double high = _spacing;
+        while (!Fits(high))
+        {
+            high *= 2;
+            if (high > 2 * Math.Max(_width, _height))
+            {
+                return null;
+            }
+        }
+
+        double low = high / 2;
+        for (int i = 0; i < 50; i++)
+        {
+            double middle = (low + high) / 2;
+            (low, high) = Fits(middle) ? (low, middle) : (middle, high);
+        }
+
+        // The message shows six decimals, and that number must fit as well.
+        return Math.Ceiling(high * 1e6) / 1e6;
+
+        // Each side may get two pixels more, because both ends are rounded outwards.
+        bool Fits(double spacing)
+        {
+            long rows = (long)Math.Ceiling(_height / spacing) + 2;
+            long columns = (long)Math.Ceiling(_width / spacing) + 2;
+            return rows * columns <= MostPixels && Bytes(rows, columns, spacing, scene) <= _mostBytes
+                && rays * RayReserve * Side(_height, spacing) * Side(_width, spacing) <= _mostRays;
+        }
+
+        // How much shorter a side gets, in pixels. The filter's border and the ends keep their number of pixels.
+        double Side(double metres, double spacing)
+        {
+            double ends = (2 * ImageFinish.Border(ResolutionPixels(_spacing))) + 8;
+            return ((metres / spacing) + ends) / ((metres / _spacing) + ends);
         }
     }
 
@@ -128,49 +196,21 @@ internal sealed class SizeLimits
             + ((1 + MoreBlocks + held) * BlockBytes(radarColumns)) + LineTracer.GreatestBytes(_batch);
     }
 
-    // Names a pixel size that keeps to both limits, so that nobody is refused again with it. A coarser image never
+    // Names a pixel size that keeps to all limits, so that nobody is refused again with it. A coarser image never
     // needs a larger scene.
-    private RequestTooLargeException Refused(long scene, long later, string reason)
+    private RequestTooLargeException Refused(long scene, long later, long rays, string reason)
     {
         // The greatest size may be more than is needed, so it alone does not rule out every pixel size.
-        RequestTooLargeException refusal = Refused(scene + later, reason);
-        return refusal.FittingPixelSpacingMetres is null && later > 0 ? Refused(scene, reason) : refusal;
-    }
-
-    private RequestTooLargeException Refused(long scene, string reason)
-    {
-        double high = _spacing;
-        while (!Fits(high))
+        if ((Fitting(scene + later, rays) ?? Fitting(scene, rays)) is not double fitting)
         {
-            high *= 2;
-            if (high > 2 * Math.Max(_width, _height))
-            {
-                return new RequestTooLargeException(reason + "; no pixel size is large enough.");
-            }
+            return new RequestTooLargeException(reason + "; no pixel size is large enough.");
         }
 
-        double low = high / 2;
-        for (int i = 0; i < 50; i++)
-        {
-            double middle = (low + high) / 2;
-            (low, high) = Fits(middle) ? (low, middle) : (middle, high);
-        }
-
-        // The message shows six decimals, and that number must fit as well.
-        double fitting = Math.Ceiling(high * 1e6) / 1e6;
         string coarser = _resolution > 0 && fitting > _resolution ? ", with a resolution no finer than that" : "";
         return new RequestTooLargeException(string.Create(
             CultureInfo.InvariantCulture, $"{reason}; pixels of {fitting:0.######} m or more fit{coarser}."))
         {
             FittingPixelSpacingMetres = fitting,
         };
-
-        // Each side may get two pixels more, because both ends are rounded outwards.
-        bool Fits(double spacing)
-        {
-            long rows = (long)Math.Ceiling(_height / spacing) + 2;
-            long columns = (long)Math.Ceiling(_width / spacing) + 2;
-            return rows * columns <= MostPixels && Bytes(rows, columns, spacing, scene) <= _mostBytes;
-        }
     }
 }

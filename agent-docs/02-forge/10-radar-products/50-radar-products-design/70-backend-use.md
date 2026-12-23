@@ -52,7 +52,7 @@ One large image can occupy every core for minutes. `SarOptions` therefore has:
 | `MaxRays` | Rays one image may use; counted while it is made | 4 times the repeated estimate |
 | `FallBackToProcessor` | Use the processor version if a graphics card fails | Yes |
 
-`Estimate` answers without loading data, so a backend can warn the user or suggest a coarser pixel before starting.
+`Estimate` answers without loading data, so a backend can warn the user or suggest a coarser pixel before starting. It does not refuse; `FittingPixelSpacingMetres` equals the requested spacing if the image keeps to the limits.
 
 **Waiting for a place** (`MaxConcurrentImages`):
 

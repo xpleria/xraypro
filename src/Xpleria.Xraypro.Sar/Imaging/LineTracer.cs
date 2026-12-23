@@ -49,6 +49,7 @@ internal sealed class LineTracer : IBlockTracer
     private readonly int _layers;
     private readonly double _floor;
     private readonly int _mostHalvings;
+    private readonly RayBudget? _budget;
 
     private readonly Ray[] _rays;
     private readonly RayHit[] _hits;
@@ -76,10 +77,12 @@ internal sealed class LineTracer : IBlockTracer
     /// <param name="brightness">How bright its surfaces are.</param>
     /// <param name="batch">Most rays of one call; at least 2.</param>
     /// <param name="mostHalvings">Fewer than <see cref="MostHalvings"/> only for tests that must fail then.</param>
+    /// <param name="budget">Rays that all tracers of the image may use together; null means any number.</param>
     public LineTracer(
         SceneMesh mesh, IRayScene scene, ImageFrame frame, SurfaceBrightness brightness, int batch,
-        int mostHalvings = MostHalvings)
+        int mostHalvings = MostHalvings, RayBudget? budget = null)
     {
+        _budget = budget;
         ArgumentOutOfRangeException.ThrowIfGreaterThan((uint)mostHalvings, (uint)MostHalvings, nameof(mostHalvings));
         _mostHalvings = mostHalvings;
         ArgumentOutOfRangeException.ThrowIfLessThan(batch, 2);
@@ -233,6 +236,14 @@ internal sealed class LineTracer : IBlockTracer
         }
     }
 
+    // Comes before every call of the tracer.
+    private void Count(int rays, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        _budget?.Take(rays);
+        Rays += rays;
+    }
+
     // Layers that hold every place up to a height. In the layers above it a ray would hit nothing.
     private int LayersUpTo(double top) => (int)Math.Max(
         1, Math.Ceiling((Math.Min(top + Room, _frame.RadarHeightMetres) - _frame.ReferenceHeightMetres) / LayerHeight));
@@ -266,10 +277,9 @@ internal sealed class LineTracer : IBlockTracer
     // The first layer from above with a hit counts, and its ray replaces the one of the layers above.
     private async ValueTask TraceBatchAsync(LinePlane[] planes, int[] layers, int count, CancellationToken ct)
     {
-        ct.ThrowIfCancellationRequested();
+        Count(count, ct);
         await _scene.TraceAsync(_rays.AsMemory(0, count), _hits.AsMemory(0, count), RayQuery.Nearest, ct)
             .ConfigureAwait(false);
-        Rays += count;
         for (int down = 2; down <= _layers; down++)
         {
             int left = 0;
@@ -289,10 +299,9 @@ internal sealed class LineTracer : IBlockTracer
                 return;
             }
 
-            ct.ThrowIfCancellationRequested();
+            Count(left, ct);
             await _scene.TraceAsync(_lowerRays.AsMemory(0, left), _lowerHits.AsMemory(0, left), RayQuery.Nearest, ct)
                 .ConfigureAwait(false);
-            Rays += left;
             for (int i = 0; i < left; i++)
             {
                 if (!_lowerHits[i].IsMiss)
@@ -428,10 +437,9 @@ internal sealed class LineTracer : IBlockTracer
     {
         int count = _mirrorCount;
         _mirrorCount = 0;
-        ct.ThrowIfCancellationRequested();
+        Count(count, ct);
         await _scene.TraceAsync(_mirrorRays.AsMemory(0, count), _hits.AsMemory(0, count), RayQuery.Nearest, ct)
             .ConfigureAwait(false);
-        Rays += count;
         int left = 0;
         for (int i = 0; i < count; i++)
         {
@@ -447,9 +455,8 @@ internal sealed class LineTracer : IBlockTracer
             return;
         }
 
-        ct.ThrowIfCancellationRequested();
+        Count(left, ct);
         await _scene.TraceAsync(_rays.AsMemory(0, left), _hits.AsMemory(0, left), RayQuery.AnyHit, ct).ConfigureAwait(false);
-        Rays += left;
         for (int i = 0; i < left; i++)
         {
             if (_hits[i].IsMiss)

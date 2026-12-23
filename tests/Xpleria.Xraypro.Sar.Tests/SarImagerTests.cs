@@ -429,6 +429,170 @@ public sealed class SarImagerTests
         Assert.Throws<InvalidRequestException>(() => new SarImager(new Country(), options: new SarOptions { MaxPixels = 0 }));
         Assert.Throws<InvalidRequestException>(() => new SarImager(new Country(), options: new SarOptions { MaxMemoryBytes = 0 }));
         Assert.Throws<InvalidRequestException>(() => new SarImager(new Country(), options: new SarOptions { MaxConcurrentImages = 0 }));
+        Assert.Throws<InvalidRequestException>(() => new SarImager(new Country(), options: new SarOptions { MaxRays = 0 }));
+    }
+
+    [Fact]
+    public async Task AnEstimateLoadsNothingAndNamesAPixelSizeThatFits()
+    {
+        var country = new Country();
+        SarRequest request = Request();
+        SarEstimate usual = new SarImager(country).Estimate(request);
+        ImageGrid grid = ImagePlacement.Create(request.Area, 0.5, RangeProjection.Ground).Grid;
+        Assert.Equal((long)grid.Rows * grid.Columns, usual.Pixels);
+        Assert.Equal(0.5, usual.FittingPixelSpacingMetres);
+        Assert.Equal(usual.Pixels * 5, usual.InMemoryBytes - usual.MemoryBytes);
+
+        var tight = new SarImager(country, options: new SarOptions { MaxRays = usual.Rays / 2 });
+        SarEstimate above = tight.Estimate(request);
+        Assert.Equal(usual.Rays, above.Rays);
+        double fitting = above.FittingPixelSpacingMetres!.Value;
+        Assert.InRange(fitting, 0.7, 0.8);
+        Assert.Equal(fitting, tight.Estimate(request with { PixelSpacingMetres = fitting }).FittingPixelSpacingMetres);
+        var refusal = await Assert.ThrowsAsync<RequestTooLargeException>(() => tight.RenderAsync(request, Token));
+        Assert.Contains("MaxRays allows", refusal.Message, StringComparison.Ordinal);
+        Assert.Equal(fitting, refusal.FittingPixelSpacingMetres);
+        Assert.Empty(country.Asked);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(7)]
+    public async Task RaysAreCountedWhileTheImageIsMade(int threads)
+    {
+        // Counts every ray that reaches the tracer.
+        var counter = new CountsRays();
+        await new SarImager(new Country(), options: new SarOptions { MaxDegreeOfParallelism = threads }, tracer: counter)
+            .RenderAsync(Request(), Token);
+        long used = counter.Rays;
+
+        // The estimate can lie above or below, so the budget itself is asked.
+        var exact = new RayBudget(used, 10);
+        exact.Take((int)used);
+        exact.Finish(4);
+        Assert.Contains("40 %", Assert.Throws<RequestTooLargeException>(() => exact.Take(1)).Message, StringComparison.Ordinal);
+
+        long expected = new SarImager(new Country()).Estimate(Request()).Rays;
+        Assert.InRange(used, expected / 4, expected * 4);
+    }
+
+    // A long image has handed over most of its blocks by then. In a short one with reflections the first rows still wait
+    // for what the rows after them add, so it stops before the sink knows of it.
+    [Theory]
+    [InlineData(400, 0, true)]
+    [InlineData(60, 100, false)]
+    public async Task AnImageThatRunsOutOfRaysTellsItsSinkOnce(double length, double reflection, bool begun)
+    {
+        // Neighbouring rays on level ground seem to hit different surfaces far apart, so most pairs are halved. The
+        // estimate cannot know of that.
+        FixedSceneSource scenes = Fixed((_, _) => 0, []);
+        var inputs = new SarInputs { CentrePoint = Target, SwathWidthMetres = 60, AlongTrackLengthMetres = length };
+        var request = new SarRequest
+        {
+            Area = RequestConvention.Default.ToSarArea(inputs, Radar(10_000, 3000), 0).Value, PixelSpacingMetres = 0.5,
+        };
+        var options = new SarOptions
+        {
+            MaxRays = long.MaxValue, MaxDegreeOfParallelism = 1, MaxReflectionMetres = reflection,
+        };
+        var counter = new CountsRays(noisy: true);
+        await new SarImager(scenes, options: options, tracer: counter).RenderAsync(request, Token);
+
+        var sink = new Listener();
+        var imager = new SarImager(
+            scenes, options: options with { MaxRays = counter.Rays * 2 / 3 }, tracer: new CountsRays(noisy: true));
+        var refusal = await Assert.ThrowsAsync<RequestTooLargeException>(() => imager.RenderAsync(request, sink, Token));
+        Assert.Contains("was finished", refusal.Message, StringComparison.Ordinal);
+        if (!begun)
+        {
+            Assert.Empty(sink.Calls);
+            return;
+        }
+
+        Assert.Equal("begin", sink.Calls[0]);
+        Assert.Contains("rows", sink.Calls);
+        Assert.DoesNotContain("complete", sink.Calls);
+        Assert.Single(sink.Calls, call => call.StartsWith("abort", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task ASteepSlopeIsRefusedBeforeTheFirstRay()
+    {
+        // The beam falls by 0.3 m per metre and the ground by 0.25.
+        FixedSceneSource scenes = Fixed((east, _) => -0.25 * Math.Clamp(east, -100, 100), []);
+        SarRequest request = Request(radar: Radar(10_000, 3000));
+        long level = new SarImager(scenes).Estimate(request).Rays;
+        var counter = new CountsRays();
+        var sink = new Listener();
+        var imager = new SarImager(scenes, options: new SarOptions { MaxRays = level * 2 }, tracer: counter);
+        var refusal = await Assert.ThrowsAsync<RequestTooLargeException>(() => imager.RenderAsync(request, sink, Token));
+        Assert.Contains("MaxRays allows", refusal.Message, StringComparison.Ordinal);
+        Assert.Equal(0, counter.Rays);
+        Assert.Empty(sink.Calls);
+
+        // The size it names passes.
+        Assert.NotNull(await imager.RenderAsync(
+            request with { PixelSpacingMetres = refusal.FittingPixelSpacingMetres!.Value }, Token));
+    }
+
+    private static FixedSceneSource Fixed(Func<double, double, double> height, IEnumerable<Solid> solids)
+    {
+        const int Side = 1001;
+        var heights = new float[Side * Side];
+        for (int i = 0; i < heights.Length; i++)
+        {
+            heights[i] = (float)height((i % Side * 2) - 1000, (i / Side * 2) - 1000);
+        }
+
+        var parts = new SceneParts
+        {
+            Frame = Frame, Credits = CreditSet.None,
+            Terrain = GroundGrid.Create(new TerrainLayout(-1000, -1000, 2, Side, Side), heights, new VerticalDatum("test")),
+        };
+        foreach (Solid solid in solids)
+        {
+            parts.Solids.Add(solid);
+        }
+
+        return new FixedSceneSource(Scene.Create(parts));
+    }
+
+    /// <summary>Traces like the processor and counts the rays. If wanted, it moves the hits on terrain by up to 4 m.</summary>
+    private sealed class CountsRays(bool noisy = false) : IRayTracer
+    {
+        private long _rays;
+
+        public long Rays => Volatile.Read(ref _rays);
+
+        public string Name => "counts";
+
+        public async ValueTask<IRayScene> PrepareAsync(RayGeometry geometry, CancellationToken ct) =>
+            new Counted(this, noisy, await new ProcessorRayTracer().PrepareAsync(geometry, ct));
+
+        private sealed class Counted(CountsRays owner, bool noisy, IRayScene inner) : IRayScene
+        {
+            public int PreferredBatchSize => inner.PreferredBatchSize;
+
+            public long SizeBytes => inner.SizeBytes;
+
+            public async ValueTask TraceAsync(ReadOnlyMemory<Ray> rays, Memory<RayHit> hits, RayQuery query, CancellationToken ct)
+            {
+                Interlocked.Add(ref owner._rays, rays.Length);
+                await inner.TraceAsync(rays, hits, query, ct);
+                for (int i = 0; noisy && query == RayQuery.Nearest && i < rays.Length; i++)
+                {
+                    RayHit hit = hits.Span[i];
+                    uint noise = BitConverter.SingleToUInt32Bits(rays.Span[i].Direction.Z) * 2654435761 >> 30;
+                    if (!hit.IsMiss)
+                    {
+                        // The two triangles of a terrain cell have numbers that differ in the last bit.
+                        hits.Span[i] = hit with { Distance = hit.Distance + noise, PrimitiveId = hit.PrimitiveId ^ (noise & 1) };
+                    }
+                }
+            }
+
+            public ValueTask DisposeAsync() => inner.DisposeAsync();
+        }
     }
 
     /// <summary>Gives its scenes only when it is told to, and counts who asked.</summary>

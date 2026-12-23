@@ -50,7 +50,15 @@ internal static class ImageMeasurement
             long start = Stopwatch.GetTimestamp();
             SarArea area = (await imager.ResolveAsync(inputs, radar).ConfigureAwait(false)).Value;
             long resolved = Stopwatch.GetTimestamp();
-            await imager.RenderAsync(new SarRequest { Area = area, PixelSpacingMetres = pixel }, sink).ConfigureAwait(false);
+            var request = new SarRequest { Area = area, PixelSpacingMetres = pixel };
+            if (image == 1)
+            {
+                SarEstimate estimate = imager.Estimate(request);
+                Say($"estimate: {estimate.Rays / 1e6:0.00} million rays, {estimate.MemoryBytes / 1e6:0} MB without the scene");
+                resolved = Stopwatch.GetTimestamp();
+            }
+
+            await imager.RenderAsync(request, sink).ConfigureAwait(false);
             double trace = Milliseconds(tracer.Ready, sink.Completed);
             Say($"{image},{Milliseconds(start, resolved):0.0},{Milliseconds(source.Asked, source.Given):0.0},{Milliseconds(source.Given, tracer.Asked):0.0},{Milliseconds(tracer.Asked, tracer.Ready):0.0},{trace:0.0},{Milliseconds(tracer.Ready, sink.Begun):0.0},{Milliseconds(resolved, sink.Completed):0.0},{tracer.Rays / 1e6:0.00},{tracer.Rays / 1e3 / trace:0.00},{tracer.Calls},{tracer.InTracer:0},{sink.Check:x16}");
         }

@@ -37,6 +37,31 @@ public sealed record SarRequest
     public ulong MeasurementSeed { get; init; }
 }
 
+/// <summary>What an image is expected to need. Its scene is not known yet, so its data and its slopes are left out.</summary>
+public sealed record SarEstimate
+{
+    /// <summary>Pixels of the image.</summary>
+    public required long Pixels { get; init; }
+
+    /// <summary>Rays on level ground, with the usual share for buildings. Steep ground can need several times as many.</summary>
+    public required long Rays { get; init; }
+
+    /// <summary>
+    /// Least memory if the image is handed over row by row. The scene comes on top, and about 20 MB for each further
+    /// core.
+    /// </summary>
+    public required long MemoryBytes { get; init; }
+
+    /// <summary>Least memory if the image is returned as a whole. The same things come on top.</summary>
+    public required long InMemoryBytes { get; init; }
+
+    /// <summary>
+    /// The finest pixel spacing, from the one asked for upwards, that keeps to all limits when the image is handed over
+    /// row by row, as far as is known without the scene; null if there is none.
+    /// </summary>
+    public required double? FittingPixelSpacingMetres { get; init; }
+}
+
 /// <summary>Settings for all images of a <see cref="SarImager"/>.</summary>
 public sealed record SarOptions
 {
@@ -62,6 +87,12 @@ public sealed record SarOptions
     /// memory at once; leave room for that.
     /// </summary>
     public long MaxMemoryBytes { get; init; } = 2_000_000_000;
+
+    /// <summary>
+    /// Rays that one image may use. They are estimated before the scene is loaded and again with its slopes, and counted
+    /// while the image is made. Null means 4 times the second estimate (start value).
+    /// </summary>
+    public long? MaxRays { get; init; }
 
     /// <summary>
     /// Greatest distance between the two surfaces of a double reflection, from 0 to 1,000 m; 0 leaves such reflections
@@ -94,6 +125,9 @@ public sealed class SarImager
     // Purpose of the random numbers. It is part of their key.
     private const string Speckle = "speckle";
 
+    // Rays an image may use for each one estimated, unless the settings give a number.
+    private const long RaysPerEstimated = 4;
+
     private const int MostLooks = 64;
     private const double MostResolutionPixels = 16;
 
@@ -108,6 +142,7 @@ public sealed class SarImager
     private readonly int _threads;
     private readonly long _mostPixels;
     private readonly long _mostBytes;
+    private readonly long? _mostRays;
     private readonly double _reflection;
     private readonly string _profile;
     private readonly SurfaceBrightness _brightness;
@@ -148,6 +183,12 @@ public sealed class SarImager
         if (_mostBytes < 1)
         {
             throw new InvalidRequestException(nameof(SarOptions.MaxMemoryBytes), "at least 1 is expected.");
+        }
+
+        _mostRays = options.MaxRays;
+        if (_mostRays < 1)
+        {
+            throw new InvalidRequestException(nameof(SarOptions.MaxRays), "at least 1 is expected.");
         }
 
         if (options.MaxConcurrentImages < 1)
@@ -235,16 +276,17 @@ public sealed class SarImager
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(sink);
-        SarArea area = request.Area ?? throw new InvalidRequestException(nameof(request.Area), "a value is expected.");
-        ImagePlacement placement = ImagePlacement.Create(area, request.PixelSpacingMetres, request.Projection);
-        double resolution = ResolutionPixels(request);
-        var limits = new SizeLimits(
-            placement, sink is ImageCollector, request.ResolutionMetres, _speckle, request.Looks, Batch, _reflection,
-            _mostPixels, _mostBytes);
+        (ImagePlacement placement, ImagePlacement picture, double resolution) = Place(request);
+        SarArea area = request.Area;
+        SizeLimits limits = Limits(request, placement, sink is ImageCollector);
 
         // What can be refused without data is refused before it waits.
         limits.Check(0);
-        ImagePlacement picture = placement.Widened(ImageFinish.Border(resolution));
+        if (_mostRays is not null)
+        {
+            limits.Check(0, rays: RaysOnLevelGround(picture));
+        }
+
         await _places.WaitAsync(ct).ConfigureAwait(false);
         try
         {
@@ -262,6 +304,44 @@ public sealed class SarImager
     }
 
 #pragma warning restore RS0026
+
+    /// <summary>
+    /// Says what an image is expected to need, without loading any data. It does not refuse an image that is above a
+    /// limit but names a pixel spacing that fits.
+    /// </summary>
+    /// <exception cref="InvalidRequestException">The request cannot be met.</exception>
+    /// <exception cref="RequestTooLargeException">A side has more pixels than can be counted.</exception>
+    public SarEstimate Estimate(SarRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        (ImagePlacement placement, ImagePlacement picture, _) = Place(request);
+        SizeLimits limits = Limits(request, placement, collected: false);
+        long rays = RaysOnLevelGround(picture);
+        return new SarEstimate
+        {
+            Pixels = limits.Pixels,
+            Rays = rays,
+            MemoryBytes = limits.LeastBytes,
+            InMemoryBytes = Limits(request, placement, collected: true).LeastBytes,
+            FittingPixelSpacingMetres = limits.Within(rays) ? request.PixelSpacingMetres : limits.Fitting(0, rays),
+        };
+    }
+
+    // The image, and what is traced for it: the image with the border that its filter needs.
+    private (ImagePlacement Placement, ImagePlacement Picture, double Resolution) Place(SarRequest request)
+    {
+        SarArea area = request.Area ?? throw new InvalidRequestException(nameof(request.Area), "a value is expected.");
+        ImagePlacement placement = ImagePlacement.Create(area, request.PixelSpacingMetres, request.Projection);
+        double resolution = ResolutionPixels(request);
+        return (placement, placement.Widened(ImageFinish.Border(resolution)), resolution);
+    }
+
+    private SizeLimits Limits(SarRequest request, ImagePlacement placement, bool collected) => new(
+        placement, collected, request.ResolutionMetres, _speckle, request.Looks, Batch, _reflection,
+        _mostPixels, _mostBytes, _mostRays ?? long.MaxValue);
+
+    private long RaysOnLevelGround(ImagePlacement picture) => RayEstimate.OnLevelGround(
+        picture.ToFrame(picture.Grid.ReferenceHeightMetres, picture.Grid.ReferenceHeightMetres, _reflection));
 
     private double ResolutionPixels(SarRequest request)
     {
@@ -302,6 +382,10 @@ public sealed class SarImager
         limits.Check(mesh.SizeBytes, ProcessorRayScene.GreatestBytes(mesh.Geometry));
         ImageFrame frame = picture.ToFrame(
             mesh.LowestMetres, mesh.HighestMetres, _reflection, aimed => LineTops.Of(mesh, aimed, ct));
+
+        (long expected, long coarser) = RayEstimate.On(mesh.Geometry.Terrain!, frame, ct);
+        limits.Check(mesh.SizeBytes, ProcessorRayScene.GreatestBytes(mesh.Geometry), expected, coarser);
+        var budget = new RayBudget(_mostRays ?? (RaysPerEstimated * expected), frame.Rows);
 
         var notices = new List<Notice>(scene.Report.Notices);
         if (VirtualPath(geometry, scene.Frame) is Notice notice)
@@ -364,9 +448,16 @@ public sealed class SarImager
                 (int threads, long left) = limits.Share(size, _threads);
                 cores.Release(threads);
                 var renderer = new BlockRenderer(
-                    () => new LineTracer(mesh, prepared, frame, _brightness, Batch), threads, reach: frame.BorderRows,
+                    () => new LineTracer(mesh, prepared, frame, _brightness, Batch, budget: budget), threads, reach: frame.BorderRows,
                     mostDistantBytes: left, cores: cores);
-                await renderer.RenderAsync(frame.Rows, frame.Columns, deliver, stop).ConfigureAwait(false);
+                await renderer.RenderAsync(
+                    frame.Rows, frame.Columns,
+                    async (sums, first, rows, token) =>
+                    {
+                        await deliver(sums, first, rows, token).ConfigureAwait(false);
+                        budget.Finish(rows);
+                    },
+                    stop).ConfigureAwait(false);
             }
             catch (Exception)
             {
