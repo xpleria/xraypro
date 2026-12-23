@@ -46,6 +46,12 @@ public sealed record SarOptions
     /// <summary>Cores for one image; null means all but one.</summary>
     public int? MaxDegreeOfParallelism { get; init; }
 
+    /// <summary>
+    /// Images that one <see cref="SarImager"/> works on at the same time (start value). Others wait, and can be cancelled
+    /// while they wait. Each image takes its own cores and its own memory.
+    /// </summary>
+    public int MaxConcurrentImages { get; init; } = 1;
+
     /// <summary>Largest image accepted, in pixels.</summary>
     public long MaxPixels { get; init; } = 110_000_000;
 
@@ -108,6 +114,9 @@ public sealed class SarImager
     private readonly double _noise;
     private readonly bool _speckle;
 
+    // Free places for images. It needs no release, because nobody asks it for a handle of the system.
+    private readonly SemaphoreSlim _places;
+
     /// <summary>Creates the service.</summary>
     /// <param name="scenes">Gives terrain and scenes.</param>
     /// <param name="platforms">Gives the state of an aircraft by its name; null if no request names one.</param>
@@ -141,6 +150,12 @@ public sealed class SarImager
             throw new InvalidRequestException(nameof(SarOptions.MaxMemoryBytes), "at least 1 is expected.");
         }
 
+        if (options.MaxConcurrentImages < 1)
+        {
+            throw new InvalidRequestException(nameof(SarOptions.MaxConcurrentImages), "at least 1 is expected.");
+        }
+
+        _places = new SemaphoreSlim(options.MaxConcurrentImages);
         _reflection = options.MaxReflectionMetres;
         if (!(_reflection >= 0 && _reflection <= 1000))
         {
@@ -209,6 +224,10 @@ public sealed class SarImager
     }
 
     /// <summary>Makes an image and hands it over row by row, so it is never in memory as a whole.</summary>
+    /// <remarks>
+    /// The image keeps its place among <see cref="SarOptions.MaxConcurrentImages"/> until the sink is done. So a sink must
+    /// not wait for another image of the same <see cref="SarImager"/>.
+    /// </remarks>
     /// <exception cref="InvalidRequestException">The request cannot be met.</exception>
     /// <exception cref="RequestTooLargeException">The image is above a limit of the settings.</exception>
     /// <exception cref="DataUnavailableException">Data is missing.</exception>
@@ -222,13 +241,24 @@ public sealed class SarImager
         var limits = new SizeLimits(
             placement, sink is ImageCollector, request.ResolutionMetres, _speckle, request.Looks, Batch, _reflection,
             _mostPixels, _mostBytes);
+
+        // What can be refused without data is refused before it waits.
         limits.Check(0);
         ImagePlacement picture = placement.Widened(ImageFinish.Border(resolution));
-        Scene scene = await SceneLoader.LoadAsync(
-            _scenes, picture, area, _reflection, picture.BorderMetres, ct).ConfigureAwait(false);
+        await _places.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            Scene scene = await SceneLoader.LoadAsync(
+                _scenes, picture, area, _reflection, picture.BorderMetres, ct).ConfigureAwait(false);
 
-        // The rest is calculation, so it leaves the caller's thread.
-        return await Task.Run(() => TraceAsync(request, placement, picture, resolution, limits, scene, sink, ct), ct).ConfigureAwait(false);
+            // The rest is calculation, so it leaves the caller's thread.
+            return await Task.Run(
+                () => TraceAsync(request, placement, picture, resolution, limits, scene, sink, ct), ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _places.Release();
+        }
     }
 
 #pragma warning restore RS0026

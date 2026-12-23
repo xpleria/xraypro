@@ -54,6 +54,14 @@ One large image can occupy every core for minutes. `SarOptions` therefore has:
 
 `Estimate` answers without loading data, so a backend can warn the user or suggest a coarser pixel before starting.
 
+**Waiting for a place** (`MaxConcurrentImages`):
+
+- The places belong to one `SarImager`. Two imagers do not know of each other, so a backend keeps one for all requests.
+- A request that is invalid or too large by its pixels and memory is refused at once, without waiting.
+- An image keeps its place from loading its scene until the sink is done, also while a slow receiver holds it back. It gives the place back when it fails or is cancelled.
+- A sink must not wait for another image of the same imager: with one place, both would wait forever.
+- `MaxMemoryBytes` holds for each image, so two places can take twice as much.
+
 ## Cancellation, progress, streaming
 
 - Every method that can take noticeable time accepts a `CancellationToken`. In a web backend that is the request's own token, so a closed browser tab stops the work.

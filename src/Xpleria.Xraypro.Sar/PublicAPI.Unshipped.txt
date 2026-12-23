@@ -124,6 +124,8 @@ Xpleria.Xraypro.Sar.SarOptions.Brightness.init -> void
 Xpleria.Xraypro.Sar.SarOptions.Clock.get -> System.TimeProvider!
 Xpleria.Xraypro.Sar.SarOptions.Clock.init -> void
 Xpleria.Xraypro.Sar.SarOptions.Equals(Xpleria.Xraypro.Sar.SarOptions? other) -> bool
+Xpleria.Xraypro.Sar.SarOptions.MaxConcurrentImages.get -> int
+Xpleria.Xraypro.Sar.SarOptions.MaxConcurrentImages.init -> void
 Xpleria.Xraypro.Sar.SarOptions.MaxDegreeOfParallelism.get -> int?
 Xpleria.Xraypro.Sar.SarOptions.MaxDegreeOfParallelism.init -> void
 Xpleria.Xraypro.Sar.SarOptions.MaxMemoryBytes.get -> long

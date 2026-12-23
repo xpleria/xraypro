@@ -428,6 +428,92 @@ public sealed class SarImagerTests
     {
         Assert.Throws<InvalidRequestException>(() => new SarImager(new Country(), options: new SarOptions { MaxPixels = 0 }));
         Assert.Throws<InvalidRequestException>(() => new SarImager(new Country(), options: new SarOptions { MaxMemoryBytes = 0 }));
+        Assert.Throws<InvalidRequestException>(() => new SarImager(new Country(), options: new SarOptions { MaxConcurrentImages = 0 }));
+    }
+
+    /// <summary>Gives its scenes only when it is told to, and counts who asked.</summary>
+    private sealed class Held : ISceneSource
+    {
+        private readonly Country _country = new();
+        private readonly SemaphoreSlim _asked = new(0);
+        private readonly SemaphoreSlim _given = new(0);
+        private int _count;
+
+        public int Count => Volatile.Read(ref _count);
+
+        /// <summary>Waits until one more image has asked for its scene.</summary>
+        public Task Asked() => _asked.WaitAsync(Token);
+
+        public void Give(int scenes) => _given.Release(scenes);
+
+        public ValueTask<TerrainResult> GetTerrainAsync(SceneRequest request, CancellationToken ct) =>
+            _country.GetTerrainAsync(request, ct);
+
+        public ValueTask<HeightExtent> GetHeightExtentAsync(SceneRequest request, CancellationToken ct) =>
+            _country.GetHeightExtentAsync(request, ct);
+
+        public async ValueTask<Scene> GetSceneAsync(SceneRequest request, CancellationToken ct)
+        {
+            Interlocked.Increment(ref _count);
+            _asked.Release();
+            await _given.WaitAsync(ct);
+            return await _country.GetSceneAsync(request, ct);
+        }
+    }
+
+    [Fact]
+    public async Task AnImageWaitsForAPlaceAndCanBeCancelledThere()
+    {
+        var source = new Held();
+        var imager = new SarImager(source);
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        Task<SarImage> first = imager.RenderAsync(Request(), Token);
+        await source.Asked();
+        Task<SarImage> given = imager.RenderAsync(Request(), stop.Token);
+        Task<SarImage> third = imager.RenderAsync(Request(), Token);
+
+        // One that is too large is refused at once, although no place is free.
+        await Assert.ThrowsAsync<RequestTooLargeException>(
+            () => imager.RenderAsync(Request(width: 2000) with { PixelSpacingMetres = 0.1 }, Token));
+        await stop.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => given);
+        Assert.Equal((1, false, false), (source.Count, first.IsCompleted, third.IsCompleted));
+
+        source.Give(2);
+        SarImage one = await first;
+        SarImage other = await third;
+        Assert.Equal(2, source.Count);
+        Assert.True(one.Intensity.Span.SequenceEqual(other.Intensity.Span));
+    }
+
+    [Fact]
+    public async Task AsManyImagesAsAllowedAreMadeAtOnce()
+    {
+        var source = new Held();
+        var imager = new SarImager(source, options: new SarOptions { MaxConcurrentImages = 2 });
+        Task<SarImage>[] images = [.. Enumerable.Range(0, 3).Select(_ => imager.RenderAsync(Request(), Token))];
+        await source.Asked();
+        await source.Asked();
+        Assert.Equal(2, source.Count);
+        source.Give(3);
+        await Task.WhenAll(images);
+        Assert.Equal(3, source.Count);
+    }
+
+    [Fact]
+    public async Task AnImageThatFailsOrIsCancelledGivesItsPlaceBack()
+    {
+        var source = new Held();
+        var imager = new SarImager(source);
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        Task<SarImage> cancelled = imager.RenderAsync(Request(), stop.Token);
+        await source.Asked();
+        await stop.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => cancelled);
+
+        source.Give(2);
+        await Assert.ThrowsAsync<IOException>(() => imager.RenderAsync(Request(), new Listener(failsWithRows: true), Token));
+        Assert.NotNull(await imager.RenderAsync(Request(), Token));
     }
 
     /// <summary>Notes the calls, and may fail or do something in the first one.</summary>
