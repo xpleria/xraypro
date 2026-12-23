@@ -108,6 +108,27 @@ public sealed class MapReviewTests
         .Sections.Value.Max(s => s.UpMetres);
 
     [Fact]
+    public async Task AWideSceneWithoutMapDataSaysSo()
+    {
+        var centre = new GeoPoint(48.1, 9.15);
+        var request = new SceneRequest
+        {
+            Frame = new LocalFrame(new GeoPosition(48.1, 9.15, 0, VerticalReference.MeanSeaLevel)),
+            RequestedArea = SceneFootprint.FromSector(centre, new Sector(0, 360, -3, 6, 0, 10_000), 10_000),
+            LoadedArea = new GeoBounds(48.005, 9.01, 48.195, 9.29),
+            SmallestDetailMetres = 100,
+            Time = DateTimeOffset.UnixEpoch,
+            Objects = SceneObjects.AsAreas,
+        };
+
+        Scene scene = await SceneOf(new Map(), (_, _) => 400, request);
+
+        Assert.Equal(
+            "At least 100 % of the area has no map data; it is treated as open land.",
+            Assert.Single(scene.Report.Notices, n => n.Code == "map.no-data").Text);
+    }
+
+    [Fact]
     public async Task ALowerBridgeThatContinuesOutsideTheAreaIsLoadedWhole()
     {
         // The upper bridge runs east out of the area and crosses a lower bridge there. The lower one

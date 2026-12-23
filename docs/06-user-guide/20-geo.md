@@ -12,7 +12,7 @@ classification: [ATTN-PUBLIC]
 
 ## Data
 
-- **Map:** one `.osm.pbf` extract, for example from [Geofabrik](https://download.geofabrik.de/). Its nodes must be sorted by id, as such extracts usually are. Take one that reaches at least 0.25 degrees beyond your area; where a coast line is cut off, the sea is taken as land.
+- **Map:** one `.osm.pbf` extract, for example from [Geofabrik](https://download.geofabrik.de/). Its nodes must be sorted by id, as such extracts usually are. Take one that reaches at least 0.25 degrees beyond your area; where a coast line is cut off, the sea is taken as land. An extract is cut along a border that is no rectangle: check that it reaches beyond the whole area, not only beyond its middle ([known limits](90-known-limits.md)).
 - **Elevation:** a folder of GeoTIFF or XYZ tiles on one common grid, in degrees (WGS 84) or in one UTM zone. Bare ground gives the better picture. Copernicus GLO-30 covers almost the whole world, but it is a surface with roofs and trees, 30 m apart.
 
 The [sample's page](../../samples/Xpleria.Xraypro.Sar.Demo/README.md) names the files for one German state.

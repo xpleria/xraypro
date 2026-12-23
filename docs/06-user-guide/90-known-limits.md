@@ -37,6 +37,8 @@ classification: [ATTN-PUBLIC]
 
 ## Ppi, weather and MTI
 
+- **An extract ends along a border that is no rectangle;** beyond it there are heights but no map, which looks like empty land. From a circle of 10 km radius (about 300 km²) on, the report then says how much of the area has no map data. **A smaller picture is never checked.** Take an extract that reaches beyond the area.
+- That notice is an estimate, and its limit comes from one extract. It is not given below 3 %, a large lake or wood that reaches over the border hides a part of the gap, and moving targets on the ground are simply missing there.
 - A close picture has only the buildings on the map: a town whose buildings nobody has mapped looks like open ground.
 - A wide ground picture leaves out the roads, railways, bridges, trees and cars of the map. On a ground model it has towns as areas of one height, 5 m; buildings outside mapped built-up land are missing, and woods hide nothing. A surface model is taken as it is, roofs and trees included.
 - Mountains do not block the weather beam, and rain does not weaken it.
