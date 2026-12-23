@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Collections.Immutable;
 using System.Text;
 using OsmSharp.Streams;
@@ -46,27 +47,57 @@ public sealed partial class PbfMapSource : ISummarisedMapSource
             ct).ConfigureAwait(false);
     }
 
+    // What one tile says. Without an id an entry counts as often as it comes, else once for all tiles.
+    private readonly record struct Found(string? Id, Entry Entry);
+
     // Collects the entries of the tiles that hold everything. An object in several tiles is taken once.
     private sealed class Summaries
     {
         private readonly HashSet<(EntryKind, string, Box)> _seen = [];
 
+        // The blocks of lines already walked: a large body lies in many tiles.
+        private readonly ConcurrentDictionary<(EntryKind, string, Box), (ImmutableArray<ImmutableArray<GeoPoint>> Lines, long[] Blocks)> _walked = new();
+
         public List<Entry> Entries { get; } = [];
 
         public void Add(string key, byte[] tile, CancellationToken ct)
         {
-            if (key.StartsWith(WaterTiles, StringComparison.Ordinal) || key.StartsWith(RoadTiles, StringComparison.Ordinal))
-            {
-                return;
-            }
-
-            ct.ThrowIfCancellationRequested();
             var objects = new Objects();
-            using (var source = new PBFOsmStreamSource(new MemoryStream(tile)))
+            if (Counts(key))
             {
+                ct.ThrowIfCancellationRequested();
+                using var source = new PBFOsmStreamSource(new MemoryStream(tile));
                 objects.Add([.. source]);
             }
 
+            Add(Of(key, objects, ct));
+        }
+
+        // Tiles come in the order of their keys.
+        public void Add(List<Found> tile)
+        {
+            foreach ((string? id, Entry entry) in tile)
+            {
+                if (id is null || _seen.Add((entry.Kind, id, entry.Box)))
+                {
+                    Entries.Add(entry);
+                }
+            }
+        }
+
+        private static bool Counts(string key) =>
+            !key.StartsWith(WaterTiles, StringComparison.Ordinal) && !key.StartsWith(RoadTiles, StringComparison.Ordinal);
+
+        // May be called from several threads.
+        public List<Found> Of(string key, Objects objects, CancellationToken ct)
+        {
+            var found = new List<Found>();
+            if (!Counts(key))
+            {
+                return found;
+            }
+
+            ct.ThrowIfCancellationRequested();
             MapData data = OsmFeatures.Read(
                 objects.Nodes, objects.Ways, [.. objects.Relations.Values], null, new NoticeCounts());
 
@@ -113,55 +144,65 @@ public sealed partial class PbfMapSource : ISummarisedMapSource
 
             if (key == Large)
             {
-                Entries.AddRange(standing.Select(s => new Entry(EntryKind.Objects, s.Box, s.Height, 0, [])));
+                found.AddRange(standing.Select(s => new Found(null, new Entry(EntryKind.Objects, s.Box, s.Height, 0, []))));
             }
             else if (standing.Count > 0)
             {
                 var all = new Box(
                     standing.Min(s => s.Box.South), standing.Min(s => s.Box.West),
                     standing.Max(s => s.Box.North), standing.Max(s => s.Box.East));
-                Entries.Add(new Entry(EntryKind.Objects, all, standing.Max(s => s.Height), 0, []));
+                found.Add(new Found(null, new Entry(EntryKind.Objects, all, standing.Max(s => s.Height), 0, [])));
             }
 
             foreach (WaterBody body in data.Water)
             {
                 Box box = Box.Of(body.Outline);
-                if (_seen.Add((EntryKind.Water, body.Id.Value, box)))
-                {
-                    long[] blocks = Blocks([Closed(body.Outline), .. body.Islands.Select(Closed)], ShoreMetres);
-                    Entries.Add(new Entry(EntryKind.Water, box, 0, 0, blocks));
-                }
+                long[] blocks = Walked(
+                    EntryKind.Water, body.Id.Value, box, [Closed(body.Outline), .. body.Islands.Select(Closed)], ShoreMetres);
+                found.Add(new Found(body.Id.Value, new Entry(EntryKind.Water, box, 0, 0, blocks)));
             }
 
             // What a deck has to clear; less than 6 m changes nothing.
             foreach (MapWay way in data.Ways.Where(w => w.MaxPhysicalHeightMetres > 6))
             {
-                Box box = Box.Of(way.Line);
-                if (_seen.Add((EntryKind.Clearance, way.Id.Value, box)))
-                {
-                    Entries.Add(new Entry(EntryKind.Clearance, box, way.MaxPhysicalHeightMetres!.Value, 0, []));
-                }
+                found.Add(new Found(
+                    way.Id.Value,
+                    new Entry(EntryKind.Clearance, Box.Of(way.Line), way.MaxPhysicalHeightMetres!.Value, 0, [])));
             }
 
             foreach (MapWay way in data.Ways.Where(w => w.Bridge && !w.Tunnel))
             {
                 Box box = Box.Of(way.Line);
-                if (_seen.Add((EntryKind.Deck, way.Id.Value, box)))
-                {
-                    Entries.Add(new Entry(
-                        EntryKind.Deck, box, way.MaxPhysicalHeightMetres ?? 0, way.Layer, Blocks([way.Line], DeckMetres)));
-                }
+                long[] blocks = Walked(EntryKind.Deck, way.Id.Value, box, [way.Line], DeckMetres);
+                found.Add(new Found(
+                    way.Id.Value,
+                    new Entry(EntryKind.Deck, box, way.MaxPhysicalHeightMetres ?? 0, way.Layer, blocks)));
             }
 
             foreach (MapBridgeOutline outline in data.BridgeOutlines)
             {
                 Box box = Box.Of(outline.Area.Outer);
-                if (_seen.Add((EntryKind.Outline, outline.Id.Value, box)))
-                {
-                    Entries.Add(new Entry(
-                        EntryKind.Outline, box, outline.HeightMetres ?? 0, 0, Blocks([outline.Area.Outer], DeckMetres)));
-                }
+                long[] blocks = Walked(EntryKind.Outline, outline.Id.Value, box, [outline.Area.Outer], DeckMetres);
+                found.Add(new Found(
+                    outline.Id.Value,
+                    new Entry(EntryKind.Outline, box, outline.HeightMetres ?? 0, 0, blocks)));
             }
+
+            return found;
+        }
+
+        private long[] Walked(
+            EntryKind kind, string id, Box box, ImmutableArray<ImmutableArray<GeoPoint>> lines, double margin)
+        {
+            if (_walked.TryGetValue((kind, id, box), out var walked) && walked.Lines.Length == lines.Length
+                && walked.Lines.Zip(lines).All(pair => pair.First.AsSpan().SequenceEqual(pair.Second.AsSpan())))
+            {
+                return walked.Blocks;
+            }
+
+            long[] blocks = Blocks(lines, margin);
+            _walked[(kind, id, box)] = (lines, blocks);
+            return blocks;
         }
 
         private static ImmutableArray<GeoPoint> Closed(ImmutableArray<GeoPoint> ring) => ring.Add(ring[0]);

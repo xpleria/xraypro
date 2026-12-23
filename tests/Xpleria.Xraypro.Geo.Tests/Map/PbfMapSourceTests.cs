@@ -229,6 +229,123 @@ public sealed class PbfMapSourceTests : IDisposable
         Assert.Equal(Tiles(whole).OrderBy(t => t.Key), Tiles(cache).OrderBy(t => t.Key));
     }
 
+    // Buildings, bridges, wind power and water strewn over many tiles, at places that are no round numbers.
+    private string StrewnExtract()
+    {
+        string path = Path.Combine(_folder, "strewn.osm.pbf");
+        var random = new Random(3);
+        var nodes = new List<Node>();
+        var ways = new List<Way>();
+        long Put(double north, double east, params Tag[] tags)
+        {
+            var node = new Node
+            {
+                Id = nodes.Count + 1,
+                Latitude = Math.Round(north, 7),
+                Longitude = Math.Round(east, 7),
+                Tags = tags.Length == 0 ? null : new TagsCollection(tags),
+                UserName = "u",
+                TimeStamp = DateTime.UnixEpoch,
+            };
+            nodes.Add(node);
+            return node.Id!.Value;
+        }
+
+        void Line(long[] its, params Tag[] tags) =>
+            ways.Add(new Way { Id = ways.Count + 1, Nodes = its, Tags = new TagsCollection(tags) });
+
+        void Ring(double north, double east, double size, params Tag[] tags)
+        {
+            long[] corners =
+            [
+                Put(north, east), Put(north, east + size), Put(north + (size * 0.7), east + size),
+                Put(north + (size * 0.7), east),
+            ];
+            Line([.. corners, corners[0]], tags);
+        }
+
+        for (int i = 0; i < 150; i++)
+        {
+            double north = 48 + (random.NextDouble() * 0.3), east = 9 + (random.NextDouble() * 0.6);
+            Ring(north, east, 0.0001 + (random.NextDouble() * 0.0004),
+                new Tag("building", "yes"), new Tag("height", (3 + random.Next(60)).ToString(System.Globalization.CultureInfo.InvariantCulture)));
+            if (i % 5 == 0)
+            {
+                Line([Put(north, east + 0.01), Put(north + 0.02, east + 0.04)],
+                    new Tag("highway", "primary"), new Tag("bridge", "yes"), new Tag("layer", "1"), new Tag("maxheight:physical", "8"));
+                Ring(north + 0.01, east, 0.03, new Tag("natural", "water"));
+                Put(north + 0.005, east + 0.005, new Tag("power", "generator"), new Tag("generator:source", "wind"));
+            }
+        }
+
+        using FileStream file = File.Create(path);
+        var target = new PBFOsmStreamTarget(file);
+        target.Initialize();
+        nodes.ForEach(target.AddNode);
+        ways.ForEach(target.AddWay);
+        target.Flush();
+        target.Close();
+        return path;
+    }
+
+    private static Dictionary<string, string> Sorted(string cache) => Directory
+        .GetFiles(Assert.Single(Directory.GetDirectories(cache)))
+        .ToDictionary(path => Path.GetFileName(path), path => Convert.ToHexString(File.ReadAllBytes(path)));
+
+    [Fact]
+    public async Task ThreadsAndFlushesChangeNoFileOfASort()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        string file = StrewnExtract();
+        string one = Path.Combine(_folder, "one"), many = Path.Combine(_folder, "many");
+        await new PbfMapSource(file, Source(), one) { SortThreads = 1 }.PrepareAsync(ct);
+        await new PbfMapSource(file, Source(), many) { SortThreads = 8, BatchBytes = 512, TileMemoryBytes = 4096 }
+            .PrepareAsync(ct);
+
+        Dictionary<string, string> files = Sorted(one);
+        Assert.Contains("summary.bin", files.Keys);
+        Assert.Contains("coast.bin", files.Keys);
+        Assert.True(files.Keys.Count(name => name.EndsWith(".pbf", StringComparison.Ordinal)) > 64);
+        Assert.Equal(files.OrderBy(t => t.Key), Sorted(many).OrderBy(t => t.Key));
+    }
+
+    // The sort takes the summary from the objects; without the file it is made from the written tiles.
+    [Fact]
+    public async Task TheSummaryOfASortIsThatOfItsTiles()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        string file = StrewnExtract(), cache = Path.Combine(_folder, "cache");
+        await new PbfMapSource(file, Source(), cache).PrepareAsync(ct);
+        string summary = Path.Combine(Assert.Single(Directory.GetDirectories(cache)), "summary.bin");
+        byte[] sorted = File.ReadAllBytes(summary);
+        Assert.True(sorted.Length > 1000);
+
+        File.Delete(summary);
+        ISummarisedMapSource source = new PbfMapSource(file, Source(), cache);
+        await source.GetSummaryAsync(Everything, ct);
+
+        Assert.Equal(sorted, File.ReadAllBytes(summary));
+    }
+
+    [Fact]
+    public async Task ASortStoppedWhileThreadsBuildTilesLeavesNothing()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        string file = StrewnExtract(), cache = Path.Combine(_folder, "cache");
+        using var cancelled = new CancellationTokenSource();
+        CancellationToken stopped = default;
+        var source = new PbfMapSource(file, Source(), cache) { SortThreads = 8 };
+        source.SortStarts = stop => stopped = stop;
+        source.TileBuilt = _ =>
+        {
+            cancelled.Cancel();
+            stopped.WaitHandle.WaitOne(TimeSpan.FromSeconds(30));
+        };
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => source.PrepareAsync(cancelled.Token));
+        Assert.Empty(Directory.GetFileSystemEntries(cache));
+    }
+
     private static readonly GeoBounds Everything = new(47.9, 8.9, 48.5, 10.0);
 
     private static string Answer(MapData data) => System.Text.Json.JsonSerializer.Serialize(new
