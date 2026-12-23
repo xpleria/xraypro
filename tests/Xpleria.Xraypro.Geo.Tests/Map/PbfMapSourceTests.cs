@@ -370,7 +370,7 @@ public sealed class PbfMapSourceTests : IDisposable
         var full = new PbfMapSource(file, Source(), cache) { FullTilesOnly = true };
 
         static string Text(MapData data) => System.Text.Json.JsonSerializer.Serialize(
-            new { data.Ways, data.Areas, data.Buildings, data.Water });
+            new { data.Ways, data.Areas, data.Buildings, data.Water, data.Notices });
 
         // Around the squares, and on the long road far from them.
         var near = new GeoBounds(48.001, 9.001, 48.009, 9.009);
@@ -423,7 +423,7 @@ public sealed class PbfMapSourceTests : IDisposable
         Way(2, [3, 4], new Tag("railway", "rail"));
         Way(3, [5, 6, 7, 5], new Tag("highway", "pedestrian"), new Tag("area", "yes"));
         Way(4, [8, 9, 10, 8]);
-        Way(5, [11, 12, 13, 11], new Tag("building", "house"));
+        Way(5, [11, 12, 13, 11], new Tag("building", "house"), new Tag("height", "bad"));
         Way(6, [11, 12, 13, 11], new Tag("landuse", "meadow"));
         target.AddRelation(new Relation
         {

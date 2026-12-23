@@ -5,6 +5,42 @@ namespace Xpleria.Xraypro.Geo.Tests.Elevation;
 
 public sealed class NodeGridTests
 {
+    // Page 35: a grid a block or more apart converts exactly, and stays within the tolerance of the nodes.
+    [Theory]
+    [InlineData(0)]
+    [InlineData(32)]
+    public void AWideGridKeepsWithinHalfAMillimetreOfTheNodes(int zone)
+    {
+        var frame = new LocalFrame(new GeoPosition(47.65, 9.5, 450, VerticalReference.MeanSeaLevel));
+        var plane = new SourcePlane(zone == 0 ? ElevationCrs.Wgs84 : ElevationCrs.Utm(zone, true));
+        var nodes = new NodeGrid(frame, plane);
+        var wide = new NodeGrid(frame, plane, NodeGrid.GroundMetres);
+        var random = new Random(1);
+        NodeGrid.Block? one = null, two = null;
+
+        for (int i = 0; i < 500; i++)
+        {
+            // Corners 100 m apart out to 14 km.
+            double east = random.Next(-100, 100) * 100.0, north = random.Next(-100, 100) * 100.0;
+            NodeGrid.Column near = nodes.Above(east, north, ref one);
+            NodeGrid.Column far = wide.Above(east, north, ref two);
+
+            // Below the frame's plane, above it and back, as the turns of a corner may go.
+            foreach (double up in (double[])[0, -640.5, 3.25, -0.001, 1500])
+            {
+                (double x, double y, double height) = near.At(up);
+                (double exactX, double exactY, double exactHeight) = far.At(up);
+                (double mx, double my) = plane.MetresPerUnit(exactY);
+                double sideways = double.Hypot((x - plane.Near(exactX, x)) * mx, (y - exactY) * my);
+
+                Assert.Equal(nodes.Exact(east, north, up), (exactX, exactY, exactHeight));
+                Assert.True(
+                    Math.Abs(height - exactHeight) + sideways <= 0.5e-3,
+                    $"east {east} north {north} up {up}: height {height - exactHeight}, sideways {sideways}");
+            }
+        }
+    }
+
     // Page 35: at most 0.5 mm in height on slopes up to 45 degrees, where 1 mm sideways is 1 mm in height.
     [Theory]
     [InlineData(0.5, 32)]

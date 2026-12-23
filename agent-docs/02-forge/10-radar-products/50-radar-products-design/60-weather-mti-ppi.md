@@ -127,6 +127,7 @@ The beam width supplied by the caller thus sets how well a target is located acr
 - A surface model is asked for without objects. Credits, notices and vertical datum of the terrain go into the product; its origin is named in the notice `mti.terrain`. Where the grid has no height, nothing is hidden and `mti.terrain-gaps` says so.
 - With a `GeoSceneSource`, a sector that no single elevation source covers out to its range is refused with `DataUnavailableException`; `mti.terrain-gaps` only covers holes beyond that.
 - A grid's heights count from the plane of its frame; the mask turns them into heights above sea level.
+- A target that stands on the ground (`Target.StandsOnGround`) gets the ground of the terrain at its place before anything else: sector, slant range, elevation, visibility, plot and track. Where the grid has no height there, it is treated as without terrain (`mti.terrain-gaps`). Without terrain its height is taken as 0 m, so range and position are off by the ground's height; the notice `mti.ground-height-assumed` says so.
 
 **The place for a tracker:**
 

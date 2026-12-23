@@ -648,6 +648,32 @@ public sealed class TerrainBuilderTests : IDisposable
         }
     }
 
+    [Theory]
+    [InlineData(64L << 20)]
+    [InlineData(0L)]
+    public async Task KeptWaterServesTheSameWaterOnly(long limit)
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        ElevationTileSource source = Source("a", (x, y) => x < 200 ? 400 + (y % 17) : 390);
+        LocalFrame frame = Frame(200, 200, 400);
+        SceneRequest request = Request(frame, 100, 100, 300, 300);
+        WaterBody lake = Water("lake", WaterKind.Standing, 210, 100, 280, 280);
+        WaterBody moved = Water("lake", WaterKind.Standing, 110, 100, 180, 280);
+        var builder = new TerrainBuilder([source]) { MaxCachedWaterBytes = limit };
+
+        static byte[] Bits(TerrainBuildResult result) =>
+            MemoryMarshal.AsBytes(result.Terrain.Terrain.Heights.Span).ToArray();
+
+        byte[] first = Bits(await builder.BuildAsync(request, [lake], ct));
+        Assert.Equal(limit > 0, builder.CachedWaterBytes > 0);
+        Assert.True(builder.CachedWaterBytes <= limit);
+        Assert.Equal(first, Bits(await builder.BuildAsync(request, [lake], ct)));
+        byte[] changed = Bits(await builder.BuildAsync(request, [moved], ct));
+
+        Assert.NotEqual(first, changed);
+        Assert.Equal(Bits(await Build(source, request, moved)), changed);
+    }
+
     // Overlapping lakes, an island, a piece of sea, and a grid across the longitude 180.
     [Theory]
     [InlineData(10)]

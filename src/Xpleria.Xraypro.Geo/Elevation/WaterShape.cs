@@ -56,6 +56,9 @@ internal sealed class WaterShape
 
     internal WaterBody Body { get; }
 
+    // What the shape and its body hold, roughly.
+    internal long Bytes => 200 + (_edges.Count * (32L + 16)) + (_bands.Length * 56L) + (_bands.Sum(band => band.Count) * 4L);
+
     internal double West { get; }
 
     internal double South { get; }

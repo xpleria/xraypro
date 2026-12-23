@@ -137,6 +137,19 @@ public sealed class MapBuilding
     public ImmutableArray<MapBuilding> Parts { get; init; } = [];
 }
 
+/// <summary>Which way traffic may use a way.</summary>
+public enum WayDirection
+{
+    /// <summary>Along the line and against it.</summary>
+    Both = 0,
+
+    /// <summary>Only in the order of the points.</summary>
+    Forward = 1,
+
+    /// <summary>Only against the order of the points.</summary>
+    Backward = 2,
+}
+
 /// <summary>What a way is.</summary>
 public enum MapWayKind
 {
@@ -179,6 +192,9 @@ public sealed class MapWay
 
     /// <summary>Runs in a tunnel.</summary>
     public bool Tunnel { get; init; }
+
+    /// <summary>One-way traffic.</summary>
+    public WayDirection Direction { get; init; }
 
     /// <summary>The layer; 1 for a bridge and 0 otherwise if none is mapped.</summary>
     public int Layer { get; init; }

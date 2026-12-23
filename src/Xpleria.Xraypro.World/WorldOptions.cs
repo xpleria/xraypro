@@ -1,3 +1,5 @@
+using Xpleria.Xraypro.Core;
+
 namespace Xpleria.Xraypro.World;
 
 /// <summary>
@@ -42,6 +44,40 @@ public sealed record WorldOptions
     /// <summary>Bank angle of air targets in turns; with the speed it gives the turn radius.</summary>
     public double BankAngleDegrees { get; init; } = 25;
 
+    /// <summary>Side of a home cell of ground targets.</summary>
+    public double GroundCellMetres { get; init; } = 10_000;
+
+    /// <summary>Vehicles for each square kilometre.</summary>
+    public double GroundTargetsPerSquareKilometre { get; init; } = 0.05;
+
+    /// <summary>Share of trucks among the vehicles.</summary>
+    public double TruckShare { get; init; } = 0.15;
+
+    /// <summary>A vehicle stays within this distance of the centre of its home cell.</summary>
+    public double GroundReachMetres { get; init; } = 10_000;
+
+    /// <summary>Length of the period of one trip and the wait after it; at least 100 s.</summary>
+    public TimeSpan GroundPeriod { get; init; } = TimeSpan.FromMinutes(20);
+
+    /// <summary>
+    /// A request for ground targets whose routes are not ready in this time ends with
+    /// <see cref="DataUnavailableException"/>; finished routes are kept for the next attempt. A map that has to be
+    /// prepared first should be prepared before.
+    /// </summary>
+    public TimeSpan RouteTimeout { get; init; } = TimeSpan.FromSeconds(30);
+
+    /// <summary>
+    /// Estimated bytes of road networks and allowed points kept for later requests. The vehicles of the cells
+    /// asked for are kept besides, a few hundred bytes for each cell.
+    /// </summary>
+    public long MaxCachedRoadBytes { get; init; } = 256L << 20;
+
+    /// <summary>
+    /// Estimated bytes of planned routes kept for later requests, a few kilobytes for each. A request whose
+    /// routes are all kept builds no road network.
+    /// </summary>
+    public long MaxCachedRouteBytes { get; init; } = 128L << 20;
+
     internal void Check()
     {
         static void Require(bool holds, string option, string expected)
@@ -66,5 +102,19 @@ public sealed record WorldOptions
         Require(LongAirReachMetres is >= 1_000 and <= 1_000_000, nameof(LongAirReachMetres), "1 to 1,000 km");
         Require(LongLoopShare is >= 0 and <= 1, nameof(LongLoopShare), "a share from 0 to 1");
         Require(BankAngleDegrees is >= 5 and <= 60, nameof(BankAngleDegrees), "an angle from 5 to 60 degrees");
+        Require(GroundCellMetres is >= 1_000 and <= 100_000, nameof(GroundCellMetres), "a side from 1 to 100 km");
+        Require(GroundTargetsPerSquareKilometre >= 0
+            && GroundTargetsPerSquareKilometre * GroundCellMetres * GroundCellMetres / 1e6 <= 1_000,
+            nameof(GroundTargetsPerSquareKilometre), "0 or more, and at most 1,000 targets per cell,");
+        Require(TruckShare is >= 0 and <= 1, nameof(TruckShare), "a share from 0 to 1");
+        Require(GroundReachMetres is >= 1_000 and <= 50_000, nameof(GroundReachMetres), "1 to 50 km");
+
+        // A route takes at most 0.8 of the period, and starting and stopping add 20 s.
+        Require(GroundPeriod >= TimeSpan.FromSeconds(100) && GroundPeriod <= TimeSpan.FromDays(1),
+            nameof(GroundPeriod), "a period from 100 s to a day");
+        Require(RouteTimeout > TimeSpan.Zero && RouteTimeout <= TimeSpan.FromDays(1),
+            nameof(RouteTimeout), "a time above 0 and at most a day");
+        Require(MaxCachedRoadBytes >= 0, nameof(MaxCachedRoadBytes), "0 or more");
+        Require(MaxCachedRouteBytes >= 0, nameof(MaxCachedRouteBytes), "0 or more");
     }
 }

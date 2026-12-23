@@ -8,4 +8,8 @@
     <ProjectReference Include="../Xpleria.Xraypro.Core/Xpleria.Xraypro.Core.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="Xpleria.Xraypro.Geo.Tests" />
+  </ItemGroup>
+
 </Project>

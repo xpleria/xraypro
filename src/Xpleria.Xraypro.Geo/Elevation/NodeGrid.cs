@@ -5,10 +5,11 @@ namespace Xpleria.Xraypro.Geo.Elevation;
 
 /// <summary>
 /// The way from the frame to a source's X, Y and height, exact at fixed nodes and linear between
-/// them (page 35). Nodes count from the frame's origin, so a place gets the same answer whatever
+/// them (page 35). A grid whose corners lie
+/// a block or more apart converts every place exactly. Nodes count from the frame's origin, so a place gets the same answer whatever
 /// area is built. A block of nodes that misses the exact way by too much is not used.
 /// </summary>
-internal sealed class NodeGrid(LocalFrame frame, SourcePlane plane)
+internal sealed class NodeGrid(LocalFrame frame, SourcePlane plane, double spacingMetres = 0)
 {
     internal const double GroundMetres = 64;
     internal const double LevelMetres = 1000;
@@ -18,6 +19,9 @@ internal sealed class NodeGrid(LocalFrame frame, SourcePlane plane)
     private const double ToleranceMetres = 0.45e-3;
 
     private readonly ConcurrentDictionary<(long East, long North, long Level), Block> _blocks = new();
+
+    // Corners this far apart lie in a block each, so nodes would cost more conversions than they save.
+    private readonly bool _exact = spacingMetres >= GroundMetres;
 
     /// <summary>The way for places above one point of the frame's plane. One per thread.</summary>
     internal Column Above(double east, double north, ref Block? last) => new(this, east, north, ref last);
@@ -81,6 +85,11 @@ internal sealed class NodeGrid(LocalFrame frame, SourcePlane plane)
             double be = Math.Floor(e), bn = Math.Floor(n);
             (_blockEast, _blockNorth, _alongEast, _alongNorth) = ((long)be, (long)bn, e - be, n - bn);
 
+            if (grid._exact)
+            {
+                return;
+            }
+
             // Most heights lie in the lowest level above the frame's plane.
             _block = last = grid.Find(_blockEast, _blockNorth, 0, last);
         }
@@ -88,6 +97,11 @@ internal sealed class NodeGrid(LocalFrame frame, SourcePlane plane)
         /// <summary>X, Y and height of the place this far up.</summary>
         internal (double X, double Y, double Height) At(double up)
         {
+            if (_grid._exact)
+            {
+                return _grid.Exact(_east, _north, up);
+            }
+
             double u = up / LevelMetres;
             double level = Math.Floor(u);
             _block = _grid.Find(_blockEast, _blockNorth, (long)level, _block);
