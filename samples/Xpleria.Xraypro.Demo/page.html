@@ -274,6 +274,7 @@ const waterPictures = new Map();
 function waterPicture(outlines, perMetre, offset) {
   const known = waterPictures.get(perMetre);
   if (known?.outlines === outlines) return known;
+  const started = performance.now();
 
   const bodies = outlines.map(body => [body.outline, ...body.islands].map(ring => {
     const points = [];
@@ -305,6 +306,7 @@ function waterPicture(outlines, perMetre, offset) {
   }
   const made = { outlines, canvas: picture, left, top };
   waterPictures.set(perMetre, made);
+  performance.measure("waterPicture", { start: started });
   return made;
 }
 
@@ -317,6 +319,7 @@ function paintPpi() {
   const picture = $("ppiPicture"), pen = picture.getContext("2d"), size = picture.width;
   pen.clearRect(0, 0, size, size);
   if (!answer) return;
+  const started = performance.now();
 
   const spokes = [...answer.product.spokes].sort((a, b) => a.azimuthDegrees - b.azimuthDegrees);
   const height = answer.heightAboveGroundMetres;
@@ -346,13 +349,15 @@ function paintPpi() {
   pen.fillStyle = "#e6e9ee";
   pen.font = "16px system-ui";
   pen.fillText("N", size / 2 - 5, 18);
+  performance.measure("paintPpi", { start: started });
 }
 
 function paint() {
   paintPpi();
   const started = performance.now();
   drawMap();
-  // For measuring in the browser: performance.getEntriesByName("map").
+  // For measuring in the browser: performance.getEntriesByType("measure"). "map" holds "waterPicture"
+  // and "weather"; "paintPpi" is beside it. All are times of the script, not of the screen.
   performance.measure("map", { start: started });
 }
 
@@ -387,7 +392,7 @@ function drawMap() {
   }
 
   if (aircraft) {
-    const radar = around.pixel;
+    const radar = around.pixel, started = performance.now();
     for (const spoke of products.weather.answer?.product.spokes ?? []) {
       const towards = radians(spoke.azimuthDegrees - 90), half = radians(spoke.azimuthOpeningDegrees) / 2;
       spoke.blocks.forEach((value, i) => {
@@ -400,6 +405,7 @@ function drawMap() {
         draw.fill();
       });
     }
+    performance.measure("weather", { start: started });
 
     draw.strokeStyle = "#8d97a8";
     draw.lineWidth = 1.5;
