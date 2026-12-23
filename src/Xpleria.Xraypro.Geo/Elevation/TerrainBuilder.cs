@@ -348,18 +348,52 @@ public sealed class TerrainBuilder
                 $"  grid loop: {rows} rows, {workers.Count} threads, row time summed {(double)rowSum / Stopwatch.Frequency:F2} s, longest row {(double)rowMost / Stopwatch.Frequency:F3} s; processor time {(after.Processor - before.Processor).TotalSeconds:F2} s, collector paused {(after.Paused - before.Paused).TotalSeconds:F2} s in {after.Collections - before.Collections} collections, allocated {(after.Allocated - before.Allocated) >> 20} MB, lock waits {after.Contentions - before.Contentions}"));
             Trace(FormattableString.Invariant(
                 $"  grid cells: {grid.Columns} x {grid.Rows}, column index made in {filler.IndexSeconds:F3} s, filled: {filler.Filled()}"));
-            var again = new ParallelOptions { CancellationToken = ct, MaxDegreeOfParallelism = Threads };
-            long from = Stopwatch.GetTimestamp();
-            Parallel.For(0, rows, again, row =>
+            // The same loop in parts, to see which of them makes the threads wait.
+            void Try(string what, bool cells, bool blocks, bool whole, int threads)
             {
-                NodeGrid.Block? last = null;
-                for (int column = 0; column < columns; column++)
+                GC.Collect();
+                CellFiller fill = cells ? filler : new CellFiller(grid, plane, shapes);
+                NodeGrid at = blocks ? nodes : new NodeGrid(request.Frame, plane);
+                var options = new ParallelOptions { CancellationToken = ct, MaxDegreeOfParallelism = threads };
+                long own = 0;
+                var start = Counters();
+                long from = Stopwatch.GetTimestamp();
+                Parallel.For(0, rows, options, row =>
                 {
-                    Corner(nodes, grid, lattice, filler, slack, (west + column) * spacing, (south + row) * spacing, ref last);
-                }
-            });
-            Trace(FormattableString.Invariant(
-                $"  grid heights once more, nodes and cells ready, all threads: {Stopwatch.GetElapsedTime(from).TotalSeconds:F3} s"));
+                    long held = GC.GetAllocatedBytesForCurrentThread();
+                    NodeGrid.Block? last = null;
+                    for (int column = 0; column < columns; column++)
+                    {
+                        double east = (west + column) * spacing, north = (south + row) * spacing;
+                        (_, CellState worst, double top) = Corner(at, grid, lattice, fill, slack, east, north, ref last);
+                        if (whole)
+                        {
+                            GeoPoint place = request.Frame.ToGeographic(new LocalPoint(east, north, top)).Point;
+                            if (request.RequestedArea.Contains(place) && worst == CellState.Margin)
+                            {
+                                OnWater(fill, plane, place);
+                            }
+
+                            request.LoadedArea.Contains(place);
+                        }
+                    }
+
+                    Interlocked.Add(ref own, GC.GetAllocatedBytesForCurrentThread() - held);
+                });
+                double wall = Stopwatch.GetElapsedTime(from).TotalSeconds;
+                var end = Counters();
+                Trace(FormattableString.Invariant(
+                    $"  grid trial, {what}: {wall:F3} s, processor {(end.Processor - start.Processor).TotalSeconds:F2} s, {end.Collections - start.Collections} collections paused {(end.Paused - start.Paused).TotalSeconds:F2} s, allocated by the loop {own >> 20} MB of {(end.Allocated - start.Allocated) >> 20} MB, lock waits {end.Contentions - start.Contentions}"));
+            }
+
+            Try("cells and nodes ready", true, true, false, Threads);
+            Try("cells and nodes ready, with the places", true, true, true, Threads);
+            Try("cells new", false, true, false, Threads);
+            Try("nodes new", true, false, false, Threads);
+            Try("both new", false, false, false, Threads);
+            Try("both new, one thread for each processor", false, false, false, Environment.ProcessorCount);
+            Try("both new, 4 threads", false, false, false, 4);
+            Try("both new, 1 thread", false, false, false, 1);
             Probe(request, plane, grid, lattice, shapes, slack, spacing, (west, south, columns, rows));
             laps.Done("grid probe, not part of a build");
         }
