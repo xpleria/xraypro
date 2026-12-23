@@ -14,6 +14,7 @@ All service objects may be used by several threads at once and are meant to live
 
 ```csharp
 using Xpleria.Xraypro.Core;
+using Xpleria.Xraypro.Geo.Elevation;
 using Xpleria.Xraypro.Geo.Scenes;
 using Xpleria.Xraypro.Mti;
 using Xpleria.Xraypro.Sar;

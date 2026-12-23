@@ -187,7 +187,7 @@ public sealed class ExampleTests : IDisposable
         {
             for (int column = -reach; column <= reach; column++)
             {
-                text.Append(CultureInfo.InvariantCulture, $"{east + (column * step):0.000000000} {north + (row * step):0.000000000} 400\n");
+                text.Append(CultureInfo.InvariantCulture, $"{east + (column * step):0.000000000000} {north + (row * step):0.000000000000} 400\n");
             }
         }
 
