@@ -53,8 +53,8 @@ public sealed class CultureTests
         };
         string[] texts = In(culture, () => RequestConvention.Default
             .ToScan(inputs, new ScanDefaults(-1.5, null), radar).Notices.Select(n => n.Text).ToArray());
-        Assert.Contains("Elevation centre -1.5 and opening 10 degrees.", texts);
-        Assert.Contains("The range ends at the region's edge, 5000 m.", texts);
+        Assert.Contains("Elevation angles that were not given were filled in: centre -1.5, opening 10 degrees.", texts);
+        Assert.Contains("The range ends at the edge of the aircraft's region, 5000 m away.", texts);
     }
 
     [Fact]
