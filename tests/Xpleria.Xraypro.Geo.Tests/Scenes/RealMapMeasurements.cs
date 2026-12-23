@@ -206,6 +206,27 @@ public sealed class RealMapMeasurements
         }
     }
 
+    // Where the time of sorting an extract goes. Sorts into a new folder.
+    [Fact]
+    public async Task MeasureTheSort()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        string? data = Environment.GetEnvironmentVariable("XRAYPRO_DATA");
+        string? report = Environment.GetEnvironmentVariable("XRAYPRO_MEASURE");
+        Assert.SkipUnless(!string.IsNullOrEmpty(report) && data is not null, "Measuring was not asked for.");
+        string folder = Directory.CreateTempSubdirectory().FullName;
+        var map = new PbfMapSource(Path.Combine(data!, Extract), Credit("osm"), folder)
+        {
+            Trace = line => File.AppendAllText(report!, line + Environment.NewLine),
+        };
+
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        await map.PrepareAsync(ct);
+        File.AppendAllText(report!, FormattableString.Invariant(
+            $"sort, PrepareAsync: {clock.Elapsed.TotalSeconds:F1} s{Environment.NewLine}"));
+        Directory.Delete(folder, true);
+    }
+
     // 3b. The error of step 3: hide the level count and compare the estimate with the height from levels.
     private static void StepThree(MapData place, Action<string> say)
     {
