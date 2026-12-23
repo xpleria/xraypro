@@ -8,7 +8,7 @@ classification: [ATTN-PUBLIC]
 - **Updated:** 2026-12-23
 - **Sources:** the pages of this folder
 
-Start with the [README](../../README.md): it builds the library and makes a first image without any data. Then read the page of each module you use.
+Start with the [README](../../README.md): it builds the library and makes a first image without any data. Then read the page of each module you use. A first picture of your own needs only the README.
 
 **Every C# block in this guide is compiled and run by the tests,** so it fits the version it lies beside. There is no released version yet; the interface can still change.
 
@@ -19,7 +19,17 @@ Start with the [README](../../README.md): it builds the library and makes a firs
 | [30-world.md](30-world.md) | How do I simulate radar aircraft, targets and parked cars? |
 | [40-weather.md](40-weather.md) | How do I get rain as the radar sees it? |
 | [50-mti.md](50-mti.md) | How do I get plots and tracks of moving targets? |
+| [60-ppi.md](60-ppi.md) | How do I get the ground picture of a rotating radar? |
 | [70-sar.md](70-sar.md) | How do I make radar images, one or several that match? |
 | [80-web-backend.md](80-web-backend.md) | How do I use the library in a C# backend with a web frontend? |
 
-The ground picture (`Ppi`) gets its page when the module is ready.
+| [90-known-limits.md](90-known-limits.md) | What can the library not do? |
+
+## New to radar
+
+- **A radar sends a short signal and times the echo.** So it measures the straight distance from itself, the **slant range**, not the distance on the map.
+- **What lies behind a hill or a house is not reached.** It stays empty: a radar shadow.
+- **A beam** is the narrow direction the antenna looks in. A scan goes through many of them. The result comes as **spokes**, one per beam, divided along their length into **blocks**.
+- **Weather** shows rain, **Ppi** the ground around the aircraft, both as spokes and blocks.
+- **MTI** (moving target indication) finds things that move. A **plot** is one measurement, a **track** a target followed over time.
+- **SAR** (synthetic aperture radar) makes a sharp picture of one area from a stretch of flight. It looks sideways and down, so roofs and walls lean towards the aircraft.

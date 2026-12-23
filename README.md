@@ -24,7 +24,7 @@ You need `Core` and the modules you want. No module depends on any other except 
 | `Xpleria.Xraypro.Weather` | Rain as the radar sees it, in spokes and blocks | works |
 | `Xpleria.Xraypro.Mti` | Plots and tracks of moving targets: air, ground or maritime | works |
 | `Xpleria.Xraypro.Sar` | Synthetic aperture radar images with shadows, and a PNG writer | works |
-| `Xpleria.Xraypro.Ppi` | Ground picture of a rotating radar, in spokes and blocks | in work, still empty |
+| `Xpleria.Xraypro.Ppi` | Ground picture of a rotating radar, in spokes and blocks | works |
 
 ## What it does not do
 
@@ -107,6 +107,18 @@ dotnet run -c Release --project ../FirstImage
 
 **The code above is compiled and run by the tests,** so it fits the version you see here.
 
+## Demo in a browser
+
+![The demo page: aircraft, targets, weather and the ground picture on real data](docs/images/demo.png)
+
+Map data © OpenStreetMap contributors, [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). Terrain: produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved ([licence](https://documentation.dataspace.copernicus.eu/APIs/SentinelHub/Data/DEM/resources/license/License-COPDEM-30.pdf)). The aircraft, targets and weather are simulated.
+
+```text
+dotnet run -c Release --project samples/Xpleria.Xraypro.Demo
+```
+
+Then open <http://127.0.0.1:5080>. The [demo's page](samples/Xpleria.Xraypro.Demo/README.md) says which data files it takes.
+
 ## An image of a real place
 
 The [command line sample](samples/Xpleria.Xraypro.Sar.Demo/README.md) makes one from an OpenStreetMap extract and elevation files. Its page says which files you need, where they come from and how long the first run takes.
@@ -116,7 +128,8 @@ The [command line sample](samples/Xpleria.Xraypro.Sar.Demo/README.md) makes one 
 - [docs/README.md](docs/README.md): map of the documentation
 - [Requirements](docs/02-requirements.md): what the library must do
 - [Map data](docs/03-architecture.md): how map files are read
-- [User guide](docs/06-user-guide/00-user-guide-index.md): a page for each module, and one for web backends
+- [User guide](docs/06-user-guide/00-user-guide-index.md): a page for each module, one for web backends, and the [known limits](docs/06-user-guide/90-known-limits.md)
+- [Changes](CHANGELOG.md)
 
 ## Licence
 

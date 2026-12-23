@@ -17,6 +17,7 @@ using Xpleria.Xraypro.Core;
 using Xpleria.Xraypro.Geo.Elevation;
 using Xpleria.Xraypro.Geo.Scenes;
 using Xpleria.Xraypro.Mti;
+using Xpleria.Xraypro.Ppi;
 using Xpleria.Xraypro.Sar;
 using Xpleria.Xraypro.Sar.Output;
 using Xpleria.Xraypro.Weather;
@@ -28,6 +29,7 @@ public sealed class RadarService
     private readonly WeatherRadar _weather;
     private readonly MtiRadar _targets;
     private readonly SarImager _images;
+    private readonly PpiRadar _ground;
 
     public RadarService(IMapSource map, IReadOnlyList<IElevationSource> elevation, string cacheFolder, ulong seed)
     {
@@ -36,6 +38,7 @@ public sealed class RadarService
         _weather = new WeatherRadar(new WeatherField(new WeatherFieldOptions { Seed = seed }), World);
         _targets = new MtiRadar(World, World, scenes);
         _images = new SarImager(scenes, World, new SarOptions { MaxConcurrentImages = 1, MaxMemoryBytes = 2_000_000_000 });
+        _ground = new PpiRadar(scenes, World);
     }
 
     /// <summary>Add and remove the radar aircraft here.</summary>
@@ -46,6 +49,9 @@ public sealed class RadarService
 
     public async Task<MtiScan> TargetsAsync(string aircraft, TargetType type, Scan scan, CancellationToken ct) =>
         await _targets.ScanAsync(new MtiRequest { PlatformId = aircraft, Type = type, Scan = scan }, ct);
+
+    public async Task<SpokeSet> GroundAsync(string aircraft, Scan scan, CancellationToken ct) =>
+        await _ground.ScanAsync(new PpiRequest { PlatformId = aircraft, Scan = scan }, ct);
 
     public async Task<ProductInfo> ImageAsync(
         string aircraft, SarInputs inputs, double pixelSpacingMetres, Stream png, CancellationToken ct)
@@ -63,6 +69,17 @@ public sealed class RadarService
 ## Cancel
 
 Pass the token of the web request (`HttpContext.RequestAborted`) to every call. A closed browser tab then stops the work, also while an image waits for its turn.
+
+## The demo shows it
+
+The [demo](../../samples/Xpleria.Xraypro.Demo/README.md) is a small ASP.NET Core backend with one page. Read [DemoApp.cs](../../samples/Xpleria.Xraypro.Demo/DemoApp.cs) and [page.html](../../samples/Xpleria.Xraypro.Demo/page.html) beside this page. What it does:
+
+- **One request and one state for each product.** A slow product does not hold up a fast one, and one that fails does not take the others away. The old picture stays until the new answer is there; after a failure it is removed, so that nothing old is shown as new.
+- **Order.** Aircraft, weather and air targets are asked for at once. With map data, ground targets come first, then ships, then the water outlines and the ground picture together. The slow products then do not all start at the same time.
+- **Ask again.** For a 503 the page asks the same again after 3 s, without a limit, and says that it is still preparing. The server does not repeat by itself.
+- **Cancel.** The page aborts its requests; the server passes the abort on through `CancellationToken`.
+- **A long image** is a job: `POST` starts it, `GET` asks how far it is, `DELETE` cancels it. The page asks, because the library has no job queue.
+- **Start.** The map is sorted and the first ground targets and ships are asked for in the background, so that the page works meanwhile.
 
 ## Limit memory and load
 
@@ -117,6 +134,10 @@ In a web application it is often better to answer 503 with `Retry-After` and let
 ## Send numbers to JavaScript
 
 A JavaScript number is exact only up to 2^53, and seeds, track numbers and target ids have 64 bits. `Track.Number`, `Plot.TargetId` and the seeds in `ProductInfo` are therefore written as text by `System.Text.Json`. Keep them as `string` in the frontend; do not convert them. For your own fields with 64 bits, such as a seed in a request, do the same.
+
+## Draw the ground picture
+
+A spoke counts its blocks along the line of sight, but a map shows distance on the ground. To place a block you need the height of the radar above the ground, which the product does not carry: it has the height above sea level. The demo reads the terrain height below the aircraft from the elevation source (`IElevationSource.GetElevationAsync`) and sends the difference with the spokes. It draws the ground as flat at that height; high ground far from the centre is then drawn a little out of place. See [Ppi](60-ppi.md#range-on-the-ground).
 
 ## What may be cached
 

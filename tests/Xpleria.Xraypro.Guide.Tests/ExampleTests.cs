@@ -8,6 +8,7 @@ using Xpleria.Xraypro.Geo.Elevation;
 using Xpleria.Xraypro.Geo.Map;
 using Xpleria.Xraypro.Guide.Tests.Examples;
 using Xpleria.Xraypro.Mti;
+using Xpleria.Xraypro.Ppi;
 using Xpleria.Xraypro.Sar;
 using Xpleria.Xraypro.World;
 
@@ -61,6 +62,18 @@ public sealed class ExampleTests : IDisposable
         Assert.NotEmpty(scan.Plots);
         Assert.NotEmpty(scan.Tracks);
         Assert.Contains(scan.Info.Notices, notice => notice.Code == "mti.no-terrain");
+    }
+
+    [Fact]
+    public async Task TheBuildingHidesTheGroundBehindIt()
+    {
+        (SpokeSet spokes, double[] hidden) = await PpiExample.RunAsync();
+
+        Assert.Equal(360, spokes.Spokes.Length);
+
+        // The radar is 200 m high, the roof 15 m, its far edge at 520 m: the shadow ends at 520 x 200 / 185 = 562 m.
+        Assert.NotEmpty(hidden);
+        Assert.All(hidden, metres => Assert.InRange(metres, 500, 565));
     }
 
     [Fact]
@@ -120,6 +133,8 @@ public sealed class ExampleTests : IDisposable
 
         SpokeSet weather = await service.WeatherAsync("radar-1", scan, ct);
         MtiScan targets = await service.TargetsAsync("radar-1", TargetType.Air, scan, ct);
+        SpokeSet ground = await service.GroundAsync("radar-1", PpiRequest.TallBeam(0, 90, 3, 0, 12_000), ct);
+        Assert.Contains(ground.Spokes, spoke => spoke.Blocks.Span.ContainsAnyExcept((ushort)0));
         using var png = new MemoryStream();
         ProductInfo image = await service.ImageAsync(
             "radar-1", new SarInputs { CentrePoint = new GeoPoint(48, 9), SwathWidthMetres = 100 }, 1, png, ct);
