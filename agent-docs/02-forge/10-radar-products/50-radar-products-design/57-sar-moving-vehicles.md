@@ -180,6 +180,27 @@ Only vehicles are queried there, not buildings. At the start density of 0.05 per
 - **`0.1.0` has none of it,** also not the notice `sar.moving-not-drawn`. Its guide says that moving vehicles are not drawn (decided 2026-12-23).
 - **In V1 a moving vehicle has no shadow and no double reflections.** Its rays see the static scene, so buildings hide it. Steps 2 and 4 of "Drawing" and the tracing of the ground once per step belong to V2: `LineTracer` traces a line as a whole and cannot leave a part out yet.
 
+### Measured
+
+One image of 1 x 1 km at the test place on 2026-12-23, with V1 as it is on its branch:
+
+- **Settings:** 2,000 x 2,000 pixels of 0.5 m, radar 3,000 m high and 10 km away, 100 m/s, exposure 2.14 s in 16 steps. Double reflections and speckle on, usual limits.
+- **Machine:** Intel Core i7-12700K, Windows 11, shared with other programs, below normal priority. **Compare these times only with each other.** The processor time varies least.
+- **Runs:** five images per process; the table has the later four, and the range over the processes. "Usual" is the simulated world with its start density. The rows with numbers use made-up traffic at 14 m/s, one lorry for every six cars, whose echoes all fall inside.
+
+| Moving vehicles | Processes | Time, medians | Processor time per image | Peak working set |
+| --- | --- | --- | --- | --- |
+| No source | 3 | 7.6 to 9.7 s | 22.5 to 24.8 s | 1,069 to 1,201 MB |
+| Usual (none in this area) | 2 | 7.3 to 7.4 s | 22.3 to 24.5 s | 1,169 to 1,195 MB |
+| 10 | 1 | 8.0 s | 23.3 to 24.6 s | 1,186 MB |
+| 100 | 1 | 8.3 s | 24.8 to 28.1 s | 1,147 MB |
+| 1,000 | 4 | 16.2 to 19.3 s | 49.1 to 52.1 s | 1,152 to 1,251 MB |
+
+- **Usual traffic costs nothing measurable per image.** Only the first image at a new place waits 3.4 to 3.8 s for the source, which loads the roads.
+- **1,000 vehicles take about 2.1 times the processor time.** The difference in memory is smaller than that between two runs.
+- **Where it goes:** the vehicles need 34.0 million rays, and 29.9 million more ask whether the scene hides the place. The whole static image needs 24.5 million. The phase of the vehicles lasts 7.4 to 8.7 s, that of the image lines 5.1 to 6.3 s. Building the vehicles' search trees takes 0.2 s.
+- More than a third of the vehicles' rays aim at the part of the box that lies in the ground. [Note 64](../64-radar-products-moving-vehicles-v2.md) proposes to save them.
+
 ## Limits
 
 - **The image is a snapshot.** All lines share one exposure around the time of the request. A real radar images 1 km of path in some seconds, one part after another, so there vehicles in different parts belong to different moments.
