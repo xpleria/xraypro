@@ -12,9 +12,9 @@ internal sealed class NoticeCounts
     public Action<string, string, string>? Rejected { get; init; }
 
     // The text says what was counted and follows the number, for example "building tags could not be read".
-    // Where the text does not read well after the number 1, "one" is the text for that number.
-    public void Add(string code, string text, int count = 1, string? one = null) =>
-        _counts[code] = ((_counts.TryGetValue(code, out var old) ? old.Count : 0) + count, text, one ?? text);
+    // "one" is the text that follows the number 1, for example "building tag could not be read".
+    public void Add(string code, string text, string one, int count = 1) =>
+        _counts[code] = ((_counts.TryGetValue(code, out var old) ? old.Count : 0) + count, text, one);
 
     public int Count(string code) => _counts.TryGetValue(code, out var entry) ? entry.Count : 0;
 

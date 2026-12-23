@@ -170,7 +170,7 @@ public sealed class GeoSceneSource : ISceneSource
         bool surfaceModel = terrain is SurfaceGrid;
         if (surfaceModel)
         {
-            counts.Add("scene.surface-model", "buildings are part of the surface model and are not added again");
+            counts.Add("scene.surface-model", "buildings are part of the surface model and are not added again", "building is part of the surface model and is not added again");
         }
         else if (!asAreas)
         {
@@ -185,7 +185,7 @@ public sealed class GeoSceneSource : ISceneSource
         laps.Done("buildings");
         if (cut)
         {
-            counts.Add("scene.bridges-incomplete", "bridges reach further than the search follows them");
+            counts.Add("scene.bridges-incomplete", "bridges reach further than the search follows them", "bridge reaches further than the search follows it");
         }
 
         // Rivers and canals that are mapped as a line only lift a bridge too; brooks and ditches do not.
@@ -215,7 +215,7 @@ public sealed class GeoSceneSource : ISceneSource
         {
             if (Footprint.CrossesItself(patch.Outline) || patch.Holes.Any(h => Footprint.CrossesItself(h)))
             {
-                counts.Add("surface.self-crossing", "surfaces whose outline crosses itself were left out");
+                counts.Add("surface.self-crossing", "surfaces whose outline crosses itself were left out", "surface whose outline crosses itself was left out");
                 continue;
             }
 
@@ -230,7 +230,7 @@ public sealed class GeoSceneSource : ISceneSource
         if ((map.Coastlines.Length > 0 || water.Coastlines.Length > 0)
             && !water.Water.Any(w => w.Kind == WaterKind.Sea) && !map.Water.Any(w => w.Kind == WaterKind.Sea))
         {
-            counts.Add("water.sea-missing", "coastlines of the sea are not drawn as water yet");
+            counts.Add("water.sea-missing", "coastlines of the sea are not drawn as water yet", "coastline of the sea is not drawn as water yet");
         }
 
         AddWind(parts.Props, map.Points.Where(p => request.LoadedArea.Contains(p.Position)), Plane, Ground, request.Frame, counts);
@@ -641,7 +641,7 @@ public sealed class GeoSceneSource : ISceneSource
         if (Footprint.Lowest(
             whole, [.. building.Area.Holes.Select(h => h.Select(plane).ToImmutableArray())], ground) is not double lowest)
         {
-            counts.Add("building.no-ground", "buildings without ground under them were left out");
+            counts.Add("building.no-ground", "buildings without ground under them were left out", "building without ground under it was left out");
             return;
         }
 
@@ -659,13 +659,13 @@ public sealed class GeoSceneSource : ISceneSource
             ];
             if (Footprint.CrossesItself(outline) || holes.Any(h => Footprint.CrossesItself(h)))
             {
-                counts.Add("building.self-crossing", "buildings whose outline crosses itself were left out");
+                counts.Add("building.self-crossing", "buildings whose outline crosses itself were left out", "building whose outline crosses itself was left out");
                 continue;
             }
 
             if (HeightRule.Underground(part))
             {
-                counts.Add("building.underground", "buildings tagged as lying in the ground were left out");
+                counts.Add("building.underground", "buildings tagged as lying in the ground were left out", "building tagged as lying in the ground was left out");
                 continue;
             }
 
@@ -675,7 +675,7 @@ public sealed class GeoSceneSource : ISceneSource
             float top = height.TopUpMetres.Value;
             if (!(top > walls && top > baseUp))
             {
-                counts.Add("building.flat", "buildings without a height were left out");
+                counts.Add("building.flat", "buildings without a height were left out", "building without a height was left out");
                 continue;
             }
 
@@ -738,7 +738,7 @@ public sealed class GeoSceneSource : ISceneSource
             PlanePoint at = plane(prop.Position);
             if (ground(at) is not double up)
             {
-                counts.Add("prop.no-ground", "props without ground under them were left out");
+                counts.Add("prop.no-ground", "props without ground under them were left out", "prop without ground under it was left out");
                 return;
             }
 

@@ -9,6 +9,7 @@ internal static class MapTagValues
 {
     private const string InvalidCode = "map.tag.invalid";
     private const string InvalidText = "map tag values could not be read";
+    private const string OneInvalidText = "map tag value could not be read";
     private static readonly Regex FeetAndInches = new(
         @"\A\s*(\d+)'(\d+(?:\.\d+)?)""\s*\z", RegexOptions.CultureInvariant);
     private static readonly Regex Metres = new(
@@ -45,7 +46,7 @@ internal static class MapTagValues
             return height;
         }
 
-        notices.Add(InvalidCode, InvalidText);
+        notices.Add(InvalidCode, InvalidText, OneInvalidText);
         return null;
     }
 
@@ -61,7 +62,7 @@ internal static class MapTagValues
             return levels;
         }
 
-        notices.Add(InvalidCode, InvalidText);
+        notices.Add(InvalidCode, InvalidText, OneInvalidText);
         return null;
     }
 }

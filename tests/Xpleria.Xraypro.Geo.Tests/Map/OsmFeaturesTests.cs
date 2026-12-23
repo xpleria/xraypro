@@ -32,7 +32,7 @@ public sealed class OsmFeaturesTests
     {
         var counts = new NoticeCounts();
         counts.Add("a", "decks are low", one: "deck is low");
-        counts.Add("b", "decks are steep", 2, "deck is steep");
+        counts.Add("b", "decks are steep", "deck is steep", 2);
 
         Assert.Equal(["1 deck is low", "2 decks are steep"], counts.ToNotices().Select(n => n.Text));
     }

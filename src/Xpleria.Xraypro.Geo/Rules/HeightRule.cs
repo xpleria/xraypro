@@ -51,7 +51,7 @@ internal static class HeightRule
         if (building.HeightMetres.HasValue && (!validHeight || (validMin && building.HeightMetres <= building.MinHeightMetres)))
         {
             validHeight = false;
-            counts.Add("height.invalid", "building heights were invalid or contradicted a minimum height");
+            counts.Add("height.invalid", "building heights were invalid or contradicted a minimum height", "building height was invalid or contradicted a minimum height");
         }
 
         double? underside = validMin ? building.MinHeightMetres : building.MinLevel is >= 0 and <= 200 ? building.MinLevel.Value * floor : null;
@@ -60,7 +60,7 @@ internal static class HeightRule
         {
             underside = Math.Max(0, building.HeightMetres!.Value - floor);
             undersideOrigin = ValueOrigin.Estimated;
-            counts.Add("height.underside-adjusted", "undersides from levels were lowered to fit tagged heights");
+            counts.Add("height.underside-adjusted", "undersides from levels were lowered to fit tagged heights", "underside from levels was lowered to fit a tagged height");
         }
 
         bool roofHeight = building.RoofHeightMetres is > 0 && double.IsFinite(building.RoofHeightMetres.Value);
@@ -75,7 +75,7 @@ internal static class HeightRule
             ? ValueOrigin.Tagged : ValueOrigin.Estimated;
         if (shape == RoofShape.Flat && anyRoofMeasure)
         {
-            counts.Add("height.roof-contradiction", "roof measurements contradicted a flat roof");
+            counts.Add("height.roof-contradiction", "roof measurements contradicted a flat roof", "roof measurement contradicted a flat roof");
         }
 
         bool assumedRoof = shape != RoofShape.Flat && !anyRoofMeasure;
@@ -115,7 +115,7 @@ internal static class HeightRule
         {
             height = (underside ?? 0) + floor;
             heightOrigin = ValueOrigin.Estimated;
-            counts.Add("height.top-adjusted", "building tops were raised above their undersides");
+            counts.Add("height.top-adjusted", "building tops were raised above their undersides", "building top was raised above its underside");
         }
 
         double available = height - (underside ?? 0);
