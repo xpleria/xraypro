@@ -428,7 +428,7 @@ public sealed class SarImager
                 MovingVehicles.GreatestSpeed, geometry.PathSpeedMetresPerSecond!.Value, exposure.Seconds,
                 MovingVehicles.GreatestDisplacement)).ConfigureAwait(false);
         }
-        catch (DataUnavailableException)
+        catch (Exception e) when (e is DataUnavailableException or RequestTooLargeException)
         {
             return null;
         }
@@ -496,7 +496,7 @@ public sealed class SarImager
         {
             notices.Add(new Notice(
                 "sar.outside-vehicles-missing",
-                "Moving vehicles from outside the area are missing: their source has no data or took too long. A new attempt may help."));
+                "Moving vehicles from outside the area are missing: their source has no data or took too long, or the area is too large for it. A new attempt may help."));
         }
 
         if ((moving?.LeftOut ?? 0) + (outside?.LeftOut ?? 0) is int missed and > 0)

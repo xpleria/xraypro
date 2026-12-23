@@ -163,7 +163,7 @@ Only vehicles are queried there, not buildings. At the start density of 0.05 per
 - A kept vehicle outside the loaded scene may still be hidden by a building; the next section says how that is found out.
 - At most 1,000 moving vehicles are drawn per image (start value); above that the request continues without the rest, with a notice.
 - A vehicle inside the area whose echo falls outside leaves only its shadow.
-- **If the source has no data for this area or takes too long,** the image has only the vehicles of its own scene, with the notice `sar.outside-vehicles-missing`. Without this rule an image could fail because of roads kilometres away.
+- **If the source has no data for this area, takes too long or finds it too large,** the image has only the vehicles of its own scene, with the notice `sar.outside-vehicles-missing`. Without this rule an image could fail because of roads kilometres away.
 
 ### Vehicles from outside the scene
 

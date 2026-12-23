@@ -132,19 +132,34 @@ public sealed class OutsideVehicleTests
         Assert.Empty(image.Info.Notices);
     }
 
-    [Fact]
-    public async Task IfTheSourceHasNoVehiclesAroundTheSceneThoseInItAreDrawn()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task IfTheSourceHasNoVehiclesAroundTheSceneThoseInItAreDrawn(bool tooLarge)
     {
+        Exception reason = tooLarge
+            ? new RequestTooLargeException("the area is too large.")
+            : new DataUnavailableException("roads", "it took too long.", true);
         Target inside = Vehicle(1, Car, 0, 0, 0, 5);
         SarRequest request = Request(0, 0, 100);
 
-        SarImage image = await new SarImager(new Land(), options: OnlyVehicles, targets: new OnlyOnce(inside))
+        SarImage image = await new SarImager(new Land(), options: OnlyVehicles, targets: new OnlyOnce(inside, reason))
             .RenderAsync(request, Token);
         SarImage whole = await Imager(new Land(), inside).RenderAsync(request, Token);
 
         Assert.Equal(["sar.outside-vehicles-missing"], Codes(image));
         Assert.True(Sum(image) > 0);
         AssertSamePicture(whole, image);
+    }
+
+    // Without the vehicles of its own scene an image would be wrong, so there the reason is passed on.
+    [Fact]
+    public async Task IfTheSourceCannotServeTheSceneTheImageFails()
+    {
+        var source = new OnlyOnce(Vehicle(1, Car, 0, 0, 0, 5), new RequestTooLargeException("the area is too large."), answers: 0);
+
+        await Assert.ThrowsAsync<RequestTooLargeException>(() =>
+            new SarImager(new Land(), options: OnlyVehicles, targets: source).RenderAsync(Request(0, 0, 100), Token));
     }
 
     [Fact]
@@ -326,15 +341,15 @@ public sealed class OutsideVehicleTests
         }
     }
 
-    /// <summary>Answers the first question and has no data for the next one.</summary>
-    private sealed class OnlyOnce(Target target) : ITargetSource
+    /// <summary>Answers the first question and fails at the next one.</summary>
+    private sealed class OnlyOnce(Target target, Exception reason, int answers = 1) : ITargetSource
     {
         private readonly Vehicles _inner = new(target);
 
         public IReadOnlyList<SeedUse> Seeds => [];
 
-        public ValueTask<SourceResult<Target>> GetTargetsAsync(TargetQuery query, CancellationToken ct) => _inner.Asked.Count == 0
+        public ValueTask<SourceResult<Target>> GetTargetsAsync(TargetQuery query, CancellationToken ct) => _inner.Asked.Count < answers
             ? _inner.GetTargetsAsync(query, ct)
-            : throw new DataUnavailableException("roads", "it took too long.", true);
+            : throw reason;
     }
 }
