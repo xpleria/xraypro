@@ -112,6 +112,13 @@ internal sealed class VesselRoute
         return new VesselRoute(network.Plane, [.. points], [.. courses], [.. times], [.. speeds]);
     }
 
+    // For measuring: each short line with the turn over it and its time at full speed.
+    internal IEnumerable<(double Degrees, double Seconds)> Turns() =>
+        Enumerable.Range(0, _speeds.Length).Select(i => (
+            Math.Abs(double.RadiansToDegrees(Math.Atan2(
+                Place.Cross(_courses[i], _courses[i + 1]), Place.Dot(_courses[i], _courses[i + 1])))),
+            _times[i + 1] - _times[i]));
+
     // Where the vessel is so many seconds after the start of its period.
     public TargetState At(double seconds)
     {

@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Collections.Immutable;
+using System.Diagnostics;
 using Xpleria.Xraypro.Core;
 using Xpleria.Xraypro.World.Ground;
 
@@ -22,6 +23,18 @@ internal sealed class MaritimeTargets
     private readonly RoadCache _cache;
     private readonly RoadCache _routes;
     private readonly SemaphoreSlim _loading = new(GroundTargets.MapRequestsAtOnce);
+
+    private long _mapTime, _gridTime, _allowedTime, _routeTime;
+
+    // For measuring: the time spent so far, summed over all that runs at once; the home cells and their vessels;
+    // and each route as it is planned.
+    internal (TimeSpan Map, TimeSpan Grid, TimeSpan Allowed, TimeSpan Routes) Spent => (
+        TimeSpan.FromTicks(Interlocked.Read(ref _mapTime)), TimeSpan.FromTicks(Interlocked.Read(ref _gridTime)),
+        TimeSpan.FromTicks(Interlocked.Read(ref _allowedTime)), TimeSpan.FromTicks(Interlocked.Read(ref _routeTime)));
+
+    internal (int Cells, int Vessels) Loaded => (_homes.Count, _homes.Values.Sum(home => home.Vessels.Length));
+
+    internal Action<VesselRoute>? Planned { get; set; }
 
     public MaritimeTargets(WorldOptions options, IMapSource map)
     {
@@ -143,8 +156,12 @@ internal sealed class MaritimeTargets
         await _loading.WaitAsync(ct).ConfigureAwait(false);
         try
         {
+            long began = Stopwatch.GetTimestamp();
             MapData data = await _map.GetFeaturesAsync(bounds, MapLayers.Water, ct).ConfigureAwait(false);
+            Interlocked.Add(ref _mapTime, Stopwatch.GetElapsedTime(began).Ticks);
+            began = Stopwatch.GetTimestamp();
             WaterNetwork network = WaterNetwork.Build(RoadPlane.At(centre), data.Water, reach, ct);
+            Interlocked.Add(ref _gridTime, Stopwatch.GetElapsedTime(began).Ticks);
             _cache.Add(CacheKey.Network(cell), network, network.Bytes);
             return (network, new CreditSet([_map.Descriptor.Credit, .. data.Credits]), data.Notices);
         }
@@ -221,7 +238,9 @@ internal sealed class MaritimeTargets
         if (_cache.Get(key) is not int[] allowed)
         {
             double metres = vessel.Speed * _options.MaritimePeriod.TotalSeconds * ReachedShare;
+            long began = Stopwatch.GetTimestamp();
             allowed = network.Reachable(vessel.Home, metres, ct);
+            Interlocked.Add(ref _allowedTime, Stopwatch.GetElapsedTime(began).Ticks);
             _cache.Add(key, allowed, 100 + (4L * allowed.Length));
         }
 
@@ -235,9 +254,13 @@ internal sealed class MaritimeTargets
             return VesselRoute.Moored(network.Plane, network.At(from), Unit(Draw(trip).Word1) * 2 * Math.PI);
         }
 
+        long start = Stopwatch.GetTimestamp();
         List<Place> way = network.Route(from, to, ct)
             ?? throw new InvalidOperationException("Two allowed places are not connected.");
-        return VesselRoute.Along(network, way, vessel.Speed, ct);
+        VesselRoute route = VesselRoute.Along(network, way, vessel.Speed, ct);
+        Interlocked.Add(ref _routeTime, Stopwatch.GetElapsedTime(start).Ticks);
+        Planned?.Invoke(route);
+        return route;
     }
 
     private static int Pick(uint word, int count) => (int)(((ulong)word * (ulong)count) >> 32);

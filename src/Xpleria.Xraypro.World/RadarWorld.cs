@@ -18,6 +18,8 @@ public sealed class RadarWorld : IPlatformSource, ITargetSource, IPropExtentSour
     private readonly GroundTargets? _ground;
     private readonly MaritimeTargets? _maritime;
 
+    internal MaritimeTargets? Maritime => _maritime;
+
     // For a measuring run.
     internal (long Cells, long Nodes) RoadsLoaded => _ground?.Loaded ?? default;
     private readonly ulong _seed;
