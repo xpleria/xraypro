@@ -99,10 +99,12 @@ internal static class OsmFeatures
             if (Has(MapLayers.Trees | MapLayers.WindPower))
                 foreach (var pair in nodes.Where(p => p.Value.Tags is { Count: > 0 }).OrderBy(p => p.Key)) AddPoint(pair.Value, Id("node", pair.Key).Value);
             var assigned = new HashSet<MapBuilding>();
+            var index = new PartIndex(parts);
             var outputBuildings = new List<MapBuilding>();
             foreach (MapBuilding building in buildings.OrderBy(b => b.Id.Value, StringComparer.Ordinal))
             {
-                var children = parts.Where(p => !assigned.Contains(p) && ContainsPolygon(building.Area, p.Area))
+                var children = index.Near(building.Area)
+                    .Where(p => !assigned.Contains(p) && ContainsPolygon(building.Area, p.Area))
                     .OrderBy(p => p.Id.Value, StringComparer.Ordinal).ToArray();
                 foreach (MapBuilding child in children) assigned.Add(child);
                 outputBuildings.Add(CopyBuilding(building, building.Type, [.. children.Select(p => p.Type == "yes" ? CopyBuilding(p, building.Type, []) : p)]));

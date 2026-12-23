@@ -24,8 +24,10 @@ internal sealed class GroundTargets
     // The vehicles of every cell asked for so far, never emptied: a few hundred bytes for each cell.
     private readonly ConcurrentDictionary<(int Band, int Column), HomeCell> _homes = new();
 
-    // Networks, allowed points and routes, under one limit.
+    // Networks and allowed points under one limit; routes, which are small and need no network once planned,
+    // under their own, so that a repeated request builds no network.
     private readonly RoadCache _cache;
+    private readonly RoadCache _routes;
     private readonly SemaphoreSlim _loading = new(MapRequestsAtOnce);
     private long _cellsLoaded;
     private long _nodesLoaded;
@@ -37,6 +39,7 @@ internal sealed class GroundTargets
         _key = RandomKeys.ForPurpose(options.Seed, Purpose);
         _cells = new HomeCells(options.GroundCellMetres);
         _cache = new RoadCache(options.MaxCachedRoadBytes);
+        _routes = new RoadCache(options.MaxCachedRouteBytes);
     }
 
     public static SeedUse Seed(ulong seed) => new(Purpose, seed);
@@ -119,15 +122,15 @@ internal sealed class GroundTargets
             for (int t = 0; t < times.Length; t++)
             {
                 ct.ThrowIfCancellationRequested();
-                long since = times[t].UtcTicks - vehicle.OffsetTicks, period = _options.GroundPeriod.Ticks;
-                long trip = (since / period) - (since % period < 0 ? 1 : 0);
+                (long trip, long since) = Trip(vehicle, times[t]);
+                long period = _options.GroundPeriod.Ticks;
                 var key = new CacheKey(cell.Band, cell.Column, i, trip);
-                if (_cache.Get(key) is not Journey journey)
+                if (_routes.Get(key) is not Journey journey)
                 {
                     network ??= _cache.Get(CacheKey.Network(cell)) as RoadNetwork
                         ?? (await LoadAsync(cell, ct).ConfigureAwait(false)).Network;
                     journey = Plan(network, cell, vehicle, trip, ct);
-                    _cache.Add(key, journey, journey.Bytes);
+                    _routes.Add(key, journey, journey.Bytes);
                 }
 
                 (states[t], bool tunnel) = journey.At((since - (trip * period)) / (double)TimeSpan.TicksPerSecond);
@@ -142,7 +145,32 @@ internal sealed class GroundTargets
             }
         }
 
+        // While the network is here: the trip after each one asked for, which would otherwise need it again.
+        if (network is not null)
+        {
+            for (int i = 0; i < home.Vehicles.Length; i++)
+            {
+                foreach (long trip in times.Select(time => Trip(home.Vehicles[i], time).Number + 1).Distinct())
+                {
+                    ct.ThrowIfCancellationRequested();
+                    var key = new CacheKey(cell.Band, cell.Column, i, trip);
+                    if (_routes.Get(key) is null)
+                    {
+                        Journey next = Plan(network, cell, home.Vehicles[i], trip, ct);
+                        _routes.Add(key, next, next.Bytes);
+                    }
+                }
+            }
+        }
+
         return (home, targets);
+    }
+
+    // The number of the trip that a vehicle is on, and the ticks since trip 0 started.
+    private (long Number, long Since) Trip(Vehicle vehicle, DateTimeOffset time)
+    {
+        long since = time.UtcTicks - vehicle.OffsetTicks, period = _options.GroundPeriod.Ticks;
+        return ((since / period) - (since % period < 0 ? 1 : 0), since);
     }
 
     private async ValueTask<(RoadNetwork Network, CreditSet Credits, ImmutableArray<Notice> Notices)> LoadAsync(

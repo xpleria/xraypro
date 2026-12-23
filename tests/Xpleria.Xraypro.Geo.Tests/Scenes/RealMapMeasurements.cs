@@ -291,7 +291,17 @@ public sealed class RealMapMeasurements
             Path.Combine(data!, Extract), Credit("osm"),
             string.IsNullOrEmpty(kept) ? Path.Combine(folder, "map") : kept);
         await map.PrepareAsync(TestContext.Current.CancellationToken);
-        return (map, line => File.AppendAllText(report!, line + Environment.NewLine), folder);
+        var writing = new Lock();
+        void Say(string line)
+        {
+            // Two map requests run at once, and both write through the trace.
+            lock (writing)
+            {
+                File.AppendAllText(report!, line + Environment.NewLine);
+            }
+        }
+
+        return (map, Say, folder);
     }
 
     // 3b. The error of step 3: hide the level count and compare the estimate with the height from levels.

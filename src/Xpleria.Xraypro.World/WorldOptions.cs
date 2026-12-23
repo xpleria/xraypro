@@ -67,10 +67,16 @@ public sealed record WorldOptions
     public TimeSpan RouteTimeout { get; init; } = TimeSpan.FromSeconds(30);
 
     /// <summary>
-    /// Estimated bytes of road networks, allowed points and routes kept for later requests. The vehicles of the
-    /// cells asked for are kept besides, a few hundred bytes for each cell.
+    /// Estimated bytes of road networks and allowed points kept for later requests. The vehicles of the cells
+    /// asked for are kept besides, a few hundred bytes for each cell.
     /// </summary>
     public long MaxCachedRoadBytes { get; init; } = 256L << 20;
+
+    /// <summary>
+    /// Estimated bytes of planned routes kept for later requests, a few kilobytes for each. A request whose
+    /// routes are all kept builds no road network.
+    /// </summary>
+    public long MaxCachedRouteBytes { get; init; } = 128L << 20;
 
     internal void Check()
     {
@@ -109,5 +115,6 @@ public sealed record WorldOptions
         Require(RouteTimeout > TimeSpan.Zero && RouteTimeout <= TimeSpan.FromDays(1),
             nameof(RouteTimeout), "a time above 0 and at most a day");
         Require(MaxCachedRoadBytes >= 0, nameof(MaxCachedRoadBytes), "0 or more");
+        Require(MaxCachedRouteBytes >= 0, nameof(MaxCachedRouteBytes), "0 or more");
     }
 }

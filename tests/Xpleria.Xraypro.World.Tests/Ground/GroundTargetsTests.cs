@@ -161,6 +161,27 @@ public sealed class GroundTargetsTests
     }
 
     [Fact]
+    public async Task ARepeatedOrLaterRequestBuildsNoNetworkThoughNoneIsKept()
+    {
+        var map = new Map(Grid());
+        RadarWorld large = World(map);
+        RadarWorld small = World(map, new WorldOptions { Seed = 3, MaxCachedRoadBytes = 0 });
+        DateTimeOffset later = Noon.AddMinutes(20);
+
+        string[] first = Text((await Ask(small, Everywhere, Noon)).Items);
+        (long Cells, long Nodes) built = small.RoadsLoaded;
+        string[] again = Text((await Ask(small, Everywhere, Noon)).Items);
+        // One period on, every vehicle is on its next trip.
+        string[] next = Text((await Ask(small, Everywhere, later)).Items);
+
+        Assert.True(built.Cells > 1, $"cells {built.Cells}");
+        Assert.Equal(built, small.RoadsLoaded);
+        Assert.Equal(Text((await Ask(large, Everywhere, Noon)).Items), first);
+        Assert.Equal(first, again);
+        Assert.Equal(Text((await Ask(large, Everywhere, later)).Items), next);
+    }
+
+    [Fact]
     public async Task AOneWayRingIsDrivenOneWayRound()
     {
         // Anticlockwise: east, north, west, south.
