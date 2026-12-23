@@ -53,6 +53,7 @@ public sealed class DemoAppTests
     [InlineData("/api/mti?type=ground")]
     [InlineData("/api/mti?type=sea")]
     [InlineData("/api/water")]
+    [InlineData("/api/ppi")]
     public async Task WithoutDataTheMapProductsSayWhatIsMissing(string path)
     {
         (int status, string body) = await WithApp(async client =>

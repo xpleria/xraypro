@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json.Serialization;
 using Xpleria.Xraypro.Core;
 using Xpleria.Xraypro.Mti;
+using Xpleria.Xraypro.Ppi;
 using Xpleria.Xraypro.Weather;
 using Xpleria.Xraypro.World;
 
@@ -13,6 +14,7 @@ public static class DemoApp
     private const string Aircraft = "radar-1";
     private const double RangeMetres = 100_000;
     private const double SurfaceRangeMetres = 25_000;
+    private const double PpiGroundRadiusMetres = 10_000;
     private const string Address = "http://127.0.0.1:5080";
 
     /// <summary>Builds the program; it listens on this machine only unless another address is set.</summary>
@@ -156,6 +158,30 @@ public static class DemoApp
 
             job.Cancel.Cancel();
             return Results.NoContent();
+        });
+
+        app.MapGet("/api/ppi", async (string? time, CancellationToken ct) =>
+        {
+            MapFiles.Loaded loaded = data.Require();
+            DateTimeOffset at = Time(time);
+            // The radar counts range along the line of sight; this much reaches the wanted distance on the ground.
+            double height = loaded.World.GetState(Aircraft, at).Position.HeightMetres;
+            double range = Math.Sqrt((PpiGroundRadiusMetres * PpiGroundRadiusMetres) + (height * height));
+            SpokeSet spokes = await loaded.Ppi.ScanAsync(
+                new PpiRequest
+                {
+                    PlatformId = Aircraft,
+                    Time = at,
+                    Scan = PpiRequest.TallBeam(0, 360, 1, 0, range),
+                    BlockLengthMetres = 30,
+                },
+                ct);
+            return new
+            {
+                product = spokes,
+                groundRadiusMetres = PpiGroundRadiusMetres,
+                credits = spokes.Info.Credits.ToDisplayText(),
+            };
         });
 
         app.MapGet("/api/weather", async (string? time, CancellationToken ct) =>

@@ -118,6 +118,9 @@ public sealed class SceneRequest
     /// <summary>Overrides the source's policy for surface models.</summary>
     public SurfaceModelPolicy? SurfacePolicy { get; init; }
 
+    /// <summary>How buildings, roads and small objects arrive.</summary>
+    public SceneObjects Objects { get; init; } = SceneObjects.Single;
+
     /// <summary>Elevation source chosen by the application.</summary>
     public string? RequiredElevationSource { get; init; }
 

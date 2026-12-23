@@ -1,1 +1,56 @@
 #nullable enable
+override Xpleria.Xraypro.Ppi.PpiRequest.Equals(object? obj) -> bool
+override Xpleria.Xraypro.Ppi.PpiRequest.GetHashCode() -> int
+override Xpleria.Xraypro.Ppi.PpiRequest.ToString() -> string!
+static Xpleria.Xraypro.Ppi.PpiRequest.operator !=(Xpleria.Xraypro.Ppi.PpiRequest? left, Xpleria.Xraypro.Ppi.PpiRequest? right) -> bool
+static Xpleria.Xraypro.Ppi.PpiRequest.operator ==(Xpleria.Xraypro.Ppi.PpiRequest? left, Xpleria.Xraypro.Ppi.PpiRequest? right) -> bool
+Xpleria.Xraypro.Ppi.PpiRequest
+Xpleria.Xraypro.Ppi.PpiRequest.<Clone>$() -> Xpleria.Xraypro.Ppi.PpiRequest!
+Xpleria.Xraypro.Ppi.PpiRequest.Equals(Xpleria.Xraypro.Ppi.PpiRequest? other) -> bool
+Xpleria.Xraypro.Ppi.PpiRequest.PpiRequest() -> void
+Xpleria.Xraypro.Ppi.PpiRequest.PlatformId.get -> string?
+Xpleria.Xraypro.Ppi.PpiRequest.PlatformId.init -> void
+Xpleria.Xraypro.Ppi.PpiRequest.Radar.get -> Xpleria.Xraypro.Core.PlatformState?
+Xpleria.Xraypro.Ppi.PpiRequest.Radar.init -> void
+Xpleria.Xraypro.Ppi.PpiRequest.Time.get -> System.DateTimeOffset?
+Xpleria.Xraypro.Ppi.PpiRequest.Time.init -> void
+Xpleria.Xraypro.Ppi.PpiRequest.Scan.get -> Xpleria.Xraypro.Core.Scan!
+Xpleria.Xraypro.Ppi.PpiRequest.Scan.init -> void
+Xpleria.Xraypro.Ppi.PpiRequest.BlockLengthMetres.get -> double?
+Xpleria.Xraypro.Ppi.PpiRequest.BlockLengthMetres.init -> void
+static Xpleria.Xraypro.Ppi.PpiRequest.TallBeam(double centreAzimuthDegrees, double azimuthOpeningDegrees, double beamWidthDegrees, double minimumRangeMetres, double maximumRangeMetres) -> Xpleria.Xraypro.Core.Scan!
+override Xpleria.Xraypro.Ppi.PpiOptions.Equals(object? obj) -> bool
+override Xpleria.Xraypro.Ppi.PpiOptions.GetHashCode() -> int
+override Xpleria.Xraypro.Ppi.PpiOptions.ToString() -> string!
+static Xpleria.Xraypro.Ppi.PpiOptions.operator !=(Xpleria.Xraypro.Ppi.PpiOptions? left, Xpleria.Xraypro.Ppi.PpiOptions? right) -> bool
+static Xpleria.Xraypro.Ppi.PpiOptions.operator ==(Xpleria.Xraypro.Ppi.PpiOptions? left, Xpleria.Xraypro.Ppi.PpiOptions? right) -> bool
+Xpleria.Xraypro.Ppi.PpiOptions
+Xpleria.Xraypro.Ppi.PpiOptions.<Clone>$() -> Xpleria.Xraypro.Ppi.PpiOptions!
+Xpleria.Xraypro.Ppi.PpiOptions.Equals(Xpleria.Xraypro.Ppi.PpiOptions? other) -> bool
+Xpleria.Xraypro.Ppi.PpiOptions.PpiOptions() -> void
+Xpleria.Xraypro.Ppi.PpiOptions.BlockLengthMetres.get -> double
+Xpleria.Xraypro.Ppi.PpiOptions.BlockLengthMetres.init -> void
+Xpleria.Xraypro.Ppi.PpiOptions.WideBlockLengthMetres.get -> double
+Xpleria.Xraypro.Ppi.PpiOptions.WideBlockLengthMetres.init -> void
+Xpleria.Xraypro.Ppi.PpiOptions.WalksPerSpoke.get -> int
+Xpleria.Xraypro.Ppi.PpiOptions.WalksPerSpoke.init -> void
+Xpleria.Xraypro.Ppi.PpiOptions.MaximumSpokes.get -> int
+Xpleria.Xraypro.Ppi.PpiOptions.MaximumSpokes.init -> void
+Xpleria.Xraypro.Ppi.PpiOptions.MaximumBlocks.get -> int
+Xpleria.Xraypro.Ppi.PpiOptions.MaximumBlocks.init -> void
+Xpleria.Xraypro.Ppi.PpiOptions.MaximumRangeMetres.get -> double
+Xpleria.Xraypro.Ppi.PpiOptions.MaximumRangeMetres.init -> void
+Xpleria.Xraypro.Ppi.PpiOptions.Strength.get -> Xpleria.Xraypro.Ppi.IEchoStrength!
+Xpleria.Xraypro.Ppi.PpiOptions.Strength.init -> void
+Xpleria.Xraypro.Ppi.PpiOptions.Clock.get -> System.TimeProvider!
+Xpleria.Xraypro.Ppi.PpiOptions.Clock.init -> void
+Xpleria.Xraypro.Ppi.IEchoStrength
+Xpleria.Xraypro.Ppi.IEchoStrength.Name.get -> string!
+Xpleria.Xraypro.Ppi.IEchoStrength.Of(Xpleria.Xraypro.Core.SurfaceClass material) -> double
+Xpleria.Xraypro.Ppi.EchoStrength
+Xpleria.Xraypro.Ppi.EchoStrength.EchoStrength() -> void
+Xpleria.Xraypro.Ppi.EchoStrength.Name.get -> string!
+Xpleria.Xraypro.Ppi.EchoStrength.Of(Xpleria.Xraypro.Core.SurfaceClass material) -> double
+Xpleria.Xraypro.Ppi.PpiRadar
+Xpleria.Xraypro.Ppi.PpiRadar.PpiRadar(Xpleria.Xraypro.Core.ISceneSource! scenes, Xpleria.Xraypro.Core.IPlatformSource? platforms = null, Xpleria.Xraypro.Ppi.PpiOptions? options = null) -> void
+Xpleria.Xraypro.Ppi.PpiRadar.ScanAsync(Xpleria.Xraypro.Ppi.PpiRequest! request, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<Xpleria.Xraypro.Core.SpokeSet!>

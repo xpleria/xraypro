@@ -65,6 +65,11 @@
   <div>
     <canvas id="map" width="900" height="900"></canvas>
     <p id="where" class="muted"></p>
+    <section id="ppiSection">
+      <h2>Round radar picture (PPI)</h2>
+      <canvas id="ppiPicture" width="600" height="600" aria-label="Round radar picture"></canvas>
+      <p class="muted">Simulated: the ground within 10 km of the point below the radar aircraft; north is up, rings every 2.5 km. Brighter is a stronger echo. The ground is drawn as flat, at the height of the nearest echo.</p>
+    </section>
     <section id="sarSection">
       <h2>Radar image (SAR)</h2>
       <p class="muted">A picture of the ground, as a radar makes it from the side: 3 km up and 10 km away from the place.</p>
@@ -88,7 +93,7 @@
     <section><h2>Ships (MTI)</h2><div id="sea" class="muted"></div></section>
     <section><h2>Map</h2><div id="water" class="muted"></div></section>
     <section><h2>Radar image: credits and notes</h2><div id="sar" class="muted"></div></section>
-    <section><h2>Round radar picture (PPI)</h2><div class="muted">Not built yet.</div></section>
+    <section><h2>Round radar picture: credits and notes</h2><div id="ppi" class="muted"></div></section>
   </div>
 </main>
 <script>
@@ -105,6 +110,7 @@ const products = {
   ground: { url: "/api/mti?type=ground&", box: "ground", needsMap: true },
   sea: { url: "/api/mti?type=sea&", box: "sea", needsMap: true, after: "ground" },
   water: { url: "/api/water?", box: "water", needsMap: true, once: true, after: "ground" },
+  ppi: { url: "/api/ppi?", box: "ppi", needsMap: true, after: "ground" },
 };
 
 const radians = degrees => degrees * Math.PI / 180;
@@ -167,7 +173,7 @@ async function ask(name) {
     if (mine !== product.request) return;
     product.answer = answer;
     if (name === "water") note(product.box, ["Water outlines. Credits: " + answer.credits]);
-    else if (name !== "aircraft") credits(product.box, answer, name === "weather"
+    else if (name !== "aircraft") credits(product.box, answer, name === "weather" || name === "ppi"
       ? null : `${answer.product.plots.length} plots, ${answer.product.tracks.length} tracks`);
   } catch (error) {
     if (mine !== product.request) return;
@@ -217,9 +223,9 @@ function missing() {
   const gone = status.data.state === "None" || status.data.state === "Failed";
   $("nodata").hidden = !gone;
   if (gone) $("nodata").textContent =
-    status.data.message + " So there are no ground targets, ships, water or radar images.";
-  for (const id of ["ground", "sea", "water", "sar"]) $(id).closest("section").hidden = gone;
-  $("sarSection").hidden = gone;
+    status.data.message + " So there are no ground targets, ships, water, radar images or round radar picture.";
+  for (const id of ["ground", "sea", "water", "sar", "ppi"]) $(id).closest("section").hidden = gone;
+  $("sarSection").hidden = $("ppiSection").hidden = gone;
 }
 
 // While the map data are being prepared, the page stays usable and looks again now and then.
@@ -302,7 +308,52 @@ function waterPicture(outlines, perMetre, offset) {
   return made;
 }
 
+// The radar measures along its line of sight; on the picture each echo lies at its distance on the ground.
+let ppiDrawn;
+function paintPpi() {
+  const answer = products.ppi.answer;
+  if (answer === ppiDrawn) return;
+  ppiDrawn = answer;
+  const picture = $("ppiPicture"), pen = picture.getContext("2d"), size = picture.width;
+  pen.clearRect(0, 0, size, size);
+  if (!answer) return;
+
+  const spokes = [...answer.product.spokes].sort((a, b) => a.azimuthDegrees - b.azimuthDegrees);
+  let height = Infinity;
+  for (const spoke of spokes) {
+    const first = spoke.blocks.findIndex(value => value > 0);
+    if (first >= 0) height = Math.min(height, spoke.startRangeMetres + first * spoke.blockLengthMetres);
+  }
+
+  const image = pen.createImageData(size, size), step = 360 / spokes.length;
+  const metres = answer.groundRadiusMetres / (size / 2);
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const east = (x + 0.5 - size / 2) * metres, north = (size / 2 - y - 0.5) * metres;
+    const ground = Math.hypot(east, north);
+    if (ground > answer.groundRadiusMetres) continue;
+    const azimuth = (Math.atan2(east, north) * 180 / Math.PI + 360) % 360;
+    const spoke = spokes[Math.round((azimuth - spokes[0].azimuthDegrees + 360) / step) % spokes.length];
+    const block = Math.floor((Math.hypot(ground, height) - spoke.startRangeMetres) / spoke.blockLengthMetres);
+    const value = spoke.blocks[block] ?? 0, i = 4 * (y * size + x);
+    image.data.set([value / 4, value / 4, value / 4, 255], i);
+  }
+  pen.putImageData(image, 0, 0);
+
+  pen.strokeStyle = "#8d97a8";
+  for (let ring = 2500; ring <= answer.groundRadiusMetres; ring += 2500) {
+    pen.beginPath();
+    pen.arc(size / 2, size / 2, ring / metres - 1, 0, 2 * Math.PI);
+    pen.stroke();
+  }
+  pen.fillStyle = "#14171c";
+  pen.fillRect(size / 2 - 10, 2, 20, 20);
+  pen.fillStyle = "#e6e9ee";
+  pen.font = "16px system-ui";
+  pen.fillText("N", size / 2 - 5, 18);
+}
+
 function paint() {
+  paintPpi();
   const size = canvas.width, aircraft = products.aircraft.answer;
   const close = $("close").checked && aircraft;
   const centre = close ? aircraft.state.position : status.place;

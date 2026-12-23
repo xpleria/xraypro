@@ -156,6 +156,16 @@ Roads, water and land cover do not change the shape of the terrain, except for w
 - **Unmapped ground** has the class `UnknownGround`, not a guess.
 - `Surfaces` in the scene is a list of areas in this order. `Sar` turns it into a grid of class numbers, one byte per cell; the class of a hit on the terrain is read from there. `Ppi` does the same with its own cell size.
 
+## Built-up areas instead of buildings
+
+Only for a request with `Objects = AsAreas` (see [20-shared-types.md](20-shared-types.md)). Mapped areas of the kinds `residential`, `commercial` and `industrial` become surfaces of the class `BuiltUp`. They lie below all other land cover, so that a park, a wood or a lake in a town is seen.
+
+- **Height above ground: 5 m, estimated** (start value, invented). It is the same for a village and a city. A notice names it.
+- Buildings outside the mapped built-up areas are missing.
+- On a surface model used as it is, the area has no height of its own: the model holds the town already.
+- With `Objects = Single`, the default, built-up areas are left out, as before, because the buildings are there.
+- Where the ground is estimated from a surface model (`ground/1`), that estimate still reads the buildings.
+
 ## Wind turbines and windmills
 
 The requirements name windmills among the things that match the map. The position is exact; sizes come from the tags, else from start values with origin `Estimated`.
@@ -233,6 +243,7 @@ Published filters for laser scans work on dense points and expect bare ground be
 - On slopes above 10 percent the result can be worse than the untouched surface (3.56 against 2.66 m). There is no special case for that: the test place has too few such cells to choose a limit from.
 - Beside a long straight block on a slope that rises across it, the estimate has no slope in that direction. Five cells from the open ground on a slope of 7 percent it is then about 7 m too low or too high, and never above the surface.
 - Where open cells are found only in the fixed tiles, the estimate is poor: on average 2.7 m too low.
+- **Straight steps inside large woods:** more than 20 cells from open ground all cells of a fixed tile get one height, and the next tile gets another. The edge between them is a step in the ground, exactly north to south or east to west for GLO-30. Two such edges show as bright lines in a PPI picture of the test place.
 - The error is measured at one place only, with a constant difference of 0.56 m between the two height datums removed.
 
 **Test of the error:** at the test place both a ground model and the worldwide surface model exist. The estimate is compared with the ground model after removing the constant difference between the two height datums. The measured error goes into the notice text, which says that it comes from one place and names the slopes.

@@ -177,7 +177,10 @@ public sealed class SimulationTracks : ITrackSource
             {
                 TargetState state = target.States[0];
                 double east = state.Velocity.EastMetresPerSecond, north = state.Velocity.NorthMetresPerSecond;
-                double course = Math.Atan2(east, north) * 180 / Math.PI;
+                // A target that stands has no direction of motion; the signs of its zeros are all that is left.
+                double course = east == 0 && north == 0
+                    ? state.HeadingDegrees % 360
+                    : Math.Atan2(east, north) * 180 / Math.PI;
                 return new Track
                 {
                     Number = target.Id,

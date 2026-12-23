@@ -6,7 +6,13 @@ namespace Xpleria.Xraypro.Geo.Rules;
 
 internal static class SurfaceRule
 {
-    public static IReadOnlyList<SurfacePatch> Build(MapData data, Func<GeoPoint, PlanePoint> toPlane, NoticeCounts counts)
+    // Invented; the same for a village and a city.
+    public const float BuiltUpHeightMetres = 5;
+
+    // Built-up areas come only where they stand for the buildings, below all other land cover, so that a park or a
+    // wood in a town is seen. On a surface model they have no height of their own.
+    public static IReadOnlyList<SurfacePatch> Build(
+        MapData data, Func<GeoPoint, PlanePoint> toPlane, NoticeCounts counts, bool asAreas = false, bool onSurfaceModel = false)
     {
         List<(int Order, string Id, SurfacePatch Patch)> patches = [];
         foreach (MapArea area in data.Areas)
@@ -62,6 +68,16 @@ internal static class SurfaceRule
             }
 
             ImmutableArray<ImmutableArray<PlanePoint>> fixedHoles = [.. holes.Select(h => Orient([.. h.Select(toPlane)], false, counts)).Where(h => !h.IsEmpty)];
+            if (surface == SurfaceClass.BuiltUp && asAreas)
+            {
+                patches.Add((-1, id.Value, new SurfacePatch
+                {
+                    Id = id, Class = surface, Outline = ring, Holes = fixedHoles, OutlineOrigin = ValueOrigin.Tagged,
+                    MeanObjectHeightMetres = onSurfaceModel ? null : BuiltUpHeightMetres,
+                }));
+                return;
+            }
+
             if (surface == SurfaceClass.BuiltUp)
             {
                 counts.Add("surface.builtup-skipped", "built-up areas lacked a mean object height");

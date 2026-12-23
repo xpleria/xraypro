@@ -237,15 +237,15 @@ public sealed class Scene
         ImmutableArray<ImmutableArray<PlanePoint>> holes = Holes(patch.Holes, Field);
 
         Require.Finite(patch.MeanObjectHeightMetres, Field);
-        if (patch.MeanObjectHeightMetres.HasValue != (patch.Class == SurfaceClass.BuiltUp)
-            || patch.MeanObjectHeightMetres < 0)
-        {
-            throw new InvalidRequestException(Field, "a mean object height is expected for a built-up area and for no other.");
-        }
-
         if (patch.MeanObjectHeightMetres.HasValue && terrain is SurfaceGrid)
         {
             throw new InvalidRequestException(Field, "a surface model holds the objects already; no mean object height.");
+        }
+
+        if (patch.MeanObjectHeightMetres.HasValue != (patch.Class == SurfaceClass.BuiltUp && terrain is GroundGrid)
+            || patch.MeanObjectHeightMetres < 0)
+        {
+            throw new InvalidRequestException(Field, "a mean object height is expected for a built-up area on ground and for no other.");
         }
 
         return patch with { Outline = outline, Holes = holes };
