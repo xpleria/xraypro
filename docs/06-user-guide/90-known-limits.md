@@ -24,6 +24,7 @@ classification: [ATTN-PUBLIC]
 - Elevation models have no vertical walls. One terrain source serves a whole scene. The sea lies at height 0.
 - Folders with thousands of elevation files are not measured.
 - Two questions about the ODbL are open ([licence questions](../../agent-docs/02-forge/10-radar-products/50-radar-products-design/90-choices-and-risks.md#open-licence-questions)).
+- The licence of one package, OsmSharp, is contradictory: some of its source files name the GPL ([notices](../../THIRD-PARTY-NOTICES.md#osmsharp)).
 
 ## SAR
 

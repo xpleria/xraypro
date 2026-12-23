@@ -143,6 +143,8 @@ this Software without prior written authorization from Silicon Graphics, Inc.
 
 Source: <https://raw.githubusercontent.com/OsmSharp/core/develop/LICENSE.md>
 
+**A contradiction to know about.** The package and its repository are under the MIT licence, shown below. Five source files in [`src/OsmSharp/IO/PBF/`](https://github.com/OsmSharp/core/tree/develop/src/OsmSharp/IO/PBF) (`Encoder.cs`, `IPBFOsmPrimitiveConsumer.cs`, `PBFExtensions.cs`, `PBFReader.cs`, `PBFWriter.cs`) still carry an older header that names the GNU General Public License, version 2 or later (seen on the branch `develop`, 2026-12-23). It is not settled which of the two is right. This is no legal advice.
+
 ```text
 The MIT License (MIT)
 
