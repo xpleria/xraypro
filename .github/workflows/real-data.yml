@@ -13,13 +13,15 @@ concurrency:
 jobs:
   choose:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     outputs:
       extract: ${{ steps.choose.outputs.extract }}
+      md5: ${{ steps.choose.outputs.md5 }}
     steps:
       - uses: actions/checkout@v7
       - run: python3 -m unittest discover -s tools/realdata/tests -v
       - id: choose
+        shell: bash # stops if the first of the two programs fails
         run: python3 tools/realdata/real_data.py choose | tee -a "$GITHUB_OUTPUT"
   demo:
     needs: choose
@@ -47,7 +49,7 @@ jobs:
       - run: dotnet build samples/Xpleria.Xraypro.Demo -c Release
       - run: dotnet build samples/Xpleria.Xraypro.Sar.Demo -c Release
       # Below "data", which Git ignores.
-      - run: python tools/realdata/real_data.py load "${{ needs.choose.outputs.extract }}" data/files
+      - run: python tools/realdata/real_data.py load "${{ needs.choose.outputs.extract }}" "${{ needs.choose.outputs.md5 }}" data/files
       - run: python tools/realdata/real_data.py ask data/files data/cache out/answers
       # Only what the demo answered, for the comparison below.
       - uses: actions/upload-artifact@v7

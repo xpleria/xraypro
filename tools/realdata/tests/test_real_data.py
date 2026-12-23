@@ -4,6 +4,7 @@ import tempfile
 import unittest
 import zlib
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import real_data
@@ -60,6 +61,26 @@ class CompareTests(unittest.TestCase):
             real_data.describe("ground", {"product": {"plots": [], "tracks": []}, "credits": "OpenStreetMap"})
         with self.assertRaises(SystemExit):
             real_data.describe("ground", {"product": {"plots": [], "tracks": [1]}, "credits": ""})
+
+
+@mock.patch("real_data.time.sleep")
+class LoadTests(unittest.TestCase):
+    def test_a_publisher_may_refuse_for_a_moment(self, _):
+        action = mock.Mock(side_effect=[OSError("busy"), ValueError("cut off"), "here"])
+        self.assertEqual(real_data.patiently("x", action), "here")
+
+    def test_the_last_reason_is_named(self, _):
+        with self.assertRaisesRegex(SystemExit, "x could not be loaded. OSError: busy"):
+            real_data.patiently("x", mock.Mock(side_effect=OSError("busy")))
+
+    def test_a_file_with_another_checksum_is_refused(self, _):
+        with tempfile.TemporaryDirectory() as temp:
+            source = Path(temp) / "source"
+            source.write_bytes(b"abc")
+            good = "900150983cd24fb0d6963f7d28e17f72"
+            self.assertEqual(real_data.fetch(source.as_uri(), Path(temp) / "target", "md5", good), 3)
+            with self.assertRaisesRegex(SystemExit, "3 bytes with the checksum"):
+                real_data.fetch(source.as_uri(), Path(temp) / "target", "md5", "0" * 32)
 
 
 if __name__ == "__main__":

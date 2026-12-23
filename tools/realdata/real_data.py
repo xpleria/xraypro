@@ -1,18 +1,20 @@
 """The demo with the real data of the test place, on one system; and two systems held against each other.
 
-    real_data.py choose                           names the newest map extract, for a GitHub step
-    real_data.py load <extract> <folder>          loads map and terrain from their publishers and checks them
+    real_data.py choose                           names the newest map extract and its MD5, for a GitHub step
+    real_data.py load <extract> <md5> <folder>    loads map and terrain from their publishers and checks them
     real_data.py ask <data> <cache> <answers>     asks the built demo for every product
     real_data.py compare <answers> <answers>      what differs, target by target and pixel by pixel
 
 The figures go to the console; in a GitHub run also into its summary and its notices, which need no login.
 """
 import hashlib
+import http.client
 import itertools
 import json
 import math
 import os
 import platform
+import re
 import statistics
 import struct
 import subprocess
@@ -51,6 +53,7 @@ PRODUCTS = {
     "ppi": "/api/ppi",
 }
 WITHOUT_MAP = ("air", "weather")
+ATTEMPTS = 5
 LOWEST_DECIBELS, HIGHEST_DECIBELS = -30, 0
 DEMO = "http://127.0.0.1:5080"
 LICENCE = """The answers for ground targets and ships and the ground picture (ppi) are derived from OpenStreetMap data,
@@ -79,49 +82,71 @@ def notice(title, lines):
 
 
 class _Stay(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, *_):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
         return None
 
 
-def choose():
-    """The newest extract by its dated name, so that both systems load the same file."""
+def patiently(what, action):
+    """A publisher may refuse for a moment. The last reason is part of the failure."""
+    reason = None
+    for attempt in range(ATTEMPTS):
+        if attempt:
+            time.sleep(20 * attempt)
+        try:
+            return action()
+        except (OSError, http.client.HTTPException, ValueError) as error:
+            reason = f"{type(error).__name__}: {error}"
+            print(f"{what}, attempt {attempt + 1}: {reason}", flush=True)
+    sys.exit(f"{what} could not be loaded. {reason}")
+
+
+def newest():
     try:
         urllib.request.build_opener(_Stay).open(urllib.request.Request(MAPS + "tuebingen-regbez-latest.osm.pbf", method="HEAD"), timeout=60)
     except urllib.error.HTTPError as answer:
         name = (answer.headers.get("Location") or "").rsplit("/", 1)[-1]
         if name.startswith("tuebingen-regbez-") and name.endswith(".osm.pbf"):
-            print(f"extract={name}")
-            return
-    sys.exit("The publisher of the map names no dated extract.")
+            return name
+        raise
+    raise ValueError("the publisher names no dated extract")
+
+
+def published(extract):
+    with urllib.request.urlopen(f"{MAPS}{extract}.md5", timeout=60) as answer:
+        value = answer.read(200).decode("ascii", "replace").split()[0:1]
+    if not value or not re.fullmatch("[0-9a-f]{32}", value[0]):
+        raise ValueError(f"no MD5 but {value}")
+    return value[0]
+
+
+def choose():
+    """The newest extract by its dated name and its checksum, so that both systems load and check the same file."""
+    extract = patiently("The name of the map extract", newest)
+    print(f"extract={extract}")
+    print(f"md5={patiently(extract + '.md5', lambda: published(extract))}")
 
 
 def fetch(url, target, method, expected):
-    for attempt in range(3):
+    def once():
         digest = hashlib.new(method)
-        try:
-            with urllib.request.urlopen(url, timeout=120) as answer, open(target, "wb") as file:
-                while part := answer.read(1 << 20):
-                    digest.update(part)
-                    file.write(part)
-        except OSError as error:
-            print(f"{target.name}, attempt {attempt + 1}: {error}", flush=True)
-            time.sleep(10)
-            continue
-        if digest.hexdigest() == expected:
-            return target.stat().st_size
-        print(f"{target.name}, attempt {attempt + 1}: the checksum is {digest.hexdigest()}, expected {expected}", flush=True)
-    sys.exit(f"{target.name} could not be loaded completely.")
+        with urllib.request.urlopen(url, timeout=120) as answer, open(target, "wb") as file:
+            while part := answer.read(1 << 20):
+                digest.update(part)
+                file.write(part)
+        if digest.hexdigest() != expected:
+            raise ValueError(f"{target.stat().st_size} bytes with the checksum {digest.hexdigest()}, expected {expected}")
+        return target.stat().st_size
+
+    return patiently(target.name, once)
 
 
-def load(extract, folder):
+def load(extract, md5, folder):
     folder.mkdir(parents=True, exist_ok=True)
     start = time.time()
-    with urllib.request.urlopen(f"{MAPS}{extract}.md5", timeout=60) as answer:
-        published = answer.read().decode().split()[0]
-    size = fetch(MAPS + extract, folder / extract, "md5", published)
+    size = fetch(MAPS + extract, folder / extract, "md5", md5)
     for url, expected in TERRAIN.items():
         size += fetch(url, folder / url.rsplit("/", 1)[-1], "sha256", expected)
-    notice("Data", [f"{extract} (MD5 {published}) and {len(TERRAIN)} terrain files, {size / 1e6:.0f} MB, complete after {time.time() - start:.0f} s"])
+    notice("Data", [f"{extract} (MD5 {md5}) and {len(TERRAIN)} terrain files, {size / 1e6:.0f} MB, complete after {time.time() - start:.0f} s"])
 
 
 # Asking the demo
@@ -275,6 +300,8 @@ def grey(path):
         elif kind == b"IDAT":
             packed.append(body)
         at += 12 + length
+    if size is None:
+        raise ValueError(f"{path.name}: no image")
     columns, rows, bits, colour = size
     raw = zlib.decompress(b"".join(packed))
     width = bits // 8
@@ -312,13 +339,23 @@ def compare(first, second):
     notice("The two systems compared", lines)
 
 
-if __name__ == "__main__":
-    command, *given = sys.argv[1:] or [""]
+def main(command="", *given):
     if command == "choose":
         choose()
     elif command == "load":
-        load(given[0], Path(given[1]))
+        load(given[0], given[1], Path(given[2]))
     elif command in ("ask", "compare"):
         {"ask": ask, "compare": compare}[command](*map(Path, given))
     else:
         sys.exit(__doc__)
+
+
+if __name__ == "__main__":
+    try:
+        main(*sys.argv[1:])
+    except (Exception, SystemExit) as end:
+        # The log of a run needs a login, its annotations do not. On the error output, because "choose" is read by a step.
+        if os.environ.get("GITHUB_ACTIONS"):
+            text = f"{type(end).__name__}: {end}".replace("%", "%25").replace("\r", "").replace("\n", "%0A")
+            print(f"::error title=Real data::{text}", file=sys.stderr, flush=True)
+        raise
