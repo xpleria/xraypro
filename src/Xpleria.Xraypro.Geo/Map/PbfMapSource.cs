@@ -131,7 +131,7 @@ public sealed partial class PbfMapSource : IMapSource
 
             MapData selected = Selected(all, buildings, bounds, layers, counts);
             Trace?.Invoke(string.Create(CultureInfo.InvariantCulture,
-                $"map tiles {keys.Count}: parsed in {loaded:F2} s, objects built in {read - loaded:F2} s, selected in {clock.Elapsed.TotalSeconds - read:F2} s, {HeldBytes >> 20} MB of parsed tiles held"));
+                $"map tiles {keys.Count}, {all.Buildings.Length} buildings with {all.Buildings.Sum(b => b.Parts.Length)} parts inside: parsed in {loaded:F2} s, objects built in {read - loaded:F2} s, selected in {clock.Elapsed.TotalSeconds - read:F2} s, {HeldBytes >> 20} MB of parsed tiles held"));
             return selected;
         }
     }

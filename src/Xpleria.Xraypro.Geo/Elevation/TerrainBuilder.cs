@@ -108,12 +108,12 @@ public sealed class TerrainBuilder
         IElevationSource source, IReadOnlyList<WaterBody> water, GeoBounds area, CancellationToken ct)
     {
         var plane = new SourcePlane(source.Descriptor.Crs);
-        WaterShape[] all = [.. water.OrderBy(body => body.Id.Value, StringComparer.Ordinal)
+        WaterShape[] all = [.. water.OrderBy(body => body.Kind == WaterKind.Sea).ThenBy(body => body.Id.Value, StringComparer.Ordinal)
             .Select(body => new WaterShape(body, plane))];
         var levels = new List<double>();
         foreach (WaterShape shape in all)
         {
-            if (shape.Body.Kind == WaterKind.Standing
+            if (shape.Body.Kind != WaterKind.River
                 && Touches(shape, plane.Envelope(area), plane, CellFiller.MarginReachMetres)
                 && await LevelAsync(source, plane, shape, all, ct).ConfigureAwait(false) is double level)
             {
@@ -127,6 +127,12 @@ public sealed class TerrainBuilder
     private async ValueTask<double?> LevelAsync(
         IElevationSource source, SourcePlane plane, WaterShape shape, WaterShape[] all, CancellationToken ct)
     {
+        // The sea has no shore to read: it lies at 0 of the source's datum, the same everywhere.
+        if (shape.Body.Kind == WaterKind.Sea)
+        {
+            return 0;
+        }
+
         // A body wholly inside another of standing water takes the outer one's level: no step between them.
         // The largest comes first, then the smallest id, so that two equal outlines agree.
         WaterShape host = all
@@ -187,8 +193,18 @@ public sealed class TerrainBuilder
         GeoBounds near = Around(request.Frame, west, south, columns, rows, spacing, 2 * spacing + 10);
         (double, double, double, double) envelope = plane.Envelope(near);
         var shapes = new List<(WaterShape, double?)>();
-        WaterShape[] all = [.. water.OrderBy(body => body.Id.Value, StringComparer.Ordinal)
+        WaterShape[] all = [.. water.OrderBy(body => body.Kind == WaterKind.Sea).ThenBy(body => body.Id.Value, StringComparer.Ordinal)
             .Select(body => new WaterShape(body, plane))];
+
+        // Before the levels, which cost many requests, and the grid, which may be refused for its size.
+        if (source is IElevationCoverageSource knows
+            && await LacksDataAsync(knows, request, plane, all, near, spacing, ct).ConfigureAwait(false))
+        {
+            laps.Done("coverage check, source left out");
+            return null;
+        }
+
+        laps.Done("coverage check");
         foreach (WaterShape shape in all)
         {
             WaterBody body = shape.Body;
@@ -198,7 +214,7 @@ public sealed class TerrainBuilder
             }
 
             double? level = null;
-            if (body.Kind == WaterKind.Standing)
+            if (body.Kind != WaterKind.River)
             {
                 level = await LevelAsync(source, plane, shape, all, ct).ConfigureAwait(false);
             }
@@ -207,6 +223,8 @@ public sealed class TerrainBuilder
         }
 
         laps.Done("water levels");
+        Trace?.Invoke(FormattableString.Invariant(
+            $"  water in the terrain: {shapes.Count} parts, {shapes.Count(s => s.Item2 is not null)} with a level"));
         ElevationGrid grid = await source.GetElevationAsync(near, spacing, ct).ConfigureAwait(false);
         if (grid.Heights.Span.ContainsAnyExceptInRange(float.MinValue, float.MaxValue))
         {
@@ -229,6 +247,8 @@ public sealed class TerrainBuilder
             return null;
         }
 
+        laps.Done("filling");
+
         // Rows are independent of each other; the counts are sums and do not depend on their order.
         var parallel = new ParallelOptions { CancellationToken = ct, MaxDegreeOfParallelism = Threads };
         var total = new Tally();
@@ -248,7 +268,7 @@ public sealed class TerrainBuilder
                 // Where the corner lies is converted exactly: the areas have sharp edges.
                 GeoPoint place = request.Frame.ToGeographic(new LocalPoint(east, north, top)).Point;
                 bool requested = request.RequestedArea.Contains(place);
-                if (requested && (worst == CellState.None || (worst == CellState.Margin && !OnWater(shapes, plane, place))))
+                if (requested && (worst == CellState.None || (worst == CellState.Margin && !OnWater(filler, plane, place))))
                 {
                     loop.Stop();
                     return tally;
@@ -285,7 +305,70 @@ public sealed class TerrainBuilder
             return null;
         }
 
-        return Result(request, descriptor, builder, shapes, levelled, gaps || river, margin, filled, empty);
+        laps.Done("grid");
+        TerrainBuildResult result = Result(request, descriptor, builder, shapes, levelled, gaps || river, margin, filled, empty);
+        laps.Done("result");
+        return result;
+    }
+
+    // True only where Covers would fail as well: a cell of the requested area that is not water, with no file
+    // in it or within the reach of the gap rule, has no height of its own and none that fills a gap.
+    private static async ValueTask<bool> LacksDataAsync(
+        IElevationCoverageSource source, SceneRequest request, SourcePlane plane, WaterShape[] water,
+        GeoBounds near, double spacing, CancellationToken ct)
+    {
+        const int Places = 64;
+        ElevationCoverage cells = await source.CoverageAsync(near, spacing, ct).ConfigureAwait(false);
+        GeoBounds area = request.LoadedArea;
+        double width = area.EastDegrees - area.WestDegrees;
+        width += width < 0 ? 360 : 0;
+        for (int j = 0; j < Places; j++)
+        {
+            ct.ThrowIfCancellationRequested();
+            double latitude = area.SouthDegrees + ((area.NorthDegrees - area.SouthDegrees) * (j + 0.5) / Places);
+            for (int i = 0; i < Places; i++)
+            {
+                double longitude = Math.IEEERemainder(area.WestDegrees + (width * (i + 0.5) / Places), 360);
+                (double x, double y) = plane.ToSource(new GeoPoint(latitude, longitude));
+
+                // The centre of the cell of the answer in which the place lies: that is what Covers judges.
+                x = cells.CentreX + (Math.Round((x - cells.CentreX) / cells.CellX) * cells.CellX);
+                y = cells.CentreY + (Math.Round((y - cells.CentreY) / cells.CellY) * cells.CellY);
+                if (!request.RequestedArea.Contains(plane.ToGeographic(x, y)))
+                {
+                    continue;
+                }
+
+                // The cell itself and the gap rule's cells on every side, and one more.
+                (double metresX, double metresY) = plane.MetresPerUnit(y);
+                double reachX = (Reach(cells.CellX * metresX) + 1) * cells.CellX;
+                double reachY = (Reach(cells.CellY * metresY) + 1) * cells.CellY;
+
+                // Water with a level ends a gap too.
+                if (!cells.HasFile(x - reachX, y - reachY, x + reachX, y + reachY)
+                    && !Array.Exists(water, shape => Near(shape, plane, x, y, reachX, reachY)))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+
+        static int Reach(double cellMetres) => Math.Max(1, (int)Math.Floor((CellFiller.GapMetres / cellMetres) + 1e-9));
+
+        // Flowing water only as far as it covers the place itself; standing water by its box.
+        static bool Near(WaterShape shape, SourcePlane plane, double x, double y, double reachX, double reachY)
+        {
+            if (shape.Body.Kind == WaterKind.River)
+            {
+                return shape.Contains(x, y);
+            }
+
+            double at = plane.Near(x, (shape.West + shape.East) / 2);
+            return at >= shape.West - reachX && at <= shape.East + reachX
+                && y >= shape.South - reachY && y <= shape.North + reachY;
+        }
     }
 
     private sealed class Tally
@@ -311,7 +394,7 @@ public sealed class TerrainBuilder
         SceneRequest request, SourcePlane plane, ElevationGrid grid, Lattice lattice, CellFiller filler,
         List<(WaterShape Shape, double? Level)> water, CancellationToken ct)
     {
-        bool waterWithoutLevel = water.Exists(entry => entry.Shape.Body.Kind == WaterKind.Standing && entry.Level is null);
+        bool waterWithoutLevel = water.Exists(entry => entry.Shape.Body.Kind != WaterKind.River && entry.Level is null);
 
         // The requested area lies in the loaded one; the far reach around it need not be looked at.
         (double west, double south, double east, double north) = plane.Envelope(request.LoadedArea);
@@ -352,7 +435,11 @@ public sealed class TerrainBuilder
         var notices = ImmutableArray.CreateBuilder<Notice>();
         if (levelled)
         {
-            notices.Add(new Notice("water.level-estimated", "The level of standing water is estimated from its shore."));
+            const string Shore = "The level of standing water is estimated from its shore.";
+            const string Sea = "The sea lies at height 0 of the elevation source's datum.";
+            bool sea = water.Exists(entry => entry.Shape.Body.Kind == WaterKind.Sea);
+            bool lakes = water.Exists(entry => entry.Shape.Body.Kind == WaterKind.Standing);
+            notices.Add(new Notice("water.level-estimated", !sea ? Shore : lakes ? $"{Shore} {Sea}" : Sea));
         }
 
         double share = margin == 0 ? 0 : (double)filled / margin;
@@ -459,10 +546,10 @@ public sealed class TerrainBuilder
         return Convert.ToHexString(hash.GetHashAndReset());
     }
 
-    private static bool OnWater(List<(WaterShape Shape, double? Level)> water, SourcePlane plane, GeoPoint place)
+    private static bool OnWater(CellFiller filler, SourcePlane plane, GeoPoint place)
     {
         (double x, double y) = plane.ToSource(place);
-        return water.Exists(entry => entry.Shape.Contains(x, y));
+        return filler.OnWater(x, y);
     }
 
     private static bool Touches(

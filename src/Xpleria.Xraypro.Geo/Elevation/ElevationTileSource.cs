@@ -74,24 +74,7 @@ public sealed partial class ElevationTileSource : IElevationSource, IStampedElev
         Tile[] tiles = index.Tiles;
         var plane = new SourcePlane(Descriptor.Crs);
         (double west, double south, double east, double north) = plane.Envelope(bounds);
-        // A folder without tiles answers with no data, so that the next source can be tried.
-        double nominal = Math.Max(spacingMetres, Descriptor.NativeSpacingMetres) / (Descriptor.Crs.UtmZone == 0 ? SourcePlane.MetresPerDegree : 1);
-        double sx = tiles.Length > 0 ? tiles[0].SpacingX : nominal, sy = tiles.Length > 0 ? tiles[0].SpacingY : nominal;
-        double phaseX = tiles.Length > 0 ? tiles[0].West - (Math.Floor(tiles[0].West / sx) * sx) : 0;
-        double phaseY = tiles.Length > 0 ? tiles[0].South - (Math.Floor(tiles[0].South / sy) * sy) : 0;
-
-        // Whole blocks, counted from the same place for every request.
-        double cell = sy * plane.MetresPerUnit(south).Y;
-        int block = tiles.Length == 0 ? 1 : (int)Math.Clamp(Math.Floor((spacingMetres / cell) + 1e-6), 1, 4096);
-        if (Descriptor.Crs.UtmZone == 0)
-        {
-            // Blocks must be the same on both sides of the 180 degree meridian.
-            long turn = (long)Math.Round(360 / sx);
-            while (turn % block != 0)
-            {
-                block--;
-            }
-        }
+        (double sx, double sy, double phaseX, double phaseY, int block) = CellsOf(tiles, plane, south, spacingMetres);
 
         long firstColumn = FloorDivide((long)Math.Floor((west - phaseX) / sx) - block, block);
         long lastColumn = FloorDivide((long)Math.Ceiling((east - phaseX) / sx) + block, block);

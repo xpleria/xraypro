@@ -270,11 +270,14 @@ public sealed class MapPoint
 /// <summary>Kind of a water body.</summary>
 public enum WaterKind
 {
-    /// <summary>Lake, pond, basin, harbour or sea: one level.</summary>
+    /// <summary>Lake, pond, basin or harbour: one level, taken from its shore.</summary>
     Standing = 1,
 
     /// <summary>River: the level follows the banks.</summary>
     River = 2,
+
+    /// <summary>The sea: it lies at height 0 of the elevation source's datum.</summary>
+    Sea = 3,
 }
 
 /// <summary>A water area of the map.</summary>
@@ -285,9 +288,9 @@ public sealed class WaterBody
         FeatureId id, WaterKind kind, IEnumerable<GeoPoint> outline, IEnumerable<IEnumerable<GeoPoint>>? islands = null)
     {
         ArgumentNullException.ThrowIfNull(outline);
-        if (kind is not (WaterKind.Standing or WaterKind.River))
+        if (kind is not (WaterKind.Standing or WaterKind.River or WaterKind.Sea))
         {
-            throw new InvalidRequestException(nameof(kind), "standing water or a river is expected.");
+            throw new InvalidRequestException(nameof(kind), "standing water, a river or the sea is expected.");
         }
 
         Id = id;

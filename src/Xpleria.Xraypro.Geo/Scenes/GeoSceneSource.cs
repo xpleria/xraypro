@@ -44,7 +44,10 @@ public sealed class GeoSceneSource : ISceneSource
     public async ValueTask<TerrainResult> GetTerrainAsync(SceneRequest request, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(request);
+        var laps = new Laps(Trace, "scene");
         MapData water = await WaterAsync(request.LoadedArea, ct).ConfigureAwait(false);
+        laps.Done("water from the map");
+        Trace?.Invoke(FormattableString.Invariant($"  water parts read: {water.Water.Length}"));
         TerrainBuildResult built = await _terrain.BuildAsync(request, water.Water, ct).ConfigureAwait(false);
         TerrainResult terrain = built.Terrain;
         return terrain with

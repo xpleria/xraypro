@@ -22,7 +22,7 @@ internal enum CellState : byte
 internal sealed class CellFiller
 {
     internal const double MarginReachMetres = 1000;
-    private const double GapMetres = 5;
+    internal const double GapMetres = 5;
     private const double RiverReachMetres = 200;
 
     private static readonly (int Column, int Row)[] Directions =
@@ -32,6 +32,7 @@ internal sealed class CellFiller
     private readonly Lattice _lattice;
     private readonly SourcePlane _plane;
     private readonly IReadOnlyList<(WaterShape Shape, double? Level)> _water;
+    private readonly WaterIndex _near;
     // Each cell is filled when first asked. 0 is not yet filled, else the state plus 1; it is written
     // after the height. Two threads that fill one cell at once write the same.
     private readonly float[] _heights;
@@ -45,6 +46,7 @@ internal sealed class CellFiller
         _lattice = Lattice.Of(grid);
         _plane = plane;
         _water = water;
+        _near = new WaterIndex(grid, _lattice, plane, water);
         _heights = new float[(long)grid.Columns * grid.Rows];
         _states = new byte[_heights.Length];
     }
@@ -69,7 +71,8 @@ internal sealed class CellFiller
         float raw = _grid.At(column, row);
         if (Water(column, row) is (WaterShape shape, var level))
         {
-            if (shape.Body.Kind == WaterKind.Standing)
+            // A lake and the sea have their level, whatever the source says there.
+            if (shape.Body.Kind != WaterKind.River)
             {
                 return level is double value ? ((float)value, CellState.WaterLevel) : (float.NaN, CellState.None);
             }
@@ -86,11 +89,17 @@ internal sealed class CellFiller
         return float.IsFinite(gap) ? (gap, CellState.Gap) : Nearest(column, row);
     }
 
-    private (WaterShape, double?)? Water(int column, int row)
+    /// <summary>The first water that holds the centre of the cell.</summary>
+    internal (WaterShape, double?)? Water(int column, int row)
     {
+        if (_near.At(column, row) is not { } near)
+        {
+            return null;
+        }
+
         double x = _lattice.X(column);
         double y = _lattice.Y(row);
-        foreach ((WaterShape shape, double? level) in _water)
+        foreach ((WaterShape shape, double? level) in near)
         {
             if (shape.Contains(x, y))
             {
@@ -99,6 +108,23 @@ internal sealed class CellFiller
         }
 
         return null;
+    }
+
+    /// <summary>True if any water holds the place, in the X and Y of the source.</summary>
+    internal bool OnWater(double x, double y)
+    {
+        (int column, int row, _, _) = _lattice.Locate(x, y);
+        IReadOnlyList<(WaterShape Shape, double? Level)>? near =
+            (uint)column < (uint)_grid.Columns && (uint)row < (uint)_grid.Rows ? _near.At(column, row) : _water;
+        for (int i = 0; i < (near?.Count ?? 0); i++)
+        {
+            if (near![i].Shape.Contains(x, y))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private (double X, double Y) CellMetres(int row)
@@ -146,7 +172,7 @@ internal sealed class CellFiller
                 break;
             }
 
-            if (Water(c, r) is (WaterShape shape, double level) && shape.Body.Kind == WaterKind.Standing)
+            if (Water(c, r) is (WaterShape shape, double level) && shape.Body.Kind != WaterKind.River)
             {
                 return (step, (float)level);
             }

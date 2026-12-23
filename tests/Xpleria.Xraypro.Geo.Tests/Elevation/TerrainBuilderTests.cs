@@ -184,6 +184,78 @@ public sealed class TerrainBuilderTests : IDisposable
     }
 
     [Fact]
+    public async Task ASourceWithoutFilesThereIsPassedOverBeforeItIsAskedForHeights()
+    {
+        // 400 m of fine tiles and a scene of 50 km, whose window the fine source refuses for its size.
+        var fine = new Counted(Source("a", (x, y) => 400));
+        LocalFrame frame = Frame(200, 200, 400);
+        SceneRequest request = Request(frame, -25_000, -25_000, 25_000, 25_000, detail: 50);
+        var builder = new TerrainBuilder([fine, new Flat("b", 500)]);
+        TerrainBuildResult result = await builder.BuildAsync(request, [], TestContext.Current.CancellationToken);
+
+        Assert.Equal("b", result.Terrain.Origin!.SourceId);
+        Assert.Contains(result.Terrain.Notices, notice => notice.Code == "terrain.fallback");
+        Assert.Equal(0, fine.Requests);
+
+        // A required source that does not cover is unavailable, however large the request is.
+        await Assert.ThrowsAsync<DataUnavailableException>(async () => await builder.BuildAsync(
+            Request(frame, -25_000, -25_000, 25_000, 25_000, detail: 50, required: "a"), [],
+            TestContext.Current.CancellationToken));
+        Assert.Equal(0, fine.Requests);
+    }
+
+    [Fact]
+    public async Task MissingDataOnlyUnderAMappedLakeKeepsTheFirstSource()
+    {
+        ElevationTileSource fine = Source("a", (x, y) => x is >= 100 and < 300 && y is >= 100 and < 300 ? null : 400);
+        LocalFrame frame = Frame(200, 200, 400);
+        var builder = new TerrainBuilder([fine, new Flat("b", 500)]);
+        TerrainBuildResult result = await builder.BuildAsync(
+            Request(frame, 50, 50, 350, 350), [Water("lake", WaterKind.Standing, 99, 99, 301, 301)],
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal("a", result.Terrain.Origin!.SourceId);
+    }
+
+    private sealed class Counted(ElevationTileSource inner) : IElevationCoverageSource
+    {
+        public int Requests { get; private set; }
+
+        public ElevationDescriptor Descriptor => inner.Descriptor;
+
+        public ValueTask<ElevationCoverage> CoverageAsync(GeoBounds bounds, double spacingMetres, CancellationToken ct) =>
+            ((IElevationCoverageSource)inner).CoverageAsync(bounds, spacingMetres, ct);
+
+        public ValueTask<ElevationGrid> GetElevationAsync(GeoBounds bounds, double spacingMetres, CancellationToken ct)
+        {
+            Requests++;
+            return inner.GetElevationAsync(bounds, spacingMetres, ct);
+        }
+    }
+
+    // One height everywhere, in cells of 0.001 degrees.
+    private sealed class Flat(string id, float height) : IElevationSource
+    {
+        public ElevationDescriptor Descriptor { get; } =
+            TerrainBuilderTests.Descriptor(id, ElevationKind.Ground, null) with
+            {
+                Crs = ElevationCrs.Wgs84, NativeSpacingMetres = 100,
+            };
+
+        public ValueTask<ElevationGrid> GetElevationAsync(GeoBounds bounds, double spacingMetres, CancellationToken ct)
+        {
+            const double Cell = 0.001;
+            double west = (Math.Floor(bounds.WestDegrees / Cell) - 2) * Cell;
+            double south = (Math.Floor(bounds.SouthDegrees / Cell) - 2) * Cell;
+            int columns = (int)((bounds.EastDegrees - west) / Cell) + 3;
+            int rows = (int)((bounds.NorthDegrees - south) / Cell) + 3;
+            float[] heights = new float[columns * rows];
+            Array.Fill(heights, height);
+            return new(new ElevationGrid(Descriptor, west, south, Cell, Cell, columns, rows, heights.AsSpan()));
+        }
+    }
+
+    [Fact]
     public async Task ASurfaceModelNeedsThePolicyThatKeepsIt()
     {
         ElevationTileSource surface = Source("s", (x, y) => 400, ElevationKind.Surface);
@@ -322,6 +394,40 @@ public sealed class TerrainBuilderTests : IDisposable
             Water("lake", WaterKind.Standing, 340, 150, 380, 250));
 
         Assert.Equal(400, Above(frame, result, 100, 200), 0.01);
+    }
+
+    [Fact]
+    public async Task TheSeaLiesAtZeroBesideALakeAndTheLakeKeepsItsOwnLevel()
+    {
+        // Land 3 m, the source says 30 m below zero on the sea, the lake's own values are noise.
+        ElevationTileSource source = Source("a", (x, y) => x >= 250 ? -30 : x >= 150 && y is >= 100 and < 300 ? 90 : 3);
+        LocalFrame frame = Frame(200, 200, 0);
+        TerrainBuildResult result = await Build(
+            source, Request(frame, 50, 50, 350, 350),
+            Water("a sea", WaterKind.Sea, 250, -50, 450, 450), Water("lake", WaterKind.Standing, 150, 100, 250, 300));
+
+        Assert.Equal(0, Above(frame, result, 300, 200), 0.01);
+        Assert.Equal(3, Above(frame, result, 200, 200), 0.01);
+        Assert.Equal(3, Above(frame, result, 80, 200), 0.01);
+        Notice notice = Assert.Single(result.Terrain.Notices, n => n.Code == "water.level-estimated");
+        Assert.Contains("height 0", notice.Text, StringComparison.Ordinal);
+        Assert.Contains("shore", notice.Text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task AtARiverMouthTheRiverKeepsItsHeightsAndTheSeaNeedsNoData()
+    {
+        // The river falls through the land at y 190 to 210 and reaches 20 m into the sea; the sea has no data.
+        ElevationTileSource source = Source("a", (x, y) => x >= 270 ? null : y is >= 190 and < 210 ? 0.5 : 4);
+        LocalFrame frame = Frame(200, 200, 0);
+        TerrainBuildResult result = await Build(
+            source, Request(frame, 50, 50, 350, 350),
+            Water("a sea", WaterKind.Sea, 250, -50, 450, 450), Water("river", WaterKind.River, -50, 190, 270, 210));
+
+        Assert.Equal(0.5, Above(frame, result, 150, 200), 0.01);
+        Assert.Equal(0.5, Above(frame, result, 260, 200), 0.01);
+        Assert.Equal(0, Above(frame, result, 260, 100), 0.01);
+        Assert.Equal(0, Above(frame, result, 320, 200), 0.01);
     }
 
     [Fact]
@@ -478,6 +584,44 @@ public sealed class TerrainBuilderTests : IDisposable
         }
     }
 
+    // Overlapping lakes, an island, a piece of sea, and a grid across the longitude 180.
+    [Theory]
+    [InlineData(10)]
+    [InlineData(179.9)]
+    public void TheWaterIndexAnswersAsTheWholeListDoes(double west)
+    {
+        const int columns = 203, rows = 117;
+        const double step = 0.001;
+        ElevationDescriptor descriptor = Descriptor("a", ElevationKind.Ground, null);
+        var plane = new SourcePlane(descriptor.Crs);
+        var grid = ElevationGrid.Take(descriptor, west, 50, step, step, columns, rows, new float[columns * rows]);
+        GeoPoint[] Box(double left, double bottom, double right, double top) =>
+        [
+            .. new[] { (left, bottom), (right, bottom), (right, top), (left, top) }.Select(p => new GeoPoint(
+                50 + (p.Item2 * step), Math.IEEERemainder(west + (p.Item1 * step), 360))),
+        ];
+        (WaterShape, double?)[] water =
+        [
+            (new WaterShape(new WaterBody(new FeatureId("a"), WaterKind.Standing, Box(10, 10, 90, 60), [Box(30, 20, 50, 40)]), plane), 1),
+            (new WaterShape(new WaterBody(new FeatureId("b"), WaterKind.Standing, Box(35, 25, 130, 80)), plane), 2),
+            (new WaterShape(new WaterBody(new FeatureId("c"), WaterKind.River, Box(100.4, 0, 100.6, 116)), plane), null),
+            (new WaterShape(new WaterBody(new FeatureId("sea"), WaterKind.Sea, Box(80, -20, 300, 200)), plane), 0),
+        ];
+        var filler = new CellFiller(grid, plane, water);
+        var lattice = Lattice.Of(grid);
+        string? First(double x, double y) => water.FirstOrDefault(w => w.Item1.Contains(x, y)).Item1?.Body.Id.Value;
+
+        for (int row = 0; row < rows; row++)
+        {
+            for (int column = 0; column < columns; column++)
+            {
+                Assert.Equal(First(lattice.X(column), lattice.Y(row)), filler.Water(column, row)?.Item1.Body.Id.Value);
+                double x = lattice.X(column) + (0.45 * step), y = lattice.Y(row) + (0.55 * step);
+                Assert.Equal(First(x, y) is not null, filler.OnWater(x, y));
+            }
+        }
+    }
+
     // The conversion is good to 0.5 mm: a corner on the last centre with data may come out beside it.
     [Fact]
     public void ACentreThePlaceMayNotReachNeitherSpoilsNorMarks()
@@ -551,7 +695,7 @@ public sealed class TerrainBuilderTests : IDisposable
 
     private SceneRequest Request(
         LocalFrame frame, double west, double south, double east, double north, double? loadedEast = null,
-        SurfaceModelPolicy? policy = null, double detail = 0.5) => new()
+        SurfaceModelPolicy? policy = null, double detail = 0.5, string? required = null) => new()
         {
             Frame = frame,
             RequestedArea = SceneFootprint.FromQuad(new GeoQuad(
@@ -560,6 +704,7 @@ public sealed class TerrainBuilderTests : IDisposable
             SmallestDetailMetres = detail,
             Time = DateTimeOffset.UnixEpoch,
             SurfacePolicy = policy,
+            RequiredElevationSource = required,
         };
 
     // Height above the sea of the corner nearest to the place x, y.
