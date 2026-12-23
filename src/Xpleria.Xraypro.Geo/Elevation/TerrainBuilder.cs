@@ -512,7 +512,7 @@ public sealed class TerrainBuilder
             changes.Insert(0, $"ground estimated from the surface ({GroundEstimator.Method})");
             notices.Add(new Notice("ground.estimated-from-surface", string.Create(
                 CultureInfo.InvariantCulture,
-                $"Ground heights are estimated, because the data show roofs and treetops. {100.0 * (estimate.Near + estimate.Far) / Math.Max(1, estimate.Cells):0.#} percent of the cells are estimated. {GroundEstimator.MeasuredError} With a ground model for this place nothing is estimated.")));
+                $"Ground heights are estimated, because the data show roofs and treetops. {100.0 * (estimate.Near + estimate.Far) / Math.Max(1, estimate.Cells):0.#} % of the cells are estimated. {GroundEstimator.MeasuredError} With a ground model for this place nothing is estimated.")));
         }
 
         if (levelled)

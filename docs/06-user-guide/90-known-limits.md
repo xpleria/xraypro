@@ -36,6 +36,7 @@ classification: [ATTN-PUBLIC]
 
 ## Ppi, weather and MTI
 
+- A close picture has only the buildings on the map: a town whose buildings nobody has mapped looks like open ground.
 - A wide ground picture leaves out the roads, railways, bridges, trees and cars of the map. On a ground model it has towns as areas of one height, 5 m; buildings outside mapped built-up land are missing, and woods hide nothing. A surface model is taken as it is, roofs and trees included.
 - Mountains do not block the weather beam, and rain does not weaken it.
 - Tracks come from the simulation and are exact. There is no tracker.

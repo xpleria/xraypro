@@ -33,7 +33,7 @@ public sealed class GroundEstimatorTests
         Assert.Contains("slopes", notice.Text, StringComparison.Ordinal);
         Assert.Contains("With a ground model", notice.Text, StringComparison.Ordinal);
         // The share of the area the source loads, which is wider than the one asked for, so only its range is known here.
-        Match share = Regex.Match(notice.Text, @" ([0-9]+(\.[0-9])?) percent of the cells are estimated\. ");
+        Match share = Regex.Match(notice.Text, @" ([0-9]+(\.[0-9])?) % of the cells are estimated\. ");
         Assert.True(share.Success, notice.Text);
         Assert.InRange(double.Parse(share.Groups[1].Value, CultureInfo.InvariantCulture), 0.1, 100);
         Assert.Contains(scene.Credits, c => c.SourceId == "map");

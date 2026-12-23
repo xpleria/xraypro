@@ -78,13 +78,9 @@ internal static class SurfaceRule
                 return;
             }
 
+            // Without the areas only the buildings themselves are there.
             if (surface == SurfaceClass.BuiltUp)
             {
-                // On a surface model the buildings are in the heights and are not added one by one.
-                counts.Add("surface.builtup-skipped",
-                    onSurfaceModel ? "{0} built-up areas are not used as such" : "{0} built-up areas are not used as such; only the buildings mapped in them are shown",
-                    onSurfaceModel ? "{0} built-up area is not used as such" : "{0} built-up area is not used as such; only the buildings mapped in it are shown",
-                    example: id.Value);
                 return;
             }
 
