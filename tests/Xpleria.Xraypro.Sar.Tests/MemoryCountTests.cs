@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using Xpleria.Xraypro.Core;
@@ -5,7 +6,7 @@ using Xpleria.Xraypro.Sar.Tracing;
 
 namespace Xpleria.Xraypro.Sar.Tests;
 
-/// <summary>Runs alone, because the memory of the whole process is measured.</summary>
+/// <summary>Runs alone: it starts processes of its own, one of which needs a processor for some time.</summary>
 [CollectionDefinition(Name, DisableParallelization = true)]
 public sealed class MemoryCollection
 {
@@ -16,6 +17,9 @@ public sealed class MemoryCollection
 [Collection(MemoryCollection.Name)]
 public sealed class MemoryCountTests
 {
+    // Tells a process that this test has started what to measure: the kind, the memory allowed, the file for the result.
+    private const string Order = "XRAYPRO_TEST_MEMORY_ORDER";
+
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     // The beam falls by 0.3 m per metre. Rough ground that falls nearly as fast is hit at long, uneven steps, so many
@@ -27,6 +31,12 @@ public sealed class MemoryCountTests
     [InlineData("torn")]
     public async Task TheCountIsNeverBelowTheRealUse(string kind)
     {
+        if (Environment.GetEnvironmentVariable(Order) is string order)
+        {
+            await MeasureAsync(kind, order.Split('|', 3));
+            return;
+        }
+
         // The first runs only find the count: each refusal names it as far as it is known by then.
         long count = 1;
         for (int refusals = 0; ; refusals++)
@@ -48,19 +58,73 @@ public sealed class MemoryCountTests
             }
         }
 
-        // Now with exactly that much allowed. The scene is made after the first look, so it is part of what is held.
-        var watch = new Watch(await InUseAsync(), kind == "torn", true);
-        await Render(kind, count, watch);
-        TestContext.Current.TestOutputHelper!.WriteLine(
-            $"{kind}: {count} bytes counted, {watch.Most} held, {watch.Before} before, {watch.Rays} rays in {watch.Calls} calls");
+        // Now with exactly that much allowed, in a process where no other test has left anything behind.
+        long[] seen = await InOwnProcessAsync(kind, count);
+        (long most, long before, long after) = (seen[0], seen[1], seen[2]);
+        string report = $"{kind}: {count} bytes counted, {most} held, {before} before, {after} after, {seen[3]} rays in {seen[4]} calls";
+        TestContext.Current.TestOutputHelper!.WriteLine(report);
+
+        // What was in use before the image and is gone after it would hide as much of the image's own memory.
+        Assert.True(before - after <= count / 100, $"The start value cannot be trusted, so nothing is measured. {report}");
 
         // The arrays for one batch are always there. Less than them would mean that the measurement is wrong.
         long arrays = 32768L * 3 * (Unsafe.SizeOf<Ray>() + Unsafe.SizeOf<RayHit>());
-        Assert.InRange(watch.Most, arrays, count);
+        Assert.InRange(most, arrays, count);
     }
 
-    // The run before may go on into this one on the same stack, which would keep its arrays alive for now. They would
-    // count as in use before, and the measured memory would be too small.
+    private static async Task<long[]> InOwnProcessAsync(string kind, long count)
+    {
+        string result = Path.GetTempFileName();
+        try
+        {
+            string program = Path.Combine(AppContext.BaseDirectory, typeof(MemoryCountTests).Assembly.GetName().Name!);
+            var start = new ProcessStartInfo(OperatingSystem.IsWindows() ? program + ".exe" : program)
+            {
+                ArgumentList = { "-noAutoReporters", "-method", $"{typeof(MemoryCountTests).FullName}.{nameof(TheCountIsNeverBelowTheRealUse)}" },
+                Environment = { [Order] = FormattableString.Invariant($"{kind}|{count}|{result}") },
+                RedirectStandardOutput = true,
+            };
+            using Process process = Process.Start(start)!;
+            try
+            {
+                string output = await process.StandardOutput.ReadToEndAsync(Token);
+                await process.WaitForExitAsync(Token);
+                Assert.True(process.ExitCode == 0, output);
+            }
+            finally
+            {
+                if (!process.HasExited)
+                {
+                    process.Kill();
+                }
+            }
+
+            string[] values = (await File.ReadAllTextAsync(result, Token)).Split(' ');
+            Assert.Equal(5, values.Length);
+            return [.. values.Select(value => long.Parse(value, CultureInfo.InvariantCulture))];
+        }
+        finally
+        {
+            File.Delete(result);
+        }
+    }
+
+    // The scene is made after the first look, so it is part of what is held.
+    private static async Task MeasureAsync(string kind, string[] order)
+    {
+        if (kind != order[0])
+        {
+            return;
+        }
+
+        var watch = new Watch(await InUseAsync(), kind == "torn", true);
+        await Render(kind, long.Parse(order[1], CultureInfo.InvariantCulture), watch);
+        long after = await InUseAsync();
+        await File.WriteAllTextAsync(
+            order[2], FormattableString.Invariant($"{watch.Most} {watch.Before} {after} {watch.Rays} {watch.Calls}"), Token);
+    }
+
+    // What ran before may go on into this on the same stack, which would keep its arrays alive for now.
     private static async Task<long> InUseAsync()
     {
         await Task.Delay(50, Token).ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
