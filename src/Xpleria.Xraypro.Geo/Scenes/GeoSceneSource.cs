@@ -40,6 +40,20 @@ public sealed class GeoSceneSource : ISceneSource
         _terrain = new TerrainBuilder(_sources, defaultPolicy) { LevelFolder = cacheFolder };
     }
 
+    /// <summary>
+    /// The most bytes of water shapes and water levels kept from one request to the next; 64 MB. They are
+    /// used again only for the same water and elevation source.
+    /// </summary>
+    public long MaxCachedWaterBytes
+    {
+        get => _terrain.MaxCachedWaterBytes;
+        init
+        {
+            ArgumentOutOfRangeException.ThrowIfNegative(value);
+            _terrain.MaxCachedWaterBytes = value;
+        }
+    }
+
     /// <inheritdoc/>
     public async ValueTask<TerrainResult> GetTerrainAsync(SceneRequest request, CancellationToken ct)
     {

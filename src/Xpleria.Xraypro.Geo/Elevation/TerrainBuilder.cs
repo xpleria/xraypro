@@ -1,6 +1,5 @@
 using System.Collections.Concurrent;
 using System.Collections.Immutable;
-using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
@@ -31,6 +30,13 @@ public sealed class TerrainBuilder
     // A water level is found once per body and source; a changed outline is a new body.
     private readonly ConcurrentDictionary<(IElevationSource Source, FeatureId Water, string Shapes), double?> _levels = new();
 
+    // Shapes and levels of the water of the last builds.
+    private readonly WaterSets _waters = new();
+
+    internal long MaxCachedWaterBytes { get => _waters.Limit; set => _waters.Limit = value; }
+
+    internal long CachedWaterBytes => _waters.Bytes;
+
     // Where finished levels are kept from one run to the next; only for sources that can say what their
     // heights depend on.
     internal string? LevelFolder { get; init; }
@@ -58,9 +64,6 @@ public sealed class TerrainBuilder
 
     // For a measuring run.
     internal Action<string>? Trace { get; set; }
-
-    // Where the time for levels goes in a measuring run.
-    private long _hostTicks, _keyTicks;
 
     /// <summary>Builds the terrain.</summary>
     /// <exception cref="DataUnavailableException">No source covers the requested area.</exception>
@@ -112,14 +115,14 @@ public sealed class TerrainBuilder
         IElevationSource source, IReadOnlyList<WaterBody> water, GeoBounds area, CancellationToken ct)
     {
         var plane = new SourcePlane(source.Descriptor.Crs);
-        WaterShape[] all = [.. water.OrderBy(body => body.Kind == WaterKind.Sea).ThenBy(body => body.Id.Value, StringComparer.Ordinal)
-            .Select(body => new WaterShape(body, plane))];
+        WaterSet set = _waters.Of(source, plane, water);
+        WaterShape[] all = set.Shapes;
         var levels = new List<double>();
         foreach (WaterShape shape in all)
         {
             if (shape.Body.Kind != WaterKind.River
                 && Touches(shape, plane.Envelope(area), plane, CellFiller.MarginReachMetres)
-                && await LevelAsync(source, plane, shape, all, ct).ConfigureAwait(false) is double level)
+                && await LevelAsync(source, plane, shape, set, ct).ConfigureAwait(false) is double level)
             {
                 levels.Add(level);
             }
@@ -129,7 +132,7 @@ public sealed class TerrainBuilder
     }
 
     private async ValueTask<double?> LevelAsync(
-        IElevationSource source, SourcePlane plane, WaterShape shape, WaterShape[] all, CancellationToken ct)
+        IElevationSource source, SourcePlane plane, WaterShape shape, WaterSet set, CancellationToken ct)
     {
         // The sea has no shore to read: it lies at 0 of the source's datum, the same everywhere.
         if (shape.Body.Kind == WaterKind.Sea)
@@ -137,7 +140,12 @@ public sealed class TerrainBuilder
             return 0;
         }
 
-        long from = Stopwatch.GetTimestamp();
+        if (set.Levels.TryGetValue(shape, out double? known))
+        {
+            return known;
+        }
+
+        WaterShape[] all = set.Shapes;
 
         // A body wholly inside another of standing water takes the outer one's level: no step between them.
         // The largest comes first, then the smallest id, so that two equal outlines agree.
@@ -147,14 +155,10 @@ public sealed class TerrainBuilder
             .ThenBy(other => other.Body.Id.Value, StringComparer.Ordinal)
             .First();
 
-        _hostTicks += Stopwatch.GetTimestamp() - from;
-        from = Stopwatch.GetTimestamp();
-
         // Other water beside the shore is not land, so it belongs to what the level depends on.
         WaterShape[] neighbours = [.. all.Where(other => other != host
             && Touches(other, (host.West, host.South, host.East, host.North), plane, WaterReachMetres))];
-        var key = (source, host.Body.Id, string.Concat(neighbours.Prepend(host).Select(s => Fingerprint(s.Body))));
-        _keyTicks += Stopwatch.GetTimestamp() - from;
+        var key = (source, host.Body.Id, string.Concat(neighbours.Prepend(host).Select(set.Fingerprint)));
         if (!_levels.TryGetValue(key, out double? level))
         {
             string? stored = LevelFolder is not null && source is IStampedElevation files
@@ -172,6 +176,7 @@ public sealed class TerrainBuilder
             _levels[key] = level;
         }
 
+        set.Levels[shape] = level;
         return level;
     }
 
@@ -203,12 +208,8 @@ public sealed class TerrainBuilder
         GeoBounds near = Around(request.Frame, west, south, columns, rows, spacing, 2 * spacing + 10);
         (double, double, double, double) envelope = plane.Envelope(near);
         var shapes = new List<(WaterShape, double?)>();
-        long made = Stopwatch.GetTimestamp();
-        WaterShape[] all = [.. water.OrderBy(body => body.Kind == WaterKind.Sea).ThenBy(body => body.Id.Value, StringComparer.Ordinal)
-            .Select(body => new WaterShape(body, plane))];
-        Trace?.Invoke(FormattableString.Invariant(
-            $"  water shapes made: {Stopwatch.GetElapsedTime(made).TotalSeconds:F3} s"));
-        (_hostTicks, _keyTicks) = (0, 0);
+        WaterSet set = _waters.Of(source, plane, water);
+        WaterShape[] all = set.Shapes;
 
         // Before the levels, which cost many requests, and the grid, which may be refused for its size.
         if (source is IElevationCoverageSource knows
@@ -230,15 +231,13 @@ public sealed class TerrainBuilder
             double? level = null;
             if (body.Kind != WaterKind.River)
             {
-                level = await LevelAsync(source, plane, shape, all, ct).ConfigureAwait(false);
+                level = await LevelAsync(source, plane, shape, set, ct).ConfigureAwait(false);
             }
 
             shapes.Add((shape, level));
         }
 
         laps.Done("water levels");
-        Trace?.Invoke(FormattableString.Invariant(
-            $"  levels: outer body {(double)_hostTicks / Stopwatch.Frequency:F3} s, neighbours and keys {(double)_keyTicks / Stopwatch.Frequency:F3} s"));
         Trace?.Invoke(FormattableString.Invariant(
             $"  water in the terrain: {shapes.Count} parts, {shapes.Count(s => s.Item2 is not null)} with a level"));
         ElevationGrid grid = await source.GetElevationAsync(near, spacing, ct).ConfigureAwait(false);
@@ -269,12 +268,8 @@ public sealed class TerrainBuilder
         var parallel = new ParallelOptions { CancellationToken = ct, MaxDegreeOfParallelism = Threads };
         var total = new Tally();
         var nodes = new NodeGrid(request.Frame, plane, spacing);
-        var before = Trace is null ? default : Counters();
-        long rowSum = 0, rowMost = 0;
-        var workers = new HashSet<int>();
         bool covered = Parallel.For(0, rows, parallel, () => new Tally(), (row, loop, tally) =>
         {
-            long began = Stopwatch.GetTimestamp();
             NodeGrid.Block? last = null;
             for (int column = 0; column < columns && !loop.IsStopped; column++)
             {
@@ -303,21 +298,6 @@ public sealed class TerrainBuilder
                 }
             }
 
-            if (Trace is not null)
-            {
-                long took = Stopwatch.GetTimestamp() - began;
-                Interlocked.Add(ref rowSum, took);
-                long most;
-                while (took > (most = Interlocked.Read(ref rowMost)) && Interlocked.CompareExchange(ref rowMost, took, most) != most)
-                {
-                }
-
-                lock (workers)
-                {
-                    workers.Add(Environment.CurrentManagedThreadId);
-                }
-            }
-
             return tally;
         }, tally =>
         {
@@ -341,117 +321,9 @@ public sealed class TerrainBuilder
         }
 
         laps.Done("grid");
-        if (Trace is not null)
-        {
-            var after = Counters();
-            Trace(FormattableString.Invariant(
-                $"  grid loop: {rows} rows, {workers.Count} threads, row time summed {(double)rowSum / Stopwatch.Frequency:F2} s, longest row {(double)rowMost / Stopwatch.Frequency:F3} s; processor time {(after.Processor - before.Processor).TotalSeconds:F2} s, collector paused {(after.Paused - before.Paused).TotalSeconds:F2} s in {after.Collections - before.Collections} collections, allocated {(after.Allocated - before.Allocated) >> 20} MB, lock waits {after.Contentions - before.Contentions}"));
-            Trace(FormattableString.Invariant(
-                $"  grid cells: {grid.Columns} x {grid.Rows}, column index made in {filler.IndexSeconds:F3} s, filled: {filler.Filled()}"));
-            // The same loop in parts, to see which of them makes the threads wait.
-            void Try(string what, bool cells, bool blocks, bool whole, int threads)
-            {
-                GC.Collect();
-                CellFiller fill = cells ? filler : new CellFiller(grid, plane, shapes);
-                NodeGrid at = blocks ? nodes : new NodeGrid(request.Frame, plane, spacing);
-                var options = new ParallelOptions { CancellationToken = ct, MaxDegreeOfParallelism = threads };
-                long own = 0;
-                var start = Counters();
-                long from = Stopwatch.GetTimestamp();
-                Parallel.For(0, rows, options, row =>
-                {
-                    long held = GC.GetAllocatedBytesForCurrentThread();
-                    NodeGrid.Block? last = null;
-                    for (int column = 0; column < columns; column++)
-                    {
-                        double east = (west + column) * spacing, north = (south + row) * spacing;
-                        (_, CellState worst, double top) = Corner(at, grid, lattice, fill, slack, east, north, ref last);
-                        if (whole)
-                        {
-                            GeoPoint place = request.Frame.ToGeographic(new LocalPoint(east, north, top)).Point;
-                            if (request.RequestedArea.Contains(place) && worst == CellState.Margin)
-                            {
-                                OnWater(fill, plane, place);
-                            }
-
-                            request.LoadedArea.Contains(place);
-                        }
-                    }
-
-                    Interlocked.Add(ref own, GC.GetAllocatedBytesForCurrentThread() - held);
-                });
-                double wall = Stopwatch.GetElapsedTime(from).TotalSeconds;
-                var end = Counters();
-                Trace(FormattableString.Invariant(
-                    $"  grid trial, {what}: {wall:F3} s, processor {(end.Processor - start.Processor).TotalSeconds:F2} s, {end.Collections - start.Collections} collections paused {(end.Paused - start.Paused).TotalSeconds:F2} s, allocated by the loop {own >> 20} MB of {(end.Allocated - start.Allocated) >> 20} MB, lock waits {end.Contentions - start.Contentions}"));
-            }
-
-            Try("cells and nodes ready", true, true, false, Threads);
-            Try("cells and nodes ready, with the places", true, true, true, Threads);
-            Try("cells new", false, true, false, Threads);
-            Try("nodes new", true, false, false, Threads);
-            Try("both new", false, false, false, Threads);
-            Try("both new, one thread for each processor", false, false, false, Environment.ProcessorCount);
-            Try("both new, 4 threads", false, false, false, 4);
-            Try("both new, 1 thread", false, false, false, 1);
-            Probe(request, plane, grid, lattice, shapes, slack, spacing, (west, south, columns, rows));
-            laps.Done("grid probe, not part of a build");
-        }
-
         TerrainBuildResult result = Result(request, descriptor, builder, shapes, levelled, gaps || river, margin, filled, empty);
         laps.Done("result");
         return result;
-    }
-
-    // Process-wide, for measuring only.
-    private static (TimeSpan Processor, TimeSpan Paused, int Collections, long Allocated, long Contentions) Counters()
-    {
-        using var process = Process.GetCurrentProcess();
-        return (process.TotalProcessorTime, GC.GetTotalPauseDuration(), GC.CollectionCount(0),
-            GC.GetTotalAllocatedBytes(), Monitor.LockContentionCount);
-    }
-
-    // What the parts of a corner cost, on one thread, on every few corners of the grid. For measuring only.
-    private void Probe(
-        SceneRequest request, SourcePlane plane, ElevationGrid grid, Lattice lattice,
-        List<(WaterShape, double?)> shapes, double slack, double spacing,
-        (long West, long South, int Columns, int Rows) corners)
-    {
-        long all = (long)corners.Columns * corners.Rows, step = Math.Max(1, all / 100_000) | 1;
-        var filler = new CellFiller(grid, plane, shapes);
-        var nodes = new NodeGrid(request.Frame, plane, spacing);
-        double[] Pass(bool places)
-        {
-            var ups = new List<double>();
-            NodeGrid.Block? last = null;
-            for (long at = 0; at < all; at += step)
-            {
-                double east = (corners.West + (at % corners.Columns)) * spacing;
-                double north = (corners.South + (at / corners.Columns)) * spacing;
-                if (places)
-                {
-                    ups.Add(request.Frame.ToGeographic(new LocalPoint(east, north, 0)).Point.LatitudeDegrees);
-                }
-                else
-                {
-                    ups.Add(Corner(nodes, grid, lattice, filler, slack, east, north, ref last).Up);
-                }
-            }
-
-            return [.. ups];
-        }
-
-        long from = Stopwatch.GetTimestamp();
-        int count = Pass(false).Length;
-        double first = Stopwatch.GetElapsedTime(from).TotalMicroseconds / count;
-        from = Stopwatch.GetTimestamp();
-        Pass(false);
-        double again = Stopwatch.GetElapsedTime(from).TotalMicroseconds / count;
-        from = Stopwatch.GetTimestamp();
-        Pass(true);
-        double place = Stopwatch.GetElapsedTime(from).TotalMicroseconds / count;
-        Trace!(FormattableString.Invariant(
-            $"  grid: {all} corners, {Environment.ProcessorCount} processors, {Threads} threads asked; per corner on one thread: height with cells to fill {first:F2} us, with cells filled {again:F2} us, exact place {place:F2} us"));
     }
 
     // True only where Covers would fail as well: a cell of the requested area that is not water, with no file
@@ -675,18 +547,6 @@ public sealed class TerrainBuilder
 
         // Only a centre that was left out changes the sum of the weights.
         return used > 1 - (2 * near) ? (used < 1 - 1e-6 ? sum / used : sum, state) : (double.NaN, CellState.None);
-    }
-
-    private static string Fingerprint(WaterBody body)
-    {
-        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        foreach (ImmutableArray<GeoPoint> ring in body.Islands.Prepend(body.Outline))
-        {
-            hash.AppendData(BitConverter.GetBytes(ring.Length));
-            hash.AppendData(MemoryMarshal.AsBytes(ring.AsSpan()));
-        }
-
-        return Convert.ToHexString(hash.GetHashAndReset());
     }
 
     private static bool OnWater(CellFiller filler, SourcePlane plane, GeoPoint place)
