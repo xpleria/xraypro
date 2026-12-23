@@ -39,6 +39,7 @@ This file is the single source of status for the topic.
   - S7b, height bounds, and W0, trees and parked cars (`ff63918`)
   - W1, radar aircraft and air targets (`a3461d8`)
   - M1, MTI (`f0afe31`)
+  - W3, maritime targets (`069e098`)
   - S5, look of the image (`eba6892`)
   - E1, weather (`0a29f58`)
   - Early coverage check (`37e6f09`), and the water index for the terrain grid (`910ebe6`)
@@ -61,7 +62,7 @@ This file is the single source of status for the topic.
 ## Standing list
 
 - **Accepted:** the design, 2026-12-22, with conditions on [the build order page](50-radar-products-design/85-build-order.md); slice S1 (skeleton), checked and merged by the Orchestrator on 2026-12-22: seven empty modules with test projects, the build workflow, the module rule and the public API files (`bbf8def`); the first real image (milestone M2), 2026-12-23
-- **Merged into `main`:** S1 to S8, S7b, W0, W1, W2, M1, E1, C1 and L1; commits under "Built but unverified"
+- **Merged into `main`:** S1 to S8, S7b, W0 to W3, M1, E1, C1 and L1; commits under "Built but unverified"
 - **Accepted, not merged:** none
 - **Implemented, awaiting owner check:** none yet
 - **Blocked on an owner answer:** none yet
@@ -166,8 +167,8 @@ Built in `Mti`: `MtiRadar`, plots, `SimulationTracks`, `ITrackSource`, profiles 
 
 ## W3 handoff
 
-On `slice/w3-maritime`, CI green, not merged: `World/Maritime/` (`WaterNetwork`, `VesselRoute`, `MaritimeTargets`), start values on page 40.
+Merged into `main` (`069e098`): `World/Maritime/` (`WaterNetwork`, `VesselRoute`, `MaritimeTargets`), start values on page 40.
 
-- Tested on synthetic water only (`MaritimeTests`): no vessel on land, every trip fits its period, a shared edge of two water areas is passable, query order, no water.
-- Not done: a run on real map data; time and memory, also whether a region of 100 km radius at sea is ready within `RouteTimeout` on the first request. No independent review.
-
+- Tested on synthetic water (`MaritimeTests`). Measured on a lake, Malta and a made-up open sea (`MeasureMaritimeTargets`): no vessel on land, 100 km of open sea first answered in 11.2 s, turns at most 6.6 degrees per second.
+- Open: the first request at Lake Constance ([page 90](50-radar-products-design/90-choices-and-risks.md)). No independent review.
+- The check of milestone M3 is `MilestoneM3Tests` in the World tests, on a made-up map. The measured first ground scan of that milestone is not part of it.
