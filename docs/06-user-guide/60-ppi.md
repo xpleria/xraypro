@@ -96,7 +96,7 @@ For a real place, give `PpiRadar` a [`GeoSceneSource`](20-geo.md) instead of the
 
 - **Water** of the map, and the sea inside its coast lines, echoes very weakly and looks dark.
 - **Blocks of 30 m and longer** (the default is longer) make a wide picture: built-up land arrives as areas with one assumed height of 5 m, not as single buildings, and a surface model is used as it is. Buildings outside mapped built-up land are missing then, and so are bridges.
-- **A wide picture over real data takes long today:** over a minute and about 2 GB of memory at 50 km.
+- **A wide picture over real data takes long:** first picture 48 s, the same again 36 s, at most 2.3 GB of memory (full circle to 50 km, blocks of 50 m, real data, Intel Core i7-12700K, Windows 11, measured 2026-12-23). Sorting the map comes once on top. A radar that has moved needs the time of a repeat or more, because the scene is built anew for each place.
 - **Shorter blocks** load each building and road; from a surface model the ground is estimated first.
 - **`PpiOptions.WideBlockLengthMetres`** moves that limit. **`Strength`** replaces the table of echo strengths.
 
