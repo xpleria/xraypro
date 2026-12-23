@@ -74,7 +74,8 @@ public sealed class PpiRadarTests
     [Fact]
     public async Task FlatGroundIsAsBrightAsTheSineOfTheAngle()
     {
-        SpokeSet set = await Ask(Place(4_000, 20), 1_000, 3_500, 50, opening: 40, beam: 5);
+        // Between the ends of a block, so that rounding does not decide where the ground begins.
+        SpokeSet set = await Ask(Place(4_000, 20), 1_010, 3_500, 50, opening: 40, beam: 5);
 
         Assert.Equal(SpokeQuantity.EchoIntensity, set.Quantity);
         Assert.Equal(8, set.Spokes.Length);
@@ -92,7 +93,7 @@ public sealed class PpiRadarTests
                 else if (range > 1_100)
                 {
                     // Ground of an unknown kind has the strength 0.1; the sine is height over range.
-                    double expected = Expected(0.1 * 1_000 / range);
+                    double expected = Expected(0.1 * 1_010 / range);
                     Assert.InRange(spoke.Blocks.Span[i], expected - 3, expected + 3);
                 }
             }

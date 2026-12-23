@@ -1,0 +1,341 @@
+using System.Diagnostics;
+using System.Globalization;
+using Xpleria.Xraypro.Core;
+using Xpleria.Xraypro.Geo.Elevation;
+using Xpleria.Xraypro.Geo.Map;
+using Xpleria.Xraypro.Geo.Scenes;
+using Xpleria.Xraypro.Ppi;
+
+namespace Xpleria.Xraypro.Geo.Tests.Scenes;
+
+/// <summary>
+/// PPI over the real data of the test place. Measuring runs, not checks: they run only where XRAYPRO_DATA names the
+/// data folder and XRAYPRO_MEASURE the file for the figures. XRAYPRO_TILES may name a folder that keeps the sorted
+/// map. Pictures are written beside the figures. Every run stops by itself above 4 GB.
+/// </summary>
+public sealed class PpiMeasurements
+{
+    private const string Extract = "tuebingen-regbez-261221.osm.pbf";
+    private const string Surface = "Copernicus_DSM_COG_10_N47_00_E009_00_DEM.tif";
+
+    private static readonly GeoPoint Place = new(47.655, 9.480);
+
+    /// <summary>
+    /// Buildings one by one against built-up areas, both on the estimated ground, radius 10 km: how many blocks are
+    /// hidden in one and visible in the other, for several assumed heights.
+    /// </summary>
+    [Fact]
+    public async Task MeasureAreasAgainstSingleBuildings()
+    {
+        await RunAsync(async (map, surface, say, folder, ct) =>
+        {
+            var scenes = new GeoSceneSource(map, [surface]);
+            var single = new Held(scenes, SceneObjects.Single);
+            var areas = new Held(scenes, SceneObjects.AsAreas);
+            foreach (double height in new double[] { 1_500, 3_000 })
+            {
+                SpokeSet buildings = await Scan(single, Place, height, 10_000, 30, ct);
+                SpokeSet fine = await Scan(new Held(scenes, SceneObjects.Single), Place, height, 10_000, 10, ct);
+                if (height == 1_500)
+                {
+                    Picture(fine, Path.Combine(folder, "ppi-10km-buildings.pgm"));
+                }
+
+                say(F($"radar at {height} m; blocks of 30 m from buildings drawn in cells of 30 m, against buildings in cells of 10 m:"));
+                Compare(fine, buildings, "  buildings 30 m", say);
+                foreach (float assumed in new float[] { 0, 3, 5, 7, 9, 12 })
+                {
+                    areas.Height = assumed;
+                    SpokeSet towns = await Scan(areas, Place, height, 10_000, 30, ct);
+                    Compare(buildings, towns, F($"  areas of {assumed} m against buildings 30 m"), say);
+                    Compare(fine, towns, F($"  areas of {assumed} m against buildings 10 m"), say);
+                    if (height == 1_500 && assumed == 5)
+                    {
+                        Picture(towns, Path.Combine(folder, "ppi-10km-areas.pgm"));
+                    }
+                }
+            }
+        });
+    }
+
+    /// <summary>A whole turn out to 50 km on the plain surface model: time and memory, first and repeated.</summary>
+    [Fact]
+    public async Task MeasureTheWidePicture()
+    {
+        await RunAsync(async (map, surface, say, folder, ct) =>
+        {
+            var centre = new GeoPoint(47.5, 9.5);
+            var scenes = new GeoSceneSource(map, [surface]) { Trace = say };
+            foreach (string time in new[] { "first", "repeated" })
+            {
+                SpokeSet set = await Timed(F($"PPI, 360 degrees to 50 km, blocks of 50 m, {time}"), say, () => Scan(scenes, centre, 3_000, 50_000, 50, ct));
+                (int valid, int outside, int unseen, int dark) = Count(set);
+                say(F($"  blocks: {valid} valid, of them {dark} without an echo; {outside} outside, {unseen} without data"));
+                foreach (Notice notice in set.Info.Notices)
+                {
+                    say(F($"  notice {notice.Code}: {notice.Text}"));
+                }
+
+                Picture(set, Path.Combine(folder, "ppi-50km.pgm"));
+            }
+        });
+    }
+
+    /// <summary>What a SAR area costs where only the surface model is there: the scene with its estimated ground.</summary>
+    [Fact]
+    public async Task MeasureAnEstimatedSarArea()
+    {
+        await RunAsync(async (map, surface, say, _, ct) =>
+        {
+            foreach (double side in new double[] { 1_000, 5_000 })
+            {
+                double north = side / 2 / 111_200, east = side / 2 / 75_000;
+                var area = new GeoBounds(
+                    Place.LatitudeDegrees - north, Place.LongitudeDegrees - east,
+                    Place.LatitudeDegrees + north, Place.LongitudeDegrees + east);
+                var request = new SceneRequest
+                {
+                    Frame = new LocalFrame(new GeoPosition(
+                        Place.LatitudeDegrees, Place.LongitudeDegrees, 400, VerticalReference.MeanSeaLevel)),
+                    RequestedArea = SceneFootprint.FromQuad(new GeoQuad(
+                        new GeoPoint(area.SouthDegrees, area.WestDegrees), new GeoPoint(area.SouthDegrees, area.EastDegrees),
+                        new GeoPoint(area.NorthDegrees, area.EastDegrees), new GeoPoint(area.NorthDegrees, area.WestDegrees))),
+                    LoadedArea = area,
+                    SmallestDetailMetres = 1,
+                    Time = DateTimeOffset.UnixEpoch,
+                    SurfacePolicy = SurfaceModelPolicy.EstimateGround,
+                };
+                var scenes = new GeoSceneSource(map, [surface]) { Trace = say };
+                foreach (string time in new[] { "first", "repeated" })
+                {
+                    Scene scene = await Timed(
+                        F($"scene of {side / 1000} x {side / 1000} km on GLO-30 alone, {time}"), say, () => scenes.GetSceneAsync(request, ct));
+                    say(F($"  {scene.Solids.Length} buildings, {scene.Terrain.Heights.Length} terrain points"));
+                }
+            }
+        });
+    }
+
+    private static ValueTask<SpokeSet> Scan(
+        ISceneSource scenes, GeoPoint below, double height, double range, double length, CancellationToken ct) =>
+        new PpiRadar(scenes).ScanAsync(
+            new PpiRequest
+            {
+                Radar = new PlatformState(
+                    new GeoPosition(below.LatitudeDegrees, below.LongitudeDegrees, height, VerticalReference.MeanSeaLevel),
+                    null, null, new DateTimeOffset(2026, 6, 1, 12, 0, 0, TimeSpan.Zero)),
+                Scan = PpiRequest.TallBeam(0, 360, 1, 0, range),
+                BlockLengthMetres = length,
+            },
+            ct);
+
+    // Shares of the valid blocks behind the point below the radar. A finer picture is brought to the longer blocks:
+    // a block is hidden there if all its parts are.
+    private static void Compare(SpokeSet reference, SpokeSet other, string what, Action<string> say)
+    {
+        foreach ((string part, Func<double, bool> inside) in new (string, Func<double, bool>)[]
+            { ("all", _ => true), ("northern half, mostly land", azimuth => azimuth is < 90 or > 270) })
+        {
+            int blocks = 0, onlyOther = 0, onlyReference = 0, darkReference = 0, darkOther = 0;
+            foreach ((Spoke a, Spoke b) in reference.Spokes.Zip(other.Spokes).Where(pair => inside(pair.First.AzimuthDegrees)))
+            {
+                int parts = (int)Math.Round(b.BlockLengthMetres / a.BlockLengthMetres);
+                double nearest = reference.Info.Radar!.Position.HeightMetres;
+                for (int i = 0; i < b.Blocks.Length && (i + 1) * parts <= a.Blocks.Length; i++)
+                {
+                    if (i * b.BlockLengthMetres < nearest || (b.States is { } right && right.Span[i] != BlockState.Valid)
+                        || (a.States is { } left && left.Span.Slice(i * parts, parts).ContainsAnyExcept(BlockState.Valid)))
+                    {
+                        continue;
+                    }
+
+                    bool hidden = !a.Blocks.Span.Slice(i * parts, parts).ContainsAnyExcept((ushort)0);
+                    bool dark = b.Blocks.Span[i] == 0;
+                    blocks++;
+                    darkReference += hidden ? 1 : 0;
+                    darkOther += dark ? 1 : 0;
+                    onlyReference += hidden && !dark ? 1 : 0;
+                    onlyOther += dark && !hidden ? 1 : 0;
+                }
+            }
+
+            say(F($"{what}, {part}: {blocks} blocks; hidden {Share(darkReference)} and {Share(darkOther)}; hidden only in the first {Share(onlyReference)}, only in the second {Share(onlyOther)}, together {Share(onlyReference + onlyOther)}"));
+
+            string Share(int count) => F($"{100.0 * count / Math.Max(1, blocks):F2} %");
+        }
+    }
+
+    private static (int Valid, int Outside, int Unseen, int Dark) Count(SpokeSet set)
+    {
+        int valid = 0, outside = 0, unseen = 0, dark = 0;
+        foreach (Spoke spoke in set.Spokes)
+        {
+            for (int i = 0; i < spoke.Blocks.Length; i++)
+            {
+                BlockState state = spoke.States?.Span[i] ?? BlockState.Valid;
+                valid += state == BlockState.Valid ? 1 : 0;
+                outside += state == BlockState.OutsideCoverage ? 1 : 0;
+                unseen += state == BlockState.NotObserved ? 1 : 0;
+                dark += state == BlockState.Valid && spoke.Blocks.Span[i] == 0 ? 1 : 0;
+            }
+        }
+
+        return (valid, outside, unseen, dark);
+    }
+
+    // Time, and the greatest working set while it runs.
+    private static async Task<T> Timed<T>(string what, Action<string> say, Func<ValueTask<T>> work)
+    {
+        GC.Collect();
+        long before = Environment.WorkingSet, most = before;
+        var clock = Stopwatch.StartNew();
+        Task<T> running = Task.Run(() => work().AsTask());
+        while (await Task.WhenAny(running, Task.Delay(50, CancellationToken.None)) != running)
+        {
+            most = Math.Max(most, Environment.WorkingSet);
+        }
+
+        T result = await running;
+        say(F($"{what}: {clock.Elapsed.TotalSeconds:F2} s, working set {before >> 20} MB before, at most {Math.Max(most, Environment.WorkingSet) >> 20} MB"));
+        return result;
+    }
+
+    // North up, slant range outward, the radar in the middle; a grey picture without a library.
+    private static void Picture(SpokeSet set, string path)
+    {
+        const int side = 1_200;
+        var pixels = new byte[side * side];
+        Spoke first = set.Spokes[0];
+        double scale = first.Blocks.Length * first.BlockLengthMetres / (side / 2.0);
+        for (int i = 0; i < pixels.Length; i++)
+        {
+            double east = (i % side) + 0.5 - (side / 2.0), north = (side / 2.0) - (i / side) - 0.5;
+            int block = (int)(Math.Sqrt((east * east) + (north * north)) * scale / first.BlockLengthMetres);
+            if (block < first.Blocks.Length)
+            {
+                double azimuth = (Math.Atan2(east, north) * 180 / Math.PI) + 720;
+                double from = first.AzimuthDegrees - (set.SpokeSpacingDegrees / 2);
+                int spoke = (int)((azimuth - from) / set.SpokeSpacingDegrees) % set.Spokes.Length;
+                pixels[i] = (byte)(set.Spokes[spoke].Blocks.Span[block] / 4);
+            }
+        }
+
+        using FileStream file = File.Create(path);
+        file.Write(System.Text.Encoding.ASCII.GetBytes(F($"P5\n{side} {side}\n255\n")));
+        file.Write(pixels);
+    }
+
+    private static async Task RunAsync(Func<PbfMapSource, IElevationSource, Action<string>, string, CancellationToken, Task> work)
+    {
+        string? data = Environment.GetEnvironmentVariable("XRAYPRO_DATA");
+        string? report = Environment.GetEnvironmentVariable("XRAYPRO_MEASURE");
+        Assert.SkipUnless(!string.IsNullOrEmpty(report) && data is not null, "Measuring was not asked for.");
+        var writing = new Lock();
+        void Say(string line)
+        {
+            lock (writing)
+            {
+                File.AppendAllText(report!, line + Environment.NewLine);
+            }
+        }
+
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        using var guard = new Timer(
+            _ =>
+            {
+                if (Environment.WorkingSet > 4L << 30 && !stop.IsCancellationRequested)
+                {
+                    Say("stopped above 4 GB");
+                    stop.Cancel();
+                }
+            },
+            null, 200, 200);
+        string folder = Directory.CreateTempSubdirectory().FullName;
+        try
+        {
+            File.Copy(Path.Combine(data!, Surface), Path.Combine(folder, Surface));
+            string? kept = Environment.GetEnvironmentVariable("XRAYPRO_TILES");
+            var map = new PbfMapSource(
+                Path.Combine(data!, Extract), Credit("osm"), string.IsNullOrEmpty(kept) ? Path.Combine(folder, "map") : kept);
+            await map.PrepareAsync(stop.Token);
+            var surface = new ElevationTileSource(folder, new ElevationDescriptor(
+                Credit("glo30"), ElevationKind.Surface, ElevationCrs.Wgs84, 30, new VerticalDatum("EGM2008"), null));
+            await work(map, surface, Say, Path.GetDirectoryName(Path.GetFullPath(report!))!, stop.Token);
+        }
+        finally
+        {
+            // The timer may still be in its last call.
+            await guard.DisposeAsync();
+            Directory.Delete(folder, true);
+        }
+    }
+
+    private static SourceDescriptor Credit(string id) => new(new DataCredit
+    {
+        SourceId = id,
+        AttributionText = "Local measurement only",
+        LicenceName = "see the data folder",
+        LicenceUrl = new Uri("https://example.org/licence"),
+        DatasetUrl = new Uri("https://example.org/data"),
+        DatasetVersion = "1",
+        Duties = LicenceDuties.Attribution,
+    });
+
+    private static string F(FormattableString text) => text.ToString(CultureInfo.InvariantCulture);
+
+    // Asks for the estimated ground and one way of objects, whatever PPI wants, keeps the scene, and can give the
+    // built-up areas another height. One block length and one place for each.
+    private sealed class Held(ISceneSource inner, SceneObjects objects) : ISceneSource
+    {
+        private Scene? _scene;
+
+        public float Height { get; set; } = 5;
+
+        public async ValueTask<Scene> GetSceneAsync(SceneRequest request, CancellationToken ct)
+        {
+            _scene ??= await inner.GetSceneAsync(
+                new SceneRequest
+                {
+                    Frame = request.Frame,
+                    RequestedArea = request.RequestedArea,
+                    LoadedArea = request.LoadedArea,
+                    SmallestDetailMetres = request.SmallestDetailMetres,
+                    Time = request.Time,
+                    SurfacePolicy = SurfaceModelPolicy.EstimateGround,
+                    Objects = objects,
+                },
+                ct);
+            if (objects == SceneObjects.Single)
+            {
+                return _scene;
+            }
+
+            var parts = new SceneParts
+            {
+                Frame = _scene.Frame, Terrain = _scene.Terrain, Credits = _scene.Credits, Report = _scene.Report,
+            };
+            foreach (SurfacePatch patch in _scene.Surfaces)
+            {
+                parts.Surfaces.Add(patch.Class == SurfaceClass.BuiltUp ? patch with { MeanObjectHeightMetres = Height } : patch);
+            }
+
+            foreach (BridgeDeck deck in _scene.Bridges)
+            {
+                parts.Bridges.Add(deck);
+            }
+
+            foreach (Prop prop in _scene.Props)
+            {
+                parts.Props.Add(prop);
+            }
+
+            return Scene.Create(parts);
+        }
+
+        public ValueTask<TerrainResult> GetTerrainAsync(SceneRequest request, CancellationToken ct) =>
+            throw new NotSupportedException();
+
+        public ValueTask<HeightExtent> GetHeightExtentAsync(SceneRequest request, CancellationToken ct) =>
+            throw new NotSupportedException();
+    }
+}
