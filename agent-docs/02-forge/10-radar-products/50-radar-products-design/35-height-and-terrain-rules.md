@@ -164,7 +164,7 @@ Only for a request with `Objects = AsAreas` (see [20-shared-types.md](20-shared-
 - Buildings outside the mapped built-up areas are missing.
 - On a surface model used as it is, the area has no height of its own: the model holds the town already.
 - With `Objects = Single`, the default, built-up areas are left out, as before, because the buildings are there.
-- Where the ground is estimated from a surface model (`ground/1`), that estimate still reads the buildings.
+- Where the ground is estimated from a surface model (`ground/2`), that estimate still reads the buildings.
 
 ## Wind turbines and windmills
 
@@ -224,18 +224,24 @@ A water body may be cut off at the edge of a map extract. If both open ends lie 
 - **Conversion through fixed nodes:** converting every corner exactly costs far more than reading its height. So the exact conversion may be done only at nodes and interpolated between them. The nodes lie at whole multiples of a fixed distance from the frame's origin (start values: 64 m on the ground, 1,000 m in height), never at the edge of an area, so that the rule above holds. A corner may differ from the exact calculation by at most 0.5 mm in height where the ground is no steeper than 45 degrees. Where nodes do not keep to that, for example close to a pole, the exact calculation is used. A grid whose spacing is more than half the nodes' distance on the ground (32 m) converts every corner exactly, because the nodes would then cost more conversions than they save. So a height there can differ from the one of a finer grid by up to that tolerance.
 - **Nodes are let go as soon as the rows between them are done.** Kept until the end of a build they grow with the area, not with the grid: 100 x 100 km took 3.0 million blocks and 1.2 GB (measured 2026-12-23), for 4 million corners.
 
-## Ground from a surface model: `ground/1`
+## Ground from a surface model: `ground/2`
 
 For places with only a surface model:
 
 1. Mark cells that buildings or woodland touch, and their direct neighbours. An unmarked cell is open, unless water touches it: the surface model is flattened there. Such a cell keeps its height, but no estimate reads it.
-2. For each marked cell take the open cells within 5 cells; widen the search until at least 8 are found, up to 20 cells (start values). Fit a plane to them (least squares), take the 20th percentile of their heights above or below it, and add the height of the plane at the marked cell. The result is never below the lowest of the cells found. If the cells lie almost on one line, the plane has only the slope along that line and none across it: their spread across the line is then less than 5 percent of the spread along it, as variances counted in cells (start value). If fewer than 8 are found, take the plain 20th percentile of all open cells of the fixed tile of 64 x 64 cells that contains the cell, then of the 3 x 3 tiles around it, again with at least 8. If that fails as well, the cell has **no data**. A cell without an estimate never keeps the surface height, because a building on it would be counted twice. The notice counts the cells of each kind.
-3. Smooth the seam over 2 cells. Never raise a cell above its original height, and never smooth across cells without data or cells that touch water.
-4. Work in fixed tiles of the source's own grid with a margin of 22 cells, the reach of the normal search and the smoothing; the wider search reads the neighbouring tiles. The result then does not depend on the requested area.
+2. For each marked cell take the open cells within 5 cells; widen the search until at least 8 are found, up to 20 cells (start values). Fit a plane to them (least squares), take the 20th percentile of their heights above or below it, and add the height of the plane at the marked cell. The result is never below the lowest of the cells found. If the cells lie almost on one line, the plane has only the slope along that line and none across it: their spread across the line is then less than 5 percent of the spread along it, as variances counted in cells (start value). If fewer than 8 are found, the cell is a **far cell** and takes step 3. The notice counts the cells of each kind.
+3. A far cell keeps the shape of the surface and loses only its cover: ground = surface - D. D is the mean of what the estimates of step 2 take off the surface, over all estimated cells within 80 cells, about 2.4 km (start value).
+   - The weight of an estimate at *r* cells is w = (1/r - 1/80)². It grows without limit towards the estimate itself, so the ground runs into it without an edge, and falls to zero at the reach, so no cell enters with a step.
+   - A usual difference D0 = 5 m has the constant weight w0 = 0.03 in the same mean: D = (sum of w d + w0 D0) / (sum of w + w0). Along a straight edge it has half of the weight at 48 cells, about 1.5 km; close to estimates it hardly counts, and deep in a wood D runs smoothly into it. So every far cell has a value. **D0 is an assumption:** the middle of the differences at the test place, in whole metres. The notice counts the cells where it has more than half of the weight.
+   - Each difference counts with at most 50 m (start value). No wood or town is thicker as the mean of a 30 m cell, so more is a bad estimate. The notice counts how often that happens. The limit also bounds the ground from below, which the height extent needs: the lowest cell of the source within the search, less 50 m.
+4. Smooth the seam over 2 cells. Never raise a cell above its original height, and never smooth across cells without data or cells that touch water.
+5. Work on the source's own cells, with a margin of 24 cells around the area for the search and the smoothing, and one of 102 cells around far cells. Every cell reads the same cells in the same order, whatever area is asked for, so the result does not depend on it.
 
 Published filters for laser scans work on dense points and expect bare ground between buildings; a 30 m grid does not show that. A trained correction was not considered for the first version: the known worldwide result of that kind excludes commercial use (note 41).
 
-**Why a plane:** the plain percentile of cells around a place on a slope is a height from its downhill side, so the estimate is always too low there. At the test place it was worse than the untouched surface on slopes of 5 to 10 percent. The wider search in tiles keeps the plain percentile: cells kilometres away do not show the slope at the marked cell.
+**Why a plane:** the plain percentile of cells around a place on a slope is a height from its downhill side, so the estimate is always too low there. At the test place it was worse than the untouched surface on slopes of 5 to 10 percent.
+
+**Why a difference and not a height for far cells:** open ground kilometres away says nothing about the height of a hill under a wood, but the surface shows the hill, and the cover taken off nearby is a fair guess for the cover there. `ground/1` gave all far cells of a fixed tile of 64 x 64 cells one height, the 20th percentile of the tile's open cells. The ground then had steps at the edges of tiles, 15.5 m in the middle and up to 220.8 m, and at the edge towards the estimated cells, 5.4 m in the middle and up to 190.5 m (measured 2026-12-23). They showed as bright lines in a PPI picture. One difference for each tile was rejected as well: it leaves the edge towards the estimated cells.
 
 **Why the slope along a line:** beside a straight block of buildings the search often finds just two columns of open cells. That is the usual case, not a rare one. They show the slope along the block well. The slope across it would come from two neighbouring cells and be carried several cells further, so it is not used.
 
@@ -243,11 +249,14 @@ Published filters for laser scans work on dense points and expect bare ground be
 
 - On slopes above 10 percent the result can be worse than the untouched surface (3.56 against 2.66 m). There is no special case for that: the test place has too few such cells to choose a limit from.
 - Beside a long straight block on a slope that rises across it, the estimate has no slope in that direction. Five cells from the open ground on a slope of 7 percent it is then about 7 m too low or too high, and never above the surface.
-- Where open cells are found only in the fixed tiles, the estimate is poor: on average 2.7 m too low.
-- **Straight steps inside large woods:** more than 20 cells from open ground all cells of a fixed tile get one height, and the next tile gets another. The edge between them is a step in the ground, exactly north to south or east to west for GLO-30. Two such edges show as bright lines in a PPI picture of the test place.
+- In far cells the ground follows the roughness of the surface: gaps and stands of different age in a wood stay in the ground as bumps of a few metres.
+- Deep in a large wood the cover is assumed (D0), not estimated.
+- A far cell that only borders on a wood loses the cover as well, though it carries none: the rim of a clearing with fewer than 8 open cells, or a bank between a wood and a canal. It is then too low.
 - The error is measured at one place only, with a constant difference of 0.56 m between the two height datums removed.
 
 **Test of the error:** at the test place both a ground model and the worldwide surface model exist. The estimate is compared with the ground model after removing the constant difference between the two height datums. The measured error goes into the notice text, which says that it comes from one place and names the slopes.
+
+**The figures below are still those of `ground/1`.** Those of `ground/2` are not measured yet; until then the notice text and D0 are provisional.
 
 **Measured on 2026-12-23** with the library itself, smoothing included (`GroundEstimateMeasurements`). Error against DGM1 in metres, as mean and root mean square (rms). "All" are the cells at buildings and woodland, 96 percent of the land cells there. "Near" are those with enough open cells within 20 cells. 208 cells at the edge of the ground model have no slope and are in no slope class.
 

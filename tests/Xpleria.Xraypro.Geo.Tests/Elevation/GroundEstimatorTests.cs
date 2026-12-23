@@ -25,7 +25,7 @@ public sealed class GroundEstimatorTests
         Scene scene = await scenes.GetSceneAsync(request, Token);
 
         Assert.IsType<GroundGrid>(scene.Terrain);
-        Assert.Equal("ground/1", scene.Report.Terrain.Method);
+        Assert.Equal("ground/2", scene.Report.Terrain.Method);
         Notice notice = Assert.Single(scene.Report.Notices, n => n.Code == "ground.estimated-from-surface");
         Assert.Contains("one place only", notice.Text, StringComparison.Ordinal);
         Assert.Contains("slopes", notice.Text, StringComparison.Ordinal);
@@ -44,7 +44,7 @@ public sealed class GroundEstimatorTests
         var town = new Town(200, 200);
         GroundEstimate estimate = await Estimate(town, 80, 80, 120, 120);
 
-        Assert.Equal(0, estimate.None);
+        Assert.Equal(0, estimate.Far);
         Assert.True(estimate.Near > 100);
         ElevationGrid grid = estimate.Grid;
         for (int i = 0; i < grid.Heights.Length; i++)
@@ -55,39 +55,89 @@ public sealed class GroundEstimatorTests
     }
 
     [Fact]
-    public async Task WithoutOpenCellsNearbyTheFixedTilesAreReadAndElseThereIsNoHeight()
+    public async Task FarFromOpenCellsTheSurfaceIsLoweredByWhatTheEstimatesAroundTakeOff()
     {
-        // One roof over 48 x 48 cells in the middle of the tile from 64 to 128 in both directions, counted from the
-        // zero of the system: 48 degrees are 172,800 cells, 2,700 tiles; 9 degrees are 32,400, 506 tiles and 16 cells.
-        var hall = new Town(400, 400) { Roofs = [(120, 72, 168, 120)] };
-        GroundEstimate tile = await Estimate(hall, 143, 95, 145, 97);
-        Assert.True(tile.Far > 0);
-        Assert.Equal(0, tile.None);
-        Assert.All(tile.Grid.Heights.ToArray(), height => Assert.Equal(500, height, 0.01));
+        // One roof over 48 x 48 cells on a slope; its middle is more than 20 cells from the open ground.
+        var hall = new Town(400, 400) { Roofs = [(120, 72, 168, 120)], Ground = (x, y) => 500 + (0.7 * x) + (0.4 * y) };
+        GroundEstimate estimate = await Estimate(hall, 143, 95, 145, 97);
+        Assert.True(estimate.Far > 0);
+        Assert.Equal(0, estimate.Usual);
 
-        // A roof over more than the tile and its neighbours.
-        var city = new Town(600, 600) { Roofs = [(20, 20, 380, 380)] };
-        GroundEstimate none = await Estimate(city, 199, 199, 201, 201);
-        Assert.True(none.None > 0);
-        Assert.All(none.Grid.Heights.ToArray(), height => Assert.True(float.IsNaN(height)));
+        // The estimates around take the whole roof off, 12 m; the usual height has a little weight as well.
+        Assert.Equal(hall.Ground(144, 96), At(estimate.Grid, 144, 96), 0.2);
+    }
 
-        var error = await Assert.ThrowsAsync<DataUnavailableException>(async () =>
-            await new TerrainBuilder([city], map: city).BuildAsync(Request(city, 195, 195, 205, 205), [], Token));
-        Assert.Contains("cannot be estimated", error.Message, StringComparison.Ordinal);
+    [Fact]
+    public async Task DeepInAWoodWithoutAnyEstimateInReachTheUsualHeightIsTakenOff()
+    {
+        var city = new Town(600, 600) { Roofs = [], Woods = [(20, 20, 380, 380)] };
+        GroundEstimate deep = await Estimate(city, 199, 199, 201, 201);
+        Assert.Equal((0L, deep.Cells, deep.Cells), (deep.Near, deep.Far, deep.Usual));
+        Assert.All(deep.Grid.Heights.ToArray(), height => Assert.Equal(500 + Roof - 5, height, 0.001));
+
+        var scenes = new GeoSceneSource(city, [city]);
+        SceneRequest request = Request(city, 195, 195, 205, 205);
+        Scene scene = await scenes.GetSceneAsync(request, Token);
+        Notice notice = Assert.Single(scene.Report.Notices, n => n.Code == "ground.estimated-from-surface");
+        Assert.Contains("usual height", notice.Text, StringComparison.Ordinal);
+
+        // All of the source in reach is at 512 m, so the extent holds only because it allows for the cover.
+        HeightExtent extent = await scenes.GetHeightExtentAsync(request, Token);
+        Assert.Equal(500 + Roof - 50, extent.LowestGroundMetres, 0.01);
+        Assert.All(Heights(scene), height => Assert.InRange(height, extent.LowestGroundMetres, extent.HighestGroundMetres));
+    }
+
+    [Fact]
+    public async Task TheGroundUnderALargeWoodHasNoSteps()
+    {
+        // A wood of 260 x 260 cells, from open ground through the estimates to the cells far inside, over several of the
+        // tiles of 64 cells that an earlier rule had steps at. The slope runs along its edge, where the estimates see it.
+        var town = new Town(400, 400)
+        {
+            Ground = (x, y) => 500 + (0.5 * y), Roofs = [], Woods = [(60, 40, 320, 300)],
+        };
+        GroundEstimate estimate = await Estimate(town, 50, 168, 200, 172);
+        Assert.True(estimate.Near > 0 && estimate.Far > 0 && estimate.Usual > 0);
+        for (int x = 50; x < 200; x++)
+        {
+            Assert.InRange(At(estimate.Grid, x + 1, 170) - At(estimate.Grid, x, 170), -0.01, 1);
+        }
+    }
+
+    [Fact]
+    public async Task ADifferenceThatNoWoodCanHaveCountsAsTheGreatestOne()
+    {
+        // A wood on a rock 300 m high. What the estimates at its edge take off is no cover, and they reach the middle.
+        var town = new Town(400, 400)
+        {
+            Ground = (x, y) => x is > 43 and < 245 && y is > 25 and < 167 ? 800 : 500, Roofs = [], Woods = [(44, 26, 244, 166)],
+        };
+        GroundEstimate estimate = await Estimate(town, 143, 95, 145, 97);
+        Assert.True(estimate.Limited > 0);
+
+        // The extent sees only the top of the rock. Without the limit the ground would be far below it.
+        var scenes = new GeoSceneSource(town, [town]);
+        SceneRequest request = Request(town, 142, 94, 146, 98);
+        Scene scene = await scenes.GetSceneAsync(request, Token);
+        HeightExtent extent = await scenes.GetHeightExtentAsync(request, Token);
+        Assert.Equal(800 + Roof - 50, extent.LowestGroundMetres, 0.01);
+        Assert.All(Heights(scene), height => Assert.InRange(height, extent.LowestGroundMetres, extent.HighestGroundMetres));
     }
 
     [Fact]
     public async Task TheSameCellHasTheSameBitsForDifferentAreas()
     {
-        // Uneven ground, houses, a wood and a hall that needs the fixed tiles.
+        // Uneven ground, houses, a wood and a hall whose middle is far from open cells.
         var town = new Town(400, 400)
         {
             Ground = (x, y) => 500 + (3 * Math.Sin(x / 7)) + (2 * Math.Cos(y / 5)) + (0.1 * x),
             Woods = [(100.3, 60.2, 111.7, 80.9)],
             Halls = [(120, 72, 168, 120)],
         };
-        ElevationGrid wide = (await Estimate(town, 90, 60, 180, 130)).Grid;
-        foreach ((int west, int south, int east, int north) in new[] { (95, 65, 105, 75), (130, 80, 160, 118), (165, 100, 180, 130) })
+        GroundEstimate whole = await Estimate(town, 90, 60, 180, 130);
+        Assert.True(whole.Far > 0);
+        ElevationGrid wide = whole.Grid;
+        foreach ((int west, int south, int east, int north) in new[] { (95, 65, 105, 75), (130, 80, 160, 118), (143, 95, 145, 97), (165, 100, 180, 130) })
         {
             ElevationGrid part = (await Estimate(town, west, south, east, north)).Grid;
             int dx = (int)Math.Round((part.WestX - wide.WestX) / Cell), dy = (int)Math.Round((part.SouthY - wide.SouthY) / Cell);
@@ -106,7 +156,7 @@ public sealed class GroundEstimatorTests
                 }
             }
 
-            Assert.True(same > 100);
+            Assert.True(same > 8);
         }
     }
 
@@ -207,23 +257,25 @@ public sealed class GroundEstimatorTests
     }
 
     [Fact]
-    public async Task IfAllOpenCellsNearbyTouchWaterTheFixedTilesAreRead()
+    public async Task IfAllOpenCellsNearbyTouchWaterTheEstimatesAroundAreUsed()
     {
         // A canal through a wood; the only cells without trees are those at the canal.
         var town = new Town(200, 200)
         {
-            Ground = (x, y) => x is 100 or 101 ? 480 : 500,
+            Ground = (x, y) => x is 100 or 101 && y is >= 60 and <= 140 ? 480 : 500,
             Roofs = [],
             Woods = [(60, 60, 98.2, 140), (102.8, 60, 140, 140)],
             Lakes = [(99.6, 60, 100.7, 140)],
         };
         GroundEstimate estimate = await Estimate(town, 103, 98, 107, 102);
         Assert.True(estimate.Far > 0);
-        Assert.Equal((0, 0), (estimate.Near, estimate.None));
-        Assert.Equal(500, At(estimate.Grid, 105, 100), 0.01);
+        Assert.Equal(0, estimate.Near);
+
+        // The usual height, 7 m less than the trees, has a little weight here.
+        Assert.InRange(At(estimate.Grid, 105, 100), 499.99, 501);
 
         Scene scene = await new GeoSceneSource(town, [town]).GetSceneAsync(Request(town, 103, 98, 107, 102), Token);
-        Assert.All(Heights(scene), height => Assert.InRange(height, 479.99, 500.01));
+        Assert.All(Heights(scene), height => Assert.InRange(height, 479.99, 501));
     }
 
     [Fact]
@@ -296,7 +348,7 @@ public sealed class GroundEstimatorTests
 
         Scene scene = await scenes.GetSceneAsync(request, Token);
         Assert.Equal(policy == SurfaceModelPolicy.EstimateGround, scene.Solids.Length > 0);
-        Assert.Equal(policy == SurfaceModelPolicy.EstimateGround ? "ground/1" : null, scene.Report.Terrain.Method);
+        Assert.Equal(policy == SurfaceModelPolicy.EstimateGround ? "ground/2" : null, scene.Report.Terrain.Method);
 
         // The terrain a scene names can be asked for again, and only it.
         SceneRequest again = Request(town, 90, 90, 110, 110, scene.Report.Terrain);

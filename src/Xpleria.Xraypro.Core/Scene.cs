@@ -6,7 +6,7 @@ namespace Xpleria.Xraypro.Core;
 /// <summary>Where a terrain came from.</summary>
 /// <param name="SourceId">Source.</param>
 /// <param name="DatasetVersion">Edition of the data.</param>
-/// <param name="Method">Method of estimation, for example "ground/1", or null.</param>
+/// <param name="Method">Method of estimation, for example "ground/2", or null.</param>
 public sealed record TerrainOrigin(string SourceId, string DatasetVersion, string? Method);
 
 /// <summary>A terrain with its origin.</summary>

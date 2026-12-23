@@ -311,11 +311,13 @@ public sealed class GeoSceneSource : ISceneSource
                 continue;
             }
 
-            // Estimated ground is never above the surface, but takes low heights from farther away.
+            // Estimated ground is never above the surface, but takes low heights from farther away, and deep in a wood
+            // it lies below the surface by up to a fixed height.
             double below = descriptor.Kind == ElevationKind.Surface
                 && (request.SurfacePolicy ?? _policy) == SurfaceModelPolicy.EstimateGround
                     ? 1.1 * GroundEstimator.ReachCells * descriptor.NativeSpacingMetres
                     : 0;
+            double sourceLowest = double.PositiveInfinity;
 
             // The area, and the ground beyond it that a level or a deck there depends on. A block that lies
             // wholly in the area is covered already.
@@ -331,14 +333,14 @@ public sealed class GeoSceneSource : ISceneSource
                     {
                         if (await knows.GetExtentAsync(part, ct).ConfigureAwait(false) is { } extent)
                         {
-                            lowest = Math.Min(lowest, extent.LowestMetres);
+                            sourceLowest = Math.Min(sourceLowest, extent.LowestMetres);
                             highest = Math.Max(highest, extent.HighestMetres);
                         }
 
                         if (below > 0
                             && await knows.GetExtentAsync(Grow(part, below), ct).ConfigureAwait(false) is { } wide)
                         {
-                            lowest = Math.Min(lowest, wide.LowestMetres);
+                            sourceLowest = Math.Min(sourceLowest, wide.LowestMetres);
                         }
                     }
                     else
@@ -349,7 +351,7 @@ public sealed class GeoSceneSource : ISceneSource
                         foreach (float height in grid.Heights.Span)
                         {
                             // Comparisons with NaN, a cell without data, are false.
-                            lowest = height < lowest ? height : lowest;
+                            sourceLowest = height < sourceLowest ? height : sourceLowest;
                             highest = height > highest ? height : highest;
                         }
                     }
@@ -367,7 +369,8 @@ public sealed class GeoSceneSource : ISceneSource
                 continue;
             }
 
-        laps.Done("elevation");
+            lowest = Math.Min(lowest, sourceLowest - (below > 0 ? GroundEstimator.MostCoverMetres : 0));
+            laps.Done("elevation");
             foreach (double level in await _terrain
                 .WaterLevelsAsync(source, water, request.LoadedArea, ct).ConfigureAwait(false))
             {
