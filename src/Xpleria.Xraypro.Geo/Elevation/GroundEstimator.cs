@@ -16,7 +16,7 @@ internal sealed class GroundEstimator(IElevationSource surface, IMapSource map)
 
     /// <summary>For the notice; the table is on page 35 of the design.</summary>
     internal const string MeasuredError =
-        "Measured at one place only, a lakeside town, against a real ground model: at buildings and woodland the error is 2.5 m (root mean square), 2.2 m on slopes below 2 percent, 2.6 m at 2 to 5 percent, 3.0 m at 5 to 10 percent and 3.6 m at 10 to 20 percent. Above 10 percent the surface itself was nearer to the ground.";
+        "Measured at one place only, a lakeside town, against a real ground model: at buildings and woodland the error is 2.5 m (root mean square), 2.2 m on slopes below 2 percent, 2.7 m at 2 to 5 percent, 3.2 m at 5 to 10 percent and 3.6 m at 10 to 20 percent. Above 10 percent the surface itself was nearer to the ground.";
 
     /// <summary>
     /// No cell is lower than the lowest one of the source within this many cells, the search and the smoothing, less

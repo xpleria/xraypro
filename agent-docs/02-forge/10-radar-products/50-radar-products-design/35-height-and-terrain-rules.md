@@ -234,7 +234,7 @@ For places with only a surface model:
    - The weight of an estimate at *r* cells is w = (1/r - 1/80)². It grows towards the estimate itself, so the nearest ones count most, and falls to zero at the reach, so no cell enters with a step.
    - A usual difference D0 = 2 m is mixed in with the constant weight w0 = 0.03: D = (W M + w0 D0) / (W + w0), where W is the sum of all w. D0 stays out of the median: inside it, the ground under an even wood would jump by the whole difference where w0 becomes the greater half. Along a straight edge it has half of the weight at 48 cells, about 1.5 km; close to estimates it hardly counts, and deep in a wood D runs smoothly into it. So every far cell has a value. **D0 is an assumption:** the middle of the differences at the test place, 1.52 m, in whole metres. The notice counts the cells where it has more than half of the weight.
    - The 25 m of step 2 also bound D, and so the ground from below, which the height extent needs: the lowest cell of the source within the search, less 25 m. The notice counts the near cells that were set to this limit.
-4. Smooth the seam over 2 cells. Never raise a cell above its original height, and never smooth across cells without data or cells that touch water.
+4. Smooth the seam over 2 cells. This can lower a cell a little beyond the 25 m, because it takes in lower neighbours; the height extent allows for them. Never raise a cell above its original height, and never smooth across cells without data or cells that touch water.
 5. Work on the source's own cells, with a margin of 24 cells around the area for the search and the smoothing, and one of 102 cells around far cells. Every cell reads the same cells in the same order, whatever area is asked for, so the result does not depend on it.
 
 Published filters for laser scans work on dense points and expect bare ground between buildings; a 30 m grid does not show that. A trained correction was not considered for the first version: the known worldwide result of that kind excludes commercial use (note 41).
@@ -243,7 +243,7 @@ Published filters for laser scans work on dense points and expect bare ground be
 
 **Why a difference and not a height for far cells:** open ground kilometres away says nothing about the height of a hill under a wood, but the surface shows the hill, and the cover taken off nearby is a fair guess for the cover there. `ground/1` gave all far cells of a fixed tile of 64 x 64 cells one height, the 20th percentile of the tile's open cells. The ground then had steps at the edges of tiles, 15.5 m in the middle and up to 220.8 m, and at the edge towards the estimated cells, 5.4 m in the middle and up to 190.5 m (measured 2026-12-23). They showed as bright lines in a PPI picture. One difference for each tile was rejected as well: it leaves the edge towards the estimated cells.
 
-**Why at most 25 m:** at the foot of a wooded hill the search finds only open cells below it and carries their plane under the hill. Without a limit 12,989 of 246,231 cells within 20 x 20 km around the test place lost more than 30 m, the worst 144 m, and the ground had steps of up to 112 m (measured 2026-12-23). Rejected after measuring:
+**Why at most 25 m:** at the foot of a wooded hill the search finds only open cells below it and carries their plane under the hill. Without a limit 12,989 of 246,231 cells within 20 x 20 km around the test place lost more than 30 m, the worst 144 m, and the ground had steps of up to 112 m (measured 2026-12-23). Rejected after measuring, all still with D0 = 5 m:
 
 - A shorter search of 12, 8 or 5 cells: the greatest step at far cells falls to 59 to 66 m only, and the error at the test place rises from 2.45 to 3.05 to 4.35 m, because dense towns need the long search.
 - No estimate instead of a limited one: new edges, 9 to 13 m in the middle.
@@ -259,27 +259,33 @@ Published filters for laser scans work on dense points and expect bare ground be
 - In far cells the ground follows the roughness of the surface: gaps and stands of different age in a wood stay in the ground as bumps of a few metres.
 - Deep in a large wood the cover is assumed (D0), not estimated.
 - The limit of 25 m comes from one place. Under a thicker cover, such as old spruce stands or high buildings, the ground is too high by the rest.
-- On steep wooded hills the ground can be about 25 m too low.
+- On steep wooded hills the ground can be about 25 m too low, and the greatest step between two near cells is 40 m where the surface has 32 m.
 - A far cell that only borders on a wood loses the cover as well, though it carries none: the rim of a clearing with fewer than 8 open cells, or a bank between a wood and a canal. It is then too low.
 - All of this applies only where no real ground model is given. The notice says so.
 - The error is measured at one place only, with a constant difference of 0.56 m between the two height datums removed.
 
 **Test of the error:** at the test place both a ground model and the worldwide surface model exist. The estimate is compared with the ground model after removing the constant difference between the two height datums. The measured error goes into the notice text, which says that it comes from one place and names the slopes.
 
-**The figures below are still those of `ground/1`.** Those of `ground/2` are not measured yet; until then the notice text and D0 are provisional.
-
 **Measured on 2026-12-23** with the library itself, smoothing included (`GroundEstimateMeasurements`). Error against DGM1 in metres, as mean and root mean square (rms). "All" are the cells at buildings and woodland, 96 percent of the land cells there. "Near" are those with enough open cells within 20 cells. 208 cells at the edge of the ground model have no slope and are in no slope class.
 
-| Cells | Number, all | Surface, mean / rms | `ground/1`, mean / rms | Number, near | Surface, mean / rms | `ground/1`, mean / rms |
+| Cells | Number, all | Surface, mean / rms | `ground/2`, mean / rms | Number, near | Surface, mean / rms | `ground/2`, mean / rms |
 |---|---|---|---|---|---|---|
-| Together | 7,309 | +2.76 / 5.06 | -0.35 / 2.48 | 7,054 | +2.75 / 5.05 | -0.26 / 2.37 |
-| Western half | 3,654 | +3.63 / 6.56 | -0.58 / 2.96 | 3,527 | +3.64 / 6.57 | -0.46 / 2.89 |
-| Eastern half | 3,655 | +1.90 / 2.87 | -0.11 / 1.89 | 3,527 | +1.87 / 2.79 | -0.06 / 1.69 |
-| Slope 0 to 2 % | 4,273 | +2.78 / 5.00 | -0.16 / 2.24 | 4,088 | +2.78 / 5.02 | -0.05 / 2.06 |
-| Slope 2 to 5 % | 1,886 | +3.16 / 6.00 | -0.43 / 2.63 | 1,821 | +3.16 / 6.01 | -0.35 / 2.55 |
-| Slope 5 to 10 % | 798 | +2.24 / 3.41 | -0.70 / 3.04 | 793 | +2.17 / 3.15 | -0.67 / 3.01 |
+| Together | 7,309 | +2.76 / 5.06 | -0.24 / 2.46 | 7,054 | +2.75 / 5.05 | -0.24 / 2.38 |
+| Western half | 3,654 | +3.63 / 6.56 | -0.43 / 2.97 | 3,527 | +3.64 / 6.57 | -0.41 / 2.92 |
+| Eastern half | 3,655 | +1.90 / 2.87 | -0.04 / 1.82 | 3,527 | +1.87 / 2.79 | -0.06 / 1.69 |
+| Slope 0 to 2 % | 4,273 | +2.78 / 5.00 | -0.05 / 2.16 | 4,088 | +2.78 / 5.02 | -0.03 / 2.08 |
+| Slope 2 to 5 % | 1,886 | +3.16 / 6.00 | -0.29 / 2.66 | 1,821 | +3.16 / 6.01 | -0.31 / 2.58 |
+| Slope 5 to 10 % | 798 | +2.24 / 3.41 | -0.61 / 3.18 | 793 | +2.17 / 3.15 | -0.67 / 3.01 |
 | Slope 10 to 20 % | 139 | +1.50 / 2.66 | -1.64 / 3.56 | 139 | +1.50 / 2.66 | -1.64 / 3.56 |
 | Slope above 20 % | 5 | +1.83 / 2.55 | -3.17 / 3.73 | 5 | +1.83 / 2.55 | -3.17 / 3.73 |
-| Only fixed tiles | 255 | +3.04 / 5.40 | -2.69 / 4.64 | | | |
+| Far cells | 255 | +3.04 / 5.40 | -0.22 / 4.10 | | | |
 
-This table replaces all earlier figures for `ground/1`. Those came from a trial calculation (rms 2.55 m) and from earlier forms of the rule: 3.94 m with the plain percentile, 3.14 m with a plane but the plain percentile for cells on one line.
+`ground/1` had an rms of 2.48 m together and 4.64 m at far cells.
+
+**Steps between neighbouring cells**, within 20 x 20 km around the test place (`PpiMeasurements`): 235,202 near cells, 11,029 far cells, none of them mostly with D0, and 18,442 near cells set to the limit of 25 m. In metres, as middle / 90 percent below / greatest:
+
+| Between | Pairs | Surface | `ground/2` |
+|---|---|---|---|
+| Far cell and near cell | 1,637 | 1.8 / 6.1 / 22.8 | 2.6 / 7.9 / 29.4 |
+| Two near cells | 443,153 | 1.3 / 5.8 / 32.1 | 0.5 / 3.1 / 40.2 |
+| Two far cells | 21,148 | 2.0 / 6.5 / 27.0 | 2.0 / 6.5 / 27.0 |
