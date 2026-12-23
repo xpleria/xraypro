@@ -86,7 +86,7 @@ public sealed class PbfMapSourceTests : IDisposable
             MapBuilding house = Assert.Single(data.Buildings);
             Assert.Equal("osm:way/1", house.Id.Value);
             Assert.Equal(4, house.Area.Outer.Length);
-            Assert.Equal("osm:way/2", Assert.Single(house.Parts).Id.Value);
+            Assert.Equal("osm:way/2", Assert.Single(house.Parts, p => p.Id != house.Id).Id.Value);
         }
 
         Assert.Single(both.Points);

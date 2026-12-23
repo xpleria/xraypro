@@ -21,7 +21,7 @@ namespace Xpleria.Xraypro.Geo.Map;
 /// </remarks>
 public sealed partial class PbfMapSource : IMapSource
 {
-    private const int FormatVersion = 6;
+    private const int FormatVersion = 7;
     private const double TileNorth = 0.02;
     private const double TileEast = 0.03;
 
@@ -137,7 +137,7 @@ public sealed partial class PbfMapSource : IMapSource
             List<WaterBody> sea = (layers & MapLayers.Water) != 0 ? Sea(prepared, bounds, counts, ct) : [];
             MapData selected = Selected(all, buildings, sea, bounds, layers, counts);
             Trace?.Invoke(string.Create(CultureInfo.InvariantCulture,
-                $"map tiles {keys.Count}, {all.Buildings.Length} buildings with {all.Buildings.Sum(b => b.Parts.Length)} parts inside: parsed in {loaded:F2} s, objects built in {read - loaded:F2} s, selected in {clock.Elapsed.TotalSeconds - read:F2} s, {HeldBytes >> 20} MB of parsed tiles held"));
+                $"map tiles {keys.Count}, {all.Buildings.Length} buildings with {all.Buildings.Sum(b => b.Parts.Count(p => p.Id != b.Id))} parts inside: parsed in {loaded:F2} s, objects built in {read - loaded:F2} s, selected in {clock.Elapsed.TotalSeconds - read:F2} s, {HeldBytes >> 20} MB of parsed tiles held"));
             return selected;
         }
     }

@@ -41,7 +41,9 @@ public sealed class OsmFeaturesTests
         Assert.Equal("house", building.Type);
         Assert.Equal(3.81, building.HeightMetres!.Value, 8);
         Assert.Equal(2, building.Levels);
-        Assert.Equal("house", Assert.Single(building.Parts).Type);
+        // The part is small, so the outline is drawn beside it.
+        Assert.Equal(["osm:way/1", "osm:way/2"], building.Parts.Select(p => p.Id.Value));
+        Assert.All(building.Parts, p => Assert.Equal("house", p.Type));
         Assert.Equal(1, counts.Count("map.tag.invalid"));
     }
 
