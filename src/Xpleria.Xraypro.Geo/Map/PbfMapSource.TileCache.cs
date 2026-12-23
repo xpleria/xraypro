@@ -10,8 +10,9 @@ public sealed partial class PbfMapSource
     // How many tiles are parsed at once, at most.
     internal int ParseThreads { get; init; } = Math.Min(4, Environment.ProcessorCount);
 
-    // Readers that are not in use; at most as many as tiles were ever parsed at once.
+    // Readers and writers that are not in use; at most as many as were ever needed at once.
     private readonly ConcurrentBag<PbfTileReader> _readers = [];
+    private readonly ConcurrentBag<PbfTileWriter> _writers = [];
 
     // For tests: called after each tile that was parsed.
     internal Action? TileParsed { get; set; }
