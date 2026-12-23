@@ -119,7 +119,7 @@ public sealed class RadarWorld : IPlatformSource, ITargetSource, IPropExtentSour
             return _maritime?.InAsync(query.Area, [.. query.Times], ct)
                 ?? ValueTask.FromResult(new SourceResult<Target>(
                     [], new CreditSet([]),
-                    [new Notice("water.unavailable", "there are no maritime targets without a map")]));
+                    [new Notice("water.unavailable", "No ships: there is no map.")]));
         }
 
         if (query.Type == TargetType.Ground)
@@ -127,7 +127,7 @@ public sealed class RadarWorld : IPlatformSource, ITargetSource, IPropExtentSour
             return _ground?.InAsync(query.Area, [.. query.Times], ct)
                 ?? ValueTask.FromResult(new SourceResult<Target>(
                     [], new CreditSet([]),
-                    [new Notice("roads.unavailable", "there are no ground targets without a map")]));
+                    [new Notice("roads.unavailable", "No ground vehicles: there is no map.")]));
         }
 
         return ValueTask.FromResult(new SourceResult<Target>(
@@ -144,7 +144,7 @@ public sealed class RadarWorld : IPlatformSource, ITargetSource, IPropExtentSour
 
         ct.ThrowIfCancellationRequested();
         return ValueTask.FromResult(new SourceResult<Prop>(
-            [], new CreditSet([]), [new Notice("map.unavailable", "there are no trees or parked cars without a map")]));
+            [], new CreditSet([]), [new Notice("map.unavailable", "No trees or parked cars: there is no map.")]));
     }
 
     /// <inheritdoc/>

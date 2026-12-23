@@ -251,10 +251,10 @@ internal static class OsmFeatures
                 "saltbox" => RoofShape.Gabled, _ => null,
             };
             bool approximated = roof is not null && roofTag is not ("flat" or "gabled" or "hipped" or "pyramidal" or "skillion");
-            if (roofTag is not null && roof is null) { Invalid(); Reject(item, "roof:shape"); }
+            if (roofTag is not null && roof is null) { Invalid(item); Reject(item, "roof:shape"); }
             double? height = Height(item, "height");
             double? minHeight = Height(item, "min_height", true);
-            if (height is not null && minHeight >= height) { Invalid(); Reject(item, "height"); height = null; }
+            if (height is not null && minHeight >= height) { Invalid(item); Reject(item, "height"); height = null; }
             return new MapBuilding
             {
                 Id = id, Area = polygon,
@@ -320,13 +320,13 @@ internal static class OsmFeatures
 
         private double? Height(OsmGeo o, string key, bool allowZero = false)
         {
-            double? value = MapTagValues.Height(Tag(o, key), counts, allowZero);
+            double? value = MapTagValues.Height(Tag(o, key), counts, allowZero, Name(o));
             if (value is null) Reject(o, key);
             return value;
         }
         private int? Levels(OsmGeo o, string key, bool allowZero = false)
         {
-            int? value = MapTagValues.Levels(Tag(o, key), counts, allowZero);
+            int? value = MapTagValues.Levels(Tag(o, key), counts, allowZero, Name(o));
             if (value is null) Reject(o, key);
             return value;
         }
@@ -339,7 +339,7 @@ internal static class OsmFeatures
             string? text = Tag(o, key);
             if (text is null) return null;
             if (int.TryParse(text, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out int value)) return value;
-            Invalid(); Reject(o, key); return null;
+            Invalid(o); Reject(o, key); return null;
         }
         private double? Number(OsmGeo o, string key, double min, double max, bool includeMin)
         {
@@ -347,11 +347,17 @@ internal static class OsmFeatures
             if (text is null) return null;
             if (double.TryParse(text, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out double value) &&
                 double.IsFinite(value) && (includeMin ? value >= min : value > min) && value < max) return value;
-            Invalid(); Reject(o, key); return null;
+            Invalid(o); Reject(o, key); return null;
         }
-        private void Invalid() => counts.Add("map.tag.invalid", "map tag values could not be read", "map tag value could not be read");
-        private void Broken(string key) => counts.Add("map.geometry.invalid", $"map geometries could not be read ({key})", $"map geometry could not be read ({key})");
-        private void MissingWater(string key, string? name) => counts.Add("map.water.open." + key, $"parts of water body {key}{(name is null ? "" : " (" + name + ")")} have an open outline", $"water body {key}{(name is null ? "" : " (" + name + ")")} has an open outline");
+        private void Invalid(OsmGeo o) => counts.Add("map.tag.invalid", "Some map details were ignored as unreadable ({0} values)", "Some map details were ignored as unreadable ({0} value)", example: Name(o));
+        private void Broken(string key) => counts.Add("map.geometry.invalid", "Left out: {0} map shapes that are broken", "Left out: {0} map shape that is broken", example: key);
+        private static string Name(OsmGeo o) => $"osm:{o.Type.ToString().ToLowerInvariant()}/{o.Id}";
+        private void MissingWater(string key, string? name)
+        {
+            string body = (name is null ? key : $"{name} ({key})").Replace("{", "{{", StringComparison.Ordinal).Replace("}", "}}", StringComparison.Ordinal);
+            counts.Add("map.water.open." + key, $"Water may be missing: {body} has a gap in its outline ({{0}} parts)",
+                $"Water may be missing: {body} has a gap in its outline ({{0}} part)");
+        }
 
         private static bool Point(Node node, out GeoPoint point)
         {

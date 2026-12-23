@@ -110,6 +110,49 @@ public sealed class PbfMapSourceTests : IDisposable
         Assert.True(File.Exists(Path.Combine(made, "credit.json")));
     }
 
+    // Trees with unreadable heights in several tiles. The smallest identifier is neither the first tree
+    // of the file nor the one in the first tile.
+    [Fact]
+    public async Task TheExampleOfANoticeDependsNeitherOnThreadsNorOnTheCache()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        string path = Path.Combine(_folder, "heights.osm.pbf");
+        using (FileStream stream = File.Create(path))
+        {
+            var target = new PBFOsmStreamTarget(stream);
+            target.Initialize();
+            foreach ((long id, double north) in new[] { (7L, 48.000), (12, 48.010), (30, 48.020), (101, 48.030) })
+            {
+                target.AddNode(new Node
+                {
+                    Id = id, Latitude = north, Longitude = 9, UserName = "",
+                    Tags = new TagsCollection(new Tag("natural", "tree"), new Tag("height", "tall")),
+                });
+            }
+
+            target.Flush();
+        }
+
+        var bounds = new GeoBounds(47.99, 8.99, 48.04, 9.01);
+        var texts = new List<string>();
+        foreach (int threads in new[] { 1, Math.Max(8, Environment.ProcessorCount) })
+        {
+            string cache = Path.Combine(_folder, "cache" + threads);
+            var source = new PbfMapSource(path, Source(), cache) { SortThreads = threads };
+            for (int round = 0; round < 2; round++)
+            {
+                MapData data = await source.GetFeaturesAsync(bounds, MapLayers.Trees, ct);
+                texts.Add(Assert.Single(data.Notices).Text);
+            }
+
+            MapData warm = await new PbfMapSource(path, Source(), cache).GetFeaturesAsync(bounds, MapLayers.Trees, ct);
+            texts.Add(Assert.Single(warm.Notices).Text);
+        }
+
+        Assert.All(texts, text => Assert.Equal(
+            "Some map details were ignored as unreadable (4 values), for example osm:node/101.", text));
+    }
+
     // A lake of two member ways across several tiles, a river over more than 16 tiles, and a tagged
     // node that is a corner of the lake.
     private string WideExtract(params long[] order)

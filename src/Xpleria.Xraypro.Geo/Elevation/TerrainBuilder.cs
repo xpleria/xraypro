@@ -193,7 +193,7 @@ public sealed class TerrainBuilder
     {
         Terrain = result.Terrain with
         {
-            Notices = result.Terrain.Notices.Add(new Notice("terrain.fallback", $"The preferred terrain source was not used; {id} was used instead.")),
+            Notices = result.Terrain.Notices.Add(new Notice("terrain.fallback", $"The first choice of height data could not be used here; {id} was used instead.")),
         },
     };
 
@@ -491,8 +491,8 @@ public sealed class TerrainBuilder
         var notices = ImmutableArray.CreateBuilder<Notice>();
         if (levelled)
         {
-            const string Shore = "The level of standing water is estimated from its shore.";
-            const string Sea = "The sea lies at height 0 of the elevation source's datum.";
+            const string Shore = "Lake levels are estimated from their shores.";
+            const string Sea = "The sea lies at height 0 of the height data.";
             bool sea = water.Exists(entry => entry.Shape.Body.Kind == WaterKind.Sea);
             bool lakes = water.Exists(entry => entry.Shape.Body.Kind == WaterKind.Standing);
             notices.Add(new Notice("water.level-estimated", !sea ? Shore : lakes ? $"{Shore} {Sea}" : Sea));
@@ -503,7 +503,7 @@ public sealed class TerrainBuilder
         {
             notices.Add(new Notice("terrain.margin-filled", string.Create(
                 CultureInfo.InvariantCulture,
-                $"{share:P1} of the margins was filled from farther away; {(double)empty / margin:P1} has no data.")));
+                $"Heights around the requested area are partly guessed: {share:P1} taken from farther away, {(double)empty / margin:P1} without data.")));
         }
 
         var changes = new List<string> { "resampled to the scene's grid" };
@@ -512,7 +512,7 @@ public sealed class TerrainBuilder
             changes.Insert(0, $"ground estimated from the surface ({GroundEstimator.Method})");
             notices.Add(new Notice("ground.estimated-from-surface", string.Create(
                 CultureInfo.InvariantCulture,
-                $"The ground is an estimate from a surface model, not a ground model. Cells of the source: {estimate.Cells}. Estimated from open ground near them, at buildings and woodland: {estimate.Near}. Estimated from the estimates around them: {estimate.Far}. Of those, so far from open ground that mostly a usual height of woods and towns was taken off: {estimate.Usual}. Set to {GroundEstimator.MostCoverMetres} m below the surface because the estimate from open ground was lower: {estimate.Limited}. {GroundEstimator.MeasuredError} With a ground model for this place nothing is estimated.")));
+                $"Ground heights are estimated, because the data show roofs and treetops. Cells of the source: {estimate.Cells}. Estimated from open ground near them, at buildings and woodland: {estimate.Near}. Estimated from the estimates around them: {estimate.Far}. Of those, so far from open ground that mostly a usual height of woods and towns was taken off: {estimate.Usual}. Set to {GroundEstimator.MostCoverMetres} m below the surface because the estimate from open ground was lower: {estimate.Limited}. {GroundEstimator.MeasuredError} With a ground model for this place nothing is estimated.")));
         }
 
         if (levelled)

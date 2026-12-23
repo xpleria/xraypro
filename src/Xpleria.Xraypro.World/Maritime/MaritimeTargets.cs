@@ -84,7 +84,7 @@ internal sealed class MaritimeTargets
 
         if (!water)
         {
-            notices.Add(new Notice("water.unavailable", "the map has no water here, so there are no maritime targets"));
+            notices.Add(new Notice("water.unavailable", "No ships: the map has no water here."));
         }
 
         return new SourceResult<Target>(targets.ToImmutable(), new CreditSet([.. credits]), [.. notices]);

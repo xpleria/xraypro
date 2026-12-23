@@ -80,7 +80,7 @@ public sealed class PropSource : IPropExtentSource
         {
             notices = notices.Add(new Notice(
                 "props.limit",
-                FormattableString.Invariant($"the area holds more than {MaxProps} trees and cars; kept {kept}")));
+                FormattableString.Invariant($"Not all trees and cars are included (limit {MaxProps}): kept {kept}.")));
         }
 
         return new SourceResult<Prop>(

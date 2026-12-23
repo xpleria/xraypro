@@ -38,7 +38,7 @@ internal static class SurfaceRule
                 double length = Math.Sqrt(dx * dx + dy * dy);
                 if (!(length > 0) || !double.IsFinite(length))
                 {
-                    counts.Add("surface.degenerate", "degenerate surface segments or rings were skipped", "degenerate surface segment or ring was skipped");
+                    counts.Add("surface.degenerate", "Left out: {0} land or water shapes too small or broken to use", "Left out: {0} land or water shape too small or broken to use", example: way.Id.Value);
                     continue;
                 }
 
@@ -61,13 +61,13 @@ internal static class SurfaceRule
         void AddArea(FeatureId id, int order, SurfaceClass surface, ImmutableArray<GeoPoint> outer,
             ImmutableArray<ImmutableArray<GeoPoint>> holes)
         {
-            ImmutableArray<PlanePoint> ring = Orient([.. outer.Select(toPlane)], true, counts);
+            ImmutableArray<PlanePoint> ring = Orient([.. outer.Select(toPlane)], true, counts, id.Value);
             if (ring.IsEmpty)
             {
                 return;
             }
 
-            ImmutableArray<ImmutableArray<PlanePoint>> fixedHoles = [.. holes.Select(h => Orient([.. h.Select(toPlane)], false, counts)).Where(h => !h.IsEmpty)];
+            ImmutableArray<ImmutableArray<PlanePoint>> fixedHoles = [.. holes.Select(h => Orient([.. h.Select(toPlane)], false, counts, id.Value)).Where(h => !h.IsEmpty)];
             if (surface == SurfaceClass.BuiltUp && asAreas)
             {
                 patches.Add((-1, id.Value, new SurfacePatch
@@ -80,7 +80,7 @@ internal static class SurfaceRule
 
             if (surface == SurfaceClass.BuiltUp)
             {
-                counts.Add("surface.builtup-skipped", "built-up areas lacked a mean object height", "built-up area lacked a mean object height");
+                counts.Add("surface.builtup-skipped", "Left out: {0} built-up areas with no height for their buildings", "Left out: {0} built-up area with no height for its buildings", example: id.Value);
                 return;
             }
 
@@ -89,14 +89,14 @@ internal static class SurfaceRule
         }
     }
 
-    internal static ImmutableArray<PlanePoint> Orient(ImmutableArray<PlanePoint> input, bool counterClockwise, NoticeCounts counts)
+    internal static ImmutableArray<PlanePoint> Orient(ImmutableArray<PlanePoint> input, bool counterClockwise, NoticeCounts counts, string? example = null)
     {
         List<PlanePoint> points = [];
         foreach (PlanePoint point in input)
         {
             if (!float.IsFinite(point.EastMetres) || !float.IsFinite(point.NorthMetres))
             {
-                counts.Add("surface.degenerate", "degenerate surface segments or rings were skipped", "degenerate surface segment or ring was skipped");
+                counts.Add("surface.degenerate", "Left out: {0} land or water shapes too small or broken to use", "Left out: {0} land or water shape too small or broken to use", example: example);
                 return [];
             }
 
@@ -121,7 +121,7 @@ internal static class SurfaceRule
 
         if (points.Count < 3 || area == 0)
         {
-            counts.Add("surface.degenerate", "degenerate surface segments or rings were skipped", "degenerate surface segment or ring was skipped");
+            counts.Add("surface.degenerate", "Left out: {0} land or water shapes too small or broken to use", "Left out: {0} land or water shape too small or broken to use", example: example);
             return [];
         }
 

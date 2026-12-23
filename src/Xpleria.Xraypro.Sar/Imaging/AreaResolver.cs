@@ -55,7 +55,7 @@ internal sealed class AreaResolver(ISceneSource source)
         TerrainResult terrain = await CoverAsync(placed.Value, series.Scene.Terrain, ct).ConfigureAwait(false);
         var seen = new Notice("sar.series", string.Create(
             CultureInfo.InvariantCulture,
-            $"The image is made with the radar where it was at {series.Geometry.Radar.Time.UtcDateTime:yyyy-MM-dd HH:mm:ss} UTC, like the others of its series."));
+            $"Seen from where the radar was at {series.Geometry.Radar.Time.UtcDateTime:yyyy-MM-dd HH:mm:ss} UTC, as are the other images of this series."));
         ImmutableArray<Notice> notices = [.. placed.Notices, .. terrain.Notices, seen];
         return series.Scene.Terrain is null
             ? With(placed.Value, terrain, notices)
@@ -125,7 +125,7 @@ internal sealed class AreaResolver(ISceneSource source)
         {
             notices.Add(new Notice("sar.range-coarse", string.Create(
                 CultureInfo.InvariantCulture,
-                $"The ground was searched in steps of {strip.Terrain.Layout.SpacingMetres:0} m; a narrow valley or peak that is nearer to the radar can have been missed.")));
+                $"The image centre may be slightly misplaced: the ground was searched only every {strip.Terrain.Layout.SpacingMetres:0} m.")));
         }
 
         return (found.HeightMetres, strip.Origin, [.. notices]);

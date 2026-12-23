@@ -70,7 +70,7 @@ public sealed class PpiRadar
         if (request.BlockLengthMetres is null)
         {
             notices.Add(new Notice("input.defaulted", FormattableString.Invariant(
-                $"the block length was not given; {length} m is used")));
+                $"No block length was chosen; {length} m is used.")));
         }
 
         Sector sector = scan.Sector;
@@ -88,7 +88,7 @@ public sealed class PpiRadar
             if (farthest > edge)
             {
                 (farthest, cut) = (edge, true);
-                notices.Add(new Notice("range.clipped-to-region", "the range is cut at the edge of the aircraft's region"));
+                notices.Add(new Notice("range.clipped-to-region", "The range ends at the edge of the aircraft's region."));
             }
         }
 
@@ -160,13 +160,13 @@ public sealed class PpiRadar
 
         if (gaps)
         {
-            notices.Add(new Notice("ppi.terrain-gaps", "the terrain has no height in places; nothing is hidden there"));
+            notices.Add(new Notice("ppi.terrain-gaps", "Some ground heights are missing; nothing is hidden behind ground there."));
         }
 
         SceneReport report = scene.Report;
         notices.AddRange(report.Notices);
         notices.Add(new Notice("ppi.terrain", FormattableString.Invariant(
-            $"the terrain comes from {report.Terrain.SourceId}, {report.Terrain.DatasetVersion}")));
+            $"Ground heights: {report.Terrain.SourceId}, {report.Terrain.DatasetVersion}.")));
         return new SpokeSet
         {
             Quantity = SpokeQuantity.EchoIntensity,

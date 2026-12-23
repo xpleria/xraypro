@@ -79,7 +79,7 @@ internal sealed record DataFolder(PbfMapSource Map, IReadOnlyList<IElevationSour
         string[] files = Directory.Exists(folder) ? Directory.GetFiles(folder, pattern) : [];
         return files.Length == 0
             ? null
-            : "files of " + files.Max(File.GetLastWriteTimeUtc).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+            : "files saved on " + files.Max(File.GetLastWriteTimeUtc).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
     }
 
     private static SourceDescriptor OpenStreetMap(string version) => new(new DataCredit
