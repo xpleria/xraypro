@@ -1125,6 +1125,7 @@ Xpleria.Xraypro.Core.WaterBody.Outline.get -> System.Collections.Immutable.Immut
 Xpleria.Xraypro.Core.WaterBody.WaterBody(Xpleria.Xraypro.Core.FeatureId id, Xpleria.Xraypro.Core.WaterKind kind, System.Collections.Generic.IEnumerable<Xpleria.Xraypro.Core.GeoPoint>! outline, System.Collections.Generic.IEnumerable<System.Collections.Generic.IEnumerable<Xpleria.Xraypro.Core.GeoPoint>!>? islands = null) -> void
 Xpleria.Xraypro.Core.WaterKind
 Xpleria.Xraypro.Core.WaterKind.River = 2 -> Xpleria.Xraypro.Core.WaterKind
+Xpleria.Xraypro.Core.WaterKind.Sea = 3 -> Xpleria.Xraypro.Core.WaterKind
 Xpleria.Xraypro.Core.WaterKind.Standing = 1 -> Xpleria.Xraypro.Core.WaterKind
 Xpleria.Xraypro.Core.MapLayers
 Xpleria.Xraypro.Core.MapLayers.None = 0 -> Xpleria.Xraypro.Core.MapLayers

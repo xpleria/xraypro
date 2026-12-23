@@ -50,7 +50,7 @@ internal sealed class MeshBuilder
     }
 
     /// <summary>Finishes the mesh.</summary>
-    public SceneMesh ToMesh(HeightField terrain, ClassGrid? classes)
+    public SceneMesh ToMesh(HeightField terrain, ClassGrid? classes, long objectBytes)
     {
         var indices = new uint[_vertices.Count];
         for (int i = 0; i < indices.Length; i++)
@@ -59,6 +59,6 @@ internal sealed class MeshBuilder
         }
 
         return new SceneMesh(
-            new RayGeometry(_vertices.ToArray(), indices, terrain), [.. _faces], [.. _faceOfTriangle], classes);
+            new RayGeometry(_vertices.ToArray(), indices, terrain), [.. _faces], [.. _faceOfTriangle], classes, objectBytes);
     }
 }

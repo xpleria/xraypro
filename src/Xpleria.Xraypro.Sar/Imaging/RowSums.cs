@@ -48,21 +48,8 @@ internal sealed class RowSums : IPixelRows
         Array.Clear(_lit);
     }
 
-    /// <summary>Adds up the rows that two neighbouring parts both hold. Afterwards each has the whole sum.</summary>
-    public static void Share(RowSums before, RowSums after)
-    {
-        int count = Math.Max(0, before.FirstRow + before.Rows - after.FirstRow) * before.Columns;
-        int start = before._sums.Length - count;
-        for (int i = 0; i < count; i++)
-        {
-            long sum = checked(before._sums[start + i] + after._sums[i]);
-            before._sums[start + i] = sum;
-            after._sums[i] = sum;
-            bool lit = before._lit[start + i] || after._lit[i];
-            before._lit[start + i] = lit;
-            after._lit[i] = lit;
-        }
-    }
+    /// <summary>Whether a row is among these.</summary>
+    public bool Holds(int row) => (uint)(row - FirstRow) < (uint)Rows;
 
     /// <summary>Value of a pixel; 1 is a surface as bright as its own area.</summary>
     public double Value(int row, int column) => _sums[Index(row, column)] / Scale;

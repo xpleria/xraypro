@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Xpleria.Xraypro.Core;
 using Xpleria.Xraypro.Sar.Tracing;
@@ -28,6 +29,18 @@ internal sealed class LineTracer : IBlockTracer
     private const double Overlap = 0.1;
     private const double Room = 1;
 
+    // Reflected and return rays start this far off their surface, about twice the step of a float 16 km from the origin.
+    private const float Off = 0.004f;
+
+    // A double reflection fades with this power of the cosine between its direction and the one to the radar. Below the
+    // least share, at 27 degrees, it is left out.
+    private const double Lobe = 60;
+    private const double LeastShare = 0.001;
+
+    // Of the two surfaces the steeper one counts as the first. Both together turn the ray back, so it is tilted by at
+    // least 38 degrees; for a radar only a few hundred metres away it can be somewhat less. This is the cosine of 30.
+    private const float LevelNormal = 0.866f;
+
     private readonly SceneMesh _mesh;
     private readonly IRayScene _scene;
     private readonly ImageFrame _frame;
@@ -48,14 +61,24 @@ internal sealed class LineTracer : IBlockTracer
     private readonly Ray[] _lowerRays;
     private readonly RayHit[] _lowerHits;
     private readonly int[] _lowerSlots;
+    private readonly SurfaceBrightness _brightness;
+
+    // Intervals whose reflections are still to be followed, and those that are on their way back.
+    private readonly Mirror[] _mirrors;
+    private readonly Ray[] _mirrorRays;
+    private readonly Echo[] _echoes;
+    private int _mirrorCount;
     private int _firstRow;
 
     /// <param name="mesh">The scene.</param>
     /// <param name="scene">The same scene, prepared for rays.</param>
     /// <param name="frame">Where the image lies.</param>
+    /// <param name="brightness">How bright its surfaces are.</param>
     /// <param name="batch">Most rays of one call; at least 2.</param>
     /// <param name="mostHalvings">Fewer than <see cref="MostHalvings"/> only for tests that must fail then.</param>
-    public LineTracer(SceneMesh mesh, IRayScene scene, ImageFrame frame, int batch, int mostHalvings = MostHalvings)
+    public LineTracer(
+        SceneMesh mesh, IRayScene scene, ImageFrame frame, SurfaceBrightness brightness, int batch,
+        int mostHalvings = MostHalvings)
     {
         ArgumentOutOfRangeException.ThrowIfGreaterThan((uint)mostHalvings, (uint)MostHalvings, nameof(mostHalvings));
         _mostHalvings = mostHalvings;
@@ -63,6 +86,7 @@ internal sealed class LineTracer : IBlockTracer
         _mesh = mesh;
         _scene = scene;
         _frame = frame;
+        _brightness = brightness;
         (double sine, double cosine) = Math.SinCos(frame.LookDirectionDegrees * Math.PI / 180);
         _across = new Vector3((float)sine, (float)cosine, 0);
         _along = new Vector3((float)cosine, (float)-sine, 0);
@@ -78,8 +102,18 @@ internal sealed class LineTracer : IBlockTracer
         _lowerRays = new Ray[lower];
         _lowerHits = new RayHit[lower];
         _lowerSlots = new int[lower];
+        int reflected = frame.ReflectionMetres > 0 ? batch : 0;
+        _mirrors = new Mirror[reflected];
+        _mirrorRays = new Ray[reflected];
+        _echoes = new Echo[reflected];
         _waiting = [.. Enumerable.Range(0, MostHalvings).Select(_ => new List<Pair>())];
     }
+
+    /// <summary>Memory that a tracer takes at most: its arrays, and lists that each grow to a batch.</summary>
+    public static long GreatestBytes(int batch) => (long)batch * (
+        (2 * (Unsafe.SizeOf<Ray>() + Unsafe.SizeOf<RayHit>())) + sizeof(double) + sizeof(bool) + (2 * sizeof(int))
+        + (MostHalvings * Unsafe.SizeOf<Pair>())
+        + Unsafe.SizeOf<Mirror>() + Unsafe.SizeOf<Ray>() + Unsafe.SizeOf<Echo>());
 
     /// <summary>Rays traced so far. A ray counts once for each layer it is traced in.</summary>
     public long Rays { get; private set; }
@@ -87,13 +121,20 @@ internal sealed class LineTracer : IBlockTracer
     /// <summary>Most pairs that ever waited at once.</summary>
     public int MostWaiting { get; private set; }
 
-    /// <summary>Traces all rows of the sums.</summary>
-    public Task TraceAsync(RowSums sums, CancellationToken ct) => TraceAsync(sums, sums.FirstRow, sums.Rows, ct);
+    /// <summary>Traces the whole image at once.</summary>
+    public async Task TraceAsync(RowSums sums, CancellationToken ct)
+    {
+        var elsewhere = new DistantContributions(_frame.Rows, long.MaxValue);
+        int border = _frame.BorderRows;
+        await TraceAsync(sums, elsewhere, -border, _frame.Rows + (2 * border), ct).ConfigureAwait(false);
+        elsewhere.MoveTo(sums, 0, _frame.Rows);
+    }
 
     /// <inheritdoc/>
-    public async Task TraceAsync(RowSums sums, int firstRow, int rows, CancellationToken ct)
+    public async Task TraceAsync(RowSums sums, DistantContributions elsewhere, int firstRow, int rows, CancellationToken ct)
     {
         _firstRow = firstRow;
+        _mirrorCount = 0;
         foreach (List<Pair> list in _waiting)
         {
             list.Clear();
@@ -178,6 +219,12 @@ internal sealed class LineTracer : IBlockTracer
                 }
 
                 list.RemoveRange(start, count);
+            }
+
+            // A step finishes at most a batch of intervals, so all their reflections fit into one.
+            if (_mirrorCount > 0)
+            {
+                await ReflectAsync(sums, elsewhere, planes, ct).ConfigureAwait(false);
             }
 
             MostWaiting = Math.Max(MostWaiting, _waiting.Sum(list => list.Count));
@@ -265,7 +312,7 @@ internal sealed class LineTracer : IBlockTracer
         double across = (east * _across.X) + (north * _across.Y) - plane.RadarAcross;
         double range = Math.Sqrt((up * up) + (across * across));
         double cosine = Math.Abs(Vector3.Dot(_mesh.NormalOf(hit.PrimitiveId), ray.Direction));
-        double echo = SurfaceBrightness.PerArea(_mesh.ClassOf(hit.PrimitiveId, east, north), cosine);
+        double echo = _brightness.PerArea(_mesh.ClassOf(hit.PrimitiveId, east, north), cosine);
         return new Sample(_angles[slot], range, _frame.Column(plane, range), hit.PrimitiveId, (float)echo);
     }
 
@@ -282,6 +329,10 @@ internal sealed class LineTracer : IBlockTracer
             double range = (a.Range + b.Range) / 2;
             double area = _frame.LineSpacingMetres * range * Math.Abs(b.Angle - a.Angle);
             Spread(sums, plane, pair, (a.Echo + b.Echo) / 2 * area);
+            if (_mirrors.Length > 0)
+            {
+                Mirrored(plane, pair.Line, a, area);
+            }
         }
         else if (halvings < _mostHalvings)
         {
@@ -296,7 +347,12 @@ internal sealed class LineTracer : IBlockTracer
     // image, even nearer than any ground.
     private void Spread(RowSums sums, in LinePlane plane, in Pair pair, double echo)
     {
-        int row = _firstRow + (pair.Line / ImageFrame.Density);
+        int row = RowOf(pair.Line);
+        if (row < 0 || row >= _frame.Rows)
+        {
+            return;
+        }
+
         (double from, double to) = (pair.Near.Column, pair.Far.Column);
         if (_frame.StartRangeMetres is not double start)
         {
@@ -322,6 +378,149 @@ internal sealed class LineTracer : IBlockTracer
                 sums.Add(row, low, high, echo * share / pixel);
             }
         }
+    }
+
+    // Lines count from the first one being traced.
+    private int RowOf(int line) => _firstRow + (line / ImageFrame.Density);
+
+    // Keeps an interval whose reflection may come back to the radar. The ray starts at the hit of its first ray: the
+    // middle of the interval can lie below uneven ground.
+    private void Mirrored(in LinePlane plane, int line, in Sample from, double area)
+    {
+        Vector3 normal = _mesh.NormalOf(from.Primitive);
+        if (Math.Abs(normal.Z) > LevelNormal)
+        {
+            return;
+        }
+
+        (double sine, double cosine) = Math.SinCos(from.Angle);
+        Vector3 place = Place(plane.RadarAcross + (from.Range * sine), plane.Along, plane.RadarUp - (from.Range * cosine));
+        double kept = _brightness.Mirrored(_mesh.ClassOf(from.Primitive, place.X, place.Y));
+        if (kept > 0)
+        {
+            Vector3 direction = ((float)sine * _across) - ((float)cosine * Vector3.UnitZ);
+            Ray ray = Leave(place, direction, normal, _frame.ReflectionMetres);
+            if (ray.Direction.Z < 0 && direction.Z < 0)
+            {
+                _mirrorRays[_mirrorCount] = ray;
+                _mirrors[_mirrorCount++] = new Mirror(
+                    line, from.Primitive, Math.Abs(normal.Z), ray.Direction.Z / direction.Z, from.Range, area * kept);
+            }
+        }
+    }
+
+    // The mirrored ray, on the side of the surface that the first one came from.
+    private static Ray Leave(Vector3 place, Vector3 direction, Vector3 normal, double length)
+    {
+        Vector3 side = Vector3.Dot(direction, normal) > 0 ? -normal : normal;
+        return new Ray(place + (Off * side), 0, Vector3.Normalize(Vector3.Reflect(direction, normal)), (float)length);
+    }
+
+    // Follows the kept intervals to a second surface and asks whether the way from there to the radar is free.
+    private async ValueTask ReflectAsync(RowSums sums, DistantContributions elsewhere, LinePlane[] planes, CancellationToken ct)
+    {
+        int count = _mirrorCount;
+        _mirrorCount = 0;
+        ct.ThrowIfCancellationRequested();
+        await _scene.TraceAsync(_mirrorRays.AsMemory(0, count), _hits.AsMemory(0, count), RayQuery.Nearest, ct)
+            .ConfigureAwait(false);
+        Rays += count;
+        int left = 0;
+        for (int i = 0; i < count; i++)
+        {
+            if (!_hits[i].IsMiss && Return(_mirrors[i], planes[_mirrors[i].Line], _mirrorRays[i], _hits[i], out Ray back, out Echo echo))
+            {
+                (_rays[left], _echoes[left]) = (back, echo);
+                left++;
+            }
+        }
+
+        if (left == 0)
+        {
+            return;
+        }
+
+        ct.ThrowIfCancellationRequested();
+        await _scene.TraceAsync(_rays.AsMemory(0, left), _hits.AsMemory(0, left), RayQuery.AnyHit, ct).ConfigureAwait(false);
+        Rays += left;
+        for (int i = 0; i < left; i++)
+        {
+            if (_hits[i].IsMiss)
+            {
+                (int row, double column, double energy) = _echoes[i];
+                if (sums.Holds(row))
+                {
+                    sums.Add(row, column, column, energy);
+                }
+                else
+                {
+                    elsewhere.Add(row, column, column, energy);
+                }
+            }
+        }
+    }
+
+    // The way back from the second surface, and what arrives if it is free.
+    private bool Return(in Mirror mirror, in LinePlane plane, in Ray ray, in RayHit hit, out Ray back, out Echo echo)
+    {
+        (back, echo) = (default, default);
+        Vector3 normal = _mesh.NormalOf(hit.PrimitiveId);
+        float level = Math.Abs(normal.Z);
+
+        // The same path is found from its other end too. It counts from the steeper surface, or from the lower number.
+        if (level < mirror.Level || (level == mirror.Level && hit.PrimitiveId < mirror.Primitive))
+        {
+            return false;
+        }
+
+        Vector3 place = ray.Origin + (hit.Distance * ray.Direction);
+        double kept = _brightness.Mirrored(_mesh.ClassOf(hit.PrimitiveId, place.X, place.Y));
+        Vector3 side = Vector3.Dot(ray.Direction, normal) > 0 ? -normal : normal;
+        Vector3 start = place + (Off * side);
+        double across = Vector3.Dot(place, _across);
+        double along = Vector3.Dot(place, _along);
+        double toAcross = plane.RadarAcross - across;
+        double toAlong = plane.Along - along;
+        double toUp = plane.RadarUp - place.Z;
+        double distance = Math.Sqrt((toAcross * toAcross) + (toAlong * toAlong) + (toUp * toUp));
+        Vector3 toRadar = Vector3.Normalize(
+            ((float)(toAcross / distance) * _across) + ((float)(toAlong / distance) * _along)
+            + ((float)(toUp / distance) * Vector3.UnitZ));
+        double cosine = Vector3.Dot(Vector3.Reflect(ray.Direction, normal), toRadar);
+        if (kept == 0 || cosine <= 0 || Vector3.Dot(side, toRadar) <= 0)
+        {
+            return false;
+        }
+
+        double share = Math.Pow(Math.Min(1, cosine), Lobe);
+        double middle = (plane.Along + along) / 2;
+        double row = Math.Floor((middle - _frame.StartAlongMetres) / _frame.SpacingMetres);
+        if (share < LeastShare || row < 0 || row >= _frame.Rows || Math.Abs(row - RowOf(mirror.Line)) > _frame.BorderRows)
+        {
+            return false;
+        }
+
+        // Half the whole way, seen from the line in the middle.
+        double range = (mirror.Range + hit.Distance + distance) / 2;
+
+        // An image traces only rays that would reach low ground at its near edge or behind it. An echo that lands
+        // farther away than its first ray would pass the height of the second surface could be missing in one image and
+        // not in its neighbour, so it never counts. For a vertical wall that cannot happen.
+        if (range > mirror.Range + (hit.Distance * mirror.Descent))
+        {
+            return false;
+        }
+
+        LinePlane landing = _frame.Plane(middle);
+        double column = _frame.Column(landing, range);
+        if (!(column >= 0 && column < _frame.Columns))
+        {
+            return false;
+        }
+
+        back = new Ray(start, 0, toRadar, (float)distance);
+        echo = new Echo((int)row, column, mirror.Energy * kept * share / _frame.PixelArea(landing, range));
+        return true;
     }
 
     private bool OnOneSurface(in LinePlane plane, in Sample a, in Sample b)
@@ -351,9 +550,9 @@ internal sealed class LineTracer : IBlockTracer
         (double sineB, double cosineB) = Math.SinCos(b.Angle);
         double across = (b.Range * sineB) - (a.Range * sineA);
         double up = (a.Range * cosineA) - (b.Range * cosineB);
-        return Math.Abs(Off(normalA)) <= PlaneTolerance && Math.Abs(Off(normalB)) <= PlaneTolerance;
+        return Math.Abs(Beside(normalA)) <= PlaneTolerance && Math.Abs(Beside(normalB)) <= PlaneTolerance;
 
-        double Off(Vector3 normal) => (Vector3.Dot(normal, _across) * across) + (normal.Z * up);
+        double Beside(Vector3 normal) => (Vector3.Dot(normal, _across) * across) + (normal.Z * up);
     }
 
     /// <summary>A ray with its hit.</summary>
@@ -366,4 +565,10 @@ internal sealed class LineTracer : IBlockTracer
     private readonly record struct Sample(double Angle, double Range, double Column, uint Primitive, float Echo);
 
     private readonly record struct Pair(int Line, Sample Near, Sample Far);
+
+    // The first surface of a double reflection: what was hit, how level it is, how fast the mirrored ray goes down
+    // compared with the first one, how far the surface is from the radar.
+    private readonly record struct Mirror(int Line, uint Primitive, float Level, float Descent, double Range, double Energy);
+
+    private readonly record struct Echo(int Row, double Column, double Energy);
 }

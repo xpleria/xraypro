@@ -119,7 +119,10 @@ public sealed class MtiRadar
             TargetState state = target.States[0];
             LocalPoint at = frame.ToLocal(state.Position);
             PolarPoint polar = PolarPoint.Between(default, at);
-            if (polar.RangeMetres < sector.MinimumRangeMetres || polar.RangeMetres > farthest
+
+            // Not the range cut for the region: a target high above the radar is inside the region and farther away
+            // than its edge on the ground. The region is tested by itself.
+            if (polar.RangeMetres < sector.MinimumRangeMetres || polar.RangeMetres > sector.MaximumRangeMetres
                 || Math.Abs(Math.IEEERemainder(polar.AzimuthDegrees - sector.CentreAzimuthDegrees, 360))
                     > (sector.AzimuthOpeningDegrees / 2) + 1e-9
                 || Math.Abs(polar.ElevationDegrees - sector.CentreElevationDegrees) > sector.ElevationOpeningDegrees / 2

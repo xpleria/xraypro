@@ -116,6 +116,8 @@ The bright lines at the foot of walls make a city image look like one. After a f
 - **Brightness:** *q₁ · q₂ · (A / ground area of one pixel) · max(0, cos δ)^60*, where *δ* is the angle between the direction after the second reflection and the direction back to the radar. A wall square to the beam lights up; one turned by some degrees fades. From 90 degrees on the value is 0: without the limit, the even exponent would count an echo that leaves in the opposite direction in full.
 - **Counted once.** The same path can be found from the wall and from the ground, because both ends must be visible from the radar. Only the one that starts at the steeper surface counts, the one whose normal is closer to horizontal. If both are equally steep, the static scene counts before a vehicle, then the lower primitive number. The return over the other way round is part of *q*.
 - **A second surface that faces away from the radar gives no echo,** and no return ray is traced.
+- **An echo counts only if it lands no farther away than where its first ray would pass the height of the second surface.** Images trace only rays that reach low ground at their near edge or behind it. Without this rule an image that begins a little farther away would lack an echo that its neighbour shows. Vertical walls always keep to it. What is lost are paths over a steep bank or facade that leans back and sends the beam level or upwards to another slope. Found in slice S5 with a test that failed before.
+- **Weaker than a thousandth** (*δ* above 27 degrees) an echo is left out, and first surfaces tilted by less than 30 degrees are not followed: together with a second one they cannot turn the beam back. The smallest tilt found in a search over random pairs was 38.8 degrees.
 - Three and more reflections are left out. The greatest length of the middle leg is an option (start value 100 m).
 
 For a wall square to the beam, every height on the wall leads to nearly the same range, that of the wall's foot. In note 42's example (radar 100 m high, wall at 100 m) the foot gives 141.421 m and a hit 10 m up gives 141.640 m. At 3,000 m height and 10 km distance the difference for 20 m up the wall is 0.018 m, far below a pixel. So the line is sharp, as in real images.
@@ -124,7 +126,12 @@ For a wall square to the beam, every height on the wall leads to nearly the same
 
 Floating-point sums change with the order of additions, so threads would make the image vary from run to run. **Pixels therefore accumulate in 64-bit integers**, scaled by 2^32. Integer addition gives the same sum in any order. That leaves room for about 93 dB above a pixel value of 1 and 96 dB below it; the profile's values and the smallest intervals after 6 halvings lie well inside. The greatest possible sum is that of a surface 5 km deep facing the radar at 1,000 times the brightness of 1, all in one column of 0.25 m: 2 x 10⁷, a hundredth of the limit. Rounding to the scale's smallest unit is 96 dB below 1 and far below the noise floor.
 
-Direct returns and double reflections go to two separate sums if `SarOptions.KeepLayers` is set, for tests and explanations. Normally there is one.
+Direct returns and double reflections go to one sum. **Whoever needs them apart makes two images:** one with `SarOptions.MaxReflectionMetres = 0`, which is the direct part, and one as usual. The second minus the first is the reflected part. Two conditions:
+
+- **Speckle off, and everything else in the request and the options the same.** `MaxReflectionMetres` also widens the area that is loaded. The size of the picture and the direct part do not depend on that; a test compares both images where no wall can reflect.
+- **Subtract linear power only,** the values of `SarImage.Intensity`. The difference of decibels or of grey values in a PNG file means nothing.
+
+An option `KeepLayers` with two sums was planned and left out: it would double sums, filter, sink and memory for something that two requests give already. The price is the time of a second image.
 
 ## Resolution, noise and speckle
 
@@ -140,8 +147,10 @@ Per look and pixel, with *I* the sum from above and *N₀* the noise floor:
 One step thus gives resolution, speckle and noise together. The mean of the result is the sum *I + N₀*, blurred to the resolution.
 
 - **Statistics:** on an even area the relative spread is *1 / √L* for *L* looks, as in note 42. Neighbouring pixels correlate with *(Σ h(k) · h(k+1))²*: 0.199 at *r* = 1, 0.539 at 1.5 and 0.707 at 2. The tests use this sum, not the formula *2^(−2/r²)* for a continuous curve, which gives 0.25 at *r* = 1. A trial with 160,000 pixels, value 0.2 and 4 looks gave a mean of 0.199 and a spread of 0.501 (expected 0.2 and 0.5), and a correlation of 0.536 (expected 0.539) at *r* = 1.5.
-- **Defaults:** resolution 1.5 times the pixel spacing, 4 looks, noise floor −25 dB. A resolution finer than the pixel spacing is refused, because the grid could not show it.
-- Speckle and noise can be turned off. The geometry tests use that.
+- **Defaults:** resolution 1.5 times the pixel spacing, 4 looks, noise floor −25 dB. A resolution finer than the pixel spacing is refused, because the grid could not show it. The coarsest is 16 pixels, because the filter's border and time grow with it.
+- **The image is traced with a border of ⌈2r⌉ pixels on every side**, 3 at the default, so the filter never lacks neighbours. If that border reaches the point below the radar or the horizon, the image is refused.
+- **Lit, shadow and outside are not filtered.** They say what was traced at the pixel, whatever the resolution.
+- Speckle and noise can be turned off. The geometry tests use that. Without speckle the filter uses the weights *h²* on the mean, which gives the same mean image, and a resolution of 0 leaves it out.
 - Speckle also breaks up bright lines from double reflections, which a real strong reflector would not show to that degree. Accepted for the first version.
 
 ## Values and display
@@ -154,7 +163,7 @@ One step thus gives resolution, speckle and noise together. The mean of the resu
 
 Display value: *D = 10 · log₁₀(I)*, then linear from *D_low* to *D_high* onto the grey range and cut off at both ends. The default, −30 to 0 dB, is **fixed**, so two images compare directly and rows can be written before the image is complete. Example from note 42: −20 dB gives the 8-bit value 85. An automatic scale would need the whole image first; if wanted, it comes from a coarse preview.
 
-The mask keeps "outside" apart from "dark". Outside pixels are transparent or black in the PNG, by option.
+The mask keeps "outside" apart from "dark". Outside pixels are transparent or black in the PNG, by option (`PngOptions.TransparentOutside`). A grey PNG can only mark one grey value as transparent, so with transparency 0 is kept for outside pixels and the darkest pixel inside is 1.
 
 ## Output files
 

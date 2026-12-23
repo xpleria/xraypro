@@ -16,6 +16,8 @@ internal sealed class FaultyRayTracer(IRayTracer inner, int goodBatches) : IRayT
 
         public int PreferredBatchSize => inner.PreferredBatchSize;
 
+        public long SizeBytes => inner.SizeBytes;
+
         public async ValueTask TraceAsync(ReadOnlyMemory<Ray> rays, Memory<RayHit> hits, RayQuery query, CancellationToken ct)
         {
             await inner.TraceAsync(rays, hits, query, ct);

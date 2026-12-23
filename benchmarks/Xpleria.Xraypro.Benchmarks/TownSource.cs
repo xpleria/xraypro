@@ -12,16 +12,25 @@ internal sealed class TownSource : ISceneSource
     // One building in each square of this side: 741 per square kilometre.
     private const double Lot = 36.736;
 
+    private static readonly TerrainOrigin Origin = new("invented", "1", null);
+
     public ValueTask<HeightExtent> GetHeightExtentAsync(SceneRequest request, CancellationToken ct) =>
         new(new HeightExtent(-28, 28, 42));
 
     public ValueTask<TerrainResult> GetTerrainAsync(SceneRequest request, CancellationToken ct) =>
-        new(new TerrainResult(request.Frame, Terrain(request), new TerrainOrigin("invented", "1", null), CreditSet.None, []));
+        new(new TerrainResult(request.Frame, Terrain(request), Origin, CreditSet.None, []));
 
     public ValueTask<Scene> GetSceneAsync(SceneRequest request, CancellationToken ct)
     {
         TerrainGrid terrain = Terrain(request);
-        var parts = new SceneParts { Frame = request.Frame, Terrain = terrain, Credits = CreditSet.None };
+        var parts = new SceneParts
+        {
+            Frame = request.Frame, Terrain = terrain, Credits = CreditSet.None,
+            Report = new SceneReport
+            {
+                Terrain = Origin, BuildingHeights = new HeightShares(0, 0, 0, 0), FilledMarginShare = 0, Seeds = [], Notices = [],
+            },
+        };
         (int west, int south, int east, int north) = Whole(request, Lot);
         for (int row = south; row < north; row++)
         {

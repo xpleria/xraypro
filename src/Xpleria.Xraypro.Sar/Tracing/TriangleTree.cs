@@ -46,6 +46,15 @@ internal sealed class TriangleTree
         Extent = Math.Max(extent.X, Math.Max(extent.Y, extent.Z));
     }
 
+    /// <summary>Memory of the finished tree.</summary>
+    public long SizeBytes => ((long)_nodes.Length * Unsafe.SizeOf<Node>()) + ((long)_corners.Length * Unsafe.SizeOf<Vector3>())
+        + ((long)_primitives.Length * sizeof(uint));
+
+    /// <summary>The most that a tree over so many triangles can take: one triangle in each leaf.</summary>
+    public static long GreatestBytes(long triangles) => triangles == 0
+        ? 0
+        : (((2 * triangles) - 1) * Unsafe.SizeOf<Node>()) + (triangles * ((3L * Unsafe.SizeOf<Vector3>()) + sizeof(uint)));
+
     /// <summary>The largest coordinate, without its sign.</summary>
     public float Extent { get; }
 

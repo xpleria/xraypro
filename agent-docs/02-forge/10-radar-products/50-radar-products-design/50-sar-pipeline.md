@@ -66,7 +66,7 @@ Objects outside the area affect it. Let *z_low* be the lowest ground and *z_top*
   1. **Low ground:** ground below *z₀* is farther from the radar than the reference surface at the same place, so it appears farther away. Ground in front of the area can thus appear inside it. Find the place nearest to the radar where ground at *z_low* appears at the near edge. If *z_low* is not below *z₀*, that is the near edge itself; if there is no such place, the margin reaches to the point below the radar.
   2. **Shadows:** from that place, follow the beam back towards the radar until it is at the height *z_top*. An object there can still put the place into shadow. The margin reaches to that point. If *z_top* is not below the radar, it reaches to the point below the radar.
 - **Away from the radar:** to the place where a top at *z_top* is as far from the radar as the reference surface at the far edge. Tops up to there appear inside, because they are nearer to the radar than the ground below them. For this margin *z_top* counts at most as high as the radar: a top there reaches farthest, a higher one less far. (On the curved Earth the farthest top is a little lower, where the beam runs level.)
-- **Along the path:** the greatest distance over which a reflection between two surfaces is followed.
+- **Along the path:** the greatest distance over which a reflection between two surfaces is followed. The same distance is added towards the radar, where the second surface can lie.
 
 Moving vehicles can appear far from their true place. They have a larger search area of their own, on page 57.
 
@@ -147,6 +147,7 @@ public interface IRayTracer {
 
 public interface IRayScene : IAsyncDisposable {
     int PreferredBatchSize { get; }
+    long SizeBytes { get; }                          // main memory it keeps, without the geometry
     ValueTask TraceAsync(ReadOnlyMemory<Ray> rays, Memory<RayHit> hits,
                          RayQuery query, CancellationToken ct);
 }
@@ -258,7 +259,36 @@ Planning figures: 4 first rays per pixel, on flat ground 2.5 rays in total per f
 - Preparing the scene takes 0.04 s for 1 x 1 km and about 1 s for 5 x 5 km.
 - Speed on Linux was not measured. The design had assumed 1 million rays per second and core.
 
-**Whole images, measured on 2026-12-22** (same machine, artificial town, delivered to a sink, without the first image of a process; no reflections yet, which slice S5 adds; without loading real terrain):
+**Whole images at full speed, measured on 2026-12-22** on the merged slice S4 (same machine, power throttling switched off, 19 threads unless stated, 0.5 m pixels, artificial town with 2 to 3 ground patches per building; no reflections yet; without loading real terrain). Where there are several images, the first of the process is left out:
+
+| Area | Time | Images | Rays | Peak memory of the process |
+| --- | --- | --- | --- | --- |
+| 1 x 1 km | 0.98 to 1.25 s | 11 | 21.4 million | 309 to 386 MB |
+| 1 x 1 km, 8 threads | 1.35 to 1.64 s | 3 | 21.4 million | 210 MB |
+| 1 x 1 km, 1 thread | 9.3 s | 1 | 21.4 million | 120 MB |
+| 2.5 x 2.5 km | 6.2 to 6.3 s | 2 | 118 million | 470 MB |
+| 5 x 5 km | 23.6 s; first image 24.9 and 25.1 s | 1 and 2 | 453 million | 1,249 to 1,290 MB |
+| 5 x 5 km, picture turned by 30° | 27.5 s, a first image | 1 | 462 million | 1,676 MB |
+
+- **Grid of ground materials:** 4.3 MB and 0.03 to 0.09 s to build for 1 x 1 km, 88 MB and 0.9 to 1.1 s for 5 x 5 km. One value per cell would take 5.0 and 104 MB, so with this many small patches the grid saves only about 15 %. Building it allocates 930 MB in passing for 5 x 5 km. One question takes 15 to 18 ns. With patches, a 1 x 1 km image takes 0.10 s longer on average (1.14 instead of 1.04 s), and 0.01 s of that is tracing.
+- **A turned picture** of 1 x 1 km takes 17 % longer at 30° and 19 % at 45°, with 9 % more rays.
+- **A mast outside the image** costs time but changes no pixel: 1.7 s with 600 m and 3.2 s with 1,200 m, instead of 1.0 s. Before the ray layers it was 1.3 and 1.8 s, and the mast changed the picture.
+  - **Why it costs time:** one greatest height holds for the whole scene. Every line therefore aims far enough behind the image to find a top of that height there, and traces each ray once per 500 m layer. Rays in millions: 21.4 without a mast, 128.5 with 600 m, 417.1 with 1,200 m. Only lines whose plane meets the mast need them, about 24 of 4,000 for one 6 m wide.
+  - **Planned for L1: a greatest height per image line.** A first ray stays in the plane of its line, so only what crosses that plane can be hit. Layers and the reach behind the image then follow from that height. The starting points stay fixed, so no pixel may change. The height must be an upper bound for everything that can cross the plane, terrain included, with the width of the ray fan and the rounding at the line's edge; if in doubt, the neighbouring lines count too. Reflected rays leave the plane and are not covered by it.
+- **The corrections after the first review,** among them the wider test against boxes, cost about 4 % of the tracing time (0.89 instead of 0.86 s; single images spread by 6 to 10 %).
+
+**With double reflections, measured on 2026-12-22** in slice S5 (same machine and settings, 1 x 1 km, no ground patches; the first image of the process left out, both versions one after the other):
+
+| | Without | With |
+| --- | --- | --- |
+| 19 threads | 1.05 to 1.16 s | 1.71 to 1.85 s |
+| 1 thread (one image) | 9.8 s | 16.9 s |
+| Rays | 21.4 million | 30.4 million |
+| Greatest working set, 19 threads | 368 MB | 465 MB |
+
+A tenth more lines are traced beside the image; at 5 x 5 km that share is 2 percent.
+
+**Whole images before that, mostly slowed down by Windows, measured on 2026-12-22** (same machine, artificial town, delivered to a sink, without the first image of a process; no reflections yet, which slice S5 adds; without loading real terrain):
 
 | Area | Pixel | Cores | Time | Rays per pixel | Peak memory of the process |
 | --- | --- | --- | --- | --- | --- |
@@ -300,7 +330,11 @@ Sloping ground adds rays by halving. The factor below is the mean over slopes wi
 
 - `Estimate` gives the **expected** number of rays without reading data, for flat ground. After the scene is loaded, the estimate is repeated with its real slopes, before the first ray. If it is above the limit, the request is refused then.
 - **The greatest possible cost** is far higher: 64 parts per first pair, each with a reflection and a return path. A limit on it would refuse nearly every request. So the number is not predicted but **counted**: when an image has used `MaxRays` (default: 4 times the repeated estimate), it stops with `RequestTooLargeException`, naming the finished share.
-- Memory has no such spread. Blocks, batches and waiting lists have a fixed greatest size, and scene and tree are measured before tracing starts, so `MaxMemoryBytes` is checked against real sizes.
+- Memory has no such spread. Blocks, batches and waiting lists have a fixed greatest size, and scene and tree are measured before tracing starts, so `MaxMemoryBytes` is checked against real sizes. What is counted:
+  - Everything that is kept while the rays are traced. What building the mesh and the tree needs for a moment is not part of it; slice L1 compares the count with the real use.
+  - **Too many cores are no reason to refuse.** Every block in progress takes about 18 MB for its rays, so fewer blocks run at once if the memory is short. The image stays the same.
+  - A refusal names a pixel size that keeps to both limits, as far as the scene is known then. **With a tight limit there can be two refusals, not more.** The first comes before anything is loaded. How many buildings and how much terrain there are is known only from the scene, and no safe upper bound exists without it. The second counts the loaded scene and the greatest possible size of the tree, so the size it names passes. With another tracer than the built-in one, that tree size is an estimate.
+  - Contributions that land far away are kept in a list. It may use what the rest leaves; beyond that the image is refused.
 
 ### Memory
 
@@ -320,9 +354,9 @@ With margins of 200 m towards the radar and 100 m on the other sides (assumed), 
 
 What follows from it:
 
-- **Rays, hits and waiting lists** take 641 bytes x *B* for each block in progress, whatever the size of the image. The first rays take 545 of them, calculated from the types in the code: 113 for the batch itself (rays, hits, angles and the part that goes on into lower layers), and six waiting lists that each grow to *B* pairs of 72 bytes and keep that size. Reflections and return paths come with S5 and are counted with 48 bytes each. With *B* = 32,768 the first rays take 17.9 MB, all together 21.0 MB, for 8 blocks 168 MB. A graphics card that asks for a million rays per batch needs about 640 MB for each block, so fewer blocks run at once; `Estimate` counts it.
+- **Rays, hits and waiting lists** take 633 bytes x *B* for each block in progress, whatever the size of the image. The first rays take 545 of them, calculated from the types in the code: 113 for the batch itself (rays, hits, angles and the part that goes on into lower layers), and six waiting lists that each grow to *B* pairs of 72 bytes and keep that size. Reflections and return paths take the other 88. With *B* = 32,768 the first rays take 17.9 MB, all together 20.7 MB, for 8 blocks 166 MB. A graphics card that asks for a million rays per batch needs about 640 MB for each block, so fewer blocks run at once; `Estimate` counts it.
 - **Blocks:** the image is worked on in blocks of consecutive lines (start value 64). Only blocks in progress hold 64-bit sums: at 20,000 pixels per line, about 10 MB each.
-- **Reflections across block borders:** a double reflection can land some lines away. Such contributions go to the neighbouring block. A line is finished when every block within the greatest possible shift is done, plus the few lines that the resolution filter needs. With integer sums the order does not matter.
+- **Reflections across block borders:** a double reflection can land some lines away. It lands in the middle between its two surfaces, so at most half their greatest distance away: 50 m, 100 rows of 0.5 m. Such contributions wait in a list until their row is handed over. As many rows are traced before and after the image, so that nothing is missing at its edges. A line is finished when every block within the greatest possible shift is done, plus the few lines that the resolution filter needs. With integer sums the order does not matter.
 - **Streaming:** finished lines go to an `ISarImageSink` in order, so an image never has to fit in memory as a whole. The exception is a turned image (see [53-sar-area-and-neighbours.md](53-sar-area-and-neighbours.md)).
 - **Larger still:** because a line only sees a strip of the scene, the scene can be loaded strip by strip. The structure allows this; the first version does not include it and refuses such areas through its limits.
 - **Cancellation** is checked between ray batches, also while the scene is loaded and the tree is built. Target: work stops within 250 ms. One batch of 32,768 rays takes at most about 13 ms on one core at the measured speed, so there is ample room for slower machines.

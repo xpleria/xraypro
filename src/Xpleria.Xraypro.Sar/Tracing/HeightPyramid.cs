@@ -38,6 +38,22 @@ internal sealed class HeightPyramid
         Extent = Math.Max(heights, Math.Max(east, north));
     }
 
+    /// <summary>Memory of the levels, without the heights of the terrain.</summary>
+    public long SizeBytes => _levels.Sum(level => 2L * level.Low.Length * sizeof(float));
+
+    /// <summary>The same for a terrain of which only the number of cells is known.</summary>
+    public static long BytesFor(long rows, long columns)
+    {
+        long bytes = 0;
+        do
+        {
+            (rows, columns) = ((rows + 1) / 2, (columns + 1) / 2);
+            bytes += 2L * (rows + (rows & 1)) * (columns + (columns & 1)) * sizeof(float);
+        }
+        while (rows > 1 || columns > 1);
+        return bytes;
+    }
+
     /// <summary>The largest coordinate, without its sign.</summary>
     public float Extent { get; }
 

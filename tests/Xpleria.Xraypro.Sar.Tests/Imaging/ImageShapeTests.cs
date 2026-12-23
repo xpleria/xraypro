@@ -138,7 +138,7 @@ public sealed class ImageShapeTests
         double beam = Math.Atan2(3000 - 20, 10000 + (depth / 2));
         double facing = Math.Cos(Math.Atan2(depth, 40) - beam);
         double across = Math.Sqrt((depth * depth) + 1600) * facing;
-        double expected = across * SurfaceBrightness.PerArea(SurfaceClass.UnknownGround, facing) * 0.5;
+        double expected = across * LineTracerTests.Brightness.PerArea(SurfaceClass.UnknownGround, facing) * 0.5;
         double found = bright.Sum(column => sums.Value(60, column)) * 0.25;
         Assert.InRange(found / expected, 0.98, 1.05);
     }

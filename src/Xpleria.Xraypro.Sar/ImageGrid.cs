@@ -68,6 +68,12 @@ public sealed class ImageGrid
     /// <summary>Size of a pixel.</summary>
     public double PixelSpacingMetres { get; }
 
+    /// <summary>Whole pixels from the anchor to the upper edge, downwards.</summary>
+    internal double FirstRow => _firstRow;
+
+    /// <summary>Whole pixels from the anchor to the left edge, or from the radar in slant range.</summary>
+    internal double FirstColumn => _firstColumn;
+
     /// <summary>What the columns count.</summary>
     public RangeProjection Projection { get; }
 
@@ -98,6 +104,10 @@ public sealed class ImageGrid
         (double right, double down) = ToPlane(point);
         return new PixelPosition((down / PixelSpacingMetres) - _firstRow, Column(right, down));
     }
+
+    /// <summary>Another part of the same grid.</summary>
+    internal ImageGrid With(double firstRow, double firstColumn, int rows, int columns) =>
+        new(_frame, _view, Projection, OrientationDegrees, PixelSpacingMetres, firstRow, firstColumn, rows, columns);
 
     /// <summary>Metres to the right of and below the anchor, in the picture's orientation.</summary>
     internal (double Right, double Down) ToPlane(GeoPoint point)
