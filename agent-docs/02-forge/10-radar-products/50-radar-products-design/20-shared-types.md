@@ -195,7 +195,7 @@ public sealed record SceneReport {
     public required ImmutableArray<Notice> Notices { get; init; }
 }
 
-public sealed record TerrainOrigin(string SourceId, string DatasetVersion, string? Method);  // "ground/1", or null
+public sealed record TerrainOrigin(string SourceId, string DatasetVersion, string? Method);  // "ground/2", or null
 
 public sealed record TerrainResult(
     LocalFrame Frame, TerrainGrid Terrain, TerrainOrigin Origin,    // Frame: the one the grid is in

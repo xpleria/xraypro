@@ -22,15 +22,13 @@ public sealed class PpiMeasurements
 
     /// <summary>
     /// Buildings one by one against built-up areas, both on the estimated ground, radius 10 km: how many blocks are
-    /// hidden in one and visible in the other, for several assumed heights; how much brighter towns are; and how high
-    /// the steps of the estimated ground in large woods are.
+    /// hidden in one and visible in the other, for several assumed heights; and how much brighter towns are.
     /// </summary>
     [Fact]
     public async Task MeasureAreasAgainstSingleBuildings()
     {
         await RunAsync(async (map, surface, say, folder, ct) =>
         {
-            await StepsAsync(map, surface, say, ct);
             var scenes = new GeoSceneSource(map, [surface]);
             var single = new Held(scenes, SceneObjects.Single);
             var areas = new Held(scenes, SceneObjects.AsAreas);
@@ -67,6 +65,11 @@ public sealed class PpiMeasurements
             }
         });
     }
+
+    /// <summary>How high the steps of the estimated ground in large woods are, 20 x 20 km around the test place.</summary>
+    [Fact]
+    public Task MeasureTheStepsOfTheEstimatedGround() =>
+        RunAsync((map, surface, say, _, ct) => StepsAsync(map, surface, say, ct));
 
     /// <summary>A whole turn out to 50 km on the plain surface model: time and memory, first and repeated.</summary>
     [Fact]
@@ -127,9 +130,9 @@ public sealed class PpiMeasurements
         });
     }
 
-    // Steps between neighbouring cells of the estimated ground whose height comes from the fixed tiles: across the edge
-    // of two tiles, and where such cells meet the ones that were estimated from open ground near them. Beside them the
-    // steps of the surface at the same places.
+    // Steps between neighbouring cells of the estimated ground that lie far from open ground: across the edges of tiles
+    // of 64 cells, where an earlier rule had steps, anywhere between two such cells, and where they meet the ones that
+    // were estimated from open ground near them. Beside them the steps of the surface at the same places.
     private static async Task StepsAsync(PbfMapSource map, IElevationSource surface, Action<string> say, CancellationToken ct)
     {
         const int tileCells = 64;
@@ -149,6 +152,11 @@ public sealed class PpiMeasurements
         var acrossSurface = new List<double>();
         var rim = new List<double>();
         var rimSurface = new List<double>();
+        var inside = new List<double>();
+        var insideSurface = new List<double>();
+        var nearOnly = new List<double>();
+        var nearSurface = new List<double>();
+        var high = new List<(double Step, double Seen, bool Rim, int Cell)>();
         for (int row = 0; row < grid.Rows - 1; row++)
         {
             for (int column = 0; column < grid.Columns - 1; column++)
@@ -159,12 +167,20 @@ public sealed class PpiMeasurements
                     int next = toEast ? cell + 1 : cell + grid.Columns;
                     double step = grid.Heights.Span[next] - grid.Heights.Span[cell];
                     double seen = Math.Abs(raw.Heights.Span[next] - raw.Heights.Span[cell]);
+                    if (double.IsFinite(step) && estimate.Marked[cell] && estimate.Marked[next]
+                        && !estimate.Distant[cell] && !estimate.Distant[next])
+                    {
+                        nearOnly.Add(Math.Abs(step));
+                        nearSurface.Add(seen);
+                    }
+
                     if (!double.IsFinite(step) || !estimate.Marked[cell] || !estimate.Marked[next]
                         || (!estimate.Distant[cell] && !estimate.Distant[next]))
                     {
                         continue;
                     }
 
+                    high.Add((Math.Abs(step), seen, estimate.Distant[cell] != estimate.Distant[next], cell));
                     if (estimate.Distant[cell] != estimate.Distant[next])
                     {
                         rim.Add(Math.Abs(step));
@@ -172,6 +188,8 @@ public sealed class PpiMeasurements
                         continue;
                     }
 
+                    inside.Add(Math.Abs(step));
+                    insideSurface.Add(seen);
                     long x = lattice.FirstColumn + column, y = lattice.FirstRow + row;
                     if (toEast ? Tile(x) == Tile(x + 1) : Tile(y) == Tile(y + 1))
                     {
@@ -191,11 +209,20 @@ public sealed class PpiMeasurements
             }
         }
 
-        say(F($"steps of the estimated ground: {estimate.Cells} cells, {estimate.Near} from open ground near, {estimate.Far} from fixed tiles, {estimate.None} without a height"));
-        Show("between two fixed tiles, by cells", across);
+        say(F($"steps of the estimated ground: {estimate.Cells} cells, {estimate.Near} from open ground near, {estimate.Far} far from it, {estimate.Usual} of them mostly with the usual difference, {estimate.Limited} estimates cut to the limit"));
+        Show("far cells across the edge of two tiles, by cells", across);
         Show("  the surface there", acrossSurface);
-        Show("between fixed tile and near estimate, by cells", rim);
+        Show("between far cell and near estimate, by cells", rim);
         Show("  the surface there", rimSurface);
+        Show("between two near estimates", nearOnly);
+        Show("  the surface there", nearSurface);
+        Show("between any two far cells", inside);
+        Show("  the surface there", insideSurface);
+        foreach ((double step, double seen, bool atRim, int at) in high.OrderByDescending(h => h.Step).Take(10))
+        {
+            say(F($"  high: {step:F1} m, surface {seen:F1} m, {(atRim ? "at a near estimate" : "between far cells")}, {grid.SouthY + (at / grid.Columns * grid.SpacingY):F4} N, {grid.WestX + (at % grid.Columns * grid.SpacingX):F4} E"));
+        }
+
 
         // The middle step of each edge, so that a long edge counts once.
         (double Step, int Cells, int At)[] whole =
@@ -206,7 +233,7 @@ public sealed class PpiMeasurements
                 return (Math.Abs(step), steps.Count, cell);
             }).OrderByDescending(edge => edge.Item1),
         ];
-        Show("between two fixed tiles, by edges of 5 cells and more", [.. whole.Select(edge => edge.Step)]);
+        Show("far cells across the edge of two tiles, by edges of 5 cells and more", [.. whole.Select(edge => edge.Step)]);
         foreach ((double step, int cells, int at) in whole.Take(5))
         {
             say(F($"  {step:F1} m over {cells} cells near {grid.SouthY + (at / grid.Columns * grid.SpacingY):F3} N, {grid.WestX + (at % grid.Columns * grid.SpacingX):F3} E"));

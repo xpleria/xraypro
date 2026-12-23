@@ -165,7 +165,7 @@ public sealed class PpiRadar {
   - Buildings outside mapped built-up areas are missing.
   - On a ground model woods have no height, so they hide nothing.
 
-**Areas against single buildings, measured on real data** (2026-12-23, test place, range 10 km, blocks of 30 m, estimated ground, `PpiMeasurements`): with 5 m, 0.03 to 0.04 percent of all blocks are hidden in one picture and visible in the other from 1,500 m, and none from 3,000 m. The limit was 5 percent, so 5 m stays. This says little about a low radar: from these heights only 0.15 to 0.2 percent of the blocks are hidden at all. How low a radar can be before the difference matters is not measured.
+**Areas against single buildings, measured on real data** (2026-12-23, test place, range 10 km, blocks of 30 m, ground estimated with the earlier `ground/1`, `PpiMeasurements`): with 5 m, 0.03 to 0.04 percent of all blocks are hidden in one picture and visible in the other from 1,500 m, and none from 3,000 m. The limit was 5 percent, so 5 m stays. This says little about a low radar: from these heights only 0.15 to 0.2 percent of the blocks are hidden at all. How low a radar can be before the difference matters is not measured.
 
 **Towns as areas are a little brighter.** In the same measurement the mean echo of the built-up blocks is 1.2 dB higher than with single buildings from 1,500 m (11,790 blocks) and 1.1 dB higher from 3,000 m (8,038 blocks). On a scale of 40 dB that is about 3 percent, and it is accepted.
 

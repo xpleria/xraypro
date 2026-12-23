@@ -267,7 +267,7 @@ public sealed class TerrainBuilderTests : IDisposable
 
         var error = await Assert.ThrowsAsync<DataUnavailableException>(
             () => Build(surface, Request(frame, 150, 150, 250, 250)));
-        Assert.Contains("ground/1", error.Message, StringComparison.Ordinal);
+        Assert.Contains("ground/2", error.Message, StringComparison.Ordinal);
         await Assert.ThrowsAsync<DataUnavailableException>(
             () => Build(surface, Request(frame, 150, 150, 250, 250, policy: SurfaceModelPolicy.Refuse)));
         TerrainBuildResult kept = await Build(

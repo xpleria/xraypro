@@ -107,9 +107,7 @@ public sealed class TerrainBuilder
                 return reasons.Count == 0 && ReferenceEquals(source, _sources[0]) ? result : Fallback(result, id);
             }
 
-            reasons.Add(estimate
-                ? $"{id} does not cover the requested area, or its ground cannot be estimated there"
-                : $"{id} does not cover the requested area");
+            reasons.Add($"{id} does not cover the requested area");
         }
 
         string wanted = request.RequiredElevationSource ?? request.RequiredTerrain?.SourceId ?? "elevation";
@@ -514,7 +512,7 @@ public sealed class TerrainBuilder
             changes.Insert(0, $"ground estimated from the surface ({GroundEstimator.Method})");
             notices.Add(new Notice("ground.estimated-from-surface", string.Create(
                 CultureInfo.InvariantCulture,
-                $"The ground is an estimate from a surface model, not a ground model. Of {estimate.Cells} cells of the source, {estimate.Near} at buildings and woodland were estimated from open ground near them, {estimate.Far} from open ground farther away, and {estimate.None} have no height. {GroundEstimator.MeasuredError}")));
+                $"The ground is an estimate from a surface model, not a ground model. Of {estimate.Cells} cells of the source, {estimate.Near} at buildings and woodland were estimated from open ground near them and {estimate.Far} from the estimates around them; {estimate.Usual} of those are so far from open ground that mostly a usual height of woods and towns was taken off. At {estimate.Limited} cells the estimate from open ground was more than {GroundEstimator.MostCoverMetres} m below the surface and was set to that. {GroundEstimator.MeasuredError} With a ground model for this place nothing is estimated.")));
         }
 
         if (levelled)
