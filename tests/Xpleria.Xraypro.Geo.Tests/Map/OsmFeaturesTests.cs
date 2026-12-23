@@ -28,6 +28,16 @@ public sealed class OsmFeaturesTests
     };
 
     [Fact]
+    public void ACountOfOneReadsAsOne()
+    {
+        var counts = new NoticeCounts();
+        counts.Add("a", "decks are low", one: "deck is low");
+        counts.Add("b", "decks are steep", 2, "deck is steep");
+
+        Assert.Equal(["1 deck is low", "2 decks are steep"], counts.ToNotices().Select(n => n.Text));
+    }
+
+    [Fact]
     public void BuildingPartsInheritTypeAndTagsAreParsed()
     {
         var ways = new Dictionary<long, Way>

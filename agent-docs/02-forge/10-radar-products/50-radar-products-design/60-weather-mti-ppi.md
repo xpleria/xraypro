@@ -83,6 +83,7 @@ public sealed record MtiScan : IRadarProduct {
 - **Order of work:** targets of this type in the sector, then range and region limits, visibility, speed along the line of sight against the mode's minimum, a random detection decision, and measurement errors.
 - **The smallest speed counts both ways:** a target is dropped if the *amount* of its speed along the line of sight is below the minimum, whether it approaches or recedes. It is the target's own speed over ground; the radar's motion is taken out first.
 - **A target without a plot can still have a track.** Simulation tracks need only sector, region and visibility, because they come from the simulation and not from detection. So a vehicle crossing the line of sight has a track and no plot.
+- **A target that stands** has no course over ground. Its simulation track carries the heading of its state as course.
 - The random draws depend on measurement seed, radar, time and target. The same request gives the same plots; the next scan gives new errors.
 - A scan is a snapshot: all plots carry the time of the request. The turning of an antenna is not simulated.
 
@@ -152,12 +153,21 @@ public sealed class PpiRadar {
 - Each spoke walks outward over the terrain and keeps the steepest angle seen so far. Ground or an object below that angle is hidden. This is the standard line-of-sight walk for terrain visibility; it costs one pass per spoke and needs no ray tracer.
 - Several walks per spoke (start value 4) cover the beam's width, and their mean goes into the blocks. Blocks count slant range.
 - **Value:** the sum over the visible pieces of surface in a block of *strength by class x sine of the angle between beam and surface x area of the piece*, divided by the block's own area (*range x beam width in radians x block length*). Weighting by area means that finer steps along a walk do not change the brightness. The result goes on a logarithmic scale from −40 to 0 dB onto 1 to 1023; 0 means no echo, also where terrain or a building hides the ground, because a radar measures nothing there either. Blocks beyond the region or the loaded terrain are `OutsideCoverage`. The strengths are a small invented table, `ppi/1`, for the same surface classes as in SAR. Each module keeps its own table, because modules do not depend on each other.
-- The block length sets the detail asked of the scene, which is the spacing of the terrain.
+- **How the walk adds up:** seen from the radar, strength times sine times area is the same as *strength x distance x the elevation angle that the piece fills*. So the walk only adds by how much the steepest angle grows. The result does not depend on the step, and walls and slopes need no rule of their own.
+- **The last block** is shorter if the range is no multiple of the block length. The walk's last step reaches beyond the range; the echo from there is left out, as the area of the block ends there too.
+- **Echoes above 0 dB** (a wall that faces the radar) stay at 1023, and any echo below −40 dB is 1, so that 0 always means none.
+- The block length sets the detail asked of the scene, which is the spacing of the terrain. It is never finer than 1/2,000 of the range, so that a long range with short blocks does not load terrain without a limit.
+- **Objects in the walk:** a map of square cells as long as that detail holds the material of the ground and the top of what stands there; a cell takes what covers its centre. A building narrower than a cell is drawn along its outline, or it would hide nothing. A sloping roof counts with the middle of its height, a mast with its shaft only. A bridge deck is seen but hides nothing. A tree or car smaller than a cell shows by chance; many of them cover the right share.
+- **Gaps in the terrain:** nothing is hidden there, their blocks are `NotObserved`, and a notice says so (`ppi.terrain-gaps`).
 - **Refraction:** the walk uses an Earth radius enlarged by 4/3, as MTI does, so that both agree on what is hidden when one is drawn over the other.
 - **Towns:** for blocks of 30 m and longer (start value, an option) PPI asks for objects as areas (`Objects = AsAreas`, see [20-shared-types.md](20-shared-types.md)). At 50 km a beam 1 degree wide is about 870 m across, and single buildings and roads do not show. Shorter blocks get single objects. Known limits of the areas:
   - One assumed height, 5 m, for village and city alike.
   - Buildings outside mapped built-up areas are missing.
   - On a ground model woods have no height, so they hide nothing.
+
+**Areas against single buildings, measured on real data** (2026-12-23, test place, range 10 km, blocks of 30 m, estimated ground, `PpiMeasurements`): with 5 m, 0.03 to 0.04 percent of all blocks are hidden in one picture and visible in the other from 1,500 m, and none from 3,000 m. The limit was 5 percent, so 5 m stays. This says little about a low radar: from these heights only 0.15 to 0.2 percent of the blocks are hidden at all. How low a radar can be before the difference matters is not measured.
+
+**Towns as areas are a little brighter.** In the same measurement the mean echo of the built-up blocks is 1.2 dB higher than with single buildings from 1,500 m (11,790 blocks) and 1.1 dB higher from 3,000 m (8,038 blocks). On a scale of 40 dB that is about 3 percent, and it is accepted.
 
 **Which terrain.** A wide picture is better served by the surface itself than by estimated ground with mean town heights on top. So PPI chooses its policy by detail (see [30-data-sources.md](30-data-sources.md)): for blocks of 30 m and longer a surface model is used as it is, without buildings; for finer blocks the ground is estimated and buildings are added. A ground model always gets its buildings (short blocks) or built-up areas (long blocks).
 

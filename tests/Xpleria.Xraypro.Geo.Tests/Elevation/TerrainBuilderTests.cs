@@ -238,12 +238,12 @@ public sealed class TerrainBuilderTests : IDisposable
     }
 
     // One height everywhere, in cells of 0.001 degrees.
-    private sealed class Flat(string id, float height) : IElevationSource
+    private sealed class Flat(string id, float height, double spacing = 100) : IElevationSource
     {
         public ElevationDescriptor Descriptor { get; } =
             TerrainBuilderTests.Descriptor(id, ElevationKind.Ground, null) with
             {
-                Crs = ElevationCrs.Wgs84, NativeSpacingMetres = 100,
+                Crs = ElevationCrs.Wgs84, NativeSpacingMetres = spacing,
             };
 
         public ValueTask<ElevationGrid> GetElevationAsync(GeoBounds bounds, double spacingMetres, CancellationToken ct)
@@ -646,6 +646,24 @@ public sealed class TerrainBuilderTests : IDisposable
             TerrainBuildResult result = await builder.BuildAsync(request, [lake], CancellationToken.None);
             return MemoryMarshal.AsBytes(result.Terrain.Terrain.Heights.Span).ToArray();
         }
+    }
+
+    // The nodes of 20 x 20 km are some 100,000 blocks. Only those of the rows in work may be held.
+    [Theory]
+    [InlineData(30, 1, 25_000)]
+    [InlineData(50, 0, 0)]
+    public async Task NodesAreLetGoWhileTheGridIsBuilt(double detail, long least, long greatest)
+    {
+        var lines = new List<string>();
+        var builder = new TerrainBuilder([new Flat("a", 400, 30)]) { Threads = 4, Trace = lines.Add };
+        SceneRequest request = Request(Frame(200, 200, 400), -10_000, -10_000, 10_000, 10_000, detail: detail);
+
+        await builder.BuildAsync(request, [], TestContext.Current.CancellationToken);
+
+        string[] words = Assert.Single(lines, line => line.Contains("node blocks", StringComparison.Ordinal))
+            .Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        Assert.InRange(long.Parse(words[2], CultureInfo.InvariantCulture), least, greatest);
+        Assert.Equal("0", words[5]);
     }
 
     [Theory]

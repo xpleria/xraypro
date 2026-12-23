@@ -435,6 +435,32 @@ public sealed class PbfMapSourceTests : IDisposable
         Assert.Equal(Answer(expected), Answer(after));
     }
 
+    [Fact]
+    public async Task LettingGoOfWhatTheLayersDoNotNeedChangesNoAnswer()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        MapLayers[] asked =
+        [
+            .. Enum.GetValues<MapLayers>(), MapLayers.Bridges | MapLayers.LandCover | MapLayers.Parking | MapLayers.WindPower,
+        ];
+        foreach (string file in new[] { WaterExtract(), RoadExtract() })
+        {
+            var source = new PbfMapSource(file, Source());
+            var all = new PbfMapSource(file, Source()) { HoldEverything = true };
+            foreach (MapLayers layers in asked)
+            {
+                MapData expected = await all.GetFeaturesAsync(Everything, layers, ct);
+                MapData answer = await source.GetFeaturesAsync(Everything, layers, ct);
+                Assert.Equal(Text(expected), Text(answer));
+            }
+        }
+
+        static string Text(MapData data) => System.Text.Json.JsonSerializer.Serialize(new
+        {
+            data.Buildings, data.Ways, data.BridgeOutlines, data.Areas, data.Water, data.Points, data.Coastlines, data.Notices,
+        });
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

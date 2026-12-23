@@ -5,7 +5,7 @@ namespace Xpleria.Xraypro.Geo.Tests.Elevation;
 
 public sealed class NodeGridTests
 {
-    // Page 35: a grid a block or more apart converts exactly, and stays within the tolerance of the nodes.
+    // Page 35: a grid more than half a block apart converts exactly, and stays within the tolerance of the nodes.
     [Theory]
     [InlineData(0)]
     [InlineData(32)]
@@ -14,7 +14,7 @@ public sealed class NodeGridTests
         var frame = new LocalFrame(new GeoPosition(47.65, 9.5, 450, VerticalReference.MeanSeaLevel));
         var plane = new SourcePlane(zone == 0 ? ElevationCrs.Wgs84 : ElevationCrs.Utm(zone, true));
         var nodes = new NodeGrid(frame, plane);
-        var wide = new NodeGrid(frame, plane, NodeGrid.GroundMetres);
+        var wide = new NodeGrid(frame, plane, (NodeGrid.GroundMetres / 2) + 1);
         var random = new Random(1);
         NodeGrid.Block? one = null, two = null;
 
@@ -39,6 +39,24 @@ public sealed class NodeGridTests
                     $"east {east} north {north} up {up}: height {height - exactHeight}, sideways {sideways}");
             }
         }
+    }
+
+    [Fact]
+    public void ABandThatWasLetGoGivesTheSameValuesAgain()
+    {
+        var frame = new LocalFrame(new GeoPosition(47.65, 9.5, 450, VerticalReference.MeanSeaLevel));
+        var nodes = new NodeGrid(frame, new SourcePlane(ElevationCrs.Wgs84));
+        NodeGrid.Block? last = null;
+        (double, double, double) before = nodes.Above(1000, -10, ref last).At(3);
+        nodes.Above(1000, 10, ref last).At(3);
+        Assert.Equal(2, nodes.Held);
+
+        nodes.Release(NodeGrid.BandOf(-10));
+        Assert.Equal(1, nodes.Held);
+
+        last = null;
+        Assert.Equal(before, nodes.Above(1000, -10, ref last).At(3));
+        Assert.Equal((2, 2), (nodes.Held, nodes.Most));
     }
 
     // Page 35: at most 0.5 mm in height on slopes up to 45 degrees, where 1 mm sideways is 1 mm in height.

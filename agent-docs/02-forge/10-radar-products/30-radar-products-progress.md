@@ -49,6 +49,7 @@ This file is the single source of status for the topic.
   - Faster repeated MTI scan (`0240b05`)
   - Faster sort of a map extract (`0f72f11`, merged as `415968c`): 151.9 s instead of 555.3 s, tiles identical
   - G1, worldwide terrain (`b763466`). It goes to the two reviewers after 2026-12-26, 22:56
+  - The setting `Objects`, single objects or areas (`d028148`). It goes to the two reviewers with P1
   - L1, large images (`861d090`). It goes to the two reviewers after 2026-12-26, 22:56. Not measured: 5 x 5 km of real terrain and buildings
 - **Under "Verified done", but without an independent review either:** S2 (`1683114`), S3 (`52bcd0e`), S6 (`4a352aa`) and the faster terrain grid (`e9bc6d4`). What was checked there, and by whom, is in their entries.
 
@@ -63,13 +64,14 @@ This file is the single source of status for the topic.
 ## Standing list
 
 - **Accepted:** the design, 2026-12-22, with conditions on [the build order page](50-radar-products-design/85-build-order.md); slice S1 (skeleton), checked and merged by the Orchestrator on 2026-12-22: seven empty modules with test projects, the build workflow, the module rule and the public API files (`bbf8def`); the first real image (milestone M2), 2026-12-23
-- **Merged into `main`:** S1 to S8, S7b, W0 to W3, M1, E1, C1, L1 and G1; commits under "Built but unverified"
-- **Built, not merged:** the setting `Objects` of a scene request (single objects or areas), needed by P1
+- **Merged into `main`:** S1 to S8, S7b, W0 to W3, M1, E1, C1, L1, G1 and the setting `Objects` of a scene request; commits under "Built but unverified"
+- **Built, not merged:** P1 (PPI), on made-up scenes only; the measurement on real data is written and not run yet
 - **Accepted, not merged:** none
 - **Implemented, awaiting owner check:** none yet
 - **Blocked on an owner answer:** none yet
-- **In work:** P1 (PPI). The check of milestone M3 is merged; its ground scan is being measured
-- **Queued:** D1 and R1, then steps 5 and 6
+- **Milestone M3:** met. The first ground scan is measured at 10, 25 and 50 km from two radar places ([page 90](50-radar-products-design/90-choices-and-risks.md)).
+- **In work:** D1, the web demo (`samples/Xpleria.Xraypro.Demo`): built; a last look with real data and the merge remain.
+- **Queued:** R1, then steps 5 and 6
 
 ## Notes for S5
 
@@ -173,7 +175,7 @@ Merged into `main` (`069e098`): `World/Maritime/` (`WaterNetwork`, `VesselRoute`
 
 - Tested on synthetic water (`MaritimeTests`). Measured on a lake, Malta and a made-up open sea (`MeasureMaritimeTargets`): no vessel on land, 100 km of open sea first answered in 11.2 s, turns at most 6.6 degrees per second.
 - Open: the first request at Lake Constance ([page 90](50-radar-products-design/90-choices-and-risks.md)). No independent review.
-- The check of milestone M3 is `MilestoneM3Tests` in the World tests, on a made-up map. The measured first ground scan of that milestone is not part of it.
+- The check of milestone M3 is `MilestoneM3Tests` in the World tests, on a made-up map. The first ground scan of that milestone is measured by `MeasureGroundScan`; M3 is met.
 
 ## G1 handoff
 

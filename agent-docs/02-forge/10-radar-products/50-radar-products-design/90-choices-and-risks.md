@@ -111,6 +111,12 @@ The approver chose (a), the recommendation, for all four on 2026-12-22.
 ## Open measurements
 
 - **First request for targets near the time limit of 30 s:** vessels at Lake Constance, radius 25 km, took 28.8 s in one run and 19.6 s in the run before; map requests and grids both took about twice as long, summed. Four grids built at once or other load on the machine: not separated. Ground targets are above 30 s at a radius of 50 km.
+- **First MTI scan of ground targets on a fresh world, real map and terrain:** 25 km took 12.3 s and 23.5 s from two radar places, 50 km 38.4 s with the usual 30 s from one (no routes to wait for twice). From the other, 50 km was refused once after 30.0 s (routes not ready) and came 12.7 s later with the second attempt. With 10 minutes allowed it took 55.0 s, repeats 1.3 s at most; working set 2,675 MB at most. Decided: the limit of 30 s stays, nothing is rebuilt for it now.
+
+## Possible improvements after 0.1.0
+
+- **Vehicles stand for much of each 20-minute period;** more traffic on the move is a possible change after `0.1.0`.
+- **Ground without steps in large woods** (`ground/2`): more than 20 cells from open ground, `ground/1` gives every cell of a fixed tile one height, so the ground has a step at the edge of two tiles ([35-height-and-terrain-rules.md](35-height-and-terrain-rules.md)). Heights that run smoothly from tile to tile would remove it, at the price of a new rule and new measurements against a ground model. A known limit for `0.1.0`, decided on 2026-12-23, provided that the typical step is not above 5 m; `PpiMeasurements` measures it.
 
 ## Open licence questions
 
