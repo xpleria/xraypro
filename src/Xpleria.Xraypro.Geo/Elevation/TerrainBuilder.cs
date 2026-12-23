@@ -26,6 +26,7 @@ public sealed class TerrainBuilder
 
     private readonly ImmutableArray<IElevationSource> _sources;
     private readonly SurfaceModelPolicy _policy;
+    private readonly IMapSource? _map;
 
     // A water level is found once per body and source; a changed outline is a new body.
     private readonly ConcurrentDictionary<(IElevationSource Source, FeatureId Water, string Shapes), double?> _levels = new();
@@ -41,13 +42,18 @@ public sealed class TerrainBuilder
     // heights depend on.
     internal string? LevelFolder { get; init; }
 
-    /// <summary>Creates a builder; the sources are tried in their order.</summary>
+    /// <summary>
+    /// Creates a builder; the sources are tried in their order. Estimating the ground from a surface model needs
+    /// the map with the buildings and the woodland on it; without one such a source is passed over.
+    /// </summary>
     public TerrainBuilder(
-        IEnumerable<IElevationSource> sources, SurfaceModelPolicy defaultPolicy = SurfaceModelPolicy.EstimateGround)
+        IEnumerable<IElevationSource> sources, SurfaceModelPolicy defaultPolicy = SurfaceModelPolicy.EstimateGround,
+        IMapSource? map = null)
     {
         ArgumentNullException.ThrowIfNull(sources);
         _sources = [.. sources];
         _policy = defaultPolicy;
+        _map = map;
         if (_sources.Length == 0)
         {
             throw new InvalidRequestException(nameof(sources), "at least one source is expected.");
@@ -77,28 +83,33 @@ public sealed class TerrainBuilder
         {
             ElevationDescriptor descriptor = source.Descriptor;
             string id = descriptor.Source.Id;
+            SurfaceModelPolicy policy = request.SurfacePolicy ?? _policy;
+            bool estimate = descriptor.Kind == ElevationKind.Surface && policy == SurfaceModelPolicy.EstimateGround;
             if ((request.RequiredElevationSource is { } required && required != id)
                 || (request.RequiredTerrain is { } fixedTo && (fixedTo.SourceId != id
-                    || fixedTo.DatasetVersion != descriptor.Source.Credit.DatasetVersion || fixedTo.Method is not null)))
+                    || fixedTo.DatasetVersion != descriptor.Source.Credit.DatasetVersion || fixedTo.Method != (estimate ? GroundEstimator.Method : null))))
             {
                 continue;
             }
 
-            SurfaceModelPolicy policy = request.SurfacePolicy ?? _policy;
-            if (descriptor.Kind == ElevationKind.Surface && policy != SurfaceModelPolicy.UseWithoutObjects)
+            if (descriptor.Kind == ElevationKind.Surface && policy != SurfaceModelPolicy.UseWithoutObjects
+                && (!estimate || _map is null))
             {
-                reasons.Add(policy == SurfaceModelPolicy.EstimateGround
-                    ? $"{id} is a surface model and the estimator ground/1 is not available"
+                reasons.Add(estimate
+                    ? $"{id} is a surface model, and estimating the ground from it ({GroundEstimator.Method}) needs a map"
                     : $"{id} is a surface model, which the policy refuses");
                 continue;
             }
 
-            if (await TryAsync(source, request, water, ct).ConfigureAwait(false) is { } result)
+            GroundEstimator? estimator = estimate ? new GroundEstimator(source, _map!) : null;
+            if (await TryAsync(source, estimator, request, water, ct).ConfigureAwait(false) is { } result)
             {
                 return reasons.Count == 0 && ReferenceEquals(source, _sources[0]) ? result : Fallback(result, id);
             }
 
-            reasons.Add($"{id} does not cover the requested area");
+            reasons.Add(estimate
+                ? $"{id} does not cover the requested area, or its ground cannot be estimated there"
+                : $"{id} does not cover the requested area");
         }
 
         string wanted = request.RequiredElevationSource ?? request.RequiredTerrain?.SourceId ?? "elevation";
@@ -188,9 +199,10 @@ public sealed class TerrainBuilder
         },
     };
 
-    // Null: the source does not cover the requested area.
+    // Null: the source does not cover the requested area. With an estimator the heights are estimated ground;
+    // files and water levels are those of the source itself.
     private async ValueTask<TerrainBuildResult?> TryAsync(
-        IElevationSource source, SceneRequest request, IReadOnlyList<WaterBody> water, CancellationToken ct)
+        IElevationSource source, GroundEstimator? estimator, SceneRequest request, IReadOnlyList<WaterBody> water, CancellationToken ct)
     {
         ElevationDescriptor descriptor = source.Descriptor;
         double spacing = Math.Max(request.SmallestDetailMetres, descriptor.NativeSpacingMetres);
@@ -240,12 +252,24 @@ public sealed class TerrainBuilder
         laps.Done("water levels");
         Trace?.Invoke(FormattableString.Invariant(
             $"  water in the terrain: {shapes.Count} parts, {shapes.Count(s => s.Item2 is not null)} with a level"));
-        ElevationGrid grid = await source.GetElevationAsync(near, spacing, ct).ConfigureAwait(false);
+        GroundEstimate? estimate = null;
+        async ValueTask<ElevationGrid> HeightsAsync(GeoBounds bounds)
+        {
+            if (estimator is null)
+            {
+                return await source.GetElevationAsync(bounds, spacing, ct).ConfigureAwait(false);
+            }
+
+            estimate = await estimator.EstimateAsync(bounds, spacing, Threads, ct).ConfigureAwait(false);
+            return estimate.Grid;
+        }
+
+        ElevationGrid grid = await HeightsAsync(near).ConfigureAwait(false);
         if (grid.Heights.Span.ContainsAnyExceptInRange(float.MinValue, float.MaxValue))
         {
             double reach = CellFiller.MarginReachMetres + (2 * spacing) + 10;
             GeoBounds far = Around(request.Frame, west, south, columns, rows, spacing, reach);
-            grid = await source.GetElevationAsync(far, spacing, ct).ConfigureAwait(false);
+            grid = await HeightsAsync(far).ConfigureAwait(false);
         }
 
         laps.Done("elevation");
@@ -321,7 +345,8 @@ public sealed class TerrainBuilder
         }
 
         laps.Done("grid");
-        TerrainBuildResult result = Result(request, descriptor, builder, shapes, levelled, gaps || river, margin, filled, empty);
+        TerrainBuildResult result = Result(
+            request, descriptor, estimate, builder, shapes, levelled, gaps || river, margin, filled, empty);
         laps.Done("result");
         return result;
     }
@@ -444,7 +469,7 @@ public sealed class TerrainBuilder
     }
 
     private static TerrainBuildResult Result(
-        SceneRequest request, ElevationDescriptor descriptor, TerrainGridBuilder builder,
+        SceneRequest request, ElevationDescriptor descriptor, GroundEstimate? estimate, TerrainGridBuilder builder,
         List<(WaterShape Shape, double? Level)> water, bool levelled, bool gaps, long margin, long filled, long empty)
     {
         var notices = ImmutableArray.CreateBuilder<Notice>();
@@ -466,6 +491,14 @@ public sealed class TerrainBuilder
         }
 
         var changes = new List<string> { "resampled to the scene's grid" };
+        if (estimate is not null)
+        {
+            changes.Insert(0, $"ground estimated from the surface ({GroundEstimator.Method})");
+            notices.Add(new Notice("ground.estimated-from-surface", string.Create(
+                CultureInfo.InvariantCulture,
+                $"The ground is an estimate from a surface model, not a ground model. Of {estimate.Cells} cells of the source, {estimate.Near} at buildings and woodland were estimated from open ground near them, {estimate.Far} from open ground farther away, and {estimate.None} have no height.")));
+        }
+
         if (levelled)
         {
             changes.Add("water set to a level");
@@ -477,10 +510,10 @@ public sealed class TerrainBuilder
         }
 
         DataCredit credit = descriptor.Source.Credit with { ChangeNote = string.Join("; ", changes) };
-        TerrainGrid terrain = descriptor.Kind == ElevationKind.Ground ? builder.ToGround() : builder.ToSurface();
+        TerrainGrid terrain = descriptor.Kind == ElevationKind.Ground || estimate is not null ? builder.ToGround() : builder.ToSurface();
         var result = new TerrainResult(
-            request.Frame, terrain, new TerrainOrigin(descriptor.Source.Id, credit.DatasetVersion, null),
-            new CreditSet([credit]), notices.ToImmutable());
+            request.Frame, terrain, new TerrainOrigin(descriptor.Source.Id, credit.DatasetVersion, estimate is null ? null : GroundEstimator.Method),
+            new CreditSet([credit, .. estimate?.Credits ?? CreditSet.None]), notices.ToImmutable());
         return new TerrainBuildResult(result, share);
     }
 

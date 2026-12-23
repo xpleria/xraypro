@@ -12,6 +12,7 @@ public sealed class GeoSceneSource : ISceneSource
 {
     // Water is looked for this far around the area and around each body that was found.
     private const double WaterReachMetres = 1100;
+    private const double ConversionErrorMetres = 0.001;
     private const double GroundReachMetres = 1100;
     private const int BridgeRounds = 32;
     private const double RoadReachMetres = 60;
@@ -37,7 +38,7 @@ public sealed class GeoSceneSource : ISceneSource
         _sources = [.. sources];
         _policy = defaultPolicy;
         _props = props;
-        _terrain = new TerrainBuilder(_sources, defaultPolicy) { LevelFolder = cacheFolder };
+        _terrain = new TerrainBuilder(_sources, defaultPolicy, map) { LevelFolder = cacheFolder };
     }
 
     /// <summary>
@@ -264,10 +265,16 @@ public sealed class GeoSceneSource : ISceneSource
             if ((request.RequiredElevationSource is { } required && required != id)
                 || (request.RequiredTerrain is { } fixedTo && fixedTo.SourceId != id)
                 || (descriptor.Kind == ElevationKind.Surface
-                    && (request.SurfacePolicy ?? _policy) != SurfaceModelPolicy.UseWithoutObjects))
+                    && (request.SurfacePolicy ?? _policy) == SurfaceModelPolicy.Refuse))
             {
                 continue;
             }
+
+            // Estimated ground is never above the surface, but takes low heights from farther away.
+            double below = descriptor.Kind == ElevationKind.Surface
+                && (request.SurfacePolicy ?? _policy) == SurfaceModelPolicy.EstimateGround
+                    ? 1.1 * GroundEstimator.ReachCells * descriptor.NativeSpacingMetres
+                    : 0;
 
             // The area, and the ground beyond it that a level or a deck there depends on. A block that lies
             // wholly in the area is covered already.
@@ -286,11 +293,18 @@ public sealed class GeoSceneSource : ISceneSource
                             lowest = Math.Min(lowest, extent.LowestMetres);
                             highest = Math.Max(highest, extent.HighestMetres);
                         }
+
+                        if (below > 0
+                            && await knows.GetExtentAsync(Grow(part, below), ct).ConfigureAwait(false) is { } wide)
+                        {
+                            lowest = Math.Min(lowest, wide.LowestMetres);
+                        }
                     }
                     else
                     {
                         double spacing = Math.Max(request.SmallestDetailMetres, descriptor.NativeSpacingMetres);
-                        ElevationGrid grid = await source.GetElevationAsync(part, spacing, ct).ConfigureAwait(false);
+                        ElevationGrid grid = await source.GetElevationAsync(
+                            below > 0 ? Grow(part, below) : part, spacing, ct).ConfigureAwait(false);
                         foreach (float height in grid.Heights.Span)
                         {
                             // Comparisons with NaN, a cell without data, are false.
@@ -328,6 +342,9 @@ public sealed class GeoSceneSource : ISceneSource
             throw new DataUnavailableException("elevation", "no source has a height in the area.", false);
         }
 
+        // The terrain's conversion through nodes may be off by half a millimetre; the bounds are never too narrow.
+        lowest -= ConversionErrorMetres;
+        highest += ConversionErrorMetres;
         if (summary?.Sea == true)
         {
             lowest = Math.Min(lowest, 0);
