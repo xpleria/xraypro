@@ -94,7 +94,7 @@ The approver chose (a), the recommendation, for all four on 2026-12-22.
 | Ground estimated from a 30 m surface model is poor in towns | Buildings stand too high or too low, with wrong shadows | Marked in the result; error measured against the ground model at the test place |
 | Almost all building heights are estimates | Shadows are correct for the assumed height, not for the real building | Marked with counts; the error is measured in slice S7; room for a further source |
 | The lake is cut off or broken in the map extract | Wrong water level, or a fall back to the 30 m model | Checked first in slice S7. The test block names DGM1 as required, so a fall back fails loudly |
-| Map outlines are broken or overlap | Holes, double walls | A tolerant triangulation; a building with parts is drawn from its parts; broken outlines are skipped and counted in a notice |
+| Map outlines are broken or overlap | Holes, double walls | A tolerant triangulation; a building is drawn from its parts where they cover at least 90 % of it, otherwise with its outline as well ([35](35-height-and-terrain-rules.md)); broken outlines are skipped and counted in a notice |
 | A PPI or MTI region needs map data for thousands of square kilometres | Memory, loading time | Coarse detail on request, tiles, a size limit |
 | Users expect neighbouring images to join without a setting | Shadows that break at the edge look like a fault | The guide and the demo program show the series; the page explains why two free images differ |
 | Displaced vehicles look like errors: an echo on a roof, a dark trace on the road | Users report a fault that is none | The guide explains it with the known example; the notice gives the number of vehicles drawn and displaced |
