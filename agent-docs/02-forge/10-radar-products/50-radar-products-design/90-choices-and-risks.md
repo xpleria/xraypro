@@ -118,6 +118,7 @@ The approver chose (a), the recommendation, for all four on 2026-12-22.
 ## Possible improvements after 0.1.0
 
 - **Measure how much results differ between Windows and Linux,** and state a figure if it is useful. Until then nothing is promised across systems.
+- **The extract's border file as an input:** with its `.poly` file the share of an area outside the extract could be computed exactly; today it is estimated from empty cells and only for wide areas.
 - **Vehicles stand for much of each 20-minute period;** more traffic on the move is a possible change after `0.1.0`.
 - **Map features kept per tile, for a radar that moves:** a wide PPI picture reads the map tiles of its area again for each request, because the area has far more than the tile cache may hold. Only the finished land cover and water of each tile would be kept. After one minute of flight most of the area is the same. Estimated, not measured: 50 to 100 MB held.
 - **Not planned: keeping the finished wide scene.** It lies in a frame with its origin below the radar, so it is of no use once the radar has moved. For an exact repeat the application can keep the finished picture. Measured on 2026-12-23 at 50 km: 0.3 s with a kept scene, 16 s without.

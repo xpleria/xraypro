@@ -230,6 +230,11 @@ public sealed class GeoSceneSource : ISceneSource
             counts.Add("water.sea-missing", "The sea is taken as land here ({0} coastlines)", "The sea is taken as land here ({0} coastline)");
         }
 
+        if (MapCoverage.Describe(request.LoadedArea, request.RequestedArea.Contains, [map, nearRoads, water]) is { } noData)
+        {
+            notices.Add(noData);
+        }
+
         AddWind(parts.Props, map.Points.Where(p => request.LoadedArea.Contains(p.Position)), Plane, Ground, request.Frame, counts);
         ImmutableArray<SeedUse> seeds = [];
         if (asAreas)
