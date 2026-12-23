@@ -58,7 +58,7 @@ internal static class PpiExample
             {
                 hidden.Add(onGround);
             }
-}
+        }
 
         Console.WriteLine($"no echo in {hidden.Count} blocks, from {hidden.Min():0} to {hidden.Max():0} m on the ground: the shadow");
 

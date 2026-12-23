@@ -108,7 +108,7 @@ This section names the duties; it is not legal advice.
 
 ## Known limits
 
-- **Preparing the map takes minutes, once.** An extract of 130 MB took 152 s in one measurement. The cache folder needs about nine times the size of the extract while it sorts, and about six times afterwards.
+- **Preparing the map takes minutes, once.** An extract of 130 MB took 117 s in one measurement, on a PC shared with other work, 2026-12-23. The cache folder needs about nine times the size of the extract while it sorts, and about six times afterwards.
 - **XYZ files in degrees need about 11 decimals.** With fewer, their rounding can look like an uneven grid, and the file is refused. GeoTIFF has no such limit.
 - **New files need a new source object.** The folder is listed once.
 - **No vertical walls in the terrain.** Retaining walls and cuttings become slopes one to three metres wide on a 1 m grid.
