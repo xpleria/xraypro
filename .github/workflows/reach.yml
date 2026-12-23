@@ -1,0 +1,19 @@
+# A test of its own branch: can the map's publisher be reached from GitHub's machines? Never merged.
+name: Reach
+on:
+  push:
+    branches: [probe/map-source]
+permissions:
+  contents: read
+jobs:
+  reach:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        copy: [1, 2, 3]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - run: python tools/realdata/reach.py
