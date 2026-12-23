@@ -98,6 +98,29 @@ public sealed class MtiRadarTests
         Assert.Equal(90, track.CourseDegrees, 1e-9);
     }
 
+    // At speed 0 the sign of the zeros is all that is left of the velocity; the course is the heading.
+    [Theory]
+    [InlineData(TargetType.Ground, false, false)]
+    [InlineData(TargetType.Ground, false, true)]
+    [InlineData(TargetType.Ground, true, false)]
+    [InlineData(TargetType.Ground, true, true)]
+    [InlineData(TargetType.Maritime, false, true)]
+    public async Task ATargetThatStandsAfterDrivingEastStillHeadsEast(TargetType type, bool minusEast, bool minusNorth)
+    {
+        double east = minusEast ? -0.0 : 0.0, north = minusNorth ? -0.0 : 0.0;
+        var standing = new Target(1, type, new TargetSize(5, 2, 2),
+        [
+            new TargetState(
+                Position(Geodesy.From(Below, 0, 20_000).Point, 0), new Velocity(east, north, 0), default, 90),
+        ]);
+
+        MtiScan scan = await Run(Request(type), Certain(), standing);
+
+        Track track = Assert.Single(scan.Tracks);
+        Assert.Equal(0, track.GroundSpeedMetresPerSecond);
+        Assert.Equal(90, track.CourseDegrees, 1e-9);
+    }
+
     [Theory]
     [InlineData(180, 0)]
     [InlineData(0, 0)]
