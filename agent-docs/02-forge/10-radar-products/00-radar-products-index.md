@@ -44,3 +44,4 @@ Research is complete and the design is written and independently reviewed. It wa
 | [62-radar-products-first-image.md](62-radar-products-first-image.md) | Does the first image of a real place show things where the map has them, how long does it take, and which brightness values change after it? |
 | [63-radar-products-first-ground-request.md](63-radar-products-first-ground-request.md) | Why does the first request for ground targets take so long, and what could shorten it? |
 | [64-radar-products-moving-vehicles-v2.md](64-radar-products-moving-vehicles-v2.md) | What do shadow, double reflection and vehicles from outside the scene add to a SAR image, at what cost, and in which order? |
+| [65-radar-products-graphics-card-gain.md](65-radar-products-graphics-card-gain.md) | How much faster can a graphics card make a SAR image, what does the traffic cost, and which small trial decides? |
