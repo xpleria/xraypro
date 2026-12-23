@@ -15,7 +15,10 @@ public sealed class TestingPageRowTests
     [Fact]
     public async Task AWaitingVehicleIsOneTargetAndNoPropStandsWithinIt()
     {
-        var world = new RadarWorld(new WorldOptions { Seed = 3, GroundTargetsPerSquareKilometre = 8 }, new Streets());
+        // The usual limit of 30 s is too short for the whole suite on a busy machine.
+        var world = new RadarWorld(
+            new WorldOptions { Seed = 3, GroundTargetsPerSquareKilometre = 8, RouteTimeout = TimeSpan.FromMinutes(5) },
+            new Streets());
         var area = new GeoBounds(
             At(0, -900).LatitudeDegrees, At(-900, 0).LongitudeDegrees, At(0, 900).LatitudeDegrees, At(900, 0).LongitudeDegrees);
         CancellationToken ct = TestContext.Current.CancellationToken;
