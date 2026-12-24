@@ -54,5 +54,14 @@ classification: [ATTN-PUBLIC]
   | Ships | 9.2 s | 0.9 s | 1.1 GB |
 
   First means: the map is sorted, the program is new and has loaded nothing. The operating system may still hold the files in memory from an earlier run, so a first request after starting the PC can take longer. The first request loads the roads or the water around the area piece by piece and computes the heights; later requests find both in memory. Ground targets and ships were each measured in a program of their own; asked in one program, the second is faster.
+- **Weather scans,** as the demo asks them: full circle to 100 km from an aircraft at 8 km, elevations −3° to +6°, beam 3°, blocks of 1 km (240 spokes). The same machine, quiet, commit `1a34c97`, 2026-12-24, seven new programs; the middle, and the least to the most, in seconds. Memory is the greatest, for the whole program.
+
+  | Request | Time | Range |
+  |---|---|---|
+  | First | 0.73 s | 0.46–0.95 s |
+  | Second | 0.33 s | 0.21–0.74 s |
+  | Tenth | 0.23 s | 0.22–0.23 s |
+
+  Memory: 0.1 GB. The first requests differ because .NET compiles often used code a second time, faster, while the program already runs; by the tenth request the time was settled.
 - A scan is one moment; the turning of the antenna is not simulated.
 - The first request for ground or maritime targets in a wide area can be refused once ([ask again](80-web-backend.md#ask-again)).
