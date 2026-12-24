@@ -3,10 +3,10 @@
 classification: [ATTN-PUBLIC]
 
 - **Scope:** How do I make radar images, one or several that match?
-- **Keywords:** Sar, SAR, SarImager, image, pixel spacing, looks, resolution, shadow, layover, series, PNG, memory, estimate
+- **Keywords:** moving vehicles, exposure, Sar, SAR, SarImager, image, pixel spacing, looks, resolution, shadow, layover, series, PNG, memory, estimate
 - **Status:** current
-- **Updated:** 2026-12-23
-- **Sources:** `src/Xpleria.Xraypro.Sar/SarImager.cs`, `src/Xpleria.Xraypro.Sar/SarImage.cs`, `src/Xpleria.Xraypro.Sar/Output/PngWriter.cs`
+- **Updated:** 2026-12-24
+- **Sources:** `src/Xpleria.Xraypro.Sar/SarImager.cs`, `src/Xpleria.Xraypro.Sar/SarImage.cs`, `src/Xpleria.Xraypro.Sar/Output/PngWriter.cs`, `src/Xpleria.Xraypro.Sar/Moving/`
 
 `Sar` makes synthetic aperture radar images of a scene: with shadows, with high things leaning towards the radar, and with the grain of a real image. The scene comes from [Geo](20-geo.md) or, as in the [README](../../README.md), is built by hand.
 
@@ -65,6 +65,50 @@ await using (FileStream file = File.Create("second.png"))
 - **`MaxPixels` and `MaxMemoryBytes`:** 110 million pixels and 2 GB for each image. 5 x 5 km at 0.5 m fits.
 - **`Speckle = false`** leaves out the grain.
 
+## Moving vehicles
+
+Give the imager a source of targets, and the vehicles on the move during the exposure are in the image. With the simulated world over a map it is the world itself, so the image and [MTI](50-mti.md) show the same vehicles:
+
+```csharp
+using Xpleria.Xraypro.Core;
+using Xpleria.Xraypro.Sar;
+using Xpleria.Xraypro.World;
+
+// "world" is a RadarWorld over a map; "scenes" is the scene source.
+var imager = new SarImager(scenes, targets: world);
+```
+
+- **The radar needs a speed.** The `PlatformState` must have a `Velocity` of at least 20 m/s over ground, as a state from the world has. Otherwise no moving vehicle is drawn, with a notice.
+- **The exposure** is the time over which the echoes are collected. It is calculated from distance, speed and resolution: about 2 s at 10 km, 100 m/s and 0.75 m. `SarRequest.ExposureSeconds` sets it instead; the image and its header state the one used.
+- **A vehicle that waits** during the whole exposure stands in its true place, like a parked car.
+
+### How they look
+
+A real radar places a moving vehicle wrongly, and so does the library. This looks like an error and is none.
+
+- **The echo is moved along the flight path** if the vehicle drives towards the radar or away from it: against the direction of flight if it moves away, with it if it approaches. At 10 m/s, 10 km away, from a radar at 100 m/s, that is about 1 km. The echo can lie on a roof or a field.
+- **The echo is smeared** if the vehicle drives along the flight path: about 40 m at 10 m/s and 2 s. A vehicle that brakes or turns can nearly dissolve.
+- **The shadow stays where the vehicle truly is.** It is faint, because each spot is covered only for a part of the exposure: about a quarter darker for a car at 10 m/s. So a road can show a faint trace, and the bright echo lies hundreds of metres away, or outside the image.
+
+With the usual traffic of the simulated world, 0.05 ground vehicles for each square kilometre, a 1 km image rarely has one. `WorldOptions.GroundTargetsPerSquareKilometre` sets the traffic, for images and for MTI.
+
+### Notices
+
+- `sar.moving-not-drawn`: there is a source but the radar has no usable speed, or `ExposureSeconds` is set but there is no source. Without a source and without `ExposureSeconds` there is no notice.
+- `sar.exposure-shortened`: an exposure above 32 s is shortened to 32 s for the vehicles, so they are smeared too little.
+- `sar.vehicles-left-out` and `sar.shadows-left-out`: more than 1,000 vehicles, more than 50 from outside the loaded area, too little memory, or (for the echo) no data around a vehicle. The notice gives the number.
+- `sar.outside-vehicles-missing`: the source has no data around the image, took too long, or the area is too large for it. A new attempt may help.
+
+### Limits of moving vehicles
+
+- Ground vehicles only; no ships and no aircraft.
+- One exposure around the time of the request for the whole image.
+- A moving vehicle has no double reflections.
+- A vehicle from outside the loaded area is not hidden by another moving vehicle.
+- At a bend of a road, which in the map is a chain of straight pieces, the echo can jump.
+- A vehicle on a bridge stands on the terrain below it.
+- `Estimate` does not know the vehicles. The first image at a new place also waits some seconds while the source loads the roads.
+
 ## Time
 
 Measured on 2026-12-22 on a desktop processor (Intel Core i7-12700K, 19 threads, Windows 11), with an artificial town, so without the time to load real data:
@@ -78,7 +122,6 @@ The first request for a real place takes longer, because its data has to be load
 
 ## Known limits
 
-- **Moving vehicles are missing.** Parked cars are there.
 - **Brightness is invented,** chosen to look right. Do not read materials from it.
 - **Thin things can be missing.** Posts and masts narrower than half a pixel along the flight path appear or not; a finer pixel helps.
 - **The image is made from a straight path** past the area at the aircraft's height. If the radar state has a `Velocity` above 0.1 m/s and the real course differs by more than 5 degrees, the notice `sar.virtual-path` says so.

@@ -12,6 +12,7 @@ internal sealed class SarJobs(MapFiles data, ILogger logger, CancellationToken c
     private const double PixelMetres = 1;
     private const double DistanceMetres = 10_000;
     private const double HeightMetres = 3_000;
+    private const double SpeedMetresPerSecond = 100;
     private const int KeptImages = 5;
     private static readonly TimeSpan KeptFor = TimeSpan.FromMinutes(15);
 
@@ -95,11 +96,7 @@ internal sealed class SarJobs(MapFiles data, ILogger logger, CancellationToken c
         Job job, MapFiles.Loaded loaded, GeoPoint place, double look, double size, DateTimeOffset time,
         CancellationToken ct)
     {
-        // The radar stands opposite the direction in which it looks, well to the side of the place.
-        GeoPoint below = Geodesy.From(place, (look + 180) % 360, DistanceMetres).Point;
-        var radar = new PlatformState(
-            new GeoPosition(below.LatitudeDegrees, below.LongitudeDegrees, HeightMetres, VerticalReference.MeanSeaLevel),
-            null, null, time);
+        PlatformState radar = Radar(place, look, time);
         Resolved<SarArea> area = await loaded.Imager.ResolveAsync(
             new SarInputs { CentrePoint = place, SwathWidthMetres = size, AlongTrackLengthMetres = size }, radar, ct);
 
@@ -113,6 +110,17 @@ internal sealed class SarJobs(MapFiles data, ILogger logger, CancellationToken c
         job.Result = new Result(
             picture.ToArray(), MapDrawing.Draw(map, grid), info.Credits.ToDisplayText(),
             [.. area.Notices.Concat(info.Notices).Select(notice => notice.Text).Distinct()]);
+    }
+
+    // The radar stands opposite the direction in which it looks, well to the side of the place. It flies past with the
+    // place on its right: without a speed the image would have no moving vehicles.
+    internal static PlatformState Radar(GeoPoint place, double look, DateTimeOffset time)
+    {
+        GeoPoint below = Geodesy.From(place, (look + 180) % 360, DistanceMetres).Point;
+        double course = (look - 90) * Math.PI / 180;
+        return new PlatformState(
+            new GeoPosition(below.LatitudeDegrees, below.LongitudeDegrees, HeightMetres, VerticalReference.MeanSeaLevel),
+            new Velocity(SpeedMetresPerSecond * Math.Sin(course), SpeedMetresPerSecond * Math.Cos(course), 0), null, time);
     }
 
     // Images take memory: the oldest finished jobs go first, and every job goes after a while.

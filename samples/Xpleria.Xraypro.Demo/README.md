@@ -35,7 +35,7 @@ The first start sorts the map, which takes several minutes; the page works meanw
 
 ## What it shows so far
 
-A radar aircraft on its track, air targets as plots and tracks, and weather, with the credits and notices of each; these need no data. With data also ground targets, ships, the outlines of water areas, radar images (SAR) of a chosen place with a map of the same area, and the round radar picture (PPI) of the ground within 10 km of the point below the aircraft, drawn as flat at the terrain height there.
+A radar aircraft on its track, air targets as plots and tracks, and weather, with the credits and notices of each; these need no data. With data also ground targets, ships, the outlines of water areas, radar images (SAR) of a chosen place, with its moving ground vehicles as a real radar shows them, and a map of the same area, and the round radar picture (PPI) of the ground within 10 km of the point below the aircraft, drawn as flat at the terrain height there.
 
 ## Known limits
 

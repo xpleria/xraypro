@@ -29,7 +29,7 @@ classification: [ATTN-PUBLIC]
 
 ## SAR
 
-- Moving vehicles are missing; parked cars are there.
+- Moving vehicles are ground vehicles only, and their picture has [limits of its own](70-sar.md#moving-vehicles).
 - Things narrower than half a pixel along the flight path can be missed.
 - No partly transparent trees, no more than two reflections.
 - The image is made from a straight, level path at right angles to the view.
