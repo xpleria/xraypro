@@ -79,7 +79,7 @@ var imager = new SarImager(scenes, targets: world);
 ```
 
 - **The radar needs a speed.** The `PlatformState` must have a `Velocity` of at least 20 m/s over ground, as a state from the world has. Otherwise no moving vehicle is drawn, with a notice.
-- **The exposure** is the time over which the echoes are collected. It is calculated from distance, speed and resolution: about 2 s at 10 km, 100 m/s and 0.75 m. `SarRequest.ExposureSeconds` sets it instead; the image and its header state the one used.
+- **The exposure** is the time over which the echoes are collected. It is calculated from distance, speed and resolution: about 2 s at 10 km, 100 m/s and 0.75 m. `SarRequest.ExposureSeconds` sets it instead; the image and its header state the one used. It is null if the image cannot have moving vehicles.
 - **A vehicle that waits** during the whole exposure stands in its true place, like a parked car.
 
 ### How they look
@@ -96,7 +96,7 @@ With the usual traffic of the simulated world, 0.05 ground vehicles for each squ
 
 - `sar.moving-not-drawn`: there is a source but the radar has no usable speed, or `ExposureSeconds` is set but there is no source. Without a source and without `ExposureSeconds` there is no notice.
 - `sar.exposure-shortened`: an exposure above 32 s is shortened to 32 s for the vehicles, so they are smeared too little.
-- `sar.vehicles-left-out` and `sar.shadows-left-out`: more than 1,000 vehicles, more than 50 from outside the loaded area, too little memory, or (for the echo) no data around a vehicle. The notice gives the number.
+- `sar.vehicles-left-out` and `sar.shadows-left-out`: more than 1,000 vehicles, more than 50 from outside the loaded area, too little memory, or (for the echo) no data around a vehicle, or a vehicle too fast for this aircraft: its echo would move by more than half its distance. That matters with slow aircraft. The notice gives the number.
 - `sar.outside-vehicles-missing`: the source has no data around the image, took too long, or the area is too large for it. A new attempt may help.
 
 ### Limits of moving vehicles
@@ -108,6 +108,13 @@ With the usual traffic of the simulated world, 0.05 ground vehicles for each squ
 - At a bend of a road, which in the map is a chain of straight pieces, the echo can jump.
 - A vehicle on a bridge stands on the terrain below it.
 - `Estimate` does not know the vehicles. The first image at a new place also waits some seconds while the source loads the roads.
+- With a source of your own: the shadow of a vehicle higher than 10 m that stands just outside the loaded area can be missing, and on a slope a shadow can be slightly too large.
+
+### What moving vehicles cost
+
+- The usual traffic adds nothing measurable to an image.
+- 1,000 vehicles take about 1.8 times the processor time.
+- A vehicle from outside the loaded area that needs a small scene of its own adds about 0.3 s, so the most of 50 about 15 s.
 
 ## Time
 

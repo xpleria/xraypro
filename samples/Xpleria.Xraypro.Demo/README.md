@@ -33,6 +33,16 @@ dotnet run -c Release --project samples/Xpleria.Xraypro.Demo -- --data <folder> 
 
 The first start sorts the map, which takes several minutes; the page works meanwhile. The sorted files are kept in the user's local application data, or in the folder given with `--cache <folder>`.
 
+### More traffic, to see moving vehicles
+
+The simulated world has 0.05 ground vehicles for each square kilometre, so a radar image of 1 km rarely shows a moving one. `--traffic <number>` sets it, from 0 to 5, for the radar images and the ground targets alike:
+
+```text
+dotnet run -c Release --project samples/Xpleria.Xraypro.Demo -- --data <folder> --traffic 0.5
+```
+
+0.5 is ten times the normal traffic. The first ground targets then take longer, about 40 seconds. If they are not ready, ask again: the work goes on where it stopped.
+
 ## What it shows so far
 
 A radar aircraft on its track, air targets as plots and tracks, and weather, with the credits and notices of each; these need no data. With data also ground targets, ships, the outlines of water areas, radar images (SAR) of a chosen place, with its moving ground vehicles as a real radar shows them, and a map of the same area, and the round radar picture (PPI) of the ground within 10 km of the point below the aircraft, drawn as flat at the terrain height there.

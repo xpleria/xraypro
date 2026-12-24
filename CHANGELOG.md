@@ -11,7 +11,7 @@ classification: [ATTN-PUBLIC]
 ## After 0.1.0 (not released yet)
 
 - `Sar`: moving ground vehicles in radar images, from the same source as `Mti`: echoes moved and smeared along the flight path, shadows where the vehicles are. `SarRequest.ExposureSeconds` is new, and `SarImager` takes a source of targets.
-- Demo: radar images with the moving vehicles of the simulated world.
+- Demo: radar images with the moving vehicles of the simulated world; `--traffic` sets how many there are.
 
 ## 0.1.0 (not released yet)
 

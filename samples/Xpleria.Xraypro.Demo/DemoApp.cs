@@ -31,7 +31,9 @@ public static class DemoApp
         builder.Services.ConfigureHttpJsonOptions(
             json => json.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
         WebApplication app = builder.Build();
-        var scene = new Example(builder.Configuration["place"] is { Length: > 0 } chosen ? ParsePlace(chosen) : new GeoPoint(47.65, 9.48));
+        var scene = new Example(
+            builder.Configuration["place"] is { Length: > 0 } chosen ? ParsePlace(chosen) : new GeoPoint(47.65, 9.48),
+            WorldSettings(builder.Configuration["traffic"]));
         string cache = builder.Configuration["cache"] is { Length: > 0 } named
             ? named
             : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "xraypro-demo");
@@ -254,6 +256,24 @@ public static class DemoApp
             : throw new InvalidRequestException("place", "latitude,longitude is expected, such as 47.65,9.48.");
     }
 
+    // The simulated world of the demo. "traffic" is the number of ground vehicles for each square kilometre.
+    internal static WorldOptions WorldSettings(string? traffic)
+    {
+        var usual = new WorldOptions { Seed = 1 };
+        if (string.IsNullOrEmpty(traffic))
+        {
+            return usual;
+        }
+
+        return double.TryParse(traffic, NumberStyles.Float, CultureInfo.InvariantCulture, out double value)
+            && value is >= 0 and <= MostTraffic
+            ? usual with { GroundTargetsPerSquareKilometre = value }
+            : throw new InvalidRequestException(
+                "traffic", $"--traffic takes the ground vehicles for each square kilometre, a number from 0 to {MostTraffic}, such as 0.5.");
+    }
+
+    private const int MostTraffic = 5;
+
     private static DateTimeOffset Time(string? text)
     {
         if (string.IsNullOrEmpty(text))
@@ -301,9 +321,11 @@ public static class DemoApp
     {
         public static readonly DateTimeOffset Start = new(2026, 6, 1, 12, 0, 0, TimeSpan.Zero);
 
-        public Example(GeoPoint place)
+        private readonly WorldOptions _settings;
+
+        public Example(GeoPoint place, WorldOptions settings)
         {
-            Place = place;
+            (Place, _settings) = (place, settings);
             Trajectory = new RacetrackTrajectory(
                 new GeoPoint(Place.LatitudeDegrees, Place.LongitudeDegrees), 8_000, 200, 90, 20_000, 5_000, Start);
             World = CreateWorld(null);
@@ -320,7 +342,7 @@ public static class DemoApp
         // The same seed and the same aircraft, with or without a map.
         public RadarWorld CreateWorld(IMapSource? map)
         {
-            var world = new RadarWorld(new WorldOptions { Seed = 1 }, map);
+            var world = new RadarWorld(_settings, map);
             world.AddOrUpdate(new RadarPlatform(Aircraft, Trajectory, RangeMetres));
             return world;
         }
