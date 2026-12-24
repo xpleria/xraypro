@@ -72,7 +72,7 @@ This file is the single source of status for the topic.
 - **Implemented, awaiting owner check:** none yet
 - **Blocked on an owner answer:** none yet
 - **Milestone M3:** met. The first ground scan is measured at 10, 25 and 50 km from two radar places ([page 90](50-radar-products-design/90-choices-and-risks.md)).
-- **In work:** R1, the release, against the nine criteria on [the build order page](50-radar-products-design/85-build-order.md). Met since the dry run: 1, every product for the test place on Windows and Linux, and 8, the first image and the demo are accepted
+- **In work:** R1, the release, against the nine criteria on [the build order page](50-radar-products-design/85-build-order.md). Met since the dry run: 1, every product for the test place on Windows and Linux, and 8, the first image and the demo are accepted. For 6, the times and memory of the target requests and the weather scans are in the guide with their machine (weather: seven runs on `1a34c97`, 2026-12-24)
 - **Queued:** V1 and V2 (step 5), on a branch that is not merged before the tag; then step 6
 
 ## Notes for S5
