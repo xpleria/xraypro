@@ -19,8 +19,8 @@ classification: [ATTN-PUBLIC]
 ## .NET 8
 
 - .NET 8 gets no more updates from Microsoft since 10 November 2026, security fixes included. The library supports it, but cannot replace those updates.
-- **All times in this guide are from .NET 10.** .NET 8 was not timed.
-- In a comparison on one Windows PC (December 2026) nine SAR images, targets, weather and the ground picture were equal in every value on .NET 8 and .NET 10. Only the size of PNG files differs; their pixels are equal.
+- **Times in this guide are from .NET 10 unless a table names .NET 8.** Only SAR images were timed on both, and took about as long ([SAR](70-sar.md#time)). Targets, weather and the ground picture were not timed on .NET 8.
+- In a comparison on one PC, on Windows only (December 2026), nine SAR images, targets, weather and the ground picture were equal in every value on .NET 8 and .NET 10. Only the size of PNG files differs; their pixels are equal.
 
 ## Real places
 

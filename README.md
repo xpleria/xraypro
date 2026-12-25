@@ -38,7 +38,7 @@ You need `Core` and the modules you want. No module depends on any other except 
 
 You need Git and the .NET 10 SDK, version 10.0.400 or a later 10.0 version. The tests also need the .NET 8 runtime.
 
-**The modules run in applications on .NET 8 and .NET 10;** the demos need .NET 10. .NET 8 gets no more updates from Microsoft since 10 November 2026, security fixes included, so prefer .NET 10 where you can. All published times are from .NET 10; .NET 8 was not timed.
+**The modules run in applications on .NET 8 and .NET 10;** the demos need .NET 10. .NET 8 gets no more updates from Microsoft since 10 November 2026, security fixes included, so prefer .NET 10 where you can. SAR images take [about as long on both](docs/06-user-guide/70-sar.md#time); all other published times are from .NET 10.
 
 ```text
 git clone https://github.com/xpleria/xraypro.git
