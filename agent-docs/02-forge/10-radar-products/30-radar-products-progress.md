@@ -66,14 +66,14 @@ This file is the single source of status for the topic.
 
 - **Accepted:** the design, 2026-12-22, with conditions on [the build order page](50-radar-products-design/85-build-order.md); slice S1 (skeleton), checked and merged by the Orchestrator on 2026-12-22: seven empty modules with test projects, the build workflow, the module rule and the public API files (`bbf8def`); the first real image (milestone M2), 2026-12-23; the demo page at `fcdb150`, 2026-12-23
 - **Merged into `main`:** S1 to S8, S7b, W0 to W3, M1, E1, C1, L1, G1, P1, D1, the documents of R1, the setting `Objects` of a scene request and the modules on .NET 8 beside .NET 10 (`6274ed2`, [page 10](50-radar-products-design/10-modules-and-packages.md#target-framework)); commits under "Built but unverified"
-- **Built, not merged:** none for `0.1.0`. Moving vehicles (V1) are drawn on `slice/v1-moving`, with the guide and the demo, for .NET 8 and .NET 10; the branch waits for the tag. V2 is on the same branch and accepted: vehicles from outside the scene (`OutsideVehicles`), the shadow (`VehicleShadows`) and the test for milestone M6
+- **Built, not merged:** none for `0.1.0`. Moving vehicles (V1) are drawn on `slice/v1-moving`, with the guide and the demo, for .NET 8 and .NET 10; the branch waits for the tag. V2 is on the same branch and accepted: vehicles from outside the scene (`OutsideVehicles`), the shadow (`VehicleShadows`) and the test for milestone M6. The Orchestrator accepted V1 and V2; the independent review of both is still to come
 - **Real data on both systems:** the workflow `Real data` is merged (`ed953b6`). The demo answered every product with real data on Windows and Linux on 2026-12-23, with almost no difference ([page 80](50-radar-products-design/80-testing.md#real-data))
 - **Accepted, not merged:** none
 - **Implemented, awaiting owner check:** none yet
 - **Blocked on an owner answer:** none yet
 - **Milestone M3:** met. The first ground scan is measured at 10, 25 and 50 km from two radar places ([page 90](50-radar-products-design/90-choices-and-risks.md)).
 - **In work:** R1, the release, against the nine criteria on [the build order page](50-radar-products-design/85-build-order.md). Met since the dry run: 1, every product for the test place on Windows and Linux; 6, the times and memory of images, target requests, weather scans and ground pictures are in the guide with their machine; and 8, the first image and the demo are accepted
-- **Queued:** V1 and V2 (step 5), on a branch that is not merged before the tag; then step 6
+- **Queued:** step 6, which begins with the trial of the graphics card, after the tag
 
 ## Notes for S5
 

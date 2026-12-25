@@ -46,6 +46,8 @@ dotnet build Xpleria.Xraypro.slnx -c Release
 dotnet test --solution Xpleria.Xraypro.slnx -c Release --no-build
 ```
 
+The modules and their tests are built for two .NET versions, so a full build or test run can need more than 4 GB of memory. With less to spare, let fewer programs run at once: add `-m:3` to the build and `--max-parallel-test-modules 4` to the test run.
+
 ## A first image
 
 This needs no data files: one building on level ground, seen by a radar 10 km to the west. As there is no package yet, a program refers to the projects in the clone:
