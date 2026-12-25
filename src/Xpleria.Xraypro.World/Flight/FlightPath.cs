@@ -68,7 +68,7 @@ internal sealed class FlightPath
             }
 
             (double east, double north) = corners[i];
-            (double sin, double cos) = Math.SinCos(direction[i]);
+            (double sin, double cos) = Trigonometry.SinCos(direction[i]);
             stretches.Add(new Stretch(length, east + (cut[i] * cos), north + (cut[i] * sin), direction[i], 0));
             length += straight;
 
@@ -96,7 +96,7 @@ internal sealed class FlightPath
     public static FlightPath Racetrack(GeoPoint centre, double headingDegrees, double leg, double radius)
     {
         double direction = Math.PI / 2 - (headingDegrees * Math.PI / 180);
-        (double sin, double cos) = Math.SinCos(direction);
+        (double sin, double cos) = Trigonometry.SinCos(direction);
         (double East, double North) Place(double along, double left) =>
             ((along * cos) - (left * sin), (along * sin) + (left * cos));
 

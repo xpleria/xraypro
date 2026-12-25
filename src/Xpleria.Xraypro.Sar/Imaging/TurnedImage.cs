@@ -38,7 +38,7 @@ internal sealed class TurnedImage : IPixelRows
     {
         (Rows, Columns) = (picture.Rows, picture.Columns);
         (_radarRows, _radarColumns) = (frame.Rows, frame.Columns);
-        (_sine, _cosine) = Math.SinCos((picture.LookDirectionDegrees - picture.OrientationDegrees) * Math.PI / 180);
+        (_sine, _cosine) = Trigonometry.SinCos((picture.LookDirectionDegrees - picture.OrientationDegrees) * Math.PI / 180);
         (double right, double down) = picture.ToPlane(new PixelPosition(0, 0));
         (_firstRow, _firstColumn) = (Math.Round(down / picture.PixelSpacingMetres), Math.Round(right / picture.PixelSpacingMetres));
         _firstRadarRow = Math.Round(frame.StartAlongMetres / frame.SpacingMetres);

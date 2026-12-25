@@ -97,7 +97,7 @@ internal readonly record struct EnclosingRectangle(
     {
         (double East, double North)[] sorted = [.. points.Distinct().Order()];
         var hull = new List<(double East, double North)>();
-        foreach ((double East, double North)[] pass in new[] { sorted, [.. sorted.Reverse()] })
+        foreach ((double East, double North)[] pass in new[] { sorted, [.. sorted.AsEnumerable().Reverse()] })
         {
             int start = hull.Count;
             foreach ((double East, double North) p in pass)

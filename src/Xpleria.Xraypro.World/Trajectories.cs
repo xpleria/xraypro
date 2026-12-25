@@ -114,7 +114,7 @@ public sealed class WaypointTrajectory : ITrajectory
                 throw new ArgumentException("Waypoints within 1,000 km of the first are expected.", nameof(waypoints));
             }
 
-            (double sin, double cos) = Math.SinCos(path.StartAzimuthDegrees * Math.PI / 180);
+            (double sin, double cos) = Trigonometry.SinCos(path.StartAzimuthDegrees * Math.PI / 180);
             corners[i] = (path.DistanceMetres * sin, path.DistanceMetres * cos);
         }
 
@@ -161,7 +161,7 @@ internal static class Trajectories
         FlightPath path, double height, double speed, DateTimeOffset start, DateTimeOffset time)
     {
         PathPoint at = path.At(speed * (time - start).TotalSeconds);
-        (double sin, double cos) = Math.SinCos(at.HeadingDegrees * Math.PI / 180);
+        (double sin, double cos) = Trigonometry.SinCos(at.HeadingDegrees * Math.PI / 180);
         return new PlatformState(
             new GeoPosition(at.Point.LatitudeDegrees, at.Point.LongitudeDegrees, height, VerticalReference.MeanSeaLevel),
             new Velocity(speed * sin, speed * cos, 0),

@@ -58,7 +58,7 @@ internal sealed class SightWalk
     /// <returns>The slant range that was reached.</returns>
     public void Walk(double azimuth, double farthest, double region, BlockSums sums)
     {
-        (double sin, double cos) = Math.SinCos(azimuth);
+        (double sin, double cos) = Trigonometry.SinCos(azimuth);
         double steepest = double.NegativeInfinity, angle = -Math.PI / 2;
         double distance = 0, reached = 0, level = double.IsNaN(Below) ? 0 : Below;
         (double ground, bool inside) = Ground(0, 0);

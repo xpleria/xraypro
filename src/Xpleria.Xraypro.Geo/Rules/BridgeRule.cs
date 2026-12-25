@@ -162,9 +162,9 @@ internal static class BridgeRule
             }
 
             // Where each point of the chain lies along the deck.
-            double lead = Distances(Distinct([.. before.Reverse(), line[0]]))[^1];
+            double lead = Distances(Distinct([.. before.AsEnumerable().Reverse(), line[0]]))[^1];
             double[] nodes = [.. Distances([.. chain.Points.Select(Plane)]).Select(s => lead + s)];
-            line = Distinct([.. before.Reverse(), .. line, .. after]);
+            line = Distinct([.. before.AsEnumerable().Reverse(), .. line, .. after]);
             double[] along = Distances(line);
             double length = along[^1];
 

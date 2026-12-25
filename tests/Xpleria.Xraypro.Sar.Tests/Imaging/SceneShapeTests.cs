@@ -335,7 +335,7 @@ public sealed class SceneShapeTests
     {
         SceneMesh mesh = Mesh(parts =>
         {
-            parts.Surfaces.Add(Patch(SurfaceClass.Vegetation, Box(-50, 50, -50, 50), [.. Box(20, 30, 20, 30).Reverse()]));
+            parts.Surfaces.Add(Patch(SurfaceClass.Vegetation, Box(-50, 50, -50, 50), [.. Box(20, 30, 20, 30).AsEnumerable().Reverse()]));
             parts.Surfaces.Add(Patch(SurfaceClass.Water, Box(-10, 0, -10, 10)));
             parts.Surfaces.Add(Patch(SurfaceClass.Asphalt, Box(0, 4, -200, 200)));
         });
@@ -369,7 +369,7 @@ public sealed class SceneShapeTests
         SurfacePatch[] fan = [.. classes.Select((material, i) =>
             Patch(material, [middle, rim[i], rim[(i + 1) % rim.Length]]))];
         SceneMesh forward = Mesh(parts => { foreach (SurfacePatch patch in fan) { parts.Surfaces.Add(patch); } }, 0.7);
-        SceneMesh backward = Mesh(parts => { foreach (SurfacePatch patch in fan.Reverse()) { parts.Surfaces.Add(patch); } }, 0.7);
+        SceneMesh backward = Mesh(parts => { foreach (SurfacePatch patch in fan.AsEnumerable().Reverse()) { parts.Surfaces.Add(patch); } }, 0.7);
         for (int i = 0; i < 20000; i++)
         {
             double angle = 2 * Math.PI * random.NextDouble(), radius = 43 * random.NextDouble();

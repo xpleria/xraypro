@@ -3,12 +3,12 @@
 classification: [ATTN-PUBLIC]
 
 - **Scope:** Which modules exist, what may each depend on, and how are they packaged?
-- **Keywords:** modules, dependencies, Core, Geo, World, Weather, Mti, Ppi, Sar, .NET 10, packages, licences, repository layout
+- **Keywords:** modules, dependencies, Core, Geo, World, Weather, Mti, Ppi, Sar, .NET 8, .NET 10, packages, licences, repository layout
 - **Status:** forge: active
-- **Updated:** 2026-12-23
+- **Updated:** 2026-12-25
 - **Sources:** [requirements, "Constraints"](../../../../docs/02-requirements.md); .NET release list and NuGet package metadata, linked in place, read 2026-12-22
 
-Approved on 2026-12-22. `net10.0` as the only target is **provisional** until the first user's .NET version is known.
+Approved on 2026-12-22. The modules support .NET 8 and .NET 10 since 2026-12-25.
 
 ## Module map
 
@@ -54,7 +54,16 @@ The hand-built scene is also what the reference tests use, so standalone use is 
 
 ## Target framework
 
-`net10.0` only (provisional: if the first user's backend runs on an older version, this is decided again, at the latest before `0.1.0` is tagged). To keep such a change cheap, `Core` takes the older way where something exists only in .NET 10 and an equally good older way exists. It gets no second target and no extra work beyond that. .NET 10 is the long-term support release, supported until 14 November 2028. .NET 11 is a standard-term release with the same end date, and .NET 8 and 9 ended on 10 November 2026 ([.NET releases](https://github.com/dotnet/core/blob/main/releases.md)). A `net10.0` library also runs in a .NET 11 application. Older targets would cost the hardware vector types that the ray tracer relies on and serve nobody known.
+**The modules support .NET 8 and .NET 10** (`net8.0` and `net10.0`; decided on 2026-12-25, because the first user's backend runs on .NET 8 and may be upgraded later). The demos and the benchmarks need .NET 10. Building anything needs the .NET 10 SDK.
+
+- **.NET 8 gets no more updates from Microsoft** since 10 November 2026, security fixes included. .NET 10 is the long-term support release, supported until 14 November 2028 ([.NET releases](https://github.com/dotnet/core/blob/main/releases.md)). An application on .NET 9 gets the `net8.0` build, one on .NET 11 the `net10.0` build; neither is tested.
+- **One public API.** Every module has one list of public types for both targets, and the build fails if a target differs from it.
+- **All module tests run on both versions,** on Windows and Linux. One exception: the tests of the build rules start builds of both targets themselves, so they run once, on .NET 10.
+- **What .NET 8 lacks or does differently has one definition each:** the lock type (`Directory.Build.props`), three vector operations (`NativeVectors`), sine and cosine together (`Trigonometry`) and the reflected direction (`Reflection`). The last two exist in .NET 8 but round differently there. A test refuses direct calls of them in a module.
+- **Same results.** On 2026-12-25 nine SAR images (five of an invented town, four with real data), each with and without speckle, and the scene, targets, weather and ground picture were made on both versions on one Windows PC: every value was equal, bit for bit. PNG files differ in size, because .NET 8 packs them in another way; the pixels are equal.
+- **Not timed on .NET 8.** All published times are from .NET 10.
+
+Rejected: `net8.0` alone, which also runs on .NET 10 but would be built without what is new there; `netstandard2.0`, which has no hardware vector types.
 
 Plain managed code, `AnyCPU`. Windows and Linux on x64 are built and tested on every push. Arm64 should work but is not claimed until tested.
 
@@ -62,7 +71,7 @@ Plain managed code, `AnyCPU`. Windows and Linux on x64 are built and tested on e
 
 ```text
 Xpleria.Xraypro.slnx
-Directory.Build.props        net10.0, nullable, warnings as errors, one version for all
+Directory.Build.props        target frameworks, nullable, warnings as errors, one version for all
 Directory.Packages.props     every package version in one place
 src/Xpleria.Xraypro.Core/    ... .Geo, .World, .Weather, .Mti, .Ppi, .Sar
 samples/Xpleria.Xraypro.Demo/

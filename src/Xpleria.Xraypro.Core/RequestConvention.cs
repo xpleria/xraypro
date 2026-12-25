@@ -340,7 +340,7 @@ public sealed class RequestConvention
         SarInputs inputs, GeoPoint target, double ground, double orientation, string placedBy)
     {
         LocalFrame frame = GeoQuad.Flat(target, ground);
-        (double sin, double cos) = Math.SinCos(Wgs84.ToRadians(orientation));
+        (double sin, double cos) = Trigonometry.SinCos(Wgs84.ToRadians(orientation));
         double width;
         double length;
         double right = 0;
@@ -417,7 +417,7 @@ public sealed class RequestConvention
         LocalPoint nadir = Nadir(atAnchor, radar);
         LocalPoint middle = atAnchor.ToLocal(new GeoPosition(
             centre.LatitudeDegrees, centre.LongitudeDegrees, 0, VerticalReference.MeanSeaLevel));
-        (double sin, double cos) = Math.SinCos(Wgs84.ToRadians(path));
+        (double sin, double cos) = Trigonometry.SinCos(Wgs84.ToRadians(path));
         double along = ((middle.EastMetres - nadir.EastMetres) * sin) + ((middle.NorthMetres - nadir.NorthMetres) * cos);
         var station = new LocalPoint(
             nadir.EastMetres + (along * sin), nadir.NorthMetres + (along * cos), nadir.UpMetres);
@@ -436,7 +436,7 @@ public sealed class RequestConvention
     // A direction counted at the anchor, counted at another place: north turns between them.
     private static double AtPlace(LocalFrame atAnchor, GeoPoint place, double azimuth)
     {
-        (double sin, double cos) = Math.SinCos(Wgs84.ToRadians(azimuth));
+        (double sin, double cos) = Trigonometry.SinCos(Wgs84.ToRadians(azimuth));
         LocalVector there = atAnchor.ToGeographicDirection(place, new LocalVector(sin, cos, 0));
         return Angles.NormalizeAzimuth(Wgs84.ToDegrees(Math.Atan2(there.East, there.North)));
     }
@@ -445,7 +445,7 @@ public sealed class RequestConvention
     private static void CheckNearEdge(
         LocalFrame atAnchor, LocalPoint nadir, GeoQuad corners, double look, string field)
     {
-        (double sin, double cos) = Math.SinCos(Wgs84.ToRadians(look));
+        (double sin, double cos) = Trigonometry.SinCos(Wgs84.ToRadians(look));
         foreach (GeoPoint corner in corners.Corners)
         {
             LocalPoint local = atAnchor.ToLocal(new GeoPosition(

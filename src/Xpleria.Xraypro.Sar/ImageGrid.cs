@@ -46,7 +46,7 @@ public sealed class ImageGrid
     {
         _frame = frame;
         _view = view;
-        (_sine, _cosine) = Math.SinCos(orientationDegrees * Math.PI / 180);
+        (_sine, _cosine) = Trigonometry.SinCos(orientationDegrees * Math.PI / 180);
         _firstRow = firstRow;
         _firstColumn = firstColumn;
         Projection = projection;

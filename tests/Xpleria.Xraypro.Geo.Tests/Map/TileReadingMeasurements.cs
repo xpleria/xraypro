@@ -67,10 +67,12 @@ public sealed class TileReadingMeasurements
         void Timed(string what, Action work)
         {
             GC.Collect();
-            TimeSpan cpu = Environment.CpuUsage.TotalTime;
+            using Process self = Process.GetCurrentProcess();
+            TimeSpan cpu = self.TotalProcessorTime;
             var clock = Stopwatch.StartNew();
             work();
-            Say(F($"{what}: {clock.Elapsed.TotalSeconds:F2} s, processor {(Environment.CpuUsage.TotalTime - cpu).TotalSeconds:F2} s"));
+            self.Refresh();
+            Say(F($"{what}: {clock.Elapsed.TotalSeconds:F2} s, processor {(self.TotalProcessorTime - cpu).TotalSeconds:F2} s"));
         }
     }
 

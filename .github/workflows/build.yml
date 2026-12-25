@@ -18,6 +18,8 @@ jobs:
       - uses: actions/setup-dotnet@v6
         with:
           global-json-file: global.json
+          # The SDK for .NET 10 builds both targets; the tests for .NET 8 need its runtime.
+          dotnet-version: 8.0.x
       - run: dotnet build Xpleria.Xraypro.slnx -c Release
       - run: dotnet test --solution Xpleria.Xraypro.slnx -c Release --no-build 2>&1 | tee test.log
         shell: bash

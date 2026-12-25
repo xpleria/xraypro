@@ -441,7 +441,7 @@ public sealed class PbfMapSourceTests : IDisposable
         string[] tiles = Directory.GetFiles(cache, "*.pbf", SearchOption.AllDirectories);
         Assert.True(tiles.Length > 2);
         using var reader = new PbfTileReader();
-        foreach (string path in tiles.Concat(tiles.Reverse()))
+        foreach (string path in tiles.Concat(tiles.AsEnumerable().Reverse()))
         {
             byte[] tile = File.ReadAllBytes(path);
             using var source = new PBFOsmStreamSource(new MemoryStream(tile));
@@ -472,7 +472,7 @@ public sealed class PbfMapSourceTests : IDisposable
         Assert.True(tiles.Length > 2);
         using var reader = new PbfTileReader();
         var writer = new PbfTileWriter();
-        foreach (string path in tiles.Concat(tiles.Reverse()))
+        foreach (string path in tiles.Concat(tiles.AsEnumerable().Reverse()))
         {
             List<OsmGeo> objects = reader.Read(File.ReadAllBytes(path));
             using var bytes = new MemoryStream();

@@ -1,8 +1,7 @@
 <Project>
 
   <PropertyGroup>
-    <!-- The only place that names the target framework. -->
-    <TargetFramework>net10.0</TargetFramework>
+    <LangVersion>14.0</LangVersion>
     <Version>0.1.0-dev</Version>
 
     <Nullable>enable</Nullable>
@@ -27,5 +26,24 @@
     <IsPackable>true</IsPackable>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
   </PropertyGroup>
+
+  <!-- The only place that names the target frameworks. Modules and their tests support both; the demos, the benchmarks
+       and the tests of a demo need the newer one only. -->
+  <PropertyGroup Condition="'$(IsXrayproModule)' == 'true'
+                        Or ($(MSBuildProjectName.EndsWith('.Tests')) And !$(MSBuildProjectName.EndsWith('.Demo.Tests')))">
+    <TargetFrameworks>net8.0;net10.0</TargetFrameworks>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(TargetFrameworks)' == ''">
+    <TargetFramework>net10.0</TargetFramework>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(TargetFramework)' == 'net8.0'">
+    <!-- Supported on purpose although .NET 8 gets no more updates. Turns off NETSDK1138 and nothing else. -->
+    <CheckEolTargetFramework>false</CheckEolTargetFramework>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(TargetFramework)' == 'net8.0'">
+    <!-- .NET 8 has no System.Threading.Lock. A lock statement on a plain object does the same. -->
+    <Using Include="System.Object" Alias="Lock" />
+  </ItemGroup>
 
 </Project>

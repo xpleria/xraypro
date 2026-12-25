@@ -138,5 +138,7 @@ internal sealed class WaterShape
         return false;
     }
 
-    private int Band(double y) => Math.Clamp((int)((y - South) / _bandHeight), 0, _bands.Length - 1);
+    // Limited before the conversion as well: .NET 8 turns a number that is too large for an int into the smallest one.
+    private int Band(double y) =>
+        Math.Clamp((int)Math.Min((y - South) / _bandHeight, _bands.Length - 1), 0, _bands.Length - 1);
 }
