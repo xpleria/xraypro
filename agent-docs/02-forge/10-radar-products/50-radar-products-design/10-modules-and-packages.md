@@ -60,8 +60,8 @@ The hand-built scene is also what the reference tests use, so standalone use is 
 - **One public API.** Every module has one list of public types for both targets, and the build fails if a target differs from it.
 - **All module tests run on both versions,** on Windows and Linux. One exception: the tests of the build rules start builds of both targets themselves, so they run once, on .NET 10.
 - **What .NET 8 lacks or does differently has one definition each:** the lock type (`Directory.Build.props`), three vector operations (`NativeVectors`), sine and cosine together (`Trigonometry`) and the reflected direction (`Reflection`). The last two exist in .NET 8 but round differently there. A test refuses direct calls of them in a module.
-- **Same results.** On 2026-12-25 nine SAR images (five of an invented town, four with real data), each with and without speckle, and the scene, targets, weather and ground picture were made on both versions on one Windows PC: every value was equal, bit for bit. PNG files differ in size, because .NET 8 packs them in another way; the pixels are equal.
-- **Not timed on .NET 8.** All published times are from .NET 10.
+- **Same results.** On 2026-12-25 nine SAR images (five of an invented town, four with real data), each with and without speckle, and the scene, targets, weather and ground picture were made on both versions on one Windows PC: every value was equal, bit for bit. So were four images with moving vehicles and real data. PNG files differ in size, because .NET 8 packs them in another way; the pixels are equal.
+- **Times:** on 2026-12-25 SAR images took 3 to 8 % less time on .NET 8 than on .NET 10 ([figures](../../../../docs/06-user-guide/70-sar.md#time)); the cause was not looked for. The other products were not timed on .NET 8.
 
 Rejected: `net8.0` alone, which also runs on .NET 10 but would be built without what is new there; `netstandard2.0`, which has no hardware vector types.
 

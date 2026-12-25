@@ -24,7 +24,7 @@ First version. There is no earlier one, so this lists what it holds.
 - `Mti`: plots and tracks of moving targets.
 - `Sar`: radar images with shadows, series that match, PNG output, limits for size and memory.
 - `Ppi`: the ground picture of a rotating radar.
-- The modules support .NET 8 and .NET 10; the samples need .NET 10. .NET 8 gets no more updates from Microsoft and was not timed.
+- The modules support .NET 8 and .NET 10; the samples need .NET 10. .NET 8 gets no more updates from Microsoft.
 - Samples: a command line program for SAR images and a demo in a web browser.
 - [User guide](docs/06-user-guide/00-user-guide-index.md) and [known limits](docs/06-user-guide/90-known-limits.md).
 

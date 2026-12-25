@@ -5,7 +5,7 @@ classification: [ATTN-PUBLIC]
 - **Scope:** How do I make radar images, one or several that match?
 - **Keywords:** moving vehicles, exposure, Sar, SAR, SarImager, image, pixel spacing, looks, resolution, shadow, layover, series, PNG, memory, estimate
 - **Status:** current
-- **Updated:** 2026-12-24
+- **Updated:** 2026-12-25
 - **Sources:** `src/Xpleria.Xraypro.Sar/SarImager.cs`, `src/Xpleria.Xraypro.Sar/SarImage.cs`, `src/Xpleria.Xraypro.Sar/Output/PngWriter.cs`, `src/Xpleria.Xraypro.Sar/Moving/`
 
 `Sar` makes synthetic aperture radar images of a scene: with shadows, with high things leaning towards the radar, and with the grain of a real image. The scene comes from [Geo](20-geo.md) or, as in the [README](../../README.md), is built by hand.
@@ -124,6 +124,16 @@ Measured on 2026-12-22 on a desktop processor (Intel Core i7-12700K, 19 threads,
 | --- | --- | --- |
 | 1 x 1 km | 0.5 m | 1.6 to 1.9 s, after the first image |
 | 5 x 5 km | 0.5 m | 38 s, as the first image; up to 0.8 GB of memory |
+
+**On .NET 8 and .NET 10,** measured on 2026-12-25 on the same processor, quiet, commit `6274ed2`, 0.5 m pixels, 19 threads. Each figure is the median of 20 images: four new programs with five images each, after three images to warm up. In brackets the least and the most:
+
+| Area | .NET 8 | .NET 10 | Memory, whole program |
+| --- | --- | --- | --- |
+| Artificial town, 1 x 1 km | 1.42 s (1.37 to 1.44) | 1.54 s (1.50 to 1.60) | up to 0.6 GB |
+| Real place, 1 x 1 km | 1.93 s (1.84 to 2.00) | 1.99 s (1.88 to 2.06) | up to 1.3 GB |
+| Real place, 2 x 2 km | 5.52 s (5.35 to 5.58) | 5.71 s (5.51 to 5.91) | up to 2.0 GB |
+
+So .NET 8 was 3 to 8 % faster here; the cause is not known. The images were equal in every value. Power throttling was switched off for the program.
 
 The first request for a real place takes longer, because its data has to be loaded: 23.7 s for the scene of 1 x 1 km on GLO-30 alone, then 2.7 s for the same again. On Windows a program without a window can be about four times slower; see [Slow cores](80-web-backend.md#slow-cores-on-windows).
 
