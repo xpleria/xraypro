@@ -63,7 +63,7 @@ internal sealed class MovingVehicles
         _ground = scene.Terrain;
         _terrain = new TerrainResult(scene.Frame, scene.Terrain, scene.Report.Terrain, scene.Credits, []);
         _frame = frame;
-        (double sine, double cosine) = Math.SinCos(frame.LookDirectionDegrees * Math.PI / 180);
+        (double sine, double cosine) = Trigonometry.SinCos(frame.LookDirectionDegrees * Math.PI / 180);
         _across = new Vector3((float)sine, (float)cosine, 0);
         _along = new Vector3((float)cosine, (float)-sine, 0);
         _highest = mesh.HighestMetres;
@@ -290,7 +290,7 @@ internal sealed class MovingVehicles
             LocalPoint foot = frame.ToLocal(new GeoPosition(
                 at.LatitudeDegrees, at.LongitudeDegrees, double.IsNaN(height) ? 0 : height, VerticalReference.MeanSeaLevel));
             LocalVector velocity = frame.ToLocalDirection(at, state.Velocity.Vector);
-            (double east, double north) = Math.SinCos(state.HeadingDegrees * Math.PI / 180);
+            (double east, double north) = Trigonometry.SinCos(state.HeadingDegrees * Math.PI / 180);
             LocalVector ahead = frame.ToLocalDirection(at, new LocalVector(east, north, 0));
             moments[i] = new Moment(
                 foot, !double.IsNaN(height),
@@ -486,7 +486,7 @@ internal sealed class MovingVehicles
     private (Ray Ray, double Skipped) RayOf(in Window window, long number)
     {
         (LinePlane plane, double angle) = Aim(window, number);
-        (double sine, double cosine) = Math.SinCos(angle);
+        (double sine, double cosine) = Trigonometry.SinCos(angle);
         double skipped = Math.Max(0, (plane.RadarUp - window.Above) / cosine);
         double up = plane.RadarUp - (skipped * cosine);
         double across = plane.RadarAcross + (skipped * sine);
@@ -508,7 +508,7 @@ internal sealed class MovingVehicles
     {
         Window window = shape.Window;
         (LinePlane plane, double angle) = Aim(window, number);
-        (double sine, double cosine) = Math.SinCos(angle);
+        (double sine, double cosine) = Trigonometry.SinCos(angle);
         double distance = RayOf(window, number).Skipped + hit.Distance;
         double across = plane.RadarAcross + (distance * sine);
         LocalPoint foot = shape.Foot;

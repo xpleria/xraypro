@@ -5,7 +5,7 @@ classification: [ATTN-PUBLIC]
 - **Scope:** How do I state a radar, a direction, a sector and an area, and what does every product carry?
 - **Keywords:** Core, PlatformState, ScanInputs, SarInputs, true north, aircraft nose, mean sea level, notices, credits, seeds, errors
 - **Status:** current
-- **Updated:** 2026-12-23
+- **Updated:** 2026-12-25
 - **Sources:** `src/Xpleria.Xraypro.Core/Inputs.cs`, `src/Xpleria.Xraypro.Core/RequestConvention.cs`, `src/Xpleria.Xraypro.Core/Products.cs`, `src/Xpleria.Xraypro.Core/Credits.cs`, `src/Xpleria.Xraypro.Core/Errors.cs`
 
 `Core` holds the types that all modules share. It makes no picture itself. The other modules bring it along.
@@ -80,4 +80,4 @@ All derive from `XrayproException`. A cancelled call throws `OperationCanceledEx
 ## Known limits
 
 - One image reaches at most 14 km from its anchor, the point it was placed by, to each corner. A side is at most 28 km long. In a series the anchor stays that of the first image, so every further image must lie within 14 km of the first one's point.
-- The same inputs give the same product with the same library version and the same data. Another version may give another picture. Between Windows and Linux results can differ slightly. In one comparison with real data (December 2026) all targets were practically the same, weather and PPI were the same, and 138 of 4 million SAR pixels differed, by 0.0005 dB.
+- The same inputs give the same product with the same library version and the same data. Another version may give another picture. .NET 8 and .NET 10 gave equal results in a comparison. Between Windows and Linux results can differ slightly. In one comparison with real data (December 2026) all targets were practically the same, weather and PPI were the same, and 138 of 4 million SAR pixels differed, by 0.0005 dB.

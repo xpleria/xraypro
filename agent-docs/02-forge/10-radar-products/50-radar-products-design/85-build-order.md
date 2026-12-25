@@ -5,7 +5,7 @@ classification: [ATTN-PUBLIC]
 - **Scope:** In which slices is the library built, how is each one checked, and when are version `0.1.0` and the project finished?
 - **Keywords:** build order, slices, milestones, done-check, first SAR image, release, criteria, demo program
 - **Status:** forge: active
-- **Updated:** 2026-12-23
+- **Updated:** 2026-12-25
 - **Sources:** [plan, steps 3 to 6](../20-radar-products-plan.md); [requirements, "Constraints"](../../../../docs/02-requirements.md); the other pages of this design
 
 Approved on 2026-12-22. Building has started.
@@ -22,7 +22,7 @@ Approved on 2026-12-22. Building has started.
 
 ### Conditions of the approval
 
-1. `net10.0` as the only target is provisional. If the first user's backend needs an older version, the approver decides again, with an estimate of the change. The answer must be there before `0.1.0` is tagged; S3 does not wait for it (changed on 2026-12-22).
+1. **Settled on 2026-12-25:** `net10.0` as the only target was provisional until the first user's version was known. It is .NET 8, so the modules support .NET 8 and .NET 10 from `0.1.0` on ([page 10](10-modules-and-packages.md#target-framework)).
 2. The rays per second measured in S2 go to the approver at once, whatever the result. The measurement runs on a machine that is otherwise idle.
 3. The independent reviewer gets the code of S4 with rows H-01 to H-10 of the [design review](../60-radar-products-design-review.md) as a checklist, because no independent reviewer has seen those corrections.
 4. The first real image (M2) goes to the approver together with the map section, before it counts as accepted. Earlier pictures are marked as test images.

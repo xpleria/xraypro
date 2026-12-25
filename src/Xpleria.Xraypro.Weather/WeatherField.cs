@@ -41,7 +41,7 @@ public sealed class WeatherField : IWeatherField
         _noise = RandomKeys.Derive(key, new PhiloxBlock(2, 0, 0, 0));
 
         PhiloxBlock wind = Philox.Generate(key, new PhiloxBlock(3, 0, 0, 0));
-        (double sin, double cos) = Math.SinCos(Share(wind.Word0) * 2 * Math.PI);
+        (double sin, double cos) = Trigonometry.SinCos(Share(wind.Word0) * 2 * Math.PI);
         double speed = 5 + (10 * Share(wind.Word1));
         WindEast = speed * sin;
         WindNorth = speed * cos;
@@ -186,8 +186,8 @@ public sealed class WeatherField : IWeatherField
     private double Slice(double latitude, double longitude, double seconds, long slice)
     {
         (double south, double west) = Back(latitude, longitude, seconds - (slice * (double)NoiseSliceSeconds));
-        (double sinLat, double cosLat) = Math.SinCos(Wgs84Radians(south));
-        (double sinLon, double cosLon) = Math.SinCos(Wgs84Radians(west));
+        (double sinLat, double cosLat) = Trigonometry.SinCos(Wgs84Radians(south));
+        (double sinLon, double cosLon) = Trigonometry.SinCos(Wgs84Radians(west));
 
         // On the sphere, so that the noise has no seam.
         const double Scale = EarthRadiusMetres / NoiseScaleMetres;

@@ -24,7 +24,7 @@ internal static class PropShapes
         Triangulation.CheckNear(
             nameof(Scene.Props), name, foot.EastMetres, foot.NorthMetres, foot.UpMetres,
             prop.LengthMetres, prop.WidthMetres, prop.HeightMetres);
-        (double east, double north) = Math.SinCos(prop.OrientationDegrees * Math.PI / 180);
+        (double east, double north) = Trigonometry.SinCos(prop.OrientationDegrees * Math.PI / 180);
         LocalVector ahead = frame.ToLocalDirection(at, new LocalVector(east, north, 0));
         double length = Math.Sqrt((ahead.East * ahead.East) + (ahead.North * ahead.North));
         var body = new Body(
@@ -135,7 +135,7 @@ internal static class PropShapes
             Span<(double, double)> high = stackalloc (double, double)[sides];
             for (int i = 0; i < sides; i++)
             {
-                (double sine, double cosine) = Math.SinCos(2 * Math.PI * i / sides);
+                (double sine, double cosine) = Trigonometry.SinCos(2 * Math.PI * i / sides);
                 (double ahead, double left) = (cosine * Length / 2, sine / widest * Width / 2);
                 low[i] = (lowShare * ahead, lowShare * left);
                 high[i] = (highShare * ahead, highShare * left);
@@ -149,7 +149,7 @@ internal static class PropShapes
         {
             for (int i = 0; i < count; i++)
             {
-                (double sine, double cosine) = Math.SinCos(2 * Math.PI * i / count);
+                (double sine, double cosine) = Trigonometry.SinCos(2 * Math.PI * i / count);
                 Body body = this;
                 Vector3 At(double side, double out_) => body.Place(
                     ahead, (side * cosine) - (out_ * sine), hub + (out_ * cosine) + (side * sine));

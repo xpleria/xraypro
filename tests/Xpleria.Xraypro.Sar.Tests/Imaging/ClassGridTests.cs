@@ -59,7 +59,7 @@ public sealed class ClassGridTests
                 ? Patch(material, Box((float)east, (float)east + 45, (float)north, (float)north + 3))
                 : Patch(
                     material, Star(random, east, north, 15, 60, 5 + (4 * i)),
-                    [.. Star(random, east, north, 2, 12, 7).Reverse()]));
+                    [.. Star(random, east, north, 2, 12, 7).AsEnumerable().Reverse()]));
         }
 
         ClassGrid grid = Grid(-100.3, -97.1, 201, spacing, [.. patches]);
@@ -160,7 +160,7 @@ public sealed class ClassGridTests
         ClassGrid grid = Grid(
             -side / 2, -side / 2, side, spacing,
             Patch(SurfaceClass.Water, Box(-1e13f, 1e13f, -1e13f, 1e13f)),
-            Patch(SurfaceClass.Asphalt, Box(-40, 40, -40, 40), [.. Box(-10, 10, -10, 10).Reverse()]),
+            Patch(SurfaceClass.Asphalt, Box(-40, 40, -40, 40), [.. Box(-10, 10, -10, 10).AsEnumerable().Reverse()]),
             Patch(SurfaceClass.Soil, Box(-10, 10, -10, 10)));
         double inside = spacing / 2;
         foreach (int sign in new[] { -1, 1 })

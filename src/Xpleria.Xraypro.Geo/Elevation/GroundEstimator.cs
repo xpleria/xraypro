@@ -291,7 +291,7 @@ internal sealed class GroundEstimator(IElevationSource surface, IMapSource map)
                     if (!float.IsNaN(difference))
                     {
                         double weight = Weights[((dy + FarReach) * ((2 * FarReach) + 1)) + dx + FarReach];
-                        weights[Math.Clamp((int)Math.Round(difference * StepsPerMetre), 0, Steps - 1)] += weight;
+                        weights[(int)Math.Clamp(Math.Round(difference * StepsPerMetre), 0, Steps - 1)] += weight;
                         all += weight;
                     }
                 }

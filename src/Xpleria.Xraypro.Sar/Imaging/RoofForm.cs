@@ -64,7 +64,7 @@ internal sealed class RoofForm
         PlanPoint fall;
         if (solid.RoofDirectionDegrees is double degrees)
         {
-            (double sine, double cosine) = Math.SinCos(degrees * Math.PI / 180);
+            (double sine, double cosine) = Trigonometry.SinCos(degrees * Math.PI / 180);
             fall = new PlanPoint(sine, cosine);
         }
         else
@@ -74,7 +74,7 @@ internal sealed class RoofForm
 
             // By rule a single slope falls towards an azimuth from 89 to below 269 degrees. No usual direction lies at
             // these ends, where the turn of a frame could change the side.
-            (double sine, double cosine) = Math.SinCos(179 * Math.PI / 180);
+            (double sine, double cosine) = Trigonometry.SinCos(179 * Math.PI / 180);
             if ((fall.East * sine) + (fall.North * cosine) < 0)
             {
                 fall = new PlanPoint(-fall.East, -fall.North);

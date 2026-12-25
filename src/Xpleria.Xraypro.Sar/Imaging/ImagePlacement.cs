@@ -166,7 +166,7 @@ internal sealed class ImagePlacement
         (double right, _) = Grid.ToPlane(area.Centre);
         right = Grid.Projection == RangeProjection.Slant ? right : (_left + _right) / 2;
         double down = (_top + _bottom) / 2;
-        (double sine, double cosine) = Math.SinCos((_view.LookDirectionDegrees - Grid.OrientationDegrees) * Math.PI / 180);
+        (double sine, double cosine) = Trigonometry.SinCos((_view.LookDirectionDegrees - Grid.OrientationDegrees) * Math.PI / 180);
         double across = (right * sine) - (down * cosine);
         double along = (right * cosine) + (down * sine);
         return new SarPlacement
@@ -420,7 +420,7 @@ internal sealed class ImagePlacement
     private (double Near, double Far)? Covered(double along)
     {
         double border = BorderMetres;
-        (double sine, double cosine) = Math.SinCos((_view.LookDirectionDegrees - Grid.OrientationDegrees) * Math.PI / 180);
+        (double sine, double cosine) = Trigonometry.SinCos((_view.LookDirectionDegrees - Grid.OrientationDegrees) * Math.PI / 180);
         (double near, double far) = (double.NegativeInfinity, double.PositiveInfinity);
         Cut(sine, along * cosine, _left - border, _right + border);
         Cut(-cosine, along * sine, _top - border, _bottom + border);
@@ -445,7 +445,7 @@ internal sealed class ImagePlacement
     {
         SarGeometry geometry = area.Series.Geometry;
         LocalPoint radar = frame.ToLocal(geometry.Radar.Position);
-        (double sine, double cosine) = Math.SinCos(area.LookDirectionDegrees * Math.PI / 180);
+        (double sine, double cosine) = Trigonometry.SinCos(area.LookDirectionDegrees * Math.PI / 180);
         return new ImageFrame
         {
             LookDirectionDegrees = area.LookDirectionDegrees,
@@ -494,7 +494,7 @@ internal sealed class ImagePlacement
     // The picture with its border in the radar's coordinates: across from near to far, along from first to last.
     private (double Near, double Far, double From, double To) Seen(double border)
     {
-        (double sine, double cosine) = Math.SinCos((_view.LookDirectionDegrees - Grid.OrientationDegrees) * Math.PI / 180);
+        (double sine, double cosine) = Trigonometry.SinCos((_view.LookDirectionDegrees - Grid.OrientationDegrees) * Math.PI / 180);
         (double Across, double Along)[] corners =
             [.. from right in new[] { _left - border, _right + border }
                 from down in new[] { _top - border, _bottom + border }
@@ -520,7 +520,7 @@ internal sealed class ImagePlacement
 
     private GeoPoint At(double across, double along)
     {
-        (double sine, double cosine) = Math.SinCos((_view.LookDirectionDegrees - Grid.OrientationDegrees) * Math.PI / 180);
+        (double sine, double cosine) = Trigonometry.SinCos((_view.LookDirectionDegrees - Grid.OrientationDegrees) * Math.PI / 180);
         return Grid.ToGeographic((across * sine) + (along * cosine), -(across * cosine) + (along * sine));
     }
 

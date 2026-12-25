@@ -5,7 +5,7 @@ classification: [ATTN-PUBLIC]
 - **Scope:** What is the current state of this workstream, and what are the next actions?
 - **Keywords:** radar products, progress, status, verified, blockers, next actions, awaiting owner check
 - **Status:** forge: active
-- **Updated:** 2026-12-23
+- **Updated:** 2026-12-25
 - **Sources:** [plan](20-radar-products-plan.md)
 
 This file is the single source of status for the topic.
@@ -60,19 +60,19 @@ This file is the single source of status for the topic.
 
 ## Blockers
 
-- None for the work in progress. Before `0.1.0` is tagged, the two independent reviewers must judge the corrections of S4; they are available again after 2026-12-26. One answer is awaited: which .NET version the first user's backend runs on. It is needed before `0.1.0` is tagged; until then the work continues on `net10.0` (decided 2026-12-22).
+- None for the work in progress. Before `0.1.0` is tagged, the two independent reviewers must judge the corrections of S4; they are available again after 2026-12-26.
 
 ## Standing list
 
 - **Accepted:** the design, 2026-12-22, with conditions on [the build order page](50-radar-products-design/85-build-order.md); slice S1 (skeleton), checked and merged by the Orchestrator on 2026-12-22: seven empty modules with test projects, the build workflow, the module rule and the public API files (`bbf8def`); the first real image (milestone M2), 2026-12-23; the demo page at `fcdb150`, 2026-12-23
 - **Merged into `main`:** S1 to S8, S7b, W0 to W3, M1, E1, C1, L1, G1, P1, D1, the documents of R1 and the setting `Objects` of a scene request; commits under "Built but unverified"
-- **Built, not merged:** none for `0.1.0`. Moving vehicles (V1) are drawn on `slice/v1-moving`, with the guide and the demo still to follow; the branch waits for the tag. V2 is on the same branch: vehicles from outside the scene (`OutsideVehicles`) are accepted; the shadow (`VehicleShadows`) and the test for milestone M6 await review
+- **Built, not merged:** none for `0.1.0`. Moving vehicles (V1) are drawn on `slice/v1-moving`, with the guide and the demo, for .NET 8 and .NET 10; the branch waits for the tag. V2 is on the same branch: vehicles from outside the scene (`OutsideVehicles`) are accepted; the shadow (`VehicleShadows`) and the test for milestone M6 await review
 - **Real data on both systems:** the workflow `Real data` is merged (`ed953b6`). The demo answered every product with real data on Windows and Linux on 2026-12-23, with almost no difference ([page 80](50-radar-products-design/80-testing.md#real-data))
 - **Accepted, not merged:** none
 - **Implemented, awaiting owner check:** none yet
 - **Blocked on an owner answer:** none yet
 - **Milestone M3:** met. The first ground scan is measured at 10, 25 and 50 km from two radar places ([page 90](50-radar-products-design/90-choices-and-risks.md)).
-- **In work:** R1, the release, against the nine criteria on [the build order page](50-radar-products-design/85-build-order.md). Met since the dry run: 1, every product for the test place on Windows and Linux, and 8, the first image and the demo are accepted
+- **In work:** R1, the release, against the nine criteria on [the build order page](50-radar-products-design/85-build-order.md). Met since the dry run: 1, every product for the test place on Windows and Linux, and 8, the first image and the demo are accepted. For 6, the times and memory of the target requests and the weather scans are in the guide with their machine (weather: seven runs on `1a34c97`, 2026-12-24)
 - **Queued:** V1 and V2 (step 5), on a branch that is not merged before the tag; then step 6
 
 ## Notes for S5

@@ -27,7 +27,7 @@ public static class Geodesy
         double w = 1 - (Wgs84.EccentricitySquared * sin * sin);
         double prime = Wgs84.SemiMajorAxisMetres / Math.Sqrt(w);
         double meridian = prime * (1 - Wgs84.EccentricitySquared) / w;
-        (double sinA, double cosA) = Math.SinCos(Wgs84.ToRadians(azimuthDegrees));
+        (double sinA, double cosA) = Trigonometry.SinCos(Wgs84.ToRadians(azimuthDegrees));
         return 1 / ((cosA * cosA / meridian) + (sinA * sinA / prime));
     }
 
@@ -53,7 +53,7 @@ public static class Geodesy
         double lambda = l;
         for (int step = 0; step < MaxSteps; step++)
         {
-            (double sinL, double cosL) = Math.SinCos(lambda);
+            (double sinL, double cosL) = Trigonometry.SinCos(lambda);
             double across = cosU2 * sinL;
             double along = (cosU1 * sinU2) - (sinU1 * cosU2 * cosL);
             double sinSigma = Math.Sqrt((across * across) + (along * along));
@@ -85,7 +85,7 @@ public static class Geodesy
             {
                 (double a, double b) = SeriesFactors(cos2Alpha);
                 double distance = B * a * (sigma - SigmaCorrection(b, sinSigma, cosSigma, cos2SigmaM));
-                (sinL, cosL) = Math.SinCos(lambda);
+                (sinL, cosL) = Trigonometry.SinCos(lambda);
                 return new GroundPath(
                     distance,
                     Azimuth(cosU2 * sinL, (cosU1 * sinU2) - (sinU1 * cosU2 * cosL)),
@@ -112,7 +112,7 @@ public static class Geodesy
         }
 
         (double sinU1, double cosU1) = Reduced(start.LatitudeDegrees);
-        (double sinA1, double cosA1) = Math.SinCos(Wgs84.ToRadians(azimuthDegrees));
+        (double sinA1, double cosA1) = Trigonometry.SinCos(Wgs84.ToRadians(azimuthDegrees));
         double sigma1 = Math.Atan2(sinU1, cosU1 * cosA1);
         double sinAlpha = cosU1 * sinA1;
         double cos2Alpha = 1 - (sinAlpha * sinAlpha);
@@ -126,7 +126,7 @@ public static class Geodesy
         for (int step = 0; step < MaxSteps; step++)
         {
             cos2SigmaM = Math.Cos((2 * sigma1) + sigma);
-            (sinSigma, cosSigma) = Math.SinCos(sigma);
+            (sinSigma, cosSigma) = Trigonometry.SinCos(sigma);
             double previous = sigma;
             sigma = first + SigmaCorrection(b, sinSigma, cosSigma, cos2SigmaM);
             if (Math.Abs(sigma - previous) <= Tolerance)
@@ -136,7 +136,7 @@ public static class Geodesy
         }
 
         cos2SigmaM = Math.Cos((2 * sigma1) + sigma);
-        (sinSigma, cosSigma) = Math.SinCos(sigma);
+        (sinSigma, cosSigma) = Trigonometry.SinCos(sigma);
         double across = (sinU1 * sinSigma) - (cosU1 * cosSigma * cosA1);
         double latitude = Math.Atan2(
             (sinU1 * cosSigma) + (cosU1 * sinSigma * cosA1),
@@ -151,7 +151,7 @@ public static class Geodesy
     }
 
     private static (double Sin, double Cos) Reduced(double latitudeDegrees) =>
-        Math.SinCos(Math.Atan((1 - F) * Math.Tan(Wgs84.ToRadians(latitudeDegrees))));
+        Trigonometry.SinCos(Math.Atan((1 - F) * Math.Tan(Wgs84.ToRadians(latitudeDegrees))));
 
     private static double Azimuth(double east, double north)
     {

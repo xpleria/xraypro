@@ -5,7 +5,7 @@ classification: [ATTN-PUBLIC]
 - **Scope:** Which page explains which part of the library to its user?
 - **Keywords:** user guide, index, modules, examples, backend
 - **Status:** current
-- **Updated:** 2026-12-23
+- **Updated:** 2026-12-25
 - **Sources:** the pages of this folder
 
 Start with the [README](../../README.md): it builds the library and makes a first image without any data. Then read the page of each module you use. A first picture of your own needs only the README.
@@ -13,6 +13,8 @@ Start with the [README](../../README.md): it builds the library and makes a firs
 To run the example of a module page, make a console program as the README does and add a reference to that module, for instance `dotnet add ../First/First.csproj reference src/Xpleria.Xraypro.Weather/Xpleria.Xraypro.Weather.csproj`; the MTI example needs `World` as well. The examples of Core, World, Weather, Mti, Ppi and the first image run without data files. Those of Geo and the web backend need your files; the one of Sar is a part of a program, with the scene, radar and place from you.
 
 **Every C# block in this guide is compiled by the tests,** so it fits the version it lies beside. The tests also run them, except the web program with map data, which is compiled only. There is no released version yet; the interface can still change.
+
+**.NET versions:** the modules support .NET 8 and .NET 10. To build them you need the .NET 10 SDK, also for an application on .NET 8. The demos need .NET 10. [Known limits](90-known-limits.md#net-8) says what to know about .NET 8.
 
 | Page | What it answers |
 | --- | --- |

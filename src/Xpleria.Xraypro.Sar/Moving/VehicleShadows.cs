@@ -246,7 +246,7 @@ internal sealed class VehicleShadows
                 return false;
             }
 
-            (double sine, double cosine) = Math.SinCos(angle);
+            (double sine, double cosine) = Trigonometry.SinCos(angle);
             return Math.Max(Near / sine, Down / cosine) < range;
         }
     }

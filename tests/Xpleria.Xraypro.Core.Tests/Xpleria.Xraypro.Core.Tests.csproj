@@ -4,4 +4,9 @@
     <ProjectReference Include="../../src/Xpleria.Xraypro.Core/Xpleria.Xraypro.Core.csproj" />
   </ItemGroup>
 
+  <!-- These tests start builds of both targets themselves. Two test runs at once would build Core in the same folder. -->
+  <ItemGroup Condition="'$(TargetFramework)' == 'net8.0'">
+    <Compile Remove="Build/ModuleRulesTests.cs" />
+  </ItemGroup>
+
 </Project>

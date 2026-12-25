@@ -36,7 +36,7 @@ internal static class RayEstimate
         ReadOnlySpan<float> heights = terrain.Heights.Span;
         int corners = terrain.Columns + 1;
         int step = (int)Math.Max(1, Math.Sqrt((double)terrain.Rows * terrain.Columns / Places));
-        (double sine, double cosine) = Math.SinCos(frame.LookDirectionDegrees * Math.PI / 180);
+        (double sine, double cosine) = Trigonometry.SinCos(frame.LookDirectionDegrees * Math.PI / 180);
         LinePlane plane = frame.Line(frame.Lines / 2);
         double first = 0;
         double all = 0;

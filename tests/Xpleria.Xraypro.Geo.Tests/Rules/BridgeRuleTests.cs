@@ -392,7 +392,7 @@ public sealed class BridgeRuleTests
         ];
 
         IReadOnlyList<BridgeDeck> forward = Build(ways);
-        IReadOnlyList<BridgeDeck> backward = Build([.. ways.Reverse()]);
+        IReadOnlyList<BridgeDeck> backward = Build([.. ways.AsEnumerable().Reverse()]);
 
         Assert.Equal(forward.Select(d => d.Id), backward.Select(d => d.Id));
         Assert.All(forward.Zip(backward), p => Assert.Equal(p.First.Sections.Value, p.Second.Sections.Value));
@@ -452,7 +452,7 @@ public sealed class BridgeRuleTests
             Bent("osm:way/3", At(30, 0), At(60, 20), At(60, 40)),
             Way("osm:way/2", 15, -20, 15, 20, physical: 4.5),
         ];
-        var data = new MapData { Ways = [.. reversed ? ways.Reverse() : ways] };
+        var data = new MapData { Ways = [.. reversed ? ways.AsEnumerable().Reverse() : ways] };
 
         IReadOnlyList<BridgeDeck> decks = BridgeRule.Build(data, Plane, Level, "osm", new NoticeCounts());
 

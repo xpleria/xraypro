@@ -138,7 +138,7 @@ internal sealed class SurfaceMap
             PropKind.Windmill => (SurfaceClass.Concrete, prop.LengthMetres, prop.WidthMetres, 0.75 * prop.HeightMetres),
             _ => (SurfaceClass.Metal, MastShare * prop.HeightMetres, MastShare * prop.HeightMetres, prop.HeightMetres),
         };
-        (double sin, double cos) = Math.SinCos(prop.OrientationDegrees * Math.PI / 180);
+        (double sin, double cos) = Trigonometry.SinCos(prop.OrientationDegrees * Math.PI / 180);
         double reach = Math.Max(length, width);
         (int firstColumn, int endColumn) = Range(foot.EastMetres - reach, foot.EastMetres + reach, _west, _columns);
         (int firstRow, int endRow) = Range(foot.NorthMetres - reach, foot.NorthMetres + reach, _south, _rows);

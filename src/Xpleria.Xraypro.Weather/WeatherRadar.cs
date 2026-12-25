@@ -188,7 +188,7 @@ public sealed class WeatherRadar
             return 0;
         }
 
-        (double sin, double cos) = Math.SinCos(highest * (Math.PI / 180));
+        (double sin, double cos) = Trigonometry.SinCos(highest * (Math.PI / 180));
         double closing = (Radius * cos) - (region * sin);
         return closing > 0 ? region * (Radius + height) / closing : double.PositiveInfinity;
     }
@@ -247,8 +247,8 @@ public sealed class WeatherRadar
             {
                 double a = (azimuth + (beam * (((i + 0.5) / Across) - 0.5))) * (Math.PI / 180);
                 double e = Math.Clamp(elevation + (beam * (((j + 0.5) / InHeight) - 0.5)), -90, 90) * (Math.PI / 180);
-                (double sinA, double cosA) = Math.SinCos(a);
-                (double sinE, double cosE) = Math.SinCos(e);
+                (double sinA, double cosA) = Trigonometry.SinCos(a);
+                (double sinE, double cosE) = Trigonometry.SinCos(e);
                 rays[(i * InHeight) + j] = (cosE * sinA, cosE * cosA, sinE);
             }
         }

@@ -170,7 +170,7 @@ public sealed class MtiRadarTests
         Target[] targets = [.. Enumerable.Range(1, 50).Select(i => Target((ulong)i, i, 20_000, 30, i))];
 
         MtiScan first = await Run(Request(), null, targets);
-        MtiScan again = await Run(Request(), null, [.. targets.Reverse()]);
+        MtiScan again = await Run(Request(), null, [.. targets.AsEnumerable().Reverse()]);
         MtiScan later = await Run(Request() with { Time = Noon.AddSeconds(1) }, null, targets);
         MtiScan seeded = await Run(Request(seed: 1), null, targets);
 
