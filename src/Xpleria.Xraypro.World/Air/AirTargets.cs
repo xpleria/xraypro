@@ -29,7 +29,7 @@ internal sealed class AirTarget(
         double turns = distance / path.Length;
         double angle = (2 * Math.PI * (turns - Math.Floor(turns))) + phase;
         double rate = 2 * Math.PI * speed / path.Length;
-        (double sin, double cos) = Math.SinCos(at.HeadingDegrees * Math.PI / 180);
+        (double sin, double cos) = Trigonometry.SinCos(at.HeadingDegrees * Math.PI / 180);
 
         // In a turn the acceleration points to the side the turn goes to.
         double across = speed * speed * at.Curvature;

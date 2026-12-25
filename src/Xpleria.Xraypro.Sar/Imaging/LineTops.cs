@@ -23,7 +23,7 @@ internal static class LineTops
         int before = frame.BorderRows * ImageFrame.Density;
         var tops = new double[frame.Lines + (2 * before)];
         Array.Fill(tops, mesh.LowestMetres);
-        (double sine, double cosine) = Math.SinCos(frame.LookDirectionDegrees * Math.PI / 180);
+        (double sine, double cosine) = Trigonometry.SinCos(frame.LookDirectionDegrees * Math.PI / 180);
         double first = frame.Line(-before).Along;
         Triangles(mesh.Geometry, tops, sine, cosine, first, frame.LineSpacingMetres, ct);
         Terrain(mesh.Geometry.Terrain!, tops, sine, cosine, first, frame.LineSpacingMetres, ct);

@@ -4,6 +4,8 @@
     <!-- Every public type must be listed in PublicAPI.Unshipped.txt, so API changes show up in review. -->
     <PackageReference Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" PrivateAssets="all" />
     <InternalsVisibleTo Include="$(MSBuildProjectName).Tests" />
+    <Compile Include="$(MSBuildThisFileDirectory)src/Shared/Trigonometry.cs" Link="Shared/Trigonometry.cs" />
+    <Using Include="Xpleria.Xraypro.Shared" />
   </ItemGroup>
 
   <!-- A module may refer to Core and to no other module; Core refers to none. -->

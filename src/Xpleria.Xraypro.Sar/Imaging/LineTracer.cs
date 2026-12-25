@@ -90,7 +90,7 @@ internal sealed class LineTracer : IBlockTracer
         _scene = scene;
         _frame = frame;
         _brightness = brightness;
-        (double sine, double cosine) = Math.SinCos(frame.LookDirectionDegrees * Math.PI / 180);
+        (double sine, double cosine) = Trigonometry.SinCos(frame.LookDirectionDegrees * Math.PI / 180);
         _across = new Vector3((float)sine, (float)cosine, 0);
         _along = new Vector3((float)cosine, (float)-sine, 0);
         _layers = LayersUpTo(frame.Tops?.Max() ?? mesh.HighestMetres);
@@ -260,7 +260,7 @@ internal sealed class LineTracer : IBlockTracer
     private Ray RayIn(int layer, in LinePlane plane, double angle)
     {
         double bottom = _frame.ReferenceHeightMetres + (layer * LayerHeight);
-        (double sine, double cosine) = Math.SinCos(angle);
+        (double sine, double cosine) = Trigonometry.SinCos(angle);
         double skipped = Math.Max(0, (plane.RadarUp - (bottom + LayerHeight)) / cosine);
         double up = plane.RadarUp - (skipped * cosine);
         double end = layer == 0 ? _floor : bottom - Overlap;
@@ -409,7 +409,7 @@ internal sealed class LineTracer : IBlockTracer
             return;
         }
 
-        (double sine, double cosine) = Math.SinCos(from.Angle);
+        (double sine, double cosine) = Trigonometry.SinCos(from.Angle);
         Vector3 place = Place(plane.RadarAcross + (from.Range * sine), plane.Along, plane.RadarUp - (from.Range * cosine));
         double kept = _brightness.Mirrored(_mesh.ClassOf(from.Primitive, place.X, place.Y));
         if (kept > 0)
@@ -429,7 +429,7 @@ internal sealed class LineTracer : IBlockTracer
     private static Ray Leave(Vector3 place, Vector3 direction, Vector3 normal, double length)
     {
         Vector3 side = Vector3.Dot(direction, normal) > 0 ? -normal : normal;
-        return new Ray(place + (Off * side), 0, Vector3.Normalize(Vector3.Reflect(direction, normal)), (float)length);
+        return new Ray(place + (Off * side), 0, Vector3.Normalize(Reflection.Of(direction, normal)), (float)length);
     }
 
     // Follows the kept intervals to a second surface and asks whether the way from there to the radar is free.
@@ -500,7 +500,7 @@ internal sealed class LineTracer : IBlockTracer
         Vector3 toRadar = Vector3.Normalize(
             ((float)(toAcross / distance) * _across) + ((float)(toAlong / distance) * _along)
             + ((float)(toUp / distance) * Vector3.UnitZ));
-        double cosine = Vector3.Dot(Vector3.Reflect(ray.Direction, normal), toRadar);
+        double cosine = Vector3.Dot(Reflection.Of(ray.Direction, normal), toRadar);
         if (kept == 0 || cosine <= 0 || Vector3.Dot(side, toRadar) <= 0)
         {
             return false;
@@ -560,8 +560,8 @@ internal sealed class LineTracer : IBlockTracer
             return false;
         }
 
-        (double sineA, double cosineA) = Math.SinCos(a.Angle);
-        (double sineB, double cosineB) = Math.SinCos(b.Angle);
+        (double sineA, double cosineA) = Trigonometry.SinCos(a.Angle);
+        (double sineB, double cosineB) = Trigonometry.SinCos(b.Angle);
         double across = (b.Range * sineB) - (a.Range * sineA);
         double up = (a.Range * cosineA) - (b.Range * cosineB);
         return Math.Abs(Beside(normalA)) <= PlaneTolerance && Math.Abs(Beside(normalB)) <= PlaneTolerance;

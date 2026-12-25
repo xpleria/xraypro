@@ -5,7 +5,7 @@ classification: [ATTN-PUBLIC]
 - **Scope:** Which choices are decided, what was rejected, what could go wrong, and what is still open?
 - **Keywords:** decided choices, rejected alternatives, risks, open questions, recommendations
 - **Status:** forge: active
-- **Updated:** 2026-12-23
+- **Updated:** 2026-12-25
 - **Sources:** the other pages of this design; decisions of the owner's representative of 2026-12-22
 
 ## Decided
@@ -29,12 +29,12 @@ Decided on 2026-12-22, before approval of the design as a whole.
 
 ## Decided with the design
 
-Decided with the approval of the design on 2026-12-22. Two exceptions: **P-02 is provisional** until the first user's .NET version is known, and **P-41 stays open** until step 6.
+Decided with the approval of the design on 2026-12-22. Two exceptions: **P-02 was changed on 2026-12-25,** when the first user's .NET version was known, and **P-41 stays open** until step 6.
 
 | No. | Choice | Main alternative rejected, and why | Page |
 | --- | --- | --- | --- |
 | P-01 | Every module depends on `Core` only | Products referencing `Geo` and `World` directly: simpler wiring, but no module could be used alone | [10](10-modules-and-packages.md) |
-| P-02 | `net10.0` only | Also `netstandard2.0`: wider reach, but loses the vector types and doubles testing | [10](10-modules-and-packages.md) |
+| P-02 | Modules for `net8.0` and `net10.0`; demos and benchmarks for `net10.0` only | `net10.0` only: the first user's backend runs on .NET 8. `netstandard2.0`: wider reach, but no hardware vector types | [10](10-modules-and-packages.md) |
 | P-03 | One class translates the application's inputs | Each module reads them itself: a changed reading would touch four modules | [20](20-shared-types.md) |
 | P-04 | Modules share scene features, not triangles | One shared triangle mesh: too fine for PPI at long range | [20](20-shared-types.md) |
 | P-05 | Ground and surface models are different types; buildings need ground | A flag and a warning: easy to overlook, and the error is invisible in the picture | [30](30-data-sources.md) |

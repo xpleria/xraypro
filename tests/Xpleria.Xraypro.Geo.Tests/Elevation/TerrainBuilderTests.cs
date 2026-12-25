@@ -72,7 +72,7 @@ public sealed class TerrainBuilderTests : IDisposable
         LocalFrame frame = Frame(200, 200, 400);
         TerrainBuildResult small = await Build(source, Request(frame, 150, 50, 241, 240), water);
         TerrainBuildResult large = await Build(
-            Source("a", Ground), Request(frame, 20, 20, 380, 380), [.. water.Reverse()]);
+            Source("a", Ground), Request(frame, 20, 20, 380, 380), [.. water.AsEnumerable().Reverse()]);
 
         TerrainLayout a = small.Terrain.Terrain.Layout, b = large.Terrain.Terrain.Layout;
         int dx = (int)Math.Round(a.WestMetres - b.WestMetres);

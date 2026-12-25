@@ -81,8 +81,8 @@ public sealed class LocalFrame
     {
         origin.Check(nameof(origin));
         Origin = origin;
-        (_sinLat, _cosLat) = Math.SinCos(Wgs84.ToRadians(origin.LatitudeDegrees));
-        (_sinLon, _cosLon) = Math.SinCos(Wgs84.ToRadians(origin.LongitudeDegrees));
+        (_sinLat, _cosLat) = Trigonometry.SinCos(Wgs84.ToRadians(origin.LatitudeDegrees));
+        (_sinLon, _cosLon) = Trigonometry.SinCos(Wgs84.ToRadians(origin.LongitudeDegrees));
         _origin = Wgs84.ToEarthCentred(origin.LatitudeDegrees, origin.LongitudeDegrees, origin.HeightMetres);
     }
 

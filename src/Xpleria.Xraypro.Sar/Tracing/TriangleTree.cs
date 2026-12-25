@@ -326,6 +326,9 @@ internal sealed class TriangleTree
             return split;
         }
 
-        private static int Bin(float centre, float low, float scale) => Math.Min(Bins - 1, (int)((centre - low) * scale));
+        // For centres that almost coincide the product can be infinite or NaN, which .NET 8 turns into the smallest int.
+        // Any bin is right then, because the tree's shape does not change a hit.
+        private static int Bin(float centre, float low, float scale) =>
+            Math.Clamp((int)((centre - low) * scale), 0, Bins - 1);
     }
 }

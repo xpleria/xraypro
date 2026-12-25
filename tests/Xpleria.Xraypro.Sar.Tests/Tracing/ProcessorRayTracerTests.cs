@@ -32,6 +32,27 @@ public sealed class ProcessorRayTracerTests : RayTracerContract
         GC.KeepAlive(scene);
     }
 
+    [Fact]
+    public async Task Triangles_whose_centres_almost_coincide_can_be_hit()
+    {
+        // The number of bins divided by this distance is more than a float can hold.
+        var corners = new List<Vector3>();
+        for (int i = 0; i < 40; i++)
+        {
+            float x = i * 1e-39f;
+            corners.AddRange([new(x - 1, -1, -i), new(x + 1, -1, -i), new(x, 2, -i)]);
+        }
+
+        uint[] indices = [.. Enumerable.Range(0, corners.Count).Select(i => (uint)i)];
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        await using IRayScene scene = await Tracer.PrepareAsync(new RayGeometry(corners.ToArray(), indices), ct);
+        var hits = new RayHit[1];
+        await scene.TraceAsync(new[] { new Ray(new Vector3(0, 0, 10), 0, -Vector3.UnitZ, 100) }, hits, RayQuery.Nearest, ct);
+
+        Assert.Equal(0u, hits[0].PrimitiveId);
+        Assert.Equal(10, hits[0].Distance);
+    }
+
     [Theory]
     [InlineData(1, 40, 10)]
     [InlineData(2, 3000, 2)]
@@ -53,7 +74,8 @@ public sealed class ProcessorRayTracerTests : RayTracerContract
             for (int corner = 0; corner < 3; corner++)
             {
                 // Whole numbers make many corners, edges and planes coincide.
-                corners[3 * i + corner] = Vector3.Round(centre + TestScenes.Point(random, size));
+                Vector3 place = centre + TestScenes.Point(random, size);
+                corners[3 * i + corner] = new Vector3(MathF.Round(place.X), MathF.Round(place.Y), MathF.Round(place.Z));
             }
         }
 

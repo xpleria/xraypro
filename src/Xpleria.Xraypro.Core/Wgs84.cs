@@ -21,8 +21,8 @@ internal static class Wgs84
 
     public static EarthCentred ToEarthCentred(double latitudeDegrees, double longitudeDegrees, double ellipsoidalHeightMetres)
     {
-        (double sinLat, double cosLat) = Math.SinCos(ToRadians(latitudeDegrees));
-        (double sinLon, double cosLon) = Math.SinCos(ToRadians(longitudeDegrees));
+        (double sinLat, double cosLat) = Trigonometry.SinCos(ToRadians(latitudeDegrees));
+        (double sinLon, double cosLon) = Trigonometry.SinCos(ToRadians(longitudeDegrees));
         double normal = SemiMajorAxisMetres / Math.Sqrt(1 - (EccentricitySquared * sinLat * sinLat));
         return new EarthCentred(
             (normal + ellipsoidalHeightMetres) * cosLat * cosLon,
@@ -48,7 +48,7 @@ internal static class Wgs84
             }
         }
 
-        (double sinLat, double cosLat) = Math.SinCos(latitude);
+        (double sinLat, double cosLat) = Trigonometry.SinCos(latitude);
 
         // This form of the height stays well conditioned at the poles.
         double height = (p * cosLat) + (point.Z * sinLat)

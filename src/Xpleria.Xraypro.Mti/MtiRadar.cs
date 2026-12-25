@@ -346,8 +346,8 @@ public sealed class MtiRadar
 
     private static GeoPosition Place(LocalFrame frame, double range, double azimuth, double elevation)
     {
-        (double sin, double cos) = Math.SinCos(azimuth * Math.PI / 180);
-        (double up, double flat) = Math.SinCos(elevation * Math.PI / 180);
+        (double sin, double cos) = Trigonometry.SinCos(azimuth * Math.PI / 180);
+        (double up, double flat) = Trigonometry.SinCos(elevation * Math.PI / 180);
         return frame.ToGeographic(new LocalPoint(range * flat * sin, range * flat * cos, range * up));
     }
 
@@ -451,7 +451,7 @@ public sealed class MtiRadar
         public (double First, double Second) Normal()
         {
             double radius = Math.Sqrt(-2 * Math.Log((_second.Word0 + 1.0) / 4_294_967_296.0));
-            (double sin, double cos) = Math.SinCos(2 * Math.PI * _second.Word1 / 4_294_967_296.0);
+            (double sin, double cos) = Trigonometry.SinCos(2 * Math.PI * _second.Word1 / 4_294_967_296.0);
             return (radius * cos, radius * sin);
         }
     }

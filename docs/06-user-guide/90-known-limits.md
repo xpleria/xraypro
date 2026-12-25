@@ -5,7 +5,7 @@ classification: [ATTN-PUBLIC]
 - **Scope:** What can the library not do, or only roughly?
 - **Keywords:** limits, accuracy, missing, not supported
 - **Status:** current
-- **Updated:** 2026-12-23
+- **Updated:** 2026-12-25
 - **Sources:** `src/`, the module pages of this folder
 
 **The independent review of the code is not finished. Do not use the results for navigation, safety or the design of a radar.**
@@ -15,6 +15,12 @@ classification: [ATTN-PUBLIC]
 - Echo strengths and rain are invented, not measured.
 - The same inputs give the same result with the same library version and data. Between Windows and Linux results can differ slightly. In one comparison with real data (December 2026) all targets were practically the same, weather and PPI were the same, and 138 of 4 million SAR pixels differed, by 0.0005 dB.
 - No downloads, no radar exchange formats, no GeoTIFF output, no graphics card.
+
+## .NET 8
+
+- .NET 8 gets no more updates from Microsoft since 10 November 2026, security fixes included. The library supports it, but cannot replace those updates.
+- **All times in this guide are from .NET 10.** .NET 8 was not timed.
+- In a comparison on one Windows PC (December 2026) nine SAR images, targets, weather and the ground picture were equal in every value on .NET 8 and .NET 10. Only the size of PNG files differs; their pixels are equal.
 
 ## Real places
 

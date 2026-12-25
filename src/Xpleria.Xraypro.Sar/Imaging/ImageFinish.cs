@@ -239,7 +239,7 @@ internal sealed class ImageFinish : IPixelRows
         {
             const double Unit = 1.0 / 4294967296.0;
             float amplitude = MathF.Sqrt(-power * MathF.Log((float)((size + 1.0) * Unit)));
-            (float sine, float cosine) = MathF.SinCos((float)(turn * (2 * Math.PI * Unit)));
+            (float sine, float cosine) = Trigonometry.SinCos((float)(turn * (2 * Math.PI * Unit)));
             parts[(2 * look * _made) + column] = amplitude * cosine;
             parts[(((2 * look) + 1) * _made) + column] = amplitude * sine;
         }

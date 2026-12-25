@@ -281,7 +281,7 @@ public sealed class PpiMeasurements
                 for (int i = 0; i < b.Blocks.Length && (i + 1) * parts <= a.Blocks.Length; i++)
                 {
                     if (i * b.BlockLengthMetres < nearest || (b.States is { } right && right.Span[i] != BlockState.Valid)
-                        || (a.States is { } left && left.Span.Slice(i * parts, parts).ContainsAnyExcept(BlockState.Valid)))
+                        || (a.States is { } left && left.Slice(i * parts, parts).ToArray().Any(state => state != BlockState.Valid)))
                     {
                         continue;
                     }

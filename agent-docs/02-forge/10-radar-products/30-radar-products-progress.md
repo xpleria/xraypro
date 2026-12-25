@@ -5,7 +5,7 @@ classification: [ATTN-PUBLIC]
 - **Scope:** What is the current state of this workstream, and what are the next actions?
 - **Keywords:** radar products, progress, status, verified, blockers, next actions, awaiting owner check
 - **Status:** forge: active
-- **Updated:** 2026-12-23
+- **Updated:** 2026-12-25
 - **Sources:** [plan](20-radar-products-plan.md)
 
 This file is the single source of status for the topic.
@@ -60,13 +60,13 @@ This file is the single source of status for the topic.
 
 ## Blockers
 
-- None for the work in progress. Before `0.1.0` is tagged, the two independent reviewers must judge the corrections of S4; they are available again after 2026-12-26. One answer is awaited: which .NET version the first user's backend runs on. It is needed before `0.1.0` is tagged; until then the work continues on `net10.0` (decided 2026-12-22).
+- None for the work in progress. Before `0.1.0` is tagged, the two independent reviewers must judge the corrections of S4; they are available again after 2026-12-26.
 
 ## Standing list
 
 - **Accepted:** the design, 2026-12-22, with conditions on [the build order page](50-radar-products-design/85-build-order.md); slice S1 (skeleton), checked and merged by the Orchestrator on 2026-12-22: seven empty modules with test projects, the build workflow, the module rule and the public API files (`bbf8def`); the first real image (milestone M2), 2026-12-23; the demo page at `fcdb150`, 2026-12-23
 - **Merged into `main`:** S1 to S8, S7b, W0 to W3, M1, E1, C1, L1, G1, P1, D1, the documents of R1 and the setting `Objects` of a scene request; commits under "Built but unverified"
-- **Built, not merged:** none for `0.1.0`. Moving vehicles (V1) have begun on `slice/v1-moving` and wait for the tag
+- **Built, not merged:** for `0.1.0`, the modules on .NET 8 beside .NET 10 (`slice/net8`): the module tests pass on both versions and the compared results are equal bit for bit ([page 10](50-radar-products-design/10-modules-and-packages.md#target-framework)); .NET 8 is not timed. Moving vehicles (V1) have begun on `slice/v1-moving` and wait for the tag
 - **Real data on both systems:** the workflow `Real data` is merged (`ed953b6`). The demo answered every product with real data on Windows and Linux on 2026-12-23, with almost no difference ([page 80](50-radar-products-design/80-testing.md#real-data))
 - **Accepted, not merged:** none
 - **Implemented, awaiting owner check:** none yet
