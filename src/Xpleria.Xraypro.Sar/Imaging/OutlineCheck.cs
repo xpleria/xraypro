@@ -10,7 +10,8 @@ internal static class OutlineCheck
     /// and they can be triangulated.
     /// </summary>
     /// <param name="rings">The outline and its holes, each closed without repeating its first point.</param>
-    public static bool HasCrossing(IReadOnlyList<IReadOnlyList<PlanePoint>> rings)
+    /// <param name="ct">Cancels the work, which grows with the square of the points if the sides lie side by side.</param>
+    public static bool HasCrossing(IReadOnlyList<IReadOnlyList<PlanePoint>> rings, CancellationToken ct)
     {
         var sides = new List<Side>(rings.Sum(ring => ring.Count));
         foreach (IReadOnlyList<PlanePoint> ring in rings)
@@ -25,6 +26,7 @@ internal static class OutlineCheck
         sides.Sort((a, b) => a.West.CompareTo(b.West));
         for (int i = 0; i < sides.Count; i++)
         {
+            ct.ThrowIfCancellationRequested();
             for (int j = i + 1; j < sides.Count && sides[j].West <= sides[i].East; j++)
             {
                 if (sides[i].South <= sides[j].North && sides[j].South <= sides[i].North && Cross(sides[i], sides[j]))
@@ -44,7 +46,9 @@ internal static class OutlineCheck
     /// </summary>
     /// <param name="outline">The outline.</param>
     /// <param name="holes">Its holes.</param>
-    public static bool HolesLieInside(IReadOnlyList<PlanePoint> outline, IReadOnlyList<IReadOnlyList<PlanePoint>> holes)
+    /// <param name="ct">Cancels the work, which grows with the points of a hole times those of the other rings.</param>
+    public static bool HolesLieInside(
+        IReadOnlyList<PlanePoint> outline, IReadOnlyList<IReadOnlyList<PlanePoint>> holes, CancellationToken ct)
     {
         for (int i = 0; i < holes.Count; i++)
         {
@@ -54,16 +58,17 @@ internal static class OutlineCheck
                 continue;
             }
 
-            if (!Holds(outline, east, north) || !Edge(holes[i]).All(place => Holds(outline, place) || Touches(outline, place)))
+            if (!Holds(outline, east, north) || !Edge(holes[i], ct).All(place => Holds(outline, place) || Touches(outline, place)))
             {
                 return false;
             }
 
             for (int k = 0; k < holes.Count; k++)
             {
+                ct.ThrowIfCancellationRequested();
                 IReadOnlyList<PlanePoint> other = holes[k];
                 if (k != i && (Holds(other, east, north)
-                    || Edge(holes[i]).Any(place => Holds(other, place) && !Touches(other, place))))
+                    || Edge(holes[i], ct).Any(place => Holds(other, place) && !Touches(other, place))))
                 {
                     return false;
                 }
@@ -74,10 +79,11 @@ internal static class OutlineCheck
     }
 
     // The corners of a ring and the middles of its sides.
-    private static IEnumerable<(double East, double North)> Edge(IReadOnlyList<PlanePoint> ring)
+    private static IEnumerable<(double East, double North)> Edge(IReadOnlyList<PlanePoint> ring, CancellationToken ct)
     {
         for (int i = 0; i < ring.Count; i++)
         {
+            ct.ThrowIfCancellationRequested();
             (PlanePoint a, PlanePoint b) = (ring[i], ring[i + 1 < ring.Count ? i + 1 : 0]);
             yield return (a.EastMetres, a.NorthMetres);
             yield return (((double)a.EastMetres + b.EastMetres) / 2, ((double)a.NorthMetres + b.NorthMetres) / 2);

@@ -50,12 +50,15 @@ internal sealed class SightWalk
     /// <summary>The highest place straight below the radar; NaN if it is not known.</summary>
     public double Below { get; }
 
-    /// <summary>Walks out to a slant range and adds what it finds to the blocks.</summary>
+    /// <summary>
+    /// Walks out over the ground and adds what it finds within a slant range to the blocks. The ground below a high
+    /// radar can lie beyond that range while something tall farther out lies within it, so the way over the ground
+    /// ends the walk, and each echo is cut by its own range.
+    /// </summary>
     /// <param name="azimuth">Direction, radians from north.</param>
-    /// <param name="farthest">Slant range at which the walk ends.</param>
+    /// <param name="farthest">Slant range at which the echoes end; nothing within it is farther away over the ground.</param>
     /// <param name="region">Distance in the frame's plane at which the region ends.</param>
     /// <param name="sums">The blocks.</param>
-    /// <returns>The slant range that was reached.</returns>
     public void Walk(double azimuth, double farthest, double region, BlockSums sums)
     {
         (double sin, double cos) = Trigonometry.SinCos(azimuth);
@@ -63,7 +66,7 @@ internal sealed class SightWalk
         double distance = 0, reached = 0, level = double.IsNaN(Below) ? 0 : Below;
         (double ground, bool inside) = Ground(0, 0);
         SurfaceMap.Spot spot = _surface.At(0, 0);
-        while (reached < farthest && distance < farthest)
+        while (distance < farthest)
         {
             // Short steps close to the radar, where the angle changes fast.
             double next = distance + Math.Min(_step, 0.05 * (distance + _clearance));

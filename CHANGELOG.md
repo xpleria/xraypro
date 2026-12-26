@@ -5,7 +5,7 @@ classification: [ATTN-PUBLIC]
 - **Scope:** What changed from one version to the next?
 - **Keywords:** changes, versions, release
 - **Status:** current
-- **Updated:** 2026-12-25
+- **Updated:** 2026-12-26
 - **Sources:** the merges into `main`
 
 ## 0.1.0 (not released yet)

@@ -190,7 +190,10 @@ public sealed class FixedSceneSource : ISceneSource
     }
 
     /// <inheritdoc/>
-    /// <remarks>The bounds are those of the whole scene.</remarks>
+    /// <remarks>
+    /// The bounds are those of the whole scene. They hold for scenes that reach up to 600 km from the origin of their
+    /// frame; farther out the highest values can be too low.
+    /// </remarks>
     public ValueTask<HeightExtent> GetHeightExtentAsync(SceneRequest request, CancellationToken ct)
     {
         Check(request, ct);

@@ -84,6 +84,26 @@ internal static class RayEstimate
         return first > 0 ? (all / first, greatest / first) : (1, 1);
     }
 
+    /// <summary>
+    /// Most times that a first ray is traced, as a mean of all: once in each layer that its line needs, see
+    /// <see cref="LineTracer.LayersUpTo"/>. A ray that hits something above the lowest layer is traced less often.
+    /// </summary>
+    /// <param name="frame">The image.</param>
+    /// <param name="highest">Greatest height of the scene, for a frame without a height for each line.</param>
+    public static double MostLayers(ImageFrame frame, double highest)
+    {
+        int border = frame.BorderRows * ImageFrame.Density;
+        (double rays, double traced) = (0, 0);
+        for (int line = -border; line < frame.Lines + border; line++)
+        {
+            (int first, int end) = frame.RaysOf(line);
+            rays += end - first;
+            traced += (double)(end - first) * LineTracer.LayersUpTo(frame, frame.Tops?[line + border] ?? highest);
+        }
+
+        return rays > 0 ? traced / rays : 1;
+    }
+
     private static double FirstRays(ImageFrame frame)
     {
         int border = frame.BorderRows * ImageFrame.Density;

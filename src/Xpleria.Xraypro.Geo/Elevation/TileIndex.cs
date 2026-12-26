@@ -57,18 +57,11 @@ internal sealed class TileIndex(string? path)
                 }
             }
 
-            try
-            {
-                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-                string partial = path + "." + Path.GetRandomFileName();
-                File.WriteAllText(partial, JsonSerializer.Serialize(_entries.Values.OrderBy(e => e.Name, StringComparer.Ordinal)));
+            string text = JsonSerializer.Serialize(_entries.Values.OrderBy(e => e.Name, StringComparer.Ordinal));
 
-                // Whole or not at all.
-                File.Move(partial, path, overwrite: true);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            // The index only saves work; without it the files are read again.
+            if (!CacheFile.TryStore(path, beside => File.WriteAllText(beside, text)))
             {
-                // The index only saves work; without it the files are read again.
                 _changed = true;
             }
         }

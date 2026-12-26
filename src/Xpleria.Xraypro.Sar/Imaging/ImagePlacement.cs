@@ -264,11 +264,13 @@ internal sealed class ImagePlacement
     /// Gives the greatest height of each line, as in <see cref="ImageFrame.Tops"/>. Then no line has more rays behind the
     /// image than its own height needs. Null means the greatest height of the scene for all.
     /// </param>
-    public ImageFrame ToFrame(double lowest, double highest, double reflection = 0, Func<ImageFrame, double[]>? tops = null)
+    /// <param name="ct">Cancels the work.</param>
+    public ImageFrame ToFrame(
+        double lowest, double highest, double reflection = 0, Func<ImageFrame, double[]>? tops = null, CancellationToken ct = default)
     {
         if (IsTurned)
         {
-            return Around(lowest, highest, reflection, tops);
+            return Around(lowest, highest, reflection, tops, ct);
         }
 
         ImageFrame frame = _view with
@@ -281,7 +283,7 @@ internal sealed class ImagePlacement
             Rows = Grid.Rows,
             ReflectionMetres = reflection,
         };
-        frame = SceneMargins.Aim(frame, lowest, highest);
+        frame = SceneMargins.Aim(frame, lowest, highest, ct);
         if (tops is null)
         {
             return frame;
@@ -332,7 +334,8 @@ internal sealed class ImagePlacement
     }
 
     // The part of the radar's grid around a turned picture. Its pixels too are whole multiples from the anchor.
-    private ImageFrame Around(double lowest, double highest, double reflection, Func<ImageFrame, double[]>? tops)
+    private ImageFrame Around(
+        double lowest, double highest, double reflection, Func<ImageFrame, double[]>? tops, CancellationToken ct)
     {
         double spacing = Grid.PixelSpacingMetres;
         (double near, double far, double from, double to) = Seen(BorderMetres);
@@ -346,30 +349,72 @@ internal sealed class ImagePlacement
                 Rows = (int)(Math.Ceiling(to / spacing) - firstRow),
                 ReflectionMetres = reflection,
             },
-            lowest, highest);
+            lowest, highest, ct);
 
         double[]? heights = tops?.Invoke(frame);
 
         // A line also needs the rays whose reflections land in the lines around it.
         int border = frame.BorderRows * ImageFrame.Density;
-        (double Near, double Far)?[] covered = [.. Enumerable.Range(0, frame.Lines).Select(line => Covered(frame.Line(line).Along))];
+        var starts = new double[frame.Lines];
+        var ends = new double[frame.Lines];
+        for (int line = 0; line < frame.Lines; line++)
+        {
+            if (line % 4096 == 0)
+            {
+                ct.ThrowIfCancellationRequested();
+            }
+
+            (starts[line], ends[line]) = Covered(frame.Line(line).Along) ?? (double.PositiveInfinity, double.NegativeInfinity);
+        }
+
+        var least = new SlidingLeast(starts, 1);
+        var greatest = new SlidingLeast(ends, -1);
         var sections = new (int First, int End)[frame.Lines + (2 * border)];
         for (int i = 0; i < sections.Length; i++)
         {
-            int line = i - border;
-            (double start, double end) = (double.PositiveInfinity, double.NegativeInfinity);
-            for (int other = Math.Max(0, line - border); other <= Math.Min(frame.Lines - 1, line + border); other++)
+            if (i % 4096 == 0)
             {
-                if (covered[other] is (double nearer, double farther))
-                {
-                    (start, end) = (Math.Min(start, nearer), Math.Max(end, farther));
-                }
+                ct.ThrowIfCancellationRequested();
             }
 
+            int line = i - border;
+            double start = least.Next(line - border, line + border);
+            double end = -greatest.Next(line - border, line + border);
             sections[i] = start < end ? SceneMargins.Section(frame, line, start, end, lowest, heights?[i] ?? highest) : (0, 0);
         }
 
         return frame with { Sections = sections, Tops = heights };
+    }
+
+    // The least value, times a sign, in a window that only moves forward. It keeps the places that can still become the
+    // least, in growing order of their values, so each place comes in and goes out once, however wide the window is.
+    private sealed class SlidingLeast(double[] values, int sign)
+    {
+        private readonly int[] _places = new int[values.Length];
+        private int _first;
+        private int _end;
+        private int _next;
+
+        /// <summary>The least value from a place to another, both included; infinite if the window holds none.</summary>
+        public double Next(int from, int to)
+        {
+            for (; _next <= to && _next < values.Length; _next++)
+            {
+                while (_end > _first && sign * values[_places[_end - 1]] >= sign * values[_next])
+                {
+                    _end--;
+                }
+
+                _places[_end++] = _next;
+            }
+
+            while (_first < _end && _places[_first] < from)
+            {
+                _first++;
+            }
+
+            return _first < _end ? sign * values[_places[_first]] : double.PositiveInfinity;
+        }
     }
 
     // The part of a line that a turned picture covers with its border, null if it covers none.

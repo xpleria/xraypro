@@ -370,6 +370,24 @@ public sealed class PbfMapSourceTests : IDisposable
         Assert.Equal(sorted, File.ReadAllBytes(summary));
     }
 
+    // A folder in the place of the file is refused as a file is that another process holds.
+    [Fact]
+    public async Task ASummaryThatCannotBeReadOrWrittenCostsNoResult()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        string file = StrewnExtract(), cache = Path.Combine(_folder, "cache");
+        await new PbfMapSource(file, Source(), cache).PrepareAsync(ct);
+        string folder = Assert.Single(Directory.GetDirectories(cache)), summary = Path.Combine(folder, "summary.bin");
+        int files = Directory.GetFiles(folder).Length;
+        File.Delete(summary);
+        Directory.CreateDirectory(summary);
+
+        ISummarisedMapSource source = new PbfMapSource(file, Source(), cache);
+        Assert.NotNull(await source.GetSummaryAsync(Everything, ct));
+
+        Assert.Equal(files - 1, Directory.GetFiles(folder).Length);
+    }
+
     [Fact]
     public async Task ASortStoppedWhileThreadsBuildTilesLeavesNothing()
     {
