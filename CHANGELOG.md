@@ -10,7 +10,9 @@ classification: [ATTN-PUBLIC]
 
 ## 0.2.0 (not released yet)
 
-No changes yet.
+- **`Geo` reads map extracts with a reader of its own.** The packages OsmSharp and protobuf-net are gone, and with them the unclear licence of some of OsmSharp's files.
+- **Each map extract is prepared once again** at the first use after the update, which takes minutes. The new files take about a quarter of the space. The old ones stay in the cache folder (a folder `map-...` for each extract) and can be deleted.
+- A damaged extract, and one that uses a part of the format that is not supported, gives a `DataUnavailableException` that names the reason.
 
 ## 0.1.0 (2026-12-26)
 
