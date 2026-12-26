@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+using System.Numerics;
 using Xpleria.Xraypro.Core;
 using Xpleria.Xraypro.Sar.Appearance;
 using Xpleria.Xraypro.Sar.Tests.Imaging;
@@ -188,6 +190,38 @@ public sealed class MovingVehicleTests
         Assert.Equal(visible, Changed(without, with).Count > 0);
     }
 
+    // The lorry stands across the line of sight and hides the whole car. It recedes at 10 m/s, so its own echo lies 300 m
+    // beside the image.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AVehicleWhoseEchoFallsBesideTheImageStillHidesOneBehindIt(bool lorry)
+    {
+        Target car = Vehicle(1, new TargetSize(4, 2, 1.5), 0, 0, 0, 0.01);
+        Target other = Vehicle(2, new TargetSize(3, 16.5, 8), -5, 0, 10, 0);
+        var imager = new SarImager(
+            Level(), options: SarImagerTests.Plain with { Brightness = new OnlyMetal() },
+            targets: new Vehicles(lorry ? [car, other] : [car]));
+
+        SarImage image = await imager.RenderAsync(Request(60) with { ExposureSeconds = 0.2 }, Token);
+
+        Assert.Equal(!lorry, Sum(image) > 0);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AtEqualDistanceTheSceneHidesTheVehicle(bool touching)
+    {
+        var imager = new SarImager(
+            Level(), options: SarImagerTests.Plain with { Brightness = new OnlyMetal(), MaxReflectionMetres = 0 },
+            tracer: touching ? new Touching() : null, targets: new Vehicles(Vehicle(1, new TargetSize(4, 2, 1.5), 0, 0, 0, 5)));
+
+        SarImage image = await imager.RenderAsync(Request(60), Token);
+
+        Assert.Equal(!touching, Sum(image) > 0);
+    }
+
     // Hills, towers, a turned image, and vehicles on both sides of every edge.
     [Theory]
     [InlineData(null)]
@@ -314,20 +348,42 @@ public sealed class MovingVehicleTests
         Assert.Equal(times + 1, source.Asked.Count);
     }
 
-    // Its echo must not depend on which part of the country an image shows.
-    [Fact]
-    public async Task AVehicleLooksTheSameInALargerImageOfTheSeries()
+    // Its echo must not depend on which part of the country an image shows. The first vehicle is cut by the edge along the
+    // path. The second one drives through both edges in slant range, about one column in each step, and
+    // neighbouring columns differ by up to 9 percent. Its echo lies about 60 m back, in the middle of the image.
+    [Theory]
+    [InlineData(RangeProjection.Ground)]
+    [InlineData(RangeProjection.Slant)]
+    public async Task AVehicleLooksTheSameInALargerImageOfTheSeries(RangeProjection projection)
     {
-        SarRequest small = Request(60);
+        bool slant = projection == RangeProjection.Slant;
+        SarRequest small = slant
+            ? Request(60, radar: SarImagerTests.Radar(300, 900, new Velocity(0, 100, 0))) with
+            {
+                Projection = projection, PixelSpacingMetres = 3, ExposureSeconds = 8,
+            }
+            : Request(60);
         SarRequest large = small with
         {
             Area = RequestConvention.Default.ToSarArea(
                 new SarInputs { CentrePoint = Centre, SwathWidthMetres = 100, AlongTrackLengthMetres = 100 },
                 small.Area.Series).Value,
         };
-        SarImage one = await Render(small);
-        SarImage other = await Render(large);
+        Target vehicle = slant
+            ? Vehicle(1, new TargetSize(16.5, 12, 4), 0, 60, 20, 0)
+            : Vehicle(1, new TargetSize(16.5, 2.55, 4), 3, 28, 0.3, 3);
 
+        Assert.True(AssertSamePlace(await Render(small), await Render(large)) > (slant ? 10 : 100));
+
+        Task<SarImage> Render(SarRequest request) => new SarImager(
+            Level(), options: SarImagerTests.Plain with { Brightness = new OnlyMetal() }, targets: new Vehicles(vehicle))
+            .RenderAsync(request with { ResolutionMetres = 0 }, Token);
+    }
+
+    /// <summary>Compares an image with the same place in a larger one of the series, pixel by pixel.</summary>
+    /// <returns>Number of pixels that are not dark.</returns>
+    internal static int AssertSamePlace(SarImage one, SarImage other)
+    {
         PixelPosition corner = other.Grid.ToPixel(one.Grid.ToGeographic(new PixelPosition(0.5, 0.5)));
         (int down, int right) = ((int)Math.Floor(corner.Row), (int)Math.Floor(corner.Column));
         int lit = 0;
@@ -342,12 +398,7 @@ public sealed class MovingVehicleTests
             }
         }
 
-        Assert.True(lit > 100);
-
-        static Task<SarImage> Render(SarRequest request) => new SarImager(
-            Level(), options: SarImagerTests.Plain with { Brightness = new OnlyMetal() },
-            targets: new Vehicles(Vehicle(1, new TargetSize(16.5, 2.55, 4), 3, 28, 0.3, 3)))
-            .RenderAsync(request with { ResolutionMetres = 0 }, Token);
+        return lit;
     }
 
     [Fact]
@@ -501,7 +552,49 @@ public sealed class MovingVehicleTests
         }
     }
 
-    /// <summary>Moves vehicles from the Unix epoch with the acceleration of their state.</summary>
+    /// <summary>A scene with a surface exactly where each ray meets the vehicle.</summary>
+    private sealed class Touching : IRayTracer
+    {
+        private readonly ProcessorRayTracer _inner = new();
+        private readonly ConcurrentDictionary<(Vector3 Origin, Vector3 Direction), float> _distances = new();
+
+        public string Name => _inner.Name;
+
+        public async ValueTask<IRayScene> PrepareAsync(RayGeometry geometry, CancellationToken ct) =>
+            new Prepared(this, await _inner.PrepareAsync(geometry, ct), geometry.Terrain is null);
+
+        private sealed class Prepared(Touching owner, IRayScene inner, bool isVehicle) : IRayScene
+        {
+            public int PreferredBatchSize => inner.PreferredBatchSize;
+
+            public long SizeBytes => inner.SizeBytes;
+
+            public async ValueTask TraceAsync(ReadOnlyMemory<Ray> rays, Memory<RayHit> hits, RayQuery query, CancellationToken ct)
+            {
+                await inner.TraceAsync(rays, hits, query, ct);
+                for (int i = 0; i < rays.Length; i++)
+                {
+                    Ray ray = rays.Span[i];
+                    if (isVehicle && !hits.Span[i].IsMiss)
+                    {
+                        owner._distances[(ray.Origin, ray.Direction)] = hits.Span[i].Distance;
+                    }
+                    else if (!isVehicle && query == RayQuery.AnyHit
+                        && owner._distances.TryGetValue((ray.Origin, ray.Direction), out float distance) && distance < ray.MaximumDistance)
+                    {
+                        hits.Span[i] = new RayHit(distance, 0, 0, 0);
+                    }
+                }
+            }
+
+            public ValueTask DisposeAsync() => inner.DisposeAsync();
+        }
+    }
+
+    /// <summary>
+    /// Moves vehicles from the Unix epoch with the acceleration of their state. Like a real source it gives only those that
+    /// are in the area at any of the times.
+    /// </summary>
     internal sealed class Vehicles(params Target[] targets) : ITargetSource
     {
         public List<TargetQuery> Asked { get; } = [];
@@ -512,7 +605,8 @@ public sealed class MovingVehicleTests
         {
             Asked.Add(query);
             return new(new SourceResult<Target>(
-                [.. targets.Select(target => target with { States = [.. query.Times.Select(time => Moved(target.States[0], time))] })],
+                [.. targets.Select(target => target with { States = [.. query.Times.Select(time => Moved(target.States[0], time))] })
+                    .Where(target => target.States.Any(state => query.Area.Contains(state.Position.Point)))],
                 CreditSet.None, []));
         }
 

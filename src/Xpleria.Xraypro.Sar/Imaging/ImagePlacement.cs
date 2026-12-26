@@ -204,8 +204,9 @@ internal sealed class ImagePlacement
         Bounds(Needed(lowest, highest, reflection, border));
 
     /// <summary>
-    /// Where a moving vehicle can be whose echo appears in the picture. An echo appears nearer to the radar than its
-    /// vehicle, or as far away, and it is displaced along the path. It holds what must be loaded.
+    /// Where a moving vehicle can be whose echo appears in the picture. The echo is displaced along the path. In the middle
+    /// of the exposure it appears nearer to the radar than its vehicle, or as far away; before and after that it can also
+    /// appear farther away. It holds what must be loaded.
     /// </summary>
     /// <param name="lowest">Lowest ground, as for <see cref="Loaded"/>.</param>
     /// <param name="highest">Highest top.</param>
@@ -214,30 +215,49 @@ internal sealed class ImagePlacement
     /// <param name="speed">Greatest speed of a vehicle over ground.</param>
     /// <param name="pathSpeed">Speed of the radar along its path.</param>
     /// <param name="seconds">Duration of the exposure.</param>
-    /// <param name="mostDisplacement">Greatest displacement that is drawn, as a share of the distance from the radar.</param>
+    /// <param name="mostDisplacement">Greatest displacement that is drawn, as a share of the distance from the path.</param>
     public GeoBounds Search(
         double lowest, double highest, double reflection, double border, double speed, double pathSpeed, double seconds,
         double mostDisplacement)
     {
         GroundPart loaded = Needed(lowest, highest, reflection, border);
         double far = loaded.Far - _view.RadarAcrossMetres;
+        double near = Math.Max(0, loaded.Near - _view.RadarAcrossMetres);
         double height = _view.RadarHeightMetres - lowest;
         double share = speed / pathSpeed;
-        double most = mostDisplacement * mostDisplacement;
+
+        // How far the radar can be from a vehicle along the path, at the ends of the exposure.
+        double late = (pathSpeed + speed) * seconds / 2;
 
         // Two bounds, one from the speed and one from the greatest displacement. The smaller one counts.
-        double reach = Math.Sqrt(((far * far) + (most * height * height)) / (1 - most));
+        double reach = Behind(mostDisplacement, height);
         if (share < 1)
         {
-            reach = Math.Min(reach, far / Math.Sqrt(1 - (share * share)));
+            reach = Math.Min(reach, Behind(share, late));
         }
 
-        double beside = (2 * speed * seconds)
-            + Math.Min(share * reach, mostDisplacement * Math.Sqrt((reach * reach) + (height * height)));
-        return Bounds(loaded with
+        // An echo appears farther away the more its displacement makes up for the radar's own way along the path.
+        double left = Math.Max(0, late - Displacement(near));
+        double before = Math.Sqrt(Math.Max(0, (near * near) - (late * late) + (left * left)));
+        double beside = (2 * speed * seconds) + Displacement(reach);
+        return Bounds(new GroundPart(
+            Math.Min(loaded.Near, _view.RadarAcrossMetres + before), _view.RadarAcrossMetres + reach,
+            loaded.From - beside, loaded.To + beside));
+
+        // Greatest displacement of the echo of a vehicle this far from the path on the ground.
+        double Displacement(double across) => Math.Min(
+            share * Math.Sqrt((across * across) + (late * late)),
+            mostDisplacement * Math.Sqrt((across * across) + (height * height)));
+
+        // Farthest place y on the ground whose echo can reach the far edge, if the displacement is at most
+        // d = part * sqrt(y^2 + beside^2): the greatest solution of y^2 - d^2 - 2 * late * d = far^2.
+        double Behind(double part, double beside)
         {
-            Far = _view.RadarAcrossMetres + reach, From = loaded.From - beside, To = loaded.To + beside,
-        });
+            double rest = 1 - (part * part);
+            double slope = late * part;
+            double root = (slope + Math.Sqrt((slope * slope) + (rest * ((far * far) + (beside * beside))))) / rest;
+            return Math.Sqrt((root * root) - (beside * beside));
+        }
     }
 
     /// <summary>A place on the ground with everything in front of it that can hide it from the radar.</summary>

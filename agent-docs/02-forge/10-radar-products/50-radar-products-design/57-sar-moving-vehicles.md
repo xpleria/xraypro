@@ -5,7 +5,7 @@ classification: [ATTN-PUBLIC]
 - **Scope:** Where and how does a moving vehicle appear in a SAR image, and what must the first image already prepare for it?
 - **Keywords:** moving vehicles, displacement, smear, exposure, path speed, radial speed, shadow, acceleration, margins, parked cars, ITargetSource
 - **Status:** forge: active
-- **Updated:** 2026-12-26
+- **Updated:** 2026-12-27
 - **Sources:** [requirements, "SAR images"](../../../../docs/02-requirements.md); [plan, step 5](../20-radar-products-plan.md); Weihing et al. 2006 and two texts on shadows, linked in place, read 2026-12-22 (the first in long extracts, the other two in the parts quoted by the search service); arithmetic on this page
 
 **Decided:** the first images show parked cars only. Moving vehicles follow in step 5 of the plan and are required before the project counts as finished. They are the same vehicles as in MTI. How this is done was approved with this page on 2026-12-22. On 2026-12-23 it was compared with the finished image code and changed: exposure, waiting vehicles, memory, rays, and what V1 has to add. The second part (V2) was approved the same day: vehicles from outside the scene, then the shadow; [note 64](../64-radar-products-moving-vehicles-v2.md) has the calculations behind it.
@@ -151,19 +151,47 @@ So a road in the image can show a faint dark trace on the road and the bright ec
 
 ### Search area
 
-The margins of page 50 do not cover displaced vehicles. The search area for vehicles is larger, **in two directions**. With *v_max* the greatest speed over ground, *k = v_max / V* and *Y* the distance of the area's far edge on the ground:
+The margins of page 50 do not cover displaced vehicles. The search area for vehicles is larger, **in every direction**. With *v_max* the greatest speed over ground, *k = v_max / V* and *Y* the distance of the area's far edge on the ground:
 
-- **Beyond the far edge:** a displaced echo also appears nearer to the radar, never farther. A vehicle 10 km away at 36 m/s moves 670 m towards it. So vehicles up to *Y / √(1 − k²) − Y* behind the far edge can appear inside: 719 m for *Y* = 10 km and *V* = 100 m/s.
-- **Along the path,** to each side: *k · Y / √(1 − k²)* plus the smear *2 · v_max · T*: 3,859 m + 155 m = 4.0 km in the same case. (At the far edge itself the displacement is 3.6 km; the greater value belongs to the vehicles behind it.)
-- **Towards the radar** nothing is added beyond the margin of page 50.
-- **Limit for slow aircraft:** a displacement of more than half the vehicle's slant range lies far outside any real beam. Such vehicles are not drawn and are counted in the notice (start value).
-- **This gives a second bound,** and in each direction **the smaller of the two counts**. From *k* = 1 on, for example at the permitted 20 m/s, where *k* is 1.8, the root above has no value and only the second one applies. With *H* the radar's height above the ground:
-  - far edge of the search: *√((4Y² + H²) / 3)* from the point below the radar;
-  - along the path, to each side: half the slant range at that distance, plus the smear.
+- **Beyond the far edge:** in the middle of the exposure an echo appears nearer to the radar than its vehicle, or as far away. A vehicle 10 km away at 36 m/s moves 670 m towards it. So vehicles behind the far edge can appear inside.
+- **Towards the radar:** before and after the middle, an echo can also appear farther away than its vehicle. So vehicles in front of the near edge can appear inside as well.
+- **Along the path,** to each side: the greatest displacement at the far end of the search, plus the smear *2 · v_max · T*.
+- **Limit for slow aircraft:** a displacement of more than half the vehicle's distance from the path lies far outside any real beam (start value). This is judged at every moment of the exposure. A step that begins or ends with such a moment is not drawn, and a vehicle that loses a step counts in the notice, because its echo is too faint.
 
-  For *Y* = 10 km and *H* = 3,000 m that is 11,676 m, so 1,676 m behind the far edge, and 6,028 m along the path. A trial with 300,000 random vehicles at each of six flight speeds from 20 to 100 m/s found none outside.
+**The formula** (changed 2026-12-27; before, it held only for the middle of the exposure). All distances are on level ground, *y* is the vehicle's distance from the path at the moment of the echo, and *H* the radar's height above the ground.
 
-Only vehicles are queried there, not buildings. At the start density of 0.05 per square kilometre, a 1 km image centred at 10 km has less than one vehicle in its search area of 16.5 km²; at a hundred times that density about 83.
+1. At a moment the vehicle is *x* ahead of the radar. Its echo lies *x + d* ahead, where *d* is the displacement, and keeps the distance from the radar. So it appears at the distance *Y* from the path with *Y² = y² + x² − (x + d)²*.
+2. The radar and the vehicle are abeam in the middle of the exposure, so *|x|* is at most *L = (V + v_max) · T / 2*.
+3. The displacement is the vehicle's speed along the line of sight times the distance, divided by *V*. So *|d|* is at most *D(y)*, the smaller of *k · √(y² + L²)* and, by the limit for slow aircraft, *½ · √(y² + H²)*.
+4. **Far edge:** from 1, *y² = Y² + 2xd + d²*, which is at most *Y² + 2 · L · D(y) + D(y)²*. The search ends at the greatest *y* that fulfils this. With *D(y) = p · √(y² + b²)* and *r = √(y² + b²)* it is a quadratic equation:
+   *r = (L·p + √(L²·p² + (1 − p²) · (Y² + b²))) / (1 − p²)*, and *y = √(r² − b²)*.
+   It is solved for *p = k, b = L* and for *p = ½, b = H*, and **the smaller result counts**. From *k* = 1 on, for example at the permitted 20 m/s, where *k* is 1.8, only the second one has a solution.
+5. **Near edge,** at the distance *N*: from 1, *y² = N² − x² + (x + d)²*, which is at least *N² − L² + max(0, L − D(N))²*. The search begins at the root of that.
+6. **Along the path:** the echo lies *d* beside its vehicle, so *D(y)* at the far end of the search is enough. The smear is added because the source is asked for whole tracks.
+
+For a height *H* = 3,000 m, a vehicle at 36 m/s, a near edge at 9 km and a far edge at 10 km, without the smear:
+
+| Aircraft, exposure | Before the near edge | Behind the far edge | Along the path, each side |
+| --- | --- | --- | --- |
+| 100 m/s, 2 s | 1 m | 775 m | 3,879 m |
+| 20 m/s, 2 s | 0 m | 1,715 m | 6,046 m |
+| 100 m/s, 32 s | 267 m | 1,706 m | 4,286 m |
+
+**The area is wider than needed, on purpose.** Steps 2 and 3 take the greatest *x* and the greatest *d* together, but a vehicle has them in different directions: driving along the path makes *x* long, driving across it makes *d* long. A vehicle that drives straight across needs less:
+
+| Edge, aircraft at 100 m/s | Needed, straight across | Formula | Before the change |
+| --- | --- | --- | --- |
+| Far edge at 10 km, 2 s | about 760 m | 775 m | 719 m |
+| Far edge at 10 km, 32 s | about 1,425 m | 1,706 m | 719 m |
+| Near edge at 3 km, 32 s | about 410 m | 770 m | 0 m |
+
+An area that is somewhat too wide costs a few vehicles more; one that is too narrow loses an echo. A test tries places, headings and speeds one by one without this formula, at both edges and along the path.
+
+**Where the margin reaches the point below the radar** (the value under the root in step 5 is 0 or less), the search begins there and not beyond it, unless the loaded area itself reaches farther. The radar looks to one side only: a vehicle on the other side has the same distance, but no ray goes there and it has no echo. If a vehicle crosses the path, only the steps on the radar's side count. That is no missing echo, so there is no notice.
+
+**A limit of the notice:** a vehicle that loses steps counts in every image that shows a part of its echo. If only the lost part would lie in an image, the vehicle can stand outside the search area. That image then has no notice. It shows no wrong echo, and neither does a larger one: that part is drawn nowhere.
+
+Only vehicles are queried there, not buildings. At the start density of 0.05 per square kilometre, a 1 km image centred at 10 km has less than one vehicle in its search area of 17 km²; at a hundred times that density about 85.
 
 - A kept vehicle outside the loaded scene may still be hidden by a building; the next section says how that is found out.
 - At most 1,000 moving vehicles are drawn per image (start value); above that the request continues without the rest, with a notice.
@@ -272,6 +300,8 @@ One image of 1 x 1 km at the test place on 2026-12-23, with V1 on its branch:
 - **A shadow on a slope can be slightly too large,** because there the vehicle counts as an upright box up to its highest corner.
 - **A moving vehicle has no double reflections,** see "Drawing".
 - **A vehicle on a bridge stands on the terrain below it,** as in MTI, because its source says only that it stands on the ground. The deck can hide it.
+- **The climb of a road is missing from the speed.** A vehicle takes its height from the terrain, but its velocity from the source, and the simulated world gives ground vehicles no climb rate. Its echo is therefore displaced wrongly by about *radar height · slope · speed / V*: 21 m for a radar 3,000 m up at 100 m/s and a vehicle at 14 m/s on a slope of 5 percent. `Mti` calculates the speed along the line of sight in the same way, so the two agree. To be corrected in both before `0.2.0`.
+- **A vehicle on higher ground than the image can be missed by the search,** because the search area is calculated on level ground. Ground 100 m higher needs about 30 m more. It matters only at the edge of the search area, for vehicles close to 36 m/s.
 
 ## Idea for later, not decided
 

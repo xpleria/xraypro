@@ -296,7 +296,10 @@ public sealed class SarImager
         return collector.Image!;
     }
 
-    /// <summary>Makes an image and hands it over row by row, so it is never in memory as a whole.</summary>
+    /// <summary>
+    /// Makes an image and hands it over row by row, so it is never in memory as a whole, unless it is turned against the
+    /// flight path.
+    /// </summary>
     /// <remarks>
     /// The image keeps its place among <see cref="SarOptions.MaxConcurrentImages"/> until the sink is done. So a sink must
     /// not wait for another image of the same <see cref="SarImager"/>.
@@ -474,6 +477,8 @@ public sealed class SarImager
             moving = MovingVehicles.Choose(
                 scene, mesh, frame, geometry, exposure, inside[true], MovingVehicles.Most, share, ct);
 
+            long own = moving.Rays;
+
             // Nothing else is in memory yet, so the small scenes may take as much again as the echoes.
             outside = await OutsideVehicles.DrawAsync(
                 new OutsideView
@@ -482,6 +487,7 @@ public sealed class SarImager
                     Series = area.Series, Exposure = exposure, Terrain = scene.Report.Terrain,
                     Most = MovingVehicles.Most - moving.Count, MostBytes = share - moving.SizeBytes,
                     MostSceneBytes = share / OutsideVehicles.AtOnce,
+                    CheckRays = rays => limits.Check(mesh.SizeBytes, prepares, expected + own + rays, coarser + own + rays),
                 },
                 around ?? vehicles!, inside[false], moving, ct).ConfigureAwait(false);
 
@@ -518,7 +524,7 @@ public sealed class SarImager
         {
             notices.Add(new Notice("sar.vehicles-left-out", string.Create(
                 CultureInfo.InvariantCulture,
-                $"{missed} moving vehicles are missing: there are more than {MovingVehicles.Most}, or more than {OutsideVehicles.Most} outside the area; or too little memory is left, their surroundings have no data, or they are too fast for this aircraft.")));
+                $"{missed} moving vehicles are missing or too faint: there are more than {MovingVehicles.Most}, or more than {OutsideVehicles.Most} outside the area; or too little memory is left, their surroundings have no data, or they are too fast for this aircraft, at least for a part of the exposure.")));
         }
 
         if (shadows?.LeftOut is int unshaded and > 0)

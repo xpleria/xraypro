@@ -3,6 +3,7 @@ using Xpleria.Xraypro.Core;
 using Xpleria.Xraypro.Sar.Imaging;
 using Xpleria.Xraypro.Sar.Moving;
 using Xpleria.Xraypro.Sar.Tests.Imaging;
+using Xpleria.Xraypro.Sar.Tracing;
 using static Xpleria.Xraypro.Sar.Tests.Moving.MovingVehicleTests;
 
 namespace Xpleria.Xraypro.Sar.Tests.Moving;
@@ -56,6 +57,65 @@ public sealed class OutsideVehicleTests
         Assert.Single(together.Given);
         Assert.True(Sum(small) > 0);
         Assert.InRange(Sum(small) / Sum(large), 0.999, 1.001);
+        Assert.True(AssertSamePlace(small, large) > 0);
+    }
+
+    // The aircraft flies at 40 m/s. The vehicle recedes at 18 m/s and gets 2 m/s faster every second. From 20.9 m/s on its
+    // echo is displaced by more than half its distance and is not drawn.
+    // At 19.6 m/s the echo lies 10,015 * 19.6 / 40 = 4,900 m back. At 24 m/s it would lie 6,038 m back, and the vehicle is
+    // too far behind that small image to be looked for, but not too far behind the larger one.
+    [Theory]
+    [InlineData(-1285, -4900, -1285, 300, 300, true)]
+    [InlineData(-2040, -6038, -1660, 900, 200, false)]
+    public async Task ForASlowAircraftASmallImageShowsTheSameEchoAsALargerOne(
+        double east, double north, double largeEast, double largeWidth, double largeLength, bool visible)
+    {
+        Target vehicle = Vehicle(1, Car, 0, 0, 18, 0, braking: -2);
+
+        SarImage small = await Imager(new Land(), vehicle)
+            .RenderAsync(Request(east, north, 100, flight: 40) with { ExposureSeconds = 16 }, Token);
+        SarImage large = await Imager(new Land(), vehicle)
+            .RenderAsync(Request(largeEast, north, largeWidth, largeLength, 40) with { ExposureSeconds = 16 }, Token);
+
+        Assert.Equal(visible, AssertSamePlace(small, large) > 0);
+
+        // No echo is weaker without a word.
+        Assert.Equal([LeftOut], Codes(large));
+        Assert.StartsWith("1 moving", large.Info.Notices[0].Text, StringComparison.Ordinal);
+        if (visible)
+        {
+            Assert.Equal([LeftOut], Codes(small));
+        }
+    }
+
+    // A vehicle outside the image alone needs a fifth of the rays that the image needs.
+    [Fact]
+    public async Task TooManyRaysAreRefusedBeforeAVehicleFromOutsideIsTraced()
+    {
+        SarRequest request = Request(-50, 1000, 100);
+        long rays = Imager(new Land()).Estimate(request).Rays;
+        var tracer = new Watched();
+        var imager = new SarImager(
+            new Land(), options: OnlyVehicles with { MaxRays = rays * 21 / 20 }, tracer: tracer,
+            targets: new Vehicles(Vehicle(1, Car, 0, 0, -10, 0)));
+
+        RequestTooLargeException refusal = await Assert.ThrowsAsync<RequestTooLargeException>(() => imager.RenderAsync(request, Token));
+
+        Assert.Contains("MaxRays allows", refusal.Message, StringComparison.Ordinal);
+        Assert.Equal(0, tracer.VehicleScenes);
+    }
+
+    [Theory]
+    [InlineData(0, true)]
+    [InlineData(2_000_000_000, false)]
+    public async Task AVehicleIsLeftOutIfItsPreparedSceneTakesTooMuchMemory(long bytes, bool visible)
+    {
+        SarImage image = await new SarImager(
+            new Land(), options: OnlyVehicles, tracer: new Watched { FirstSceneBytes = bytes },
+            targets: new Vehicles(Vehicle(1, Car, 0, 0, -10, 0))).RenderAsync(Request(-50, 1000, 100), Token);
+
+        Assert.Equal(visible, Sum(image) > 0);
+        Assert.Equal(visible ? [] : [LeftOut], Codes(image));
     }
 
     // The radar stands 3,000 m high and 10,000 m to the west, so the shadow of the wall is 100 m long.
@@ -87,12 +147,14 @@ public sealed class OutsideVehicleTests
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task WithoutDataAroundItAVehicleIsLeftOutAndTheImageStays(bool heights)
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public async Task WithoutDataAroundItAVehicleIsLeftOutAndTheImageStays(bool heights, bool tooLarge)
     {
         GeoPoint place = At(0, 0);
-        var land = new Land { NoHeights = heights ? place : null, NoScene = place };
+        var land = new Land { NoHeights = heights ? place : null, NoScene = place, IsTooLarge = tooLarge };
         SarRequest request = Request(-50, 1000, 100);
 
         SarImage image = await Imager(land, Vehicle(1, Car, 0, 0, -10, 0)).RenderAsync(request, Token);
@@ -198,58 +260,163 @@ public sealed class OutsideVehicleTests
             new SarImagerTests.Country(), options: new SarOptions { MaxDegreeOfParallelism = cores }, targets: new Vehicles(vehicles));
     }
 
-    // Calculated on the design page for a far edge 10,000 m away, without the smear of 2 * 36 m/s * 2 s = 144 m.
+    // Calculated on the design page for a near edge 9,000 m and a far edge 10,000 m away, without the smear of
+    // 2 * 36 m/s for each second.
     [Theory]
-    [InlineData(100, 719, 3859)]
-    [InlineData(20, 1676, 6028)]
-    public void TheSearchAreaIsAsCalculated(double speed, double behind, double beside)
+    [InlineData(100, 2, 1, 775, 3879)]
+    [InlineData(20, 2, 0, 1715, 6046)]
+    [InlineData(100, 32, 267, 1706, 4286)]
+    public void TheSearchAreaIsAsCalculated(double speed, double seconds, double before, double behind, double beside)
     {
         ImagePlacement placement = ImagePlacement.Create(Request(-500, 0, 1000, flight: speed).Area, 1, RangeProjection.Ground);
 
-        GeoBounds search = placement.Search(0, 0, 0, 0, 36, speed, 2, 0.5);
+        GeoBounds search = placement.Search(0, 0, 0, 0, 36, speed, seconds, 0.5);
 
         LocalPoint corner = Local(new GeoPoint(search.NorthDegrees, search.EastDegrees));
         LocalPoint other = Local(new GeoPoint(search.SouthDegrees, search.WestDegrees));
         Assert.Equal(behind, corner.EastMetres, 5.0);
-        Assert.Equal(500 + beside + 144, corner.NorthMetres, 5.0);
-        Assert.Equal(-500 - beside - 144, other.NorthMetres, 5.0);
-        Assert.Equal(-1000, other.EastMetres, 5.0);
+        Assert.Equal(500 + beside + (72 * seconds), corner.NorthMetres, 5.0);
+        Assert.Equal(-500 - beside - (72 * seconds), other.NorthMetres, 5.0);
+        Assert.Equal(-1000 - before, other.EastMetres, 5.0);
     }
 
-    [Theory]
-    [InlineData(20)]
-    [InlineData(100)]
-    public async Task EveryVehicleWhoseEchoIsInTheImageIsInTheSearchArea(double flight)
+    // The margin towards the radar ends at the point below it, 10,000 m west of the middle of the series. The area is a
+    // rectangle in degrees, so it is narrowest in the north. Seen from the middle, the radar itself is 4.7 m farther away
+    // than the point below it, because the ground curves.
+    [Fact]
+    public void TheSearchAreaEndsBelowTheRadar()
     {
-        SarArea area = Request(0, 0, 1000, flight: flight).Area;
-        ImagePlacement placement = ImagePlacement.Create(area, 1, RangeProjection.Ground);
+        ImagePlacement placement = ImagePlacement.Create(Request(-8500, 0, 1000).Area, 1, RangeProjection.Ground);
+
+        GeoBounds search = placement.Search(0, 0, 0, 0, 36, 100, 32, 0.5);
+
+        Assert.Equal(-10_000, Local(new GeoPoint(search.NorthDegrees, search.WestDegrees)).EastMetres, 5.0);
+    }
+
+    // Tries places, headings and speeds one by one with the two rules of the design page: an echo keeps the distance from
+    // the radar and the change of that distance. It uses neither the formula of the search area nor the library's rule.
+    // The last number is a distance behind the far edge at which a vehicle must be found, so that the trial proves something.
+    [Theory]
+    [InlineData(-500, 100, 2, 750)]
+    [InlineData(-500, 100, 32, 1400)]
+    [InlineData(-500, 50, 32, 0)]
+    [InlineData(-500, 20, 2, 1500)]
+    [InlineData(-500, 20, 32, 1500)]
+    [InlineData(-6500, 100, 32, 0)]
+    [InlineData(-6500, 50, 32, 0)]
+    [InlineData(-8500, 100, 32, 0)]
+    public void NoPlaceWithAnEchoInTheImageLiesOutsideTheSearchArea(double atEast, double flight, double seconds, double atLeast)
+    {
+        const double Height = 3000;
+        const double Half = 500;
+        (double near, double far) = (10_000 + atEast - Half, 10_000 + atEast + Half);
+        ImagePlacement placement = ImagePlacement.Create(Request(atEast, 0, 2 * Half, flight: flight).Area, 1, RangeProjection.Ground);
+        GeoBounds search = placement.Search(0, 0, 0, 0, 36, flight, seconds, 0.5);
+        LocalPoint low = Local(new GeoPoint(search.SouthDegrees, search.WestDegrees));
+        LocalPoint high = Local(new GeoPoint(search.NorthDegrees, search.EastDegrees));
+
+        // The rectangle in degrees is narrowest in the north, so both sides are measured there.
+        double west = Local(new GeoPoint(search.NorthDegrees, search.WestDegrees)).EastMetres;
+
+        (double nearest, double farthest, double beside) = (near, far, 0);
+        for (int part = -2; part <= 2; part++)
+        {
+            double time = part * seconds / 4;
+            for (int turn = 0; turn < 720; turn++)
+            {
+                (double sine, double cosine) = Math.SinCos(turn * Math.PI / 360);
+                for (int speed = 12; speed <= 36; speed += 12)
+                {
+                    (double away, double along) = (speed * sine, speed * cosine);
+
+                    // From the radar to the vehicle, along the path. They are abeam at the time 0.
+                    double ahead = (along - flight) * time;
+                    for (double across = 10; across < 2 * far; across += 10)
+                    {
+                        // A standing point this far ahead comes closer at the same rate.
+                        double seen = -((ahead * (along - flight)) + (across * away)) / flight;
+                        double shift = seen - ahead;
+                        double ground = (across * across) + (ahead * ahead) - (seen * seen);
+                        if (Math.Abs(shift) <= 0.5 * Math.Sqrt((across * across) + (Height * Height))
+                            && ground >= near * near && ground <= far * far)
+                        {
+                            (nearest, farthest) = (Math.Min(nearest, across), Math.Max(farthest, across));
+                            beside = Math.Max(beside, Math.Abs(shift));
+                        }
+                    }
+                }
+            }
+        }
+
+        // The rounding of the corners is below 5 m, as in the test above.
+        Assert.True(farthest - far >= atLeast);
+        Assert.InRange(nearest - 10_000, west - 5, high.EastMetres + 5);
+        Assert.InRange(farthest - 10_000, west - 5, high.EastMetres + 5);
+        Assert.InRange(Half + beside, 0, high.NorthMetres + 5);
+        Assert.InRange(-Half - beside, low.NorthMetres - 5, 0);
+    }
+
+    // Seen from the radar both have the same distance and the same change of distance, but it looks to the east only.
+    [Theory]
+    [InlineData(0, -10, true)]
+    [InlineData(-20_000, 10, false)]
+    public async Task AVehicleOnTheOtherSideOfThePathIsNotExpected(double atEast, double east, bool canAppear)
+    {
+        SarArea area = Request(-50, 1000, 100).Area;
         Exposure exposure = Exposure.Of(2);
-        Scene scene = await new Land().GetSceneAsync(
-            SceneLoader.Request(area.Series, 1, SceneFootprint.FromQuad(placement.Outline(0)), null), Token);
-        MovingVehicles expected = MovingVehicles.Choose(
-            scene, SceneMesh.Create(scene, 1, Token), placement.ToFrame(0, 1.5, ct: Token), area.Series.Geometry, exposure, [], 0, 0, Token);
-        GeoBounds search = placement.Search(0, 1.5, 0, 3, 36, flight, 2, MovingVehicles.GreatestDisplacement);
+        MovingVehicles expected = await Expected(area, ImagePlacement.Create(area, 1, RangeProjection.Ground), exposure);
+
+        Assert.Equal((canAppear, false), expected.Expect(During(Vehicle(1, Car, atEast, 0, east, 0), exposure), 0, 0));
+    }
+
+    // In the last row the search area ends below the radar, and some vehicles are on the other side of the path.
+    [Theory]
+    [InlineData(0, 20, 2, 100_000)]
+    [InlineData(0, 100, 2, 100_000)]
+    [InlineData(0, 50, 32, 20_000)]
+    [InlineData(0, 100, 32, 20_000)]
+    [InlineData(-8500, 100, 32, 20_000)]
+    public async Task EveryVehicleWhoseEchoIsInTheImageIsInTheSearchArea(double atEast, double flight, double seconds, int count)
+    {
+        SarArea area = Request(atEast, 0, 1000, flight: flight).Area;
+        ImagePlacement placement = ImagePlacement.Create(area, 1, RangeProjection.Ground);
+        Exposure exposure = Exposure.Of(seconds);
+        MovingVehicles expected = await Expected(area, placement, exposure);
+        GeoBounds search = placement.Search(0, 1.5, 0, 3, 36, flight, seconds, MovingVehicles.GreatestDisplacement);
         var random = new Random(3);
         int inImage = 0;
-        for (int i = 0; i < 100_000; i++)
+        for (int i = 0; i < count; i++)
         {
             double heading = random.NextDouble() * 2 * Math.PI;
             double speed = Math.Sqrt(random.NextDouble()) * 36;
             Target vehicle = Vehicle(
-                1, new TargetSize(1, 1, 1.5), (random.NextDouble() * 6000) - 2000, (random.NextDouble() * 20_000) - 10_000,
+                1, new TargetSize(1, 1, 1.5), atEast + (random.NextDouble() * 6000) - 2000, (random.NextDouble() * 20_000) - 10_000,
                 speed * Math.Sin(heading), speed * Math.Cos(heading));
-            vehicle = vehicle with { States = [.. Enumerable.Range(0, exposure.Moments).Select(m => Vehicles.Moved(
-                vehicle.States[0], DateTimeOffset.UnixEpoch + TimeSpan.FromSeconds(exposure.Offset(m))))] };
-            (bool canAppear, bool isBeyondBeam) = expected.Expect(vehicle, 0, 0);
-            if (canAppear && !isBeyondBeam)
+            vehicle = During(vehicle, exposure);
+            if (expected.Expect(vehicle, 0, 0).CanAppear)
             {
                 inImage++;
                 Assert.Contains(vehicle.States, state => search.Contains(state.Position.Point));
             }
         }
 
-        Assert.True(inImage > 200);
+        Assert.True(inImage > 100);
     }
+
+    // Knows the image, but has no vehicles yet.
+    private static async Task<MovingVehicles> Expected(SarArea area, ImagePlacement placement, Exposure exposure)
+    {
+        Scene scene = await new Land().GetSceneAsync(
+            SceneLoader.Request(area.Series, 1, SceneFootprint.FromQuad(placement.Outline(0)), null), Token);
+        return MovingVehicles.Choose(
+            scene, SceneMesh.Create(scene, 1, Token), placement.ToFrame(0, 1.5, ct: Token), area.Series.Geometry, exposure, [], 0, 0, Token);
+    }
+
+    private static Target During(Target vehicle, Exposure exposure) => vehicle with
+    {
+        States = [.. Enumerable.Range(0, exposure.Moments).Select(moment => Vehicles.Moved(
+            vehicle.States[0], DateTimeOffset.UnixEpoch + TimeSpan.FromSeconds(exposure.Offset(moment))))],
+    };
 
     private static LocalPoint Local(GeoPoint point) => new LocalFrame(new GeoPosition(50, 9, 0, VerticalReference.MeanSeaLevel))
         .ToLocal(new GeoPosition(point.LatitudeDegrees, point.LongitudeDegrees, 0, VerticalReference.MeanSeaLevel));
@@ -291,6 +458,9 @@ public sealed class OutsideVehicleTests
 
         public GeoPoint? NoScene { get; init; }
 
+        /// <summary>Whether the reason is that the area is too large, not that there are no data.</summary>
+        public bool IsTooLarge { get; init; }
+
         /// <summary>A scene that holds this place names a source.</summary>
         public GeoPoint? NamedAt { get; init; }
 
@@ -299,7 +469,7 @@ public sealed class OutsideVehicleTests
         // The bounds for the image itself reach to the point below the radar and are always known.
         public ValueTask<HeightExtent> GetHeightExtentAsync(SceneRequest request, CancellationToken ct) =>
             NoHeights is GeoPoint place && request.LoadedArea.Contains(place)
-                ? throw new DataUnavailableException("land", "nothing here.", false)
+                ? throw Refusal()
                 : new(new HeightExtent(0, 0, solids.Select(solid => 60.0).Append(0).Max()));
 
         public ValueTask<Scene> GetSceneAsync(SceneRequest request, CancellationToken ct)
@@ -307,7 +477,7 @@ public sealed class OutsideVehicleTests
             GeoBounds area = request.LoadedArea;
             if (NoScene is GeoPoint place && area.Contains(place))
             {
-                throw new DataUnavailableException("land", "nothing here.", false);
+                throw Refusal();
             }
 
             Given.Enqueue(area);
@@ -338,6 +508,51 @@ public sealed class OutsideVehicleTests
             }
 
             return new(Scene.Create(parts));
+        }
+
+        private Exception Refusal() => IsTooLarge
+            ? new RequestTooLargeException("the area is too large.")
+            : new DataUnavailableException("land", "nothing here.", false);
+    }
+
+    /// <summary>
+    /// Counts the scenes that hold only vehicles, and can state another size for the first of the others. That is the small
+    /// scene of a vehicle, because the scene of the image is prepared after it.
+    /// </summary>
+    private sealed class Watched : IRayTracer
+    {
+        private readonly ProcessorRayTracer _inner = new();
+        private int _vehicleScenes;
+        private int _others;
+
+        public string Name => _inner.Name;
+
+        public int VehicleScenes => _vehicleScenes;
+
+        public long FirstSceneBytes { get; init; }
+
+        public async ValueTask<IRayScene> PrepareAsync(RayGeometry geometry, CancellationToken ct)
+        {
+            IRayScene scene = await _inner.PrepareAsync(geometry, ct);
+            if (geometry.Terrain is null)
+            {
+                Interlocked.Increment(ref _vehicleScenes);
+                return scene;
+            }
+
+            return Interlocked.Increment(ref _others) == 1 && FirstSceneBytes > 0 ? new Sized(scene, FirstSceneBytes) : scene;
+        }
+
+        private sealed class Sized(IRayScene inner, long bytes) : IRayScene
+        {
+            public int PreferredBatchSize => inner.PreferredBatchSize;
+
+            public long SizeBytes => bytes;
+
+            public ValueTask TraceAsync(ReadOnlyMemory<Ray> rays, Memory<RayHit> hits, RayQuery query, CancellationToken ct) =>
+                inner.TraceAsync(rays, hits, query, ct);
+
+            public ValueTask DisposeAsync() => inner.DisposeAsync();
         }
     }
 

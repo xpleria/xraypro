@@ -39,6 +39,9 @@ internal sealed record OutsideView
 
     /// <summary>Memory for one small scene, prepared for the rays.</summary>
     public required long MostSceneBytes { get; init; }
+
+    /// <summary>Refuses the image if it needs too many rays together with these.</summary>
+    public required Action<long> CheckRays { get; init; }
 }
 
 /// <summary>
@@ -63,7 +66,10 @@ internal sealed class OutsideVehicles
 
     private OutsideVehicles(OutsideView view, FoundVehicles found) => (_view, _found) = (view, found);
 
-    /// <summary>Number of vehicles whose echo may touch the image but that are left out.</summary>
+    /// <summary>
+    /// Number of vehicles whose echo may touch the image but that are left out, and of those drawn without a part of their
+    /// steps.
+    /// </summary>
     public int LeftOut { get; private set; }
 
     /// <summary>Number of vehicles that are drawn.</summary>
@@ -94,6 +100,7 @@ internal sealed class OutsideVehicles
         OutsideView view, FoundVehicles found, IEnumerable<Target> outside, MovingVehicles expected, CancellationToken ct)
     {
         var drawn = new OutsideVehicles(view, found);
+        view.CheckRays(0);
         List<Place> places = await drawn.ChooseAsync(outside, expected, ct).ConfigureAwait(false);
         foreach (Place[] some in places.Chunk(AtOnce))
         {
@@ -110,8 +117,13 @@ internal sealed class OutsideVehicles
                 }
             }
 
-            await Task.WhenAll(chosen.Select(one => Task.Run(() => drawn.TraceAsync(one.Scene, one.Vehicle, ct), ct)))
-                .ConfigureAwait(false);
+            view.CheckRays(drawn.Rays);
+            bool[] traced = await Task.WhenAll(
+                chosen.Select(one => Task.Run(() => drawn.TraceAsync(one.Scene, one.Vehicle, ct), ct))).ConfigureAwait(false);
+            for (int i = 0; i < traced.Length; i++)
+            {
+                drawn.Keep(chosen[i].Scene, chosen[i].Vehicle, traced[i]);
+            }
         }
 
         return drawn;
@@ -134,7 +146,7 @@ internal sealed class OutsideVehicles
         foreach (Target vehicle in outside)
         {
             ct.ThrowIfCancellationRequested();
-            if (!expected.Expect(vehicle, LowestGround, HighestGround).CanAppear)
+            if (expected.Expect(vehicle, LowestGround, HighestGround) is (false, false))
             {
                 continue;
             }
@@ -149,7 +161,7 @@ internal sealed class OutsideVehicles
                 heights = await SceneLoader.HeightsAsync(_view.Source, request, _view.Picture.Bounds(part), ct)
                     .ConfigureAwait(false);
             }
-            catch (DataUnavailableException)
+            catch (Exception e) when (e is DataUnavailableException or RequestTooLargeException)
             {
                 LeftOut++;
                 continue;
@@ -157,7 +169,7 @@ internal sealed class OutsideVehicles
 
             (bool canAppear, bool isBeyondBeam) =
                 expected.Expect(vehicle, heights.LowestGroundMetres, heights.HighestGroundMetres);
-            if (canAppear && (isBeyondBeam || places.Count == Math.Min(Most, _view.Most)))
+            if (canAppear ? places.Count == Math.Min(Most, _view.Most) : isBeyondBeam)
             {
                 LeftOut++;
             }
@@ -206,28 +218,49 @@ internal sealed class OutsideVehicles
         MovingVehicles vehicle = MovingVehicles.Choose(
             small.Scene, small.Mesh, _view.Frame, _view.Series.Geometry, _view.Exposure, [place.Vehicle], 1,
             _view.MostBytes - SizeBytes, ct);
-        LeftOut += vehicle.LeftOut;
         if (vehicle.Count == 0)
         {
+            LeftOut += vehicle.LeftOut;
             return null;
         }
 
         SizeBytes += vehicle.SizeBytes;
         Rays += vehicle.Rays;
+        return vehicle;
+    }
+
+    // One that was not traced gives back what was set aside for it.
+    private void Keep(SmallScene small, MovingVehicles vehicle, bool isTraced)
+    {
+        if (!isTraced)
+        {
+            LeftOut++;
+            SizeBytes -= vehicle.SizeBytes;
+            Rays -= vehicle.Rays;
+            return;
+        }
+
+        LeftOut += vehicle.LeftOut;
         _echoes.AddRange(vehicle.Echoes);
         Credits = Credits.Union(small.Scene.Credits);
         Notices.AddRange(small.Scene.Report.Notices.Where(notice => Notices.TrueForAll(known => known.Code != notice.Code)));
         Seeds.UnionWith(small.Scene.Report.Seeds);
-        return vehicle;
     }
 
-    private async Task TraceAsync(SmallScene small, MovingVehicles vehicle, CancellationToken ct)
+    // False if the prepared scene takes too much memory. Only a tracer that keeps more than the processor's can do that.
+    private async Task<bool> TraceAsync(SmallScene small, MovingVehicles vehicle, CancellationToken ct)
     {
         IRayScene prepared = await _view.Tracer.PrepareAsync(small.Mesh.Geometry, ct).ConfigureAwait(false);
         await using (prepared.ConfigureAwait(false))
         {
+            if (small.Mesh.SizeBytes + prepared.SizeBytes > _view.MostSceneBytes)
+            {
+                return false;
+            }
+
             await vehicle.TraceAsync(
                 _view.Tracer, prepared, _view.Brightness, new RayBudget(vehicle.Rays, 1), 1, ct).ConfigureAwait(false);
+            return true;
         }
     }
 

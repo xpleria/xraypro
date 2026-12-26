@@ -21,7 +21,8 @@ internal sealed class MovingVehicles
     public const double GreatestSpeed = 36;
 
     /// <summary>
-    /// An echo displaced by more than this share of the vehicle's distance lies far outside any real beam (start value).
+    /// An echo displaced by more than this share of the vehicle's distance from the path lies far outside any real beam
+    /// (start value). It is judged at every moment of the exposure.
     /// </summary>
     public const double GreatestDisplacement = 0.5;
 
@@ -57,6 +58,9 @@ internal sealed class MovingVehicles
     private readonly Exposure _exposure;
     private readonly List<Track> _tracks = [];
 
+    // Vehicles without an echo in the image. They can still stand in front of one that has.
+    private readonly List<Track> _others = [];
+
     private MovingVehicles(Scene scene, SceneMesh mesh, ImageFrame frame, SarGeometry geometry, Exposure exposure)
     {
         _scene = scene.Frame;
@@ -77,7 +81,9 @@ internal sealed class MovingVehicles
     /// <summary>Number of vehicles that are drawn.</summary>
     public int Count => _tracks.Count;
 
-    /// <summary>Number of vehicles that would appear in the image but are left out.</summary>
+    /// <summary>
+    /// Number of vehicles that would appear in the image but are left out, and of those drawn without a part of their steps.
+    /// </summary>
     public int LeftOut { get; private set; }
 
     /// <summary>Memory of those that are drawn.</summary>
@@ -114,6 +120,15 @@ internal sealed class MovingVehicles
             chosen.Take(chosen.OnGround(vehicle), most, mostBytes);
         }
 
+        // They get the memory that the echoes leave, so they never cost a vehicle its echo.
+        long each = ShapeBytes + ((long)MomentBytes * exposure.Moments);
+        long room = chosen._tracks.Count == 0 ? 0 : Math.Clamp((mostBytes - chosen.SizeBytes) / each, 0, Most);
+        if (chosen._others.Count > room)
+        {
+            chosen._others.RemoveRange((int)room, chosen._others.Count - (int)room);
+        }
+
+        chosen.SizeBytes += each * chosen._others.Count;
         return chosen;
     }
 
@@ -160,7 +175,7 @@ internal sealed class MovingVehicles
     /// <param name="vehicle">The vehicle.</param>
     /// <param name="lowest">Lowest ground that is possible there, above mean sea level.</param>
     /// <param name="highest">Highest ground.</param>
-    /// <returns>Whether it can, and whether it is displaced too far to be drawn.</returns>
+    /// <returns>Whether it can, and whether it could in a step in which it is displaced too far to be drawn.</returns>
     public (bool CanAppear, bool IsBeyondBeam) Expect(Target vehicle, double lowest, double highest)
     {
         // The distance from the radar grows steadily with the depth below it, so the two ends hold all heights between them.
@@ -169,6 +184,7 @@ internal sealed class MovingVehicles
         float high = (float)((vehicle.StandsOnGround ? top : 0) + track.Size.HeightMetres);
         float around = (float)HalfDiagonal(track.Size);
         var extent = new EchoExtent(_frame.Rows, _frame.Columns);
+        var beyond = new EchoExtent(_frame.Rows, _frame.Columns);
         var corners = new Vector3[8];
         for (int step = 0; step < _exposure.Steps; step++)
         {
@@ -181,10 +197,14 @@ internal sealed class MovingVehicles
                     (float)foot.UpMetres + ((i & 4) == 0 ? 0 : high));
             }
 
-            Include(extent, track, step, foot, corners);
+            // The radar looks to one side only. A place on the other side has the same distance, but no ray goes there.
+            if (Across(foot.EastMetres, foot.NorthMetres) > _frame.RadarAcrossMetres)
+            {
+                Include(track.IsDrawn(step) ? extent : beyond, track, step, foot, corners);
+            }
         }
 
-        return (!extent.IsEmpty, track.IsBeyondBeam);
+        return (!extent.IsEmpty, !beyond.IsEmpty);
     }
 
     /// <summary>Traces the vehicles. Each one is worked on by one thread at a time.</summary>
@@ -206,7 +226,10 @@ internal sealed class MovingVehicles
             foreach (Track track in _tracks)
             {
                 int first = builder.Vertices.Length;
-                if (TryAdd(builder, track, step, out LocalPoint foot, out _) is Vector3[] corners && WindowOf(corners) is Window window)
+
+                // Without an echo in this step it still hides what is behind it.
+                if (TryAdd(builder, track, step, out LocalPoint foot, out _) is Vector3[] corners && track.IsDrawn(step)
+                    && WindowOf(corners) is Window window)
                 {
                     shapes.Add(new Shape(track, foot, first / 3, builder.Vertices.Length / 3, window));
                 }
@@ -215,6 +238,11 @@ internal sealed class MovingVehicles
             if (shapes.Count == 0)
             {
                 continue;
+            }
+
+            foreach (Track other in _others)
+            {
+                TryAdd(builder, other, step, out _, out _);
             }
 
             IRayScene vehicles = await tracer.PrepareAsync(builder.ToGeometry(), ct).ConfigureAwait(false);
@@ -243,11 +271,18 @@ internal sealed class MovingVehicles
     private void Take(Track track, int most, long mostBytes)
     {
         var extent = new EchoExtent(_frame.Rows, _frame.Columns);
+        var beyond = new EchoExtent(_frame.Rows, _frame.Columns);
         long rays = 0;
         for (int step = 0; step < _exposure.Steps; step++)
         {
             if (TryAdd(new MeshBuilder(), track, step, out LocalPoint foot, out _) is Vector3[] corners && WindowOf(corners) is Window window)
             {
+                if (!track.IsDrawn(step))
+                {
+                    Include(beyond, track, step, foot, corners);
+                    continue;
+                }
+
                 // One ray for the vehicle, and one that asks whether the scene hides the place.
                 rays += 2L * window.Lines * window.Angles;
                 Include(extent, track, step, foot, corners);
@@ -256,17 +291,22 @@ internal sealed class MovingVehicles
 
         if (extent.IsEmpty)
         {
+            LeftOut += beyond.IsEmpty ? 0 : 1;
+            _others.Add(track);
             return;
         }
 
         (int firstRow, (int First, int End)[] runs) = extent.ToRuns();
         long bytes = EchoRuns.BytesFor(runs) + ShapeBytes + ((long)MomentBytes * _exposure.Moments);
-        if (_tracks.Count >= most || track.IsBeyondBeam || EchoRuns.Cells(runs) > Array.MaxLength || SizeBytes + bytes > mostBytes)
+        if (_tracks.Count >= most || EchoRuns.Cells(runs) > Array.MaxLength || SizeBytes + bytes > mostBytes)
         {
             LeftOut++;
+            _others.Add(track);
             return;
         }
 
+        // Its echo is weaker than it should be, wherever the missing steps would land.
+        LeftOut += track.LosesSteps ? 1 : 0;
         track.Echoes = new EchoRuns(firstRow, runs);
         _tracks.Add(track);
         SizeBytes += bytes;
@@ -301,12 +341,16 @@ internal sealed class MovingVehicles
 
         LocalPoint centre = moments[_exposure.CentreMoment].Foot;
         LinePlane abeam = _frame.Plane(Along(centre.EastMetres, centre.NorthMetres));
-        var track = new Track(moments, abeam, vehicle.Size!);
-        PathVector place = From(abeam, centre);
-        EchoPlace echo = EchoPlace.At(place, moments[_exposure.CentreMoment].Velocity, _speed, 0);
-        double range = Math.Sqrt((place.Across * place.Across) + (place.Up * place.Up));
-        track.IsBeyondBeam = Math.Abs(echo.Ahead) > GreatestDisplacement * range;
-        return track;
+        var within = new bool[moments.Length];
+        for (int i = 0; i < moments.Length; i++)
+        {
+            PathVector place = From(abeam, moments[i].Foot);
+            EchoPlace echo = EchoPlace.At(place, moments[i].Velocity, _speed, _exposure.Offset(i));
+            double range = Math.Sqrt((place.Across * place.Across) + (place.Up * place.Up));
+            within[i] = Math.Abs(echo.Ahead - place.Ahead) <= GreatestDisplacement * range;
+        }
+
+        return new Track(moments, within, abeam, vehicle.Size!);
     }
 
     private static double HalfDiagonal(TargetSize size) =>
@@ -457,7 +501,8 @@ internal sealed class MovingVehicles
                 RayHit hit = buffers.Hits[i];
                 if (!hit.IsMiss && hit.PrimitiveId >= shape.FirstTriangle && hit.PrimitiveId < shape.EndTriangle)
                 {
-                    buffers.Rays[left] = buffers.Rays[i] with { MaximumDistance = hit.Distance };
+                    // Hits count only before the greatest distance, and at equal distance the scene wins.
+                    buffers.Rays[left] = buffers.Rays[i] with { MaximumDistance = MathF.BitIncrement(hit.Distance) };
                     buffers.Found[left] = (start + i, hit);
                     left++;
                 }
@@ -519,8 +564,9 @@ internal sealed class MovingVehicles
         (LinePlane startPlane, double startRange, double startRow, double startColumn) = Landing(shape.Track, step, offset);
         (_, _, double endRow, double endColumn) = Landing(shape.Track, step + 1, offset);
 
-        // The echo of one ray is hardly wider than a pixel, so the pixel in its middle gives the area.
-        int column = (int)Math.Clamp(Math.Floor((startColumn + endColumn) / 2), 0, _frame.Columns - 1);
+        // The echo of one ray is hardly wider than a pixel, so the pixel in its middle gives the area, also if that one lies
+        // beside the image: in a larger image of the series the echo must be as bright.
+        int column = (int)Math.Floor((startColumn + endColumn) / 2);
         double facing = Math.Abs(Vector3.Dot(face.Normal, Direction(sine, cosine)));
         double area = window.AlongStep * distance * window.AngleStep;
         double energy = brightness.PerArea(face.Class, facing) * area
@@ -546,7 +592,7 @@ internal sealed class MovingVehicles
     private readonly record struct Moment(LocalPoint Foot, bool OnGround, PathVector Velocity, (double East, double North) Ahead);
 
     /// <summary>A vehicle during the exposure, with the plane in which the radar is at the centre time.</summary>
-    private sealed class Track(Moment[] moments, LinePlane abeam, TargetSize size)
+    private sealed class Track(Moment[] moments, bool[] within, LinePlane abeam, TargetSize size)
     {
         public Moment[] Moments { get; } = moments;
 
@@ -554,9 +600,13 @@ internal sealed class MovingVehicles
 
         public TargetSize Size { get; } = size;
 
-        public bool IsBeyondBeam { get; set; }
+        /// <summary>Whether a step has no echo because it is displaced too far.</summary>
+        public bool LosesSteps { get; } = within.Contains(false);
 
         public EchoRuns? Echoes { get; set; }
+
+        /// <summary>Whether the echo of a step is not displaced too far, neither at its start nor at its end.</summary>
+        public bool IsDrawn(int step) => within[step] && within[step + 1];
     }
 
     /// <summary>A grid of rays: places along the path, and angles from straight down.</summary>

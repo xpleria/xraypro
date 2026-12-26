@@ -5,7 +5,7 @@ classification: [ATTN-PUBLIC]
 - **Scope:** How is correctness shown, and with which known answers?
 - **Keywords:** tests, known answers, shadow length, repeatability, concurrency, property tests, reference scene, performance, CI, Windows, Linux
 - **Status:** forge: active
-- **Updated:** 2026-12-26
+- **Updated:** 2026-12-27
 - **Sources:** [requirements](../../../../docs/02-requirements.md); arithmetic on this page; Random123 test vectors, linked in place, read 2026-12-22
 
 Approved on 2026-12-22.
@@ -81,7 +81,8 @@ The scene is flat by construction, so Earth curvature plays no part. The box sta
 | SAR, moving | The same vehicle in an image that contains it and in one that shows only its echo | The same echo |
 | SAR, moving | A wall, a waiting lorry and a moving lorry in front of a vehicle from outside | The first two hide it, the moving one does not |
 | SAR, moving | 52 vehicles from outside; no data around one; no vehicles for the search area | The first 50 are drawn; the image without it; those inside the scene; each with a notice |
-| SAR, moving | Random vehicles, aircraft at 20 m/s and at 100 m/s | Every one whose echo falls inside was in the search area |
+| SAR, moving | Random vehicles, aircraft at 20 to 100 m/s, exposures of 2 s and 32 s, also with the search area ending below the radar | Every one whose echo falls inside was in the search area |
+| SAR, moving | Places, headings and speeds one by one, with the echo rule written out in the test | None with an echo in the image lies outside the search area, at both edges and along the path |
 | SAR, moving | Vehicle outside the area whose echo falls inside, and the reverse | Echo without shadow; shadow without echo |
 | SAR, moving | Lorry at 0.01 m/s and the same one parked, on the ground and in front of a wall | The same shadow, within one pixel at its edges |
 | SAR, moving | Lorry 2 m in front of the image, and one 22 m in front | The first throws its shadow into the image, the second does not |
