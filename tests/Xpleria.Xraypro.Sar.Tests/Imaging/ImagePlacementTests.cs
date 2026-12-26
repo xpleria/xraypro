@@ -444,7 +444,9 @@ public sealed class ImagePlacementTests
         placement.ToFrame(0, 0, 10, ct: TestContext.Current.CancellationToken);
         var watch = System.Diagnostics.Stopwatch.StartNew();
         placement.ToFrame(0, 0, 1000, ct: TestContext.Current.CancellationToken);
-        Assert.InRange(watch.Elapsed.TotalSeconds, 0, 1);
+
+        // Step by step it took 17 s. On a busy machine 1.6 s were measured, alone less than 1 s.
+        Assert.InRange(watch.Elapsed.TotalSeconds, 0, 5);
     }
 
     [Fact]
