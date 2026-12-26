@@ -8,7 +8,7 @@ classification: [ATTN-PUBLIC]
 - **Updated:** 2026-12-26
 - **Sources:** the merges into `main`
 
-## 0.1.0 (not released yet)
+## 0.1.0 (2026-12-26)
 
 First version. There is no earlier one, so this lists what it holds.
 
@@ -23,4 +23,6 @@ First version. There is no earlier one, so this lists what it holds.
 - Samples: a command line program for SAR images and a demo in a web browser.
 - [User guide](docs/06-user-guide/00-user-guide-index.md) and [known limits](docs/06-user-guide/90-known-limits.md).
 
-The independent review of the code is not finished. Do not use the results for navigation, safety or the design of a radar.
+Other AI models than the ones that wrote the code have read all modules; the faults they found are fixed or listed as [known limits](docs/06-user-guide/90-known-limits.md).
+
+Do not use the results for navigation, safety or the design of a radar.
