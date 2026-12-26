@@ -5,7 +5,7 @@ classification: [ATTN-PUBLIC]
 - **Scope:** How does a C# backend register, limit, cancel and stream the library's work, and handle its errors?
 - **Keywords:** backend, dependency injection, ASP.NET Core, thread safety, cancellation, streaming, limits, errors, logging
 - **Status:** forge: active
-- **Updated:** 2026-12-22
+- **Updated:** 2026-12-26
 - **Sources:** [requirements, "Purpose"](../../../../docs/02-requirements.md); the other pages of this design
 
 Approved on 2026-12-22.
@@ -49,7 +49,7 @@ One large image can occupy every core for minutes. `SarOptions` therefore has:
 | `Brightness` | How bright surfaces are; an own `IBrightnessProfile` is checked when the imager is created | `VisualBrightness` (`visual/2`) |
 | `Speckle` | The grain of a real radar image; without it the image shows the mean | On |
 | `NoiseFloorDecibels` | The radar's own noise, -100 to 0; null leaves it out | -25, start value |
-| `MaxRays` | Rays one image may use; counted while it is made | 4 times the repeated estimate |
+| `MaxRays` | Rays one image may use; counted while it is made | 4 times the repeated estimate, more where something lies over 500 m above the ground height of the image |
 | `FallBackToProcessor` | Use the processor version if a graphics card fails | Yes |
 
 `Estimate` answers without loading data, so a backend can warn the user or suggest a coarser pixel before starting. It does not refuse; `FittingPixelSpacingMetres` equals the requested spacing if the image keeps to the limits.

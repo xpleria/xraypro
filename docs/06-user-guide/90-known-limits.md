@@ -44,6 +44,7 @@ classification: [ATTN-PUBLIC]
 - The image is made from a straight, level path at right angles to the view.
 - **An image placed by direction and distance:** a place where the distance only touches the terrain, without crossing it, can be missed; the request is then refused. Very far away the place can be some metres off: 3.6 m at 909 km from a radar 140 km up.
 - **Very fine pixels and a very distant radar:** at 120 km a ray can lie 8 mm beside its line. With pixels of 1 cm the lines are only 5 mm apart.
+- **Two separate surfaces in exactly one plane, seen almost along that plane,** can appear joined although there is a gap between them. For a radar 6,000 m up and 10 km away and a gap of 3 pixels, the plane must pass the radar within about 16 m, which is 0.08 degrees.
 - One image reaches at most 14 km from its anchor to each corner; in a series, every image from the point of the first.
 
 ## Ppi, weather and MTI

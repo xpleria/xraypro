@@ -104,6 +104,29 @@ public sealed class DoubleReflectionTests
     }
 
     [Fact]
+    public async Task ASlantPixelDividesReflectionsByTheAreaAtItsMiddle()
+    {
+        // Radar 100 m up and 33 m from the wall, so its foot is 105.3 m away: near the edge of the pixel from 105 to
+        // 110 m. Both images trace the same rays; on the ground a pixel has 25 m2.
+        ImageFrame ground = Near with
+        {
+            RadarAcrossMetres = -33, StartAcrossMetres = -10, StartAlongMetres = -10, Columns = 8, Rows = 4, SpacingMetres = 5,
+        };
+        ImageFrame slant = ground with { StartRangeMetres = 105, WidthMetres = ground.WidthMetres };
+        SceneMesh mesh = LineTracerTests.Mesh((_, _) => 0, Wall(top: 30));
+        double energy = Sum(await Added(mesh, ground)) * 25;
+        double[,] added = await Added(mesh, slant);
+        Assert.True(energy > 0);
+        double inFirst = Enumerable.Range(0, slant.Rows).Sum(row => added[row, 0]);
+        Assert.Equal(Sum(added), inFirst, 9);
+
+        // 107.5 m lies 39.45 m away on the ground, so a metre of distance covers 2.725 m there.
+        double area = 25 * 107.5 / Math.Sqrt((107.5 * 107.5) - (100 * 100));
+        Assert.InRange(area, 68.1, 68.2);
+        Assert.InRange(inFirst * area / energy, 0.9999, 1.0001);
+    }
+
+    [Fact]
     public async Task AWallTurnedAwayFades()
     {
         // Seen from 45 degrees above. A wall turned by an angle sends the echo beside the radar.

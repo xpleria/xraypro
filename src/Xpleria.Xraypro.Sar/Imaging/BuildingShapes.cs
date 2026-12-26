@@ -10,14 +10,15 @@ internal static class BuildingShapes
     /// <param name="builder">Receives the surfaces.</param>
     /// <param name="solid">The building.</param>
     /// <param name="name">Name for a refusal.</param>
+    /// <param name="ct">Cancels the check of the outline.</param>
     /// <exception cref="InvalidRequestException">The outline cannot be divided into triangles.</exception>
-    public static void Add(MeshBuilder builder, Solid solid, string name)
+    public static void Add(MeshBuilder builder, Solid solid, string name, CancellationToken ct)
     {
         float top = solid.TopUpMetres.Value;
         float bottom = solid.UndersideUpMetres?.Value ?? solid.BaseUpMetres;
         Triangulation.CheckNear(nameof(Scene.Solids), name, top, bottom);
         PlanePoint[] plan = Triangulation.Divide(
-            solid.Outline, [.. solid.Holes.Select(hole => (IReadOnlyList<PlanePoint>)hole)], nameof(Scene.Solids), name);
+            solid.Outline, [.. solid.Holes.Select(hole => (IReadOnlyList<PlanePoint>)hole)], nameof(Scene.Solids), name, ct);
         RoofForm? roof = RoofForm.Of(solid, plan);
         PlanePoint origin = solid.Outline[0];
 

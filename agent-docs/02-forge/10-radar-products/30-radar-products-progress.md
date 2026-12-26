@@ -126,6 +126,7 @@ Found by the independent review, documented as known limits in `0.1.0`:
 - **Place from direction and distance:** `GroundSearch` looks for a change of sign between steps, so it can miss a place where the distance only touches the terrain, and the request is refused.
 - **The same, far away:** the place from `AtSlantRange` can be some metres off, 3.6 m at 909 km with the radar 140 km up.
 - **Very fine pixels and a very distant radar:** a ray of `LineTracer.RayIn` can lie 8 mm beside its line at 120 km, more than the 5 mm between lines at 1 cm pixels.
+- **Two separate surfaces in one plane, seen almost along it:** `OnOneSurface` in `LineTracer.cs` joins them after the last halving if the plane passes the radar within about its height / (128 x gap in pixels). Leaving such pairs dark would open seams between surfaces that do meet. Idea, not tested: for these few pairs, one short ray straight onto the plane between the two hits; if it meets nothing, there is a gap.
 
 ## Pending docs update
 

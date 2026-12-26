@@ -5,7 +5,7 @@ classification: [ATTN-PUBLIC]
 - **Scope:** How do I make radar images, one or several that match?
 - **Keywords:** Sar, SAR, SarImager, image, pixel spacing, looks, resolution, shadow, layover, series, PNG, memory, estimate
 - **Status:** current
-- **Updated:** 2026-12-25
+- **Updated:** 2026-12-26
 - **Sources:** `src/Xpleria.Xraypro.Sar/SarImager.cs`, `src/Xpleria.Xraypro.Sar/SarImage.cs`, `src/Xpleria.Xraypro.Sar/Output/PngWriter.cs`
 
 `Sar` makes synthetic aperture radar images of a scene: with shadows, with high things leaning towards the radar, and with the grain of a real image. The scene comes from [Geo](20-geo.md) or, as in the [README](../../README.md), is built by hand.
@@ -94,3 +94,4 @@ The first request for a real place takes longer, because its data has to be load
 - **The image is made from a straight path** past the area at the aircraft's height. If the radar state has a `Velocity` above 0.1 m/s and the real course differs by more than 5 degrees, the notice `sar.virtual-path` says so.
 - **The beam must fall at an angle** between 10 and 85 degrees from the vertical everywhere in the area. Otherwise the request is refused.
 - **Steep terrain takes longer** than `Estimate` says before the scene is loaded. `MaxRays` stops an image that gets out of hand.
+- **High mountains and anything else more than 500 m above the ground height of the image take longer too:** a ray counts once for each 500 m of height that it is followed through. The usual limit allows for that. `Estimate` does not, so a `MaxRays` of your own can stop such an image halfway.

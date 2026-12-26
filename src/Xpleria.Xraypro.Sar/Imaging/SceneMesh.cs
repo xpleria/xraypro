@@ -126,7 +126,7 @@ internal sealed class SceneMesh
         {
             ct.ThrowIfCancellationRequested();
             Solid solid = scene.Solids[i];
-            BuildingShapes.Add(builder, solid, solid.Id?.Value ?? Entry(i));
+            BuildingShapes.Add(builder, solid, solid.Id?.Value ?? Entry(i), ct);
         }
 
         for (int i = 0; i < scene.Bridges.Length; i++)

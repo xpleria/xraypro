@@ -123,9 +123,12 @@ internal sealed record ImageFrame
         ? (range - start) / SpacingMetres
         : Column(plane.AcrossAt(range));
 
-    /// <summary>Area of a pixel on the reference surface.</summary>
-    public double PixelArea(in LinePlane plane, double range) =>
-        SpacingMetres * SpacingMetres * (StartRangeMetres is null ? 1 : plane.GroundPerRange(range));
+    /// <summary>
+    /// Area of a column's pixel on the reference surface, for every echo in it. In slant range it is that of the pixel's
+    /// middle.
+    /// </summary>
+    public double PixelArea(in LinePlane plane, int column) => SpacingMetres * SpacingMetres
+        * (StartRangeMetres is double start ? plane.GroundPerRange(start + ((column + 0.5) * SpacingMetres)) : 1);
 
     /// <summary>The plane of a line. Like the rays, the lines of a series are the same to the last bit.</summary>
     public LinePlane Line(int line) =>

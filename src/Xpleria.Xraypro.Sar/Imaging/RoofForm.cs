@@ -53,9 +53,11 @@ internal sealed class RoofForm
 
     private static RoofForm? OverRectangle(Solid solid)
     {
+        // The mesh is made of float numbers. A rise that they cannot tell from 0 at this height is none.
+        float top = solid.TopUpMetres.Value;
         double rise = solid.RoofHeightMetres.Value;
         RoofShape shape = solid.Roof.Value;
-        if (shape == RoofShape.Flat || !(rise > 0))
+        if (shape == RoofShape.Flat || !((float)(top - rise) < top))
         {
             return null;
         }

@@ -93,7 +93,7 @@ internal sealed class LineTracer : IBlockTracer
         (double sine, double cosine) = Trigonometry.SinCos(frame.LookDirectionDegrees * Math.PI / 180);
         _across = new Vector3((float)sine, (float)cosine, 0);
         _along = new Vector3((float)cosine, (float)-sine, 0);
-        _layers = LayersUpTo(frame.Tops?.Max() ?? mesh.HighestMetres);
+        _layers = LayersUpTo(frame, frame.Tops?.Max() ?? mesh.HighestMetres);
         _floor = mesh.LowestMetres - Room;
         _rays = new Ray[batch];
         _hits = new RayHit[batch];
@@ -149,7 +149,7 @@ internal sealed class LineTracer : IBlockTracer
         for (int i = 0; i < planes.Length; i++)
         {
             planes[i] = _frame.Line(firstLine + i);
-            layers[i] = _frame.Tops is double[] tops ? LayersUpTo(tops[firstLine + i + before]) : _layers;
+            layers[i] = _frame.Tops is double[] tops ? LayersUpTo(_frame, tops[firstLine + i + before]) : _layers;
         }
 
         int line = 0;
@@ -236,6 +236,10 @@ internal sealed class LineTracer : IBlockTracer
         }
     }
 
+    /// <summary>Layers that hold every place up to a height. In the layers above it a ray would hit nothing.</summary>
+    public static int LayersUpTo(ImageFrame frame, double top) => (int)Math.Max(
+        1, Math.Ceiling((Math.Min(top + Room, frame.RadarHeightMetres) - frame.ReferenceHeightMetres) / LayerHeight));
+
     // Comes before every call of the tracer.
     private void Count(int rays, CancellationToken ct)
     {
@@ -243,10 +247,6 @@ internal sealed class LineTracer : IBlockTracer
         _budget?.Take(rays);
         Rays += rays;
     }
-
-    // Layers that hold every place up to a height. In the layers above it a ray would hit nothing.
-    private int LayersUpTo(double top) => (int)Math.Max(
-        1, Math.Ceiling((Math.Min(top + Room, _frame.RadarHeightMetres) - _frame.ReferenceHeightMetres) / LayerHeight));
 
     private void Aim(int slot, int line, int layers, in LinePlane plane, double angle)
     {
@@ -370,7 +370,7 @@ internal sealed class LineTracer : IBlockTracer
         }
 
         (double from, double to) = (pair.Near.Column, pair.Far.Column);
-        if (_frame.StartRangeMetres is not double start)
+        if (_frame.StartRangeMetres is null)
         {
             sums.Add(row, from, to, echo / _frame.PixelArea(plane, 0));
             return;
@@ -390,8 +390,7 @@ internal sealed class LineTracer : IBlockTracer
             double share = width == 0 ? 1 : (high - low) / width;
             if (share > 0)
             {
-                double pixel = _frame.PixelArea(plane, start + ((column + 0.5) * _frame.SpacingMetres));
-                sums.Add(row, low, high, echo * share / pixel);
+                sums.Add(row, low, high, echo * share / _frame.PixelArea(plane, column));
             }
         }
     }
@@ -533,7 +532,7 @@ internal sealed class LineTracer : IBlockTracer
         }
 
         back = new Ray(start, 0, toRadar, (float)distance);
-        echo = new Echo((int)row, column, mirror.Energy * kept * share / _frame.PixelArea(landing, range));
+        echo = new Echo((int)row, column, mirror.Energy * kept * share / _frame.PixelArea(landing, (int)column));
         return true;
     }
 
@@ -553,7 +552,9 @@ internal sealed class LineTracer : IBlockTracer
         }
 
         // Two faces far apart in the image can have a gap between them, so rays are sent there first. If the last of them
-        // still meet nothing else, the faces adjoin.
+        // still meet nothing else, the faces count as adjoining. That is not certain in a very flat view: a gap of n pixels
+        // can remain if the plane passes the radar within about its height / (128 n). Dark, such pairs would open seams
+        // between faces that do meet.
         if (Math.Abs(a.Column - b.Column) > 1 && halvings < _mostHalvings)
         {
             return false;

@@ -14,9 +14,11 @@ internal static class Triangulation
     /// <param name="holes">Clockwise.</param>
     /// <param name="field">Field that a refusal names.</param>
     /// <param name="name">Object that a refusal names.</param>
+    /// <param name="ct">Cancels the check of the outline.</param>
     /// <exception cref="InvalidRequestException">The outline crosses itself, or a hole does not lie inside it.</exception>
     public static PlanePoint[] Divide(
-        IReadOnlyList<PlanePoint> outline, IReadOnlyList<IReadOnlyList<PlanePoint>> holes, string field, string name)
+        IReadOnlyList<PlanePoint> outline, IReadOnlyList<IReadOnlyList<PlanePoint>> holes, string field, string name,
+        CancellationToken ct)
     {
         IReadOnlyList<PlanePoint>[] rings = [outline, .. holes];
         foreach (IReadOnlyList<PlanePoint> ring in rings)
@@ -27,7 +29,7 @@ internal static class Triangulation
             }
         }
 
-        if (OutlineCheck.HasCrossing(rings) || !OutlineCheck.HolesLieInside(outline, holes))
+        if (OutlineCheck.HasCrossing(rings, ct) || !OutlineCheck.HolesLieInside(outline, holes, ct))
         {
             throw Refused(field, name);
         }

@@ -11,7 +11,55 @@ public sealed class SceneMeshTests
     private static readonly PlanePoint[] Yard = [new(3, 3), new(3, 7), new(7, 7), new(7, 3)];
 
     private static PlanePoint[] Divide(PlanePoint[] outline, params PlanePoint[][] holes) =>
-        Triangulation.Divide(outline, holes, "Solids", "osm:way/1");
+        Triangulation.Divide(outline, holes, "Solids", "osm:way/1", TestContext.Current.CancellationToken);
+
+    // Two sides from south to north with many points each, so that every side is compared with all others.
+    private static PlanePoint[] Ladder(int points) =>
+    [
+        .. Enumerable.Range(0, points).Select(i => new PlanePoint(1, i * 0.01f)),
+        .. Enumerable.Range(0, points).Select(i => new PlanePoint(0, (points - 1 - i) * 0.01f)),
+    ];
+
+    private static PlanePoint[] Circle(double radius, int points, int turn) =>
+        [.. Enumerable.Range(0, points).Select(i => 2 * Math.PI * turn * i / points)
+            .Select(angle => new PlanePoint((float)(radius * Math.Cos(angle)), (float)(radius * Math.Sin(angle))))];
+
+    // The sides of the circles are found not to cross at once; whether one lies in the other takes long.
+    [Theory]
+    [InlineData("ground")]
+    [InlineData("building")]
+    [InlineData("hole")]
+    public async Task CheckingALongOutlineCanBeCancelled(string kind)
+    {
+        Sourced<T> From<T>(T value) => new(value, ValueOrigin.Estimated, "test", "test", null);
+        var parts = new SceneParts
+        {
+            Frame = new LocalFrame(new GeoPosition(50, 9, 0, VerticalReference.MeanSeaLevel)),
+            Terrain = GroundGrid.Create(new TerrainLayout(-200, -200, 400, 2, 2), new float[4], new VerticalDatum("test")),
+            Credits = CreditSet.None,
+        };
+        PlanePoint[] outline = kind == "hole" ? Circle(100, 40_000, 1) : Ladder(40_000);
+        if (kind == "ground")
+        {
+            parts.Surfaces.Add(new SurfacePatch { Class = SurfaceClass.Asphalt, Outline = [.. outline], OutlineOrigin = ValueOrigin.Estimated });
+        }
+        else
+        {
+            parts.Solids.Add(new Solid
+            {
+                Outline = [.. outline], Holes = kind == "hole" ? [[.. Circle(50, 40_000, -1)]] : [], BaseUpMetres = -1,
+                TopUpMetres = From(10f), Roof = From(RoofShape.Flat), RoofHeightMetres = From(0f),
+            });
+        }
+
+        Scene scene = Scene.Create(parts);
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        stop.CancelAfter(500);
+        long begin = System.Diagnostics.Stopwatch.GetTimestamp();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => Task.Run(() => SceneMesh.Create(scene, 0.5, stop.Token), CancellationToken.None));
+        Assert.InRange(System.Diagnostics.Stopwatch.GetElapsedTime(begin).TotalSeconds, 0.4, 5);
+    }
 
     private static double Covered(PlanePoint[] corners) =>
         corners.Chunk(3).Sum(triangle => Triangulation.Area(triangle));
