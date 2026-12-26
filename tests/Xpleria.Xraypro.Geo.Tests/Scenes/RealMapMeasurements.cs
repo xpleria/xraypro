@@ -400,7 +400,7 @@ public sealed class RealMapMeasurements
                 await malta.PrepareAsync(ct);
                 using (ExtractStream stream = ExtractStream.Open(extract, "osm"))
                 {
-                    GeoBounds box = PbfHeader.ReadBounds(stream)!.Value;
+                    GeoBounds box = new PbfReader(stream).Bounds!.Value;
                     say(F($"Malta; the extract covers {box.SouthDegrees:F2} to {box.NorthDegrees:F2} north, {box.WestDegrees:F2} to {box.EastDegrees:F2} east. Where a region or the reach of its cells goes beyond that, the sea ends at the edge of the extract."));
                 }
 
@@ -834,7 +834,7 @@ public sealed class RealMapMeasurements
         GeoBounds whole;
         using (ExtractStream stream = ExtractStream.Open(path, "osm"))
         {
-            whole = PbfHeader.ReadBounds(stream)!.Value;
+            whole = new PbfReader(stream).Bounds!.Value;
         }
 
         await Shares("test place", [new GeoBounds(47.645, 9.460, 47.665, 9.500)]);

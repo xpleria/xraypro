@@ -140,6 +140,6 @@ The [command line sample](samples/Xpleria.Xraypro.Sar.Demo/README.md) makes one 
 
 ## Licence
 
-The code is under the [MIT licence](LICENSE). `Geo` uses the packages OsmSharp (which brings protobuf-net) and BitMiracle.LibTiff.NET, and `Sar` uses LibTessDotNet; their licences are in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+The code is under the [MIT licence](LICENSE). `Geo` uses the package BitMiracle.LibTiff.NET, and `Sar` uses LibTessDotNet; their licences are in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 
 **Map and elevation data have licences too, and those reach the results.** Every product carries the credits of the data it was made from, in `Info.Credits`. Whoever shows a product shows its credits with it; `ToDisplayText()` gives the line. OpenStreetMap data is under the ODbL, which can also bind data you derive from it and pass on.

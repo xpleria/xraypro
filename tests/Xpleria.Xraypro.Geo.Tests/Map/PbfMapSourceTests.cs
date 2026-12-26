@@ -1,6 +1,3 @@
-using OsmSharp;
-using OsmSharp.Streams;
-using OsmSharp.Tags;
 using Xpleria.Xraypro.Core;
 using Xpleria.Xraypro.Geo.Elevation;
 using Xpleria.Xraypro.Geo.Map;
@@ -41,9 +38,7 @@ public sealed class PbfMapSourceTests : IDisposable
     private string Extract()
     {
         string path = Path.Combine(_folder, "extract.osm.pbf");
-        using FileStream stream = File.Create(path);
-        var target = new PBFOsmStreamTarget(stream);
-        target.Initialize();
+        var objects = new List<OsmObject>();
 
         // A house across the tile border at longitude 9.00, a part in its eastern half, and a tree.
         (long Id, double North, double East)[] corners =
@@ -53,20 +48,13 @@ public sealed class PbfMapSourceTests : IDisposable
         ];
         foreach ((long id, double north, double east) in corners)
         {
-            target.AddNode(new Node { Id = id, Latitude = north, Longitude = east });
+            objects.Add(new OsmNode(id, north, east, OsmTags.None));
         }
 
-        target.AddNode(new Node
-        {
-            Id = 9,
-            Latitude = 48.0005,
-            Longitude = 8.998,
-            Tags = new TagsCollection(new Tag("natural", "tree")),
-        });
-        target.AddWay(new Way { Id = 1, Nodes = [1, 2, 3, 4, 1], Tags = new TagsCollection(new Tag("building", "house")) });
-        target.AddWay(new Way { Id = 2, Nodes = [5, 6, 7, 8, 5], Tags = new TagsCollection(new Tag("building:part", "yes")) });
-        target.Flush();
-        target.Close();
+        objects.Add(new OsmNode(9, 48.0005, 8.998, new OsmTags(new OsmTag("natural", "tree"))));
+        objects.Add(new OsmWay(1, [1, 2, 3, 4, 1], new OsmTags(new OsmTag("building", "house"))));
+        objects.Add(new OsmWay(2, [5, 6, 7, 8, 5], new OsmTags(new OsmTag("building:part", "yes"))));
+        File.WriteAllBytes(path, PbfWriter.Write(objects));
         return path;
     }
 
@@ -117,21 +105,14 @@ public sealed class PbfMapSourceTests : IDisposable
     {
         CancellationToken ct = TestContext.Current.CancellationToken;
         string path = Path.Combine(_folder, "heights.osm.pbf");
-        using (FileStream stream = File.Create(path))
+        var objects = new List<OsmObject>();
+        foreach ((long id, double north) in new[] { (7L, 48.000), (12, 48.010), (30, 48.020), (101, 48.030) })
         {
-            var target = new PBFOsmStreamTarget(stream);
-            target.Initialize();
-            foreach ((long id, double north) in new[] { (7L, 48.000), (12, 48.010), (30, 48.020), (101, 48.030) })
-            {
-                target.AddNode(new Node
-                {
-                    Id = id, Latitude = north, Longitude = 9, UserName = "",
-                    Tags = new TagsCollection(new Tag("natural", "tree"), new Tag("height", "tall")),
-                });
-            }
-
-            target.Flush();
+            objects.Add(new OsmNode(
+                id, north, 9, new OsmTags(new OsmTag("natural", "tree"), new OsmTag("height", "tall"))));
         }
+
+        File.WriteAllBytes(path, PbfWriter.Write(objects));
 
         var bounds = new GeoBounds(47.99, 8.99, 48.04, 9.01);
         var texts = new List<string>();
@@ -158,9 +139,7 @@ public sealed class PbfMapSourceTests : IDisposable
     private string WideExtract(params long[] order)
     {
         string path = Path.Combine(_folder, "wide.osm.pbf");
-        using FileStream stream = File.Create(path);
-        var target = new PBFOsmStreamTarget(stream);
-        target.Initialize();
+        var objects = new List<OsmObject>();
         var places = new Dictionary<long, (double North, double East)>
         {
             [1] = (48.00, 9.00), [2] = (48.00, 9.10), [3] = (48.05, 9.10), [4] = (48.05, 9.00),
@@ -168,30 +147,24 @@ public sealed class PbfMapSourceTests : IDisposable
         };
         foreach (long id in order.Length > 0 ? order : [1, 2, 3, 4, 5, 6])
         {
-            target.AddNode(new Node
-            {
-                Id = id,
-                Latitude = places[id].North,
-                Longitude = places[id].East,
-                Tags = id == 3 ? new TagsCollection(new Tag("natural", "tree")) : null,
-            });
+            objects.Add(new OsmNode(
+                id,
+                places[id].North,
+                places[id].East,
+                id == 3 ? new OsmTags(new OsmTag("natural", "tree")) : OsmTags.None));
         }
 
-        target.AddWay(new Way { Id = 1, Nodes = [1, 2, 3] });
-        target.AddWay(new Way { Id = 2, Nodes = [3, 4, 1] });
-        target.AddWay(new Way { Id = 3, Nodes = [5, 6], Tags = new TagsCollection(new Tag("waterway", "river")) });
-        target.AddRelation(new Relation
-        {
-            Id = 1,
-            Members =
+        objects.Add(new OsmWay(1, [1, 2, 3], OsmTags.None));
+        objects.Add(new OsmWay(2, [3, 4, 1], OsmTags.None));
+        objects.Add(new OsmWay(3, [5, 6], new OsmTags(new OsmTag("waterway", "river"))));
+        objects.Add(new OsmRelation(
+            1,
             [
-                new RelationMember { Type = OsmGeoType.Way, Id = 1, Role = "outer" },
-                new RelationMember { Type = OsmGeoType.Way, Id = 2, Role = "outer" },
+                new OsmMember(OsmKind.Way, 1, "outer"),
+                new OsmMember(OsmKind.Way, 2, "outer"),
             ],
-            Tags = new TagsCollection(new Tag("type", "multipolygon"), new Tag("natural", "water")),
-        });
-        target.Flush();
-        target.Close();
+            new OsmTags(new OsmTag("type", "multipolygon"), new OsmTag("natural", "water"))));
+        File.WriteAllBytes(path, PbfWriter.Write(objects));
         return path;
     }
 
@@ -277,27 +250,23 @@ public sealed class PbfMapSourceTests : IDisposable
     {
         string path = Path.Combine(_folder, "strewn.osm.pbf");
         var random = new Random(3);
-        var nodes = new List<Node>();
-        var ways = new List<Way>();
-        long Put(double north, double east, params Tag[] tags)
+        var nodes = new List<OsmNode>();
+        var ways = new List<OsmWay>();
+        long Put(double north, double east, params OsmTag[] tags)
         {
-            var node = new Node
-            {
-                Id = nodes.Count + 1,
-                Latitude = Math.Round(north, 7),
-                Longitude = Math.Round(east, 7),
-                Tags = tags.Length == 0 ? null : new TagsCollection(tags),
-                UserName = "u",
-                TimeStamp = DateTime.UnixEpoch,
-            };
+            var node = new OsmNode(
+                nodes.Count + 1,
+                Math.Round(north, 7),
+                Math.Round(east, 7),
+                tags.Length == 0 ? OsmTags.None : new OsmTags(tags));
             nodes.Add(node);
-            return node.Id!.Value;
+            return node.Id;
         }
 
-        void Line(long[] its, params Tag[] tags) =>
-            ways.Add(new Way { Id = ways.Count + 1, Nodes = its, Tags = new TagsCollection(tags) });
+        void Line(long[] its, params OsmTag[] tags) =>
+            ways.Add(new OsmWay(ways.Count + 1, its, new OsmTags(tags)));
 
-        void Ring(double north, double east, double size, params Tag[] tags)
+        void Ring(double north, double east, double size, params OsmTag[] tags)
         {
             long[] corners =
             [
@@ -311,23 +280,17 @@ public sealed class PbfMapSourceTests : IDisposable
         {
             double north = 48 + (random.NextDouble() * 0.3), east = 9 + (random.NextDouble() * 0.6);
             Ring(north, east, 0.0001 + (random.NextDouble() * 0.0004),
-                new Tag("building", "yes"), new Tag("height", (3 + random.Next(60)).ToString(System.Globalization.CultureInfo.InvariantCulture)));
+                new OsmTag("building", "yes"), new OsmTag("height", (3 + random.Next(60)).ToString(System.Globalization.CultureInfo.InvariantCulture)));
             if (i % 5 == 0)
             {
                 Line([Put(north, east + 0.01), Put(north + 0.02, east + 0.04)],
-                    new Tag("highway", "primary"), new Tag("bridge", "yes"), new Tag("layer", "1"), new Tag("maxheight:physical", "8"));
-                Ring(north + 0.01, east, 0.03, new Tag("natural", "water"));
-                Put(north + 0.005, east + 0.005, new Tag("power", "generator"), new Tag("generator:source", "wind"));
+                    new OsmTag("highway", "primary"), new OsmTag("bridge", "yes"), new OsmTag("layer", "1"), new OsmTag("maxheight:physical", "8"));
+                Ring(north + 0.01, east, 0.03, new OsmTag("natural", "water"));
+                Put(north + 0.005, east + 0.005, new OsmTag("power", "generator"), new OsmTag("generator:source", "wind"));
             }
         }
 
-        using FileStream file = File.Create(path);
-        var target = new PBFOsmStreamTarget(file);
-        target.Initialize();
-        nodes.ForEach(target.AddNode);
-        ways.ForEach(target.AddWay);
-        target.Flush();
-        target.Close();
+        File.WriteAllBytes(path, PbfWriter.Write([.. nodes, .. ways]));
         return path;
     }
 
@@ -448,7 +411,7 @@ public sealed class PbfMapSourceTests : IDisposable
     }
 
     [Fact]
-    public async Task AReaderUsedAgainReadsEachTileLikeANewOne()
+    public async Task AStoredTileThatIsWrittenAgainHoldsTheSame()
     {
         string cache = Path.Combine(_folder, "cache");
         foreach (string file in new[] { WaterExtract(), RoadExtract() })
@@ -458,50 +421,42 @@ public sealed class PbfMapSourceTests : IDisposable
 
         string[] tiles = Directory.GetFiles(cache, "*.pbf", SearchOption.AllDirectories);
         Assert.True(tiles.Length > 2);
-        using var reader = new PbfTileReader();
-        foreach (string path in tiles.Concat(tiles.AsEnumerable().Reverse()))
+        foreach (string path in tiles)
         {
-            byte[] tile = File.ReadAllBytes(path);
-            using var source = new PBFOsmStreamSource(new MemoryStream(tile));
-            Assert.Equal(Text(source), Text(reader.Read(tile)));
+            OsmObject[] objects = PbfReader.ReadAll(File.ReadAllBytes(path));
+            Assert.Equal(Listed(objects), Listed(PbfReader.ReadAll(PbfWriter.Write(objects))));
         }
-
-        static string Text(IEnumerable<OsmGeo> objects) => string.Join('\n', objects.Select(o => string.Join(' ',
-            o.Type, o.Id, o.UserName, string.Join(',', (o.Tags ?? new TagsCollection()).Select(t => $"{t.Key}={t.Value}")),
-            o switch
-            {
-                Node n => $"{n.Latitude:R} {n.Longitude:R}",
-                Way w => string.Join(',', w.Nodes),
-                Relation r => string.Join(',', r.Members.Select(m => $"{m.Type}{m.Id}{m.Role}")),
-                _ => "",
-            })));
     }
 
-    [Fact]
-    public async Task AWriterUsedAgainWritesTheSameBytesAsANewOne()
+    private static string Listed(IEnumerable<OsmObject> objects) => string.Join('\n', objects.Select(o => string.Join(' ',
+        o.Kind, o.Id, string.Join(',', o.Tags.Select(t => $"{t.Key}={t.Value}")),
+        o switch
+        {
+            OsmNode n => $"{n.Latitude:R} {n.Longitude:R}",
+            OsmWay w => string.Join(',', w.Nodes),
+            OsmRelation r => string.Join(',', r.Members.Select(m => $"{m.Kind}{m.Id}{m.Role}")),
+            _ => "",
+        })));
+
+    [Theory]
+    [InlineData(true, 0.5, "damaged")]
+    [InlineData(false, 0.5, "damaged")]
+    [InlineData(true, 0.0, "damaged")]
+    public async Task ADamagedExtractIsAClearErrorAndLeavesNoTiles(bool onDisk, double kept, string expected)
     {
+        string path = Extract();
+        byte[] whole = File.ReadAllBytes(path);
+        File.WriteAllBytes(path, whole[..(int)(kept * whole.Length)]);
         string cache = Path.Combine(_folder, "cache");
-        foreach (string file in new[] { WaterExtract(), RoadExtract() })
-        {
-            await new PbfMapSource(file, Source(), cache).PrepareAsync(TestContext.Current.CancellationToken);
-        }
+        var source = new PbfMapSource(path, Source(), onDisk ? cache : null);
 
-        string[] tiles = Directory.GetFiles(cache, "*.pbf", SearchOption.AllDirectories);
-        Assert.True(tiles.Length > 2);
-        using var reader = new PbfTileReader();
-        var writer = new PbfTileWriter();
-        foreach (string path in tiles.Concat(tiles.AsEnumerable().Reverse()))
-        {
-            List<OsmGeo> objects = reader.Read(File.ReadAllBytes(path));
-            using var bytes = new MemoryStream();
-            var target = new PBFOsmStreamTarget(bytes);
-            target.RegisterSource(objects);
-            target.Pull();
-            Assert.Equal(bytes.ToArray(), writer.Write(objects));
-        }
+        DataUnavailableException error = await Assert.ThrowsAsync<DataUnavailableException>(
+            () => source.PrepareAsync(TestContext.Current.CancellationToken));
 
-        // Nothing of the tile before may be left in an empty one.
-        Assert.Equal(new PbfTileWriter().Write([]), writer.Write([]));
+        Assert.Contains("extract cannot be used", error.Message, StringComparison.Ordinal);
+        Assert.Contains(expected, error.Message, StringComparison.Ordinal);
+        Assert.False(error.MayRetry);
+        Assert.False(onDisk && Directory.EnumerateFiles(cache, "*.pbf", SearchOption.AllDirectories).Any());
     }
 
     [Fact]
@@ -680,9 +635,7 @@ public sealed class PbfMapSourceTests : IDisposable
     private string RoadExtract()
     {
         string path = Path.Combine(_folder, "roads.osm.pbf");
-        using FileStream stream = File.Create(path);
-        var target = new PBFOsmStreamTarget(stream);
-        target.Initialize();
+        var objects = new List<OsmObject>();
         (double North, double East)[] places =
         [
             (48.002, 9.002), (48.30, 9.90),
@@ -693,26 +646,23 @@ public sealed class PbfMapSourceTests : IDisposable
         ];
         for (int i = 0; i < places.Length; i++)
         {
-            target.AddNode(new Node { Id = i + 1, Latitude = places[i].North, Longitude = places[i].East });
+            objects.Add(new OsmNode(i + 1, places[i].North, places[i].East, OsmTags.None));
         }
 
-        void Way(long id, long[] nodes, params Tag[] tags) =>
-            target.AddWay(new Way { Id = id, Nodes = nodes, Tags = new TagsCollection(tags) });
-        Way(1, [1, 2], new Tag("highway", "primary"));
-        Way(2, [3, 4], new Tag("railway", "rail"));
-        Way(3, [5, 6, 7, 5], new Tag("highway", "pedestrian"), new Tag("area", "yes"));
+        void Way(long id, long[] nodes, params OsmTag[] tags) =>
+            objects.Add(new OsmWay(id, nodes, new OsmTags(tags)));
+        Way(1, [1, 2], new OsmTag("highway", "primary"));
+        Way(2, [3, 4], new OsmTag("railway", "rail"));
+        Way(3, [5, 6, 7, 5], new OsmTag("highway", "pedestrian"), new OsmTag("area", "yes"));
         Way(4, [8, 9, 10, 8]);
-        Way(5, [11, 12, 13, 11], new Tag("building", "house"), new Tag("height", "bad"));
-        Way(6, [11, 12, 13, 11], new Tag("landuse", "meadow"));
-        target.AddRelation(new Relation
-        {
-            Id = 1,
-            Members = [new RelationMember { Type = OsmGeoType.Way, Id = 4, Role = "outer" }],
-            Tags = new TagsCollection(
-                new Tag("type", "multipolygon"), new Tag("highway", "pedestrian"), new Tag("area", "yes")),
-        });
-        target.Flush();
-        target.Close();
+        Way(5, [11, 12, 13, 11], new OsmTag("building", "house"), new OsmTag("height", "bad"));
+        Way(6, [11, 12, 13, 11], new OsmTag("landuse", "meadow"));
+        objects.Add(new OsmRelation(
+            1,
+            [new OsmMember(OsmKind.Way, 4, "outer")],
+            new OsmTags(
+                new OsmTag("type", "multipolygon"), new OsmTag("highway", "pedestrian"), new OsmTag("area", "yes"))));
+        File.WriteAllBytes(path, PbfWriter.Write(objects));
         return path;
     }
 
@@ -721,9 +671,7 @@ public sealed class PbfMapSourceTests : IDisposable
     private string WaterExtract()
     {
         string path = Path.Combine(_folder, "water.osm.pbf");
-        using FileStream stream = File.Create(path);
-        var target = new PBFOsmStreamTarget(stream);
-        target.Initialize();
+        var objects = new List<OsmObject>();
         (double North, double East)[] places =
         [
             (48.00, 9.10), (48.00, 9.60), (48.20, 9.60), (48.20, 9.10),
@@ -734,31 +682,27 @@ public sealed class PbfMapSourceTests : IDisposable
         ];
         for (int i = 0; i < places.Length; i++)
         {
-            target.AddNode(new Node { Id = i + 1, Latitude = places[i].North, Longitude = places[i].East });
+            objects.Add(new OsmNode(i + 1, places[i].North, places[i].East, OsmTags.None));
         }
 
-        void Way(long id, long[] nodes, params Tag[] tags) =>
-            target.AddWay(new Way { Id = id, Nodes = nodes, Tags = new TagsCollection(tags) });
+        void Way(long id, long[] nodes, params OsmTag[] tags) =>
+            objects.Add(new OsmWay(id, nodes, new OsmTags(tags)));
         Way(1, [1, 2, 3]);
         Way(2, [3, 4, 1]);
         Way(3, [5, 6, 7, 8, 5]);
-        Way(4, [9, 10, 11, 9], new Tag("natural", "water"));
-        Way(5, [12, 13], new Tag("waterway", "river"));
-        Way(6, [12, 14], new Tag("highway", "primary"));
-        Way(7, [15, 16, 17, 15], new Tag("building", "house"));
-        target.AddRelation(new Relation
-        {
-            Id = 1,
-            Members =
+        Way(4, [9, 10, 11, 9], new OsmTag("natural", "water"));
+        Way(5, [12, 13], new OsmTag("waterway", "river"));
+        Way(6, [12, 14], new OsmTag("highway", "primary"));
+        Way(7, [15, 16, 17, 15], new OsmTag("building", "house"));
+        objects.Add(new OsmRelation(
+            1,
             [
-                new RelationMember { Type = OsmGeoType.Way, Id = 1, Role = "outer" },
-                new RelationMember { Type = OsmGeoType.Way, Id = 2, Role = "outer" },
-                new RelationMember { Type = OsmGeoType.Way, Id = 3, Role = "inner" },
+                new OsmMember(OsmKind.Way, 1, "outer"),
+                new OsmMember(OsmKind.Way, 2, "outer"),
+                new OsmMember(OsmKind.Way, 3, "inner"),
             ],
-            Tags = new TagsCollection(new Tag("type", "multipolygon"), new Tag("natural", "water")),
-        });
-        target.Flush();
-        target.Close();
+            new OsmTags(new OsmTag("type", "multipolygon"), new OsmTag("natural", "water"))));
+        File.WriteAllBytes(path, PbfWriter.Write(objects));
         return path;
     }
 

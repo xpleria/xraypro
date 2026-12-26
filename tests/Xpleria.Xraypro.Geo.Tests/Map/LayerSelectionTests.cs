@@ -1,6 +1,3 @@
-using OsmSharp;
-using OsmSharp.Streams;
-using OsmSharp.Tags;
 using Xpleria.Xraypro.Core;
 using Xpleria.Xraypro.Geo.Map;
 
@@ -78,14 +75,12 @@ public sealed class LayerSelectionTests : IDisposable
     private string Extract()
     {
         string path = Path.Combine(_folder, "layers.osm.pbf");
-        using FileStream stream = File.Create(path);
-        var target = new PBFOsmStreamTarget(stream);
-        target.Initialize();
-        var ways = new List<Way>();
+        var objects = new List<OsmObject>();
+        var ways = new List<OsmWay>();
         long node = 0;
         int place = 0;
 
-        void Add(bool closed, params Tag[] tags)
+        void Add(bool closed, params OsmTag[] tags)
         {
             double east = 9.0 + (0.001 * place++);
             (double North, double East)[] corners = closed
@@ -94,7 +89,7 @@ public sealed class LayerSelectionTests : IDisposable
             var ids = new List<long>();
             foreach ((double north, double at) in corners)
             {
-                target.AddNode(new Node { Id = ++node, Latitude = north, Longitude = at });
+                objects.Add(new OsmNode(++node, north, at, OsmTags.None));
                 ids.Add(node);
             }
 
@@ -103,46 +98,33 @@ public sealed class LayerSelectionTests : IDisposable
                 ids.Add(ids[0]);
             }
 
-            ways.Add(new Way { Id = ways.Count + 1, Nodes = [.. ids], Tags = new TagsCollection(tags) });
+            ways.Add(new OsmWay(ways.Count + 1, [.. ids], new OsmTags(tags)));
         }
 
-        Add(true, new Tag("building", "house"));
-        Add(true, new Tag("building:part", "yes"));
-        Add(false, new Tag("highway", "residential"));
-        Add(false, new Tag("highway", "primary"), new Tag("bridge", "yes"));
-        Add(false, new Tag("railway", "tram"));
-        Add(false, new Tag("waterway", "stream"));
-        Add(true, new Tag("amenity", "parking"));
-        Add(true, new Tag("highway", "pedestrian"), new Tag("area", "yes"));
-        Add(true, new Tag("landuse", "forest"));
-        Add(true, new Tag("man_made", "bridge"));
-        Add(true, new Tag("natural", "water"));
-        Add(false, new Tag("natural", "coastline"));
+        Add(true, new OsmTag("building", "house"));
+        Add(true, new OsmTag("building:part", "yes"));
+        Add(false, new OsmTag("highway", "residential"));
+        Add(false, new OsmTag("highway", "primary"), new OsmTag("bridge", "yes"));
+        Add(false, new OsmTag("railway", "tram"));
+        Add(false, new OsmTag("waterway", "stream"));
+        Add(true, new OsmTag("amenity", "parking"));
+        Add(true, new OsmTag("highway", "pedestrian"), new OsmTag("area", "yes"));
+        Add(true, new OsmTag("landuse", "forest"));
+        Add(true, new OsmTag("man_made", "bridge"));
+        Add(true, new OsmTag("natural", "water"));
+        Add(false, new OsmTag("natural", "coastline"));
         Add(true);
         foreach ((string key, string value) in new[] { ("natural", "tree"), ("man_made", "windmill") })
         {
-            target.AddNode(new Node
-            {
-                Id = ++node,
-                Latitude = 48.005,
-                Longitude = 9.0 + (0.001 * place++),
-                Tags = new TagsCollection(new Tag(key, value)),
-            });
+            objects.Add(new OsmNode(++node, 48.005, 9.0 + (0.001 * place++), new OsmTags(new OsmTag(key, value))));
         }
 
-        foreach (Way way in ways)
-        {
-            target.AddWay(way);
-        }
-
-        target.AddRelation(new Relation
-        {
-            Id = 1,
-            Members = [new RelationMember { Type = OsmGeoType.Way, Id = ways.Count, Role = "outer" }],
-            Tags = new TagsCollection(new Tag("type", "multipolygon"), new Tag("natural", "water")),
-        });
-        target.Flush();
-        target.Close();
+        objects.AddRange(ways);
+        objects.Add(new OsmRelation(
+            1,
+            [new OsmMember(OsmKind.Way, ways.Count, "outer")],
+            new OsmTags(new OsmTag("type", "multipolygon"), new OsmTag("natural", "water"))));
+        File.WriteAllBytes(path, PbfWriter.Write(objects));
         return path;
     }
 }

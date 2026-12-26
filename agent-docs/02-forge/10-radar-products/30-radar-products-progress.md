@@ -200,3 +200,11 @@ On `slice/g1-ground`, not merged: `ground/1` in `Geo/Elevation/GroundEstimator.c
 - The bounds of `GetHeightExtentAsync` are 1 mm wider on each side: the fast conversion of heights may be off by 0.5 mm.
 - Measure again with `GroundEstimateMeasurements` (only with `XRAYPRO_DATA` and `XRAYPRO_MEASURE`).
 - Not done: a second place, a run across the 180 degree meridian or near a pole.
+
+## Own map reader handoff
+
+On `slice/own-osm-reader`: `Geo` reads and writes the PBF format itself (`Geo/Map/PbfReader.cs`, `PbfBlock.cs`, `PbfWriter.cs`, `ProtoReader.cs`, `ProtoWriter.cs`, `Adler32.cs`); `Extract.cs` turns its errors into those of the source. The packages OsmSharp and protobuf-net are gone. What is read and refused is in [the architecture](../../../docs/03-architecture.md#pbf-source-and-selection), the sources on [page 10](50-radar-products-design/10-modules-and-packages.md).
+
+- **Compared at `ee949b0`,** the last commit with both readers: every object of three regional extracts and two small made-up ones, and 6,425 stored tiles in both directions, without a difference. The pixels of all pictures are equal.
+- **Measured on 2026-12-26** on a PC shared with other work, before and after: preparing an extract of 130 MB 168 to 224 s and 95 to 157 s; first scene 18.9 and 17.5 s, the same scene again 9.8 and 8.9 s (medians of seven); greatest memory of the process with the scenes 1.5 and 1.1 GB; stored tiles 783 and 195 MB.
+- **Known and left:** a damaged block within the limit of 32 MiB can take an estimated 256 MB before it is refused. Damaged dates and user names are not noticed, because they are not read. The writer refuses an object that repeats very long texts in very many tags.

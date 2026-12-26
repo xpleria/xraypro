@@ -3,9 +3,9 @@
 classification: [ATTN-PUBLIC]
 
 - **Scope:** Which packages of others do the modules use, and under which licences?
-- **Keywords:** third party, licences, notices, packages, OsmSharp, protobuf-net, LibTiff.NET, LibTessDotNet
+- **Keywords:** third party, licences, notices, packages, LibTiff.NET, LibTessDotNet
 - **Status:** current
-- **Updated:** 2026-12-23
+- **Updated:** 2026-12-26
 - **Sources:** `Directory.Packages.props`; the licence files linked below, read on 2026-12-23
 
 Xraypro is under the [MIT licence](LICENSE). Its modules refer to these packages and do not contain them; NuGet fetches them. Whoever passes on a program that contains them must pass on their notices too.
@@ -16,10 +16,8 @@ A test compares this table with the packages that the build really resolves. Pac
 | --- | --- | --- | --- |
 | BitMiracle.LibTiff.NET | 2.4.660 | BSD 3-clause style | `Geo` |
 | LibTessDotNet | 1.1.15 | SGI Free Software License B 2.0 (the package states MIT) | `Sar` |
-| OsmSharp | 6.2.0 | MIT | `Geo` |
-| protobuf-net | 2.3.7 | Apache-2.0 | `Geo`, through OsmSharp |
 
-The licence of LibTessDotNet was read at the tag of the version. For the other three there was no such file at a tag, so it was read on the project's main branch.
+The licence of LibTessDotNet was read at the tag of the version. For LibTiff.NET there was no such file at a tag, so it was read on the project's main branch.
 
 Map and elevation data are not part of this repository. Their licences are described in the [user guide](docs/06-user-guide/20-geo.md).
 
@@ -137,64 +135,4 @@ OR OTHER DEALINGS IN THE SOFTWARE.
 Except as contained in this notice, the name of Silicon Graphics, Inc. shall not
 be used in advertising or otherwise to promote the sale, use or other dealings in
 this Software without prior written authorization from Silicon Graphics, Inc.
-```
-
-## OsmSharp
-
-Source: <https://raw.githubusercontent.com/OsmSharp/core/develop/LICENSE.md>
-
-**A contradiction to know about.** The package and its repository are under the MIT licence, shown below. Five source files in [`src/OsmSharp/IO/PBF/`](https://github.com/OsmSharp/core/tree/develop/src/OsmSharp/IO/PBF) (`Encoder.cs`, `IPBFOsmPrimitiveConsumer.cs`, `PBFExtensions.cs`, `PBFReader.cs`, `PBFWriter.cs`) still carry an older header that names the GNU General Public License, version 2 or later (seen on the branch `develop`, 2026-12-23). It is not settled which of the two is right. This is no legal advice.
-
-```text
-The MIT License (MIT)
-
-Copyright (c) 2017 Ben Abelshausen
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in
-all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
-THE SOFTWARE.
-```
-
-## protobuf-net
-
-Source: <https://raw.githubusercontent.com/protobuf-net/protobuf-net/main/Licence.txt>. The full text of the Apache License 2.0 is at <https://www.apache.org/licenses/LICENSE-2.0>.
-
-```text
-The core Protocol Buffers technology is provided courtesy of Google.
-At the time of writing, this is released under the BSD license.
-Full details can be found here:
-
-http://code.google.com/p/protobuf/
-
-The protobuf-net logo is Copyright 2021 onwards Marc Gravell; you must
-not use this logo (or any derivative) in your own works without explicit
-permission.
-
-This .NET implementation is Copyright 2008 onwards Marc Gravell
-
-   Licensed under the Apache License, Version 2.0 (the "License");
-   you may not use this file except in compliance with the License.
-   You may obtain a copy of the License at
-
-       http://www.apache.org/licenses/LICENSE-2.0
-
-   Unless required by applicable law or agreed to in writing, software
-   distributed under the License is distributed on an "AS IS" BASIS,
-   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-   See the License for the specific language governing permissions and
-   limitations under the License.
 ```

@@ -12,6 +12,9 @@ classification: [ATTN-PUBLIC]
 
 - `Sar`: moving ground vehicles in radar images, from the same source as `Mti`: echoes moved and smeared along the flight path, shadows where the vehicles are. `SarRequest.ExposureSeconds` is new, and `SarImager` takes a source of targets as its last, optional parameter: code stays as it is, but a program built against `0.1.0` must be built again.
 - Demo: radar images with the moving vehicles of the simulated world; `--traffic` sets how many there are.
+- **`Geo` reads map extracts with a reader of its own.** The packages OsmSharp and protobuf-net are gone, and with them the unclear licence of some of OsmSharp's files.
+- **Each map extract is prepared once again** at the first use after the update, which takes minutes. The new files take about a quarter of the space. The old ones stay in the cache folder (a folder `map-...` for each extract) and can be deleted.
+- A damaged extract, and one that uses a part of the format that is not supported, gives a `DataUnavailableException` that names the reason.
 
 ## 0.1.0 (2026-12-26)
 

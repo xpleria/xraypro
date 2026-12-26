@@ -53,6 +53,18 @@ internal sealed class ExtractStream : Stream
         }
     }
 
+    public override int Read(Span<byte> buffer)
+    {
+        try
+        {
+            return _file.Read(buffer);
+        }
+        catch (IOException error)
+        {
+            throw Unreadable(_sourceId, error);
+        }
+    }
+
     public override long Seek(long offset, SeekOrigin origin) => _file.Seek(offset, origin);
 
     public override void Flush()

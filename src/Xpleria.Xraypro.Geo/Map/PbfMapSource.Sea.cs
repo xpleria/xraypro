@@ -26,8 +26,7 @@ public sealed partial class PbfMapSource
         public SeaBuilder.Grid? Grid { get; set; }
     }
 
-    private static bool IsCoast(OsmSharp.Tags.TagsCollectionBase? tags) =>
-        tags is not null && tags.TryGetValue("natural", out string? natural) && natural == "coastline";
+    private static bool IsCoast(OsmTags tags) => tags.Find("natural") == "coastline";
 
     // A coast way in pieces where the extract lacks one of its points.
     private static void AddCoast(

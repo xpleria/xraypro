@@ -5,9 +5,6 @@ using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 using Microsoft.Win32.SafeHandles;
-using OsmSharp;
-using OsmSharp.Streams;
-using OsmSharp.Tags;
 using Xpleria.Xraypro.Core;
 using Xpleria.Xraypro.Geo.Elevation;
 using Xpleria.Xraypro.Geo.Rules;
@@ -161,11 +158,8 @@ public sealed partial class PbfMapSource
     private GeoBounds? SortInside(string work, CancellationToken ct)
     {
         SortStarts?.Invoke(ct);
-        GeoBounds? header;
-        using (ExtractStream first = ExtractStream.Open(_file, Descriptor.Id))
-        {
-            header = PbfHeader.ReadBounds(first);
-        }
+        using var extract = new Extract(_file, Descriptor.Id);
+        GeoBounds? header = extract.Bounds;
 
         string temporary = Path.Combine(work, "sort");
         Directory.CreateDirectory(temporary);
@@ -193,17 +187,15 @@ public sealed partial class PbfMapSource
             }
         }
 
-        using ExtractStream stream = ExtractStream.Open(_file, Descriptor.Id);
-        using var source = new PBFOsmStreamSource(stream);
-        var relations = new Dictionary<long, Relation>();
+        var relations = new Dictionary<long, OsmRelation>();
         var memberBoxes = new Dictionary<long, Box?>();
-        while (source.MoveNext(true, true, false))
+        foreach (OsmRelation relation in extract.Relations())
         {
             ct.ThrowIfCancellationRequested();
-            if (source.Current() is Relation relation && relation.Id is long id && Relevant(relation.Tags))
+            if (Relevant(relation.Tags))
             {
-                relations[id] = relation;
-                foreach (RelationMember member in (relation.Members ?? []).Where(m => m.Type == OsmGeoType.Way))
+                relations[relation.Id] = relation;
+                foreach (OsmMember member in relation.Members.Where(m => m.Kind == OsmKind.Way))
                 {
                     memberBoxes[member.Id] = null;
                 }
@@ -215,8 +207,7 @@ public sealed partial class PbfMapSource
         string nodeFile = Path.Combine(temporary, "nodes");
         string tagFile = Path.Combine(temporary, "tags");
         string tagIndex = Path.Combine(temporary, "tag-index");
-        source.Reset();
-        SortNodes(source, spool, nodeFile, tagFile, tagIndex, Descriptor.Id, ct);
+        SortNodes(extract, spool, nodeFile, tagFile, tagIndex, Descriptor.Id, ct);
         laps.Done("nodes");
         Size("the nodes");
 
@@ -229,15 +220,10 @@ public sealed partial class PbfMapSource
         using (var tags = new BinaryReader(File.OpenRead(tagFile), Encoding.UTF8))
         using (var members = new BinaryWriter(File.Create(memberFile), Encoding.UTF8))
         {
-            source.Reset();
-            while (source.MoveNext(true, false, true))
+            foreach (OsmWay way in extract.Ways())
             {
                 ct.ThrowIfCancellationRequested();
-                if (source.Current() is not Way way || way.Id is not long id)
-                {
-                    continue;
-                }
-
+                long id = way.Id;
                 bool member = memberBoxes.ContainsKey(id);
                 bool relevant = Relevant(way.Tags);
                 if (!member && !relevant)
@@ -247,7 +233,7 @@ public sealed partial class PbfMapSource
 
                 if (IsCoast(way.Tags))
                 {
-                    AddCoast(coasts, way.Nodes ?? [], node => nodes.TryFind(node, out long at)
+                    AddCoast(coasts, way.Nodes, node => nodes.TryFind(node, out long at)
                         ? new GeoPoint(Degrees((int)at), Degrees((int)(at >> 32))) : null);
                 }
 
@@ -386,22 +372,17 @@ public sealed partial class PbfMapSource
 
     // Writes every node in the order of its id, and the tagged points into their tiles.
     private static void SortNodes(
-        PBFOsmStreamSource source, Spool spool, string nodeFile, string tagFile, string tagIndex, string sourceId,
+        Extract extract, Spool spool, string nodeFile, string tagFile, string tagIndex, string sourceId,
         CancellationToken ct)
     {
         using var nodes = new BinaryWriter(File.Create(nodeFile));
         using var tags = new BinaryWriter(File.Create(tagFile), Encoding.UTF8);
         using var index = new BinaryWriter(File.Create(tagIndex));
         long last = long.MinValue;
-        while (source.MoveNext(false, true, true))
+        foreach (OsmNode node in extract.Nodes())
         {
             ct.ThrowIfCancellationRequested();
-            if (source.Current() is not Node node || node.Id is not long id
-                || node.Latitude is not double north || node.Longitude is not double east)
-            {
-                continue;
-            }
-
+            long id = node.Id;
             if (id <= last)
             {
                 throw new DataUnavailableException(
@@ -412,17 +393,17 @@ public sealed partial class PbfMapSource
             }
 
             last = id;
-            int latitude = (int)Math.Round(north * 1e7), longitude = (int)Math.Round(east * 1e7);
+            int latitude = (int)Math.Round(node.Latitude * 1e7), longitude = (int)Math.Round(node.Longitude * 1e7);
             nodes.Write(id);
             nodes.Write(latitude);
             nodes.Write(longitude);
-            if (node.Tags is { Count: > 0 } && Relevant(node.Tags))
+            if (Relevant(node.Tags))
             {
                 index.Write(id);
                 index.Write(tags.BaseStream.Position);
                 WriteTags(tags, node.Tags);
                 byte[] record = NodeBytes(PointRecord, id, latitude, longitude, node.Tags);
-                foreach (string key in TileKeys(Box.Add(null, Degrees(latitude), Degrees(longitude)), null))
+                foreach (string key in TileKeys(Box.Add(null, Degrees(latitude), Degrees(longitude)), OsmTags.None))
                 {
                     spool.Add(key, record);
                 }
@@ -431,11 +412,11 @@ public sealed partial class PbfMapSource
     }
 
     // A way with those of its nodes that the extract has, ready to be appended to a tile.
-    private static (byte[] Chunk, Box? Box) Chunk(Way way, long id, Records nodes, Records index, BinaryReader tags)
+    private static (byte[] Chunk, Box? Box) Chunk(OsmWay way, long id, Records nodes, Records index, BinaryReader tags)
     {
         using var bytes = new MemoryStream();
         using var into = new BinaryWriter(bytes, Encoding.UTF8);
-        long[] ids = way.Nodes ?? [];
+        long[] ids = way.Nodes;
         into.Write(WayRecord);
         into.Write(id);
         into.Write(ids.Length);
@@ -454,7 +435,7 @@ public sealed partial class PbfMapSource
             }
 
             int latitude = (int)value, longitude = (int)(value >> 32);
-            TagsCollectionBase? own = null;
+            OsmTags own = OsmTags.None;
             if (index.TryFind(node, out long offset))
             {
                 tags.BaseStream.Position = offset;
@@ -470,14 +451,14 @@ public sealed partial class PbfMapSource
     }
 
     private static void PlaceRelations(
-        Dictionary<long, Relation> relations, Dictionary<long, Box?> memberBoxes, Spool spool, string memberFile,
+        Dictionary<long, OsmRelation> relations, Dictionary<long, Box?> memberBoxes, Spool spool, string memberFile,
         CancellationToken ct)
     {
         var tilesOfWay = new Dictionary<long, HashSet<string>>();
-        foreach ((long id, Relation relation) in relations)
+        foreach ((long id, OsmRelation relation) in relations)
         {
             ct.ThrowIfCancellationRequested();
-            long[] ways = [.. (relation.Members ?? []).Where(m => m.Type == OsmGeoType.Way).Select(m => m.Id)];
+            long[] ways = [.. relation.Members.Where(m => m.Kind == OsmKind.Way).Select(m => m.Id)];
             Box? box = null;
             foreach (long way in ways)
             {
@@ -529,10 +510,10 @@ public sealed partial class PbfMapSource
     private byte[] BuildTile(byte[] spooled, Objects objects)
     {
         var members = new Members();
-        var relations = new Dictionary<long, Relation>();
-        var ways = new Dictionary<long, Way>();
+        var relations = new Dictionary<long, OsmRelation>();
+        var ways = new Dictionary<long, OsmWay>();
         var nodes = new Dictionary<long, (double North, double East)>();
-        var points = new Dictionary<long, TagsCollectionBase>();
+        var points = new Dictionary<long, OsmTags>();
         using (var spool = new BinaryReader(new MemoryStream(spooled), Encoding.UTF8))
         {
             long end = spool.BaseStream.Length;
@@ -561,20 +542,20 @@ public sealed partial class PbfMapSource
                         its[i] = spool.ReadInt64();
                     }
 
-                    ways[id] = new Way { Id = id, Nodes = its, Tags = ReadTags(spool) };
+                    ways[id] = new OsmWay(id, its, ReadTags(spool));
                     members.Ways.Add(id);
                 }
                 else
                 {
-                    var its = new RelationMember[spool.ReadInt32()];
+                    var its = new OsmMember[spool.ReadInt32()];
                     for (int i = 0; i < its.Length; i++)
                     {
-                        var type = (OsmGeoType)spool.ReadByte();
+                        var type = (OsmKind)spool.ReadByte();
                         long member = spool.ReadInt64();
-                        its[i] = new RelationMember { Type = type, Id = member, Role = spool.ReadString() };
+                        its[i] = new OsmMember(type, member, spool.ReadString());
                     }
 
-                    relations[id] = new Relation { Id = id, Members = its, Tags = ReadTags(spool) };
+                    relations[id] = new OsmRelation(id, its, ReadTags(spool));
                     members.Relations.Add(id);
                 }
             }
@@ -584,7 +565,7 @@ public sealed partial class PbfMapSource
     }
 
     // The tiles of an object with these tags; points pass none and are kept in the full tiles only.
-    private static IEnumerable<string> TileKeys(Box box, TagsCollectionBase? tags)
+    private static IEnumerable<string> TileKeys(Box box, OsmTags tags)
     {
         (long south, long west, long north, long east) = box.Tiles();
         IEnumerable<string> keys = (north - south + 1) * (east - west + 1) > LargeTiles ? [Large] : Keys(box);
@@ -601,7 +582,7 @@ public sealed partial class PbfMapSource
     // The same arithmetic as the PBF reader uses, so that the tiles get the same numbers.
     private static double Degrees(int steps) => 0.000000001 * (100L * steps);
 
-    private static byte[] NodeBytes(byte kind, long id, int latitude, int longitude, TagsCollectionBase? tags)
+    private static byte[] NodeBytes(byte kind, long id, int latitude, int longitude, OsmTags tags)
     {
         using var bytes = new MemoryStream();
         using var into = new BinaryWriter(bytes, Encoding.UTF8);
@@ -614,19 +595,19 @@ public sealed partial class PbfMapSource
         return bytes.ToArray();
     }
 
-    private static byte[] RelationBytes(long id, Relation relation)
+    private static byte[] RelationBytes(long id, OsmRelation relation)
     {
         using var bytes = new MemoryStream();
         using var into = new BinaryWriter(bytes, Encoding.UTF8);
-        RelationMember[] members = relation.Members ?? [];
+        OsmMember[] members = relation.Members;
         into.Write(RelationRecord);
         into.Write(id);
         into.Write(members.Length);
-        foreach (RelationMember member in members)
+        foreach (OsmMember member in members)
         {
-            into.Write((byte)member.Type);
+            into.Write((byte)member.Kind);
             into.Write(member.Id);
-            into.Write(member.Role ?? string.Empty);
+            into.Write(member.Role);
         }
 
         WriteTags(into, relation.Tags);
@@ -634,32 +615,32 @@ public sealed partial class PbfMapSource
         return bytes.ToArray();
     }
 
-    private static void WriteTags(BinaryWriter into, TagsCollectionBase? tags)
+    private static void WriteTags(BinaryWriter into, OsmTags tags)
     {
-        into.Write(tags?.Count ?? 0);
-        foreach (Tag tag in tags ?? Enumerable.Empty<Tag>())
+        into.Write(tags.Count);
+        foreach (OsmTag tag in tags)
         {
             into.Write(tag.Key);
-            into.Write(tag.Value ?? string.Empty);
+            into.Write(tag.Value);
         }
     }
 
-    private static TagsCollection? ReadTags(BinaryReader from)
+    private static OsmTags ReadTags(BinaryReader from)
     {
         int count = from.ReadInt32();
         if (count == 0)
         {
-            return null;
+            return OsmTags.None;
         }
 
-        var tags = new TagsCollection();
+        var tags = new OsmTag[count];
         for (int i = 0; i < count; i++)
         {
             string key = from.ReadString();
-            tags.Add(new Tag(key, from.ReadString()));
+            tags[i] = new OsmTag(key, from.ReadString());
         }
 
-        return tags;
+        return new OsmTags(tags);
     }
 
     // Collects the records of many tiles and appends them to a few group files, one block for each tile
