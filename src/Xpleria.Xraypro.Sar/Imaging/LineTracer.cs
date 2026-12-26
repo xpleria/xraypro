@@ -340,7 +340,7 @@ internal sealed class LineTracer : IBlockTracer
             return;
         }
 
-        if (a.Primitive != RayHit.None && b.Primitive != RayHit.None && OnOneSurface(plane, a, b))
+        if (a.Primitive != RayHit.None && b.Primitive != RayHit.None && OnOneSurface(a, b, halvings))
         {
             double range = (a.Range + b.Range) / 2;
             double area = _frame.LineSpacingMetres * range * Math.Abs(b.Angle - a.Angle);
@@ -537,7 +537,7 @@ internal sealed class LineTracer : IBlockTracer
         return true;
     }
 
-    private bool OnOneSurface(in LinePlane plane, in Sample a, in Sample b)
+    private bool OnOneSurface(in Sample a, in Sample b, int halvings)
     {
         if (a.Primitive == b.Primitive)
         {
@@ -550,6 +550,13 @@ internal sealed class LineTracer : IBlockTracer
         {
             // Two places on the terrain count as one surface only if they lie close together in the image.
             return faceA >= 0 || Math.Abs(a.Column - b.Column) <= 1;
+        }
+
+        // Two faces far apart in the image can have a gap between them, so rays are sent there first. If the last of them
+        // still meet nothing else, the faces adjoin.
+        if (Math.Abs(a.Column - b.Column) > 1 && halvings < _mostHalvings)
+        {
+            return false;
         }
 
         // Of two surfaces in one plane a ray may report either. Taken as different they would leave gaps everywhere.

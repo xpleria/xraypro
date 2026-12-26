@@ -264,7 +264,7 @@ public sealed class LineTracerTests
     public async Task GroundWhereTwoLayersMeetHasNoGap(double height, double slope)
     {
         SceneMesh mesh = Mesh((east, _) => height + (slope * (east - 100)), Box(-390, -380, -390, -380, 1300));
-        ImageFrame frame = SceneMargins.Aim(Frame with { Rows = 10 }, height - 2, height + 3);
+        ImageFrame frame = SceneMargins.Aim(Frame with { Rows = 10 }, height - 2, height + 3, ct: TestContext.Current.CancellationToken);
         (RowSums sums, _) = await Render(mesh, frame);
         for (int row = 0; row < sums.Rows; row++)
         {
@@ -296,7 +296,7 @@ public sealed class LineTracerTests
         Func<double, double, double> height = (e, n) => ground + (0.04 * Math.Sin(e / 9) * Math.Cos(n / 13));
         float above = ground == 0 ? 40 : 0.02f;
         Solid box = Box(90, 110, -10, 10, (float)ground + above);
-        ImageFrame frame = SceneMargins.Aim(Frame with { RadarHeightMetres = radar }, ground - 1, ground + above + 1);
+        ImageFrame frame = SceneMargins.Aim(Frame with { RadarHeightMetres = radar }, ground - 1, ground + above + 1, ct: TestContext.Current.CancellationToken);
         (RowSums without, _) = await Render(Mesh(height, box), frame);
         foreach (float top in new[] { 501, 1200, 2700 })
         {
@@ -371,5 +371,55 @@ public sealed class LineTracerTests
             / (80 * 80 * metresOnGround);
         Assert.InRange(sums.Value(0, 0), 0.9 * expected, 1.1 * expected);
         Assert.InRange(sums.Value(1, 0), 0.9 * expected, 1.1 * expected);
+    }
+
+    [Theory]
+    [InlineData(2, false)]
+    [InlineData(100, true)]
+    public async Task TwoDecksInOnePlaneAreJoinedOnlyWhereTheyMeet(double half, bool meet)
+    {
+        // Radar 100 m high, decks around 900 and 1,100 m away in one sloping plane. One ray meets the middle of the first
+        // deck, the next ray the middle of the second. The ground is so deep that it appears behind the image.
+        ImageFrame frame = Frame with
+        {
+            RadarAcrossMetres = -1000, RadarHeightMetres = 100, EarthRadiusMetres = double.PositiveInfinity,
+            StartAcrossMetres = -150, StartAlongMetres = -5, Columns = 300, Rows = 10, SpacingMetres = 1,
+        };
+        int ray = (int)((140 - frame.TargetAcross(0)) / 0.5);
+        double near = 100 - (900 * 100 / (1000 + frame.TargetAcross(ray)));
+        double far = 100 - (1100 * 100 / (1000 + frame.TargetAcross(ray + 1)));
+        float Up(double east) => (float)(near + ((far - near) * (east + 100) / 200));
+        BridgeDeck Deck(double from, double to) => new()
+        {
+            Class = SurfaceClass.Asphalt, ThicknessMetres = From(1f),
+            Sections = From<ImmutableArray<DeckSection>>(
+            [
+                new(new((float)from, 20), new((float)from, -20), Up(from)), new(new((float)to, 20), new((float)to, -20), Up(to)),
+            ]),
+        };
+        var parts = new SceneParts
+        {
+            Frame = new LocalFrame(new GeoPosition(50, 9, 0, VerticalReference.MeanSeaLevel)),
+            Terrain = GroundGrid.Create(new TerrainLayout(-400, -400, 800, 2, 2), [-1000, -1000, -1000, -1000], new VerticalDatum("test")),
+            Credits = CreditSet.None,
+        };
+        parts.Bridges.Add(Deck(-100 - 2, -100 + half));
+        parts.Bridges.Add(Deck(100 - half, 100 + 2));
+        SceneMesh mesh = SceneMesh.Create(Scene.Create(parts), 0.5, TestContext.Current.CancellationToken);
+        (RowSums sums, _) = await Render(mesh, frame);
+
+        // A place in the plane has the column of the place on the reference surface at the same distance.
+        int Column(double east) => (int)frame.Column(
+            Math.Sqrt(((1000 + east) * (1000 + east)) + ((100 - Up(east)) * (100 - Up(east))) - (100 * 100)) - 1000);
+        for (int row = 0; row < sums.Rows; row++)
+        {
+            // The front of the first deck, and what the second shows of its own above it.
+            Assert.True(sums.IsLit(row, Column(-102)), $"row {row}, first front");
+            Assert.True(sums.IsLit(row, Column(98)), $"row {row}, second front");
+            for (int column = Column(-98) + 2; column < Column(98) - 1; column++)
+            {
+                Assert.True(meet == sums.IsLit(row, column), $"row {row}, column {column}");
+            }
+        }
     }
 }

@@ -21,6 +21,9 @@ internal sealed class SizeLimits
     // A 64-bit sum and whether a lit interval touches the pixel.
     private const int SumBytes = sizeof(long) + sizeof(bool);
 
+    // The first ray of a line and the one after its last, and its greatest height.
+    private const int LineBytes = (2 * sizeof(int)) + sizeof(double);
+
     private readonly double _width;
     private readonly double _height;
     private readonly double _spacing;
@@ -68,8 +71,6 @@ internal sealed class SizeLimits
     /// <summary>Memory that is kept for the image without its scene, with one block at a time.</summary>
     public long LeastBytes => Bytes(_rows, _columns, _spacing, 0);
 
-    private long MostPixels => _collected || _turned ? Math.Min(_mostPixels, Array.MaxLength) : _mostPixels;
-
     /// <summary>Refuses an image above a limit. One block at a time is enough to be accepted.</summary>
     /// <param name="scene">Memory of the scene, 0 as long as it is not loaded.</param>
     /// <param name="later">
@@ -84,11 +85,18 @@ internal sealed class SizeLimits
     {
         coarser = Math.Max(rays, coarser);
         long pixels = _rows * _columns;
-        if (pixels > MostPixels)
+        if (pixels > _mostPixels)
         {
-            throw Refused(scene, later, coarser, MostPixels < _mostPixels
-                ? string.Create(CultureInfo.InvariantCulture, $"{pixels} pixels; an image in memory can have {MostPixels}")
-                : string.Create(CultureInfo.InvariantCulture, $"{pixels} pixels; MaxPixels allows {MostPixels}"));
+            throw Refused(scene, later, coarser, string.Create(
+                CultureInfo.InvariantCulture, $"{pixels} pixels; MaxPixels allows {_mostPixels}"));
+        }
+
+        long whole = WholePixels(_rows, _columns, _spacing);
+        if (whole > Array.MaxLength)
+        {
+            throw Refused(scene, later, coarser, string.Create(
+                CultureInfo.InvariantCulture,
+                $"{whole} pixels{(_turned ? " with the border of the filter" : "")}; an image in memory can have {Array.MaxLength}"));
         }
 
         long bytes = Bytes(_rows, _columns, _spacing, scene);
@@ -106,7 +114,8 @@ internal sealed class SizeLimits
     }
 
     /// <summary>Whether the image keeps to all limits, as far as they are known without its scene.</summary>
-    public bool Within(long rays) => Pixels <= MostPixels && LeastBytes <= _mostBytes && rays <= _mostRays;
+    public bool Within(long rays) => Pixels <= _mostPixels && WholePixels(_rows, _columns, _spacing) <= Array.MaxLength
+        && LeastBytes <= _mostBytes && rays <= _mostRays;
 
     /// <summary>A pixel size that keeps to all limits; null if there is none.</summary>
     /// <param name="scene">Memory of the scene.</param>
@@ -138,7 +147,8 @@ internal sealed class SizeLimits
         {
             long rows = (long)Math.Ceiling(_height / spacing) + 2;
             long columns = (long)Math.Ceiling(_width / spacing) + 2;
-            return rows * columns <= MostPixels && Bytes(rows, columns, spacing, scene) <= _mostBytes
+            return rows * columns <= _mostPixels && WholePixels(rows, columns, spacing) <= Array.MaxLength
+                && Bytes(rows, columns, spacing, scene) <= _mostBytes
                 && rays * RayReserve * Side(_height, spacing) * Side(_width, spacing) <= _mostRays;
         }
 
@@ -181,18 +191,28 @@ internal sealed class SizeLimits
         double metres => Math.Max(1, metres / spacing),
     };
 
-    // With one block at a time. The filter needs a wider picture than the image; a turned one is made as a whole first,
-    // and an image in memory then takes its place.
+    // Pixels of the greatest picture that is held as a whole, in one array. The filter needs a wider picture than the
+    // image; a turned one is made as a whole first, and an image in memory then takes its place.
+    private long WholePixels(long rows, long columns, double spacing)
+    {
+        long around = 2L * ImageFinish.Border(ResolutionPixels(spacing));
+        return _turned ? (rows + around) * (columns + around) : _collected ? rows * columns : 0;
+    }
+
+    // With one block at a time.
     private long Bytes(long rows, long columns, double spacing, long scene)
     {
         double pixels = ResolutionPixels(spacing);
         long around = 2L * ImageFinish.Border(pixels);
         long radarColumns = RadarColumns(rows + around, columns + around);
-        long whole = _turned ? (rows + around) * (columns + around) : _collected ? rows * columns : 0;
-        long held = BlockRenderer.Held(Math.Ceiling(_reflection / 2 / spacing));
+        double reflected = Math.Ceiling(_reflection / 2 / spacing);
+        long held = BlockRenderer.Held(reflected);
+
+        // Its rows are at most as many as a line of the radar's grid can be long.
+        double lines = ImageFrame.Density * ((_turned ? radarColumns : rows + around) + (2 * reflected));
         long delivered = BlockRenderer.UsualRows * columns * PixelBytes;
         long turning = _turned ? (BlockRenderer.UsualRows + 1) * radarColumns * PixelBytes : 0;
-        return scene + (whole * PixelBytes) + delivered + turning
+        return scene + (WholePixels(rows, columns, spacing) * PixelBytes) + (long)(lines * LineBytes) + delivered + turning
             + ImageFinish.HeldBytes(columns, pixels, _speckle, _looks) + ImageFinish.ThreadBytes(columns, pixels, _speckle, _looks)
             + ((1 + MoreBlocks + held) * BlockBytes(radarColumns)) + LineTracer.GreatestBytes(_batch);
     }

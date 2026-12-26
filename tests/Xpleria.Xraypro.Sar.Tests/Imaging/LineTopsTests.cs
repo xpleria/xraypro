@@ -77,7 +77,7 @@ public sealed class LineTopsTests
             LineTracerTests.Box(190, 196, -22, -16, 1200), LineTracerTests.Box(20, 26, 90, 96, 1500));
         ImageFrame usual = SceneMargins.Aim(
             LineTracerTests.Frame with { LookDirectionDegrees = look, Columns = 200, ReflectionMetres = 40 },
-            mesh.LowestMetres, mesh.HighestMetres);
+            mesh.LowestMetres, mesh.HighestMetres, ct: Token);
         (RowSums expected, LineTracer all) = await LineTracerTests.Render(mesh, usual);
         (RowSums actual, LineTracer fewer) = await LineTracerTests.Render(mesh, Narrowed(mesh, usual));
         Assert.Equal(0, Different(expected, actual));

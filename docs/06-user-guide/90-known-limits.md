@@ -42,6 +42,8 @@ classification: [ATTN-PUBLIC]
 - Things narrower than half a pixel along the flight path can be missed.
 - No partly transparent trees, no more than two reflections.
 - The image is made from a straight, level path at right angles to the view.
+- **An image placed by direction and distance:** a place where the distance only touches the terrain, without crossing it, can be missed; the request is then refused. Very far away the place can be some metres off: 3.6 m at 909 km from a radar 140 km up.
+- **Very fine pixels and a very distant radar:** at 120 km a ray can lie 8 mm beside its line. With pixels of 1 cm the lines are only 5 mm apart.
 - One image reaches at most 14 km from its anchor to each corner; in a series, every image from the point of the first.
 
 ## Ppi, weather and MTI

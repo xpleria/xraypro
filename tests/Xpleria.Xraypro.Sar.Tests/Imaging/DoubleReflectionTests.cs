@@ -170,9 +170,9 @@ public sealed class DoubleReflectionTests
             < -70 => 0, < -66 => 6.4, < -62 => 3.7, < -58 => 1, < -2 => -1.7, < 2 => 0, _ => 9.75,
         });
         ImageFrame wide = SceneMargins.Aim(
-            Near with { StartAcrossMetres = -10, Columns = 80, Rows = 8, SpacingMetres = 0.5 }, mesh.LowestMetres, mesh.HighestMetres);
+            Near with { StartAcrossMetres = -10, Columns = 80, Rows = 8, SpacingMetres = 0.5 }, mesh.LowestMetres, mesh.HighestMetres, ct: TestContext.Current.CancellationToken);
         ImageFrame late = SceneMargins.Aim(
-            wide with { StartAcrossMetres = 10, Columns = 40 }, mesh.LowestMetres, mesh.HighestMetres);
+            wide with { StartAcrossMetres = 10, Columns = 40 }, mesh.LowestMetres, mesh.HighestMetres, ct: TestContext.Current.CancellationToken);
         (RowSums first, _) = await LineTracerTests.Render(mesh, wide);
         (RowSums second, _) = await LineTracerTests.Render(mesh, late);
         for (int row = 0; row < late.Rows; row++)

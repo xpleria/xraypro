@@ -250,7 +250,7 @@ public sealed class SinkDeliveryTests
         var polygon = new GeoQuad(On(315, 70), On(60, 80), On(130, 85), On(230, 60));
         SarArea area = Area(new SarInputs { Polygon = polygon });
         (ImagePlacement placement, SarImageHeader header) = Place(area, 0.5);
-        ImageFrame frame = placement.ToFrame(mesh.LowestMetres, mesh.HighestMetres);
+        ImageFrame frame = placement.ToFrame(mesh.LowestMetres, mesh.HighestMetres, ct: Token);
         (RowSums expected, _) = await LineTracerTests.Render(mesh, frame);
         await using IRayScene scene = await new ProcessorRayTracer().PrepareAsync(mesh.Geometry, Token);
         var renderer = new BlockRenderer(() => new LineTracer(mesh, scene, frame, LineTracerTests.Brightness, 32768), 4);

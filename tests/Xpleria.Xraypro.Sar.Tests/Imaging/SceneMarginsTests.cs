@@ -171,7 +171,7 @@ public sealed class SceneMarginsTests
             };
             double lowest = Between(random, -400, 0);
             double highest = Between(random, 0, radar / 2);
-            ImageFrame aimed = SceneMargins.Aim(view, lowest, highest);
+            ImageFrame aimed = SceneMargins.Aim(view, lowest, highest, ct: TestContext.Current.CancellationToken);
             double first = view.StartAcrossMetres;
             double last = first + view.WidthMetres;
             (double from, double to) = (first, last);
@@ -222,7 +222,7 @@ public sealed class SceneMarginsTests
             StartAcrossMetres = -20, StartAlongMetres = -10, Columns = 80, Rows = 40,
         };
         SceneMesh mesh = LineTracerTests.Mesh((_, _) => 0, LineTracerTests.Box(22, 26, -8, 8, 98));
-        ImageFrame aimed = SceneMargins.Aim(view, mesh.LowestMetres, mesh.HighestMetres);
+        ImageFrame aimed = SceneMargins.Aim(view, mesh.LowestMetres, mesh.HighestMetres, ct: TestContext.Current.CancellationToken);
         Assert.True(aimed.FarMarginMetres > 900);
         (RowSums sums, _) = await LineTracerTests.Render(mesh, aimed);
         (RowSums more, _) = await LineTracerTests.Render(mesh, aimed with { FarMarginMetres = aimed.FarMarginMetres + 300 });
@@ -238,5 +238,24 @@ public sealed class SceneMarginsTests
         }
 
         Assert.True(lost, "The last 100 m of rays must matter here, or the test shows nothing.");
+    }
+
+    [Fact]
+    public void TheLineThatNeedsMostGivesTheMargin()
+    {
+        // 10 m wide and 4 km long, visible ground 50 m below the reference surface. The Earth is curved along the image
+        // too, so the line beside the radar needs a ray 0.7 m nearer than the first and the last line.
+        ImageFrame whole = View(1000, 2000) with
+        {
+            StartAcrossMetres = -5, StartAlongMetres = -2000, Columns = 500, Rows = 200_000, SpacingMetres = 0.02,
+        };
+        ImageFrame middle = whole with { StartAlongMetres = -0.02, Rows = 2 };
+        double needed = SceneMargins.Aim(middle, -50, -50, ct: TestContext.Current.CancellationToken).NearMarginMetres;
+        Assert.InRange(needed, 119.6, 119.7);
+        Assert.InRange(SceneMargins.Aim(whole, -50, -50, ct: TestContext.Current.CancellationToken).NearMarginMetres, needed, needed + 0.02);
+
+        // The same if only the rows before the image come so far.
+        ImageFrame beside = whole with { StartAlongMetres = 1000, Rows = 100, ReflectionMetres = 2000 };
+        Assert.InRange(SceneMargins.Aim(beside, -50, -50, ct: TestContext.Current.CancellationToken).NearMarginMetres, needed, needed + 0.02);
     }
 }

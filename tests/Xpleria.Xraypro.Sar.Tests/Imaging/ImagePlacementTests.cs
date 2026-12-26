@@ -225,7 +225,7 @@ public sealed class ImagePlacementTests
         SceneMesh mesh = LineTracerTests.Mesh(
             (east, north) => 30 * Math.Sin(east / 23) * Math.Cos(north / 31), LineTracerTests.Box(41, 45, -10, 10, 60));
         ImageFrame frame = Flat(projection);
-        ImageFrame aimed = SceneMargins.Aim(frame, mesh.LowestMetres, mesh.HighestMetres);
+        ImageFrame aimed = SceneMargins.Aim(frame, mesh.LowestMetres, mesh.HighestMetres, ct: TestContext.Current.CancellationToken);
         ImageFrame wide = aimed with { NearMarginMetres = aimed.NearMarginMetres + 100, FarMarginMetres = aimed.FarMarginMetres + 150 };
         ImageFrame narrow = aimed with { NearMarginMetres = 0, FarMarginMetres = 0 };
         (RowSums sums, LineTracer tracer) = await LineTracerTests.Render(mesh, aimed);
@@ -327,7 +327,7 @@ public sealed class ImagePlacementTests
         foreach (RangeProjection projection in new[] { RangeProjection.Ground, RangeProjection.Slant })
         {
             ImagePlacement placement = ImagePlacement.Create(area, 0.5, projection);
-            ImageFrame frame = placement.ToFrame(100, 160);
+            ImageFrame frame = placement.ToFrame(100, 160, ct: TestContext.Current.CancellationToken);
             Assert.Equal((placement.Grid.Rows, placement.Grid.Columns), (frame.Rows, frame.Columns));
 
             // A place on the reference surface has the same column by its distance as by the grid.
@@ -382,7 +382,7 @@ public sealed class ImagePlacementTests
         ImagePlacement placement = ImagePlacement.Create(area, 0.5, RangeProjection.Ground);
 
         // 9 km from the anchor the reference surface, 120 m high, lies 6.4 m lower in the frame.
-        ImageFrame frame = placement.ToFrame(113, 114);
+        ImageFrame frame = placement.ToFrame(113, 114, ct: TestContext.Current.CancellationToken);
         double pixels = frame.Lines * 0.25 * frame.RaysPerLine * 0.25;
         double traced = frame.Sections!.Sum(part => (part.End - part.First) * 0.25) * 0.25;
 
@@ -403,5 +403,89 @@ public sealed class ImagePlacementTests
             (int first, int end) = frame.RaysOf(line);
             Assert.InRange(across, frame.TargetAcross(first) + 0.9, frame.TargetAcross(end - 1) - 0.9);
         }
+    }
+
+    [Fact]
+    public void EachLineOfATurnedPictureCoversWhatItsNeighboursNeed()
+    {
+        // Reflections up to 20 m need the lines of 10 m on both sides. Compared with a direct search among them.
+        ImagePlacement placement = ImagePlacement.Create(Area(At(Target, 60, 30, 33)), 0.5, RangeProjection.Ground);
+        ImageFrame plain = placement.ToFrame(0, 0, ct: TestContext.Current.CancellationToken);
+        ImageFrame wide = placement.ToFrame(0, 0, 20, ct: TestContext.Current.CancellationToken);
+        int more = (wide.BorderRows - plain.BorderRows) * ImageFrame.Density;
+        Assert.InRange(more, 40, 44);
+        int offset = (int)Math.Round((plain.TargetAcross(0) - wide.TargetAcross(0)) / (wide.TargetAcross(1) - wide.TargetAcross(0)));
+        int plainBorder = plain.BorderRows * ImageFrame.Density;
+        int lines = 0;
+        for (int line = -plainBorder - more; line < plain.Lines + plainBorder + more; line++)
+        {
+            (int First, int End)[] near = [.. Enumerable.Range(line - more, (2 * more) + 1)
+                .Where(other => other >= -plainBorder && other < plain.Lines + plainBorder)
+                .Select(plain.RaysOf).Where(part => part.End > part.First)];
+            (int first, int end) = wide.RaysOf(line);
+            if (near.Length == 0)
+            {
+                Assert.Equal(first, end);
+                continue;
+            }
+
+            lines++;
+            Assert.Equal((near.Min(part => part.First) + offset, near.Max(part => part.End) + offset), (first, end));
+        }
+
+        Assert.InRange(lines, 200, 400);
+    }
+
+    [Fact]
+    public void FarReflectionsDoNotMakeATurnedPictureSlowToPrepare()
+    {
+        // 11,000 lines, and 100,000 more on both sides: one by one that would be 2,300 million steps.
+        ImagePlacement placement = ImagePlacement.Create(Area(At(Target, 40, 40, 45)), 0.01, RangeProjection.Ground);
+        placement.ToFrame(0, 0, 10, ct: TestContext.Current.CancellationToken);
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        placement.ToFrame(0, 0, 1000, ct: TestContext.Current.CancellationToken);
+        Assert.InRange(watch.Elapsed.TotalSeconds, 0, 1);
+    }
+
+    [Fact]
+    public void WhatIsKeptForEachLineIsCounted()
+    {
+        // 108 x 999,000 pixels: 16 bytes for each of two million lines.
+        ImagePlacement placement = ImagePlacement.Create(Area(At(Target, 2.16, 19_980)), 0.02, RangeProjection.Ground);
+        Assert.InRange(placement.Grid.Rows, 998_990, 999_010);
+        var limits = new SizeLimits(placement, false, null, true, 4, 32768, 100, long.MaxValue, long.MaxValue);
+        long lines = placement.Widened(ImageFinish.Border(ImageFinish.UsualResolution)).ToFrame(0, 0, 100, ct: TestContext.Current.CancellationToken).Lines;
+        var few = new SizeLimits(
+            ImagePlacement.Create(Area(At(Target, 2.16, 20)), 0.02, RangeProjection.Ground),
+            false, null, true, 4, 32768, 100, long.MaxValue, long.MaxValue);
+        Assert.InRange(limits.LeastBytes - few.LeastBytes, 16 * (lines - 3000), long.MaxValue);
+    }
+
+    [Fact]
+    public void ATurnedPictureMustFitIntoOneArrayWithItsBorder()
+    {
+        // 46,336 pixels on each side fit, but not with the 3 on each side that the filter needs.
+        SarArea area = Area(At(Target, 11_584, 11_584, 30));
+        SizeLimits Limits(double spacing) => new(
+            ImagePlacement.Create(area, spacing, RangeProjection.Ground),
+            false, null, true, 4, 32768, 100, long.MaxValue, long.MaxValue);
+        SizeLimits limits = Limits(0.25);
+        Assert.InRange(limits.Pixels, 2_147_000_000, Array.MaxLength);
+        Assert.False(limits.Within(0));
+        var refusal = Assert.Throws<RequestTooLargeException>(() => limits.Check(0));
+        double fitting = refusal.FittingPixelSpacingMetres!.Value;
+        Assert.Equal(limits.Fitting(0, 0), fitting);
+        Assert.InRange(fitting, 0.25002, 0.25003);
+        Limits(fitting).Check(0);
+        Assert.True(Limits(fitting).Within(0));
+    }
+
+    [Theory]
+    [InlineData(45.0)]
+    [InlineData(null)]
+    public void PreparingAPictureCanBeCancelled(double? orientation)
+    {
+        ImagePlacement placement = ImagePlacement.Create(Area(At(Target, 40, 40, orientation)), 0.01, RangeProjection.Ground);
+        Assert.ThrowsAny<OperationCanceledException>(() => placement.ToFrame(0, 0, 1000, ct: new CancellationToken(true)));
     }
 }

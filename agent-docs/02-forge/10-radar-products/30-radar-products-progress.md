@@ -123,6 +123,9 @@ Found by the independent review, documented as known limits in `0.1.0`:
 - **Bridges at a flat angle:** `BridgeRule` limits the sine of the crossing angle to 0.2, so below about 11.5 degrees the clearance holds only for a part of the crossing. A correction changes heights and needs a new rule name, because `bridge/1` is published.
 - **A building part that sticks out of a concave outline:** `ContainsPolygon` in `OsmFeatures.cs` tests corners only, so such a part can replace the whole building.
 - **`SceneHeights` of a scene made by hand:** the upper bound holds up to 600 km from the origin; at 700 km it is 22 m too low.
+- **Place from direction and distance:** `GroundSearch` looks for a change of sign between steps, so it can miss a place where the distance only touches the terrain, and the request is refused.
+- **The same, far away:** the place from `AtSlantRange` can be some metres off, 3.6 m at 909 km with the radar 140 km up.
+- **Very fine pixels and a very distant radar:** a ray of `LineTracer.RayIn` can lie 8 mm beside its line at 120 km, more than the 5 mm between lines at 1 cm pixels.
 
 ## Pending docs update
 
