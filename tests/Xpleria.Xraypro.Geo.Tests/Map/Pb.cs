@@ -57,6 +57,12 @@ internal static class Pb
 
     public static byte[] Zlib(byte[] data)
     {
+        // The runtime writes nothing at all for no bytes; this is the whole stream of RFC 1950 for them.
+        if (data.Length == 0)
+        {
+            return [0x78, 0x9C, 0x03, 0x00, 0x00, 0x00, 0x00, 0x01];
+        }
+
         using var packed = new MemoryStream();
         using (var zlib = new ZLibStream(packed, CompressionLevel.Optimal, true))
         {

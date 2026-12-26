@@ -61,28 +61,29 @@ internal struct ProtoReader(byte[] data, int start, int length)
         throw PbfError.Damaged("a number is longer than 64 bits");
     }
 
-    /// <summary>The next field. Groups, which are obsolete, are passed over here.</summary>
+    /// <summary>
+    /// The next field. A group, which is obsolete, is passed over as a whole and given as one field without a value,
+    /// so that a known field written as a group is refused like any other wrong wire type.
+    /// </summary>
     public bool Next(out ProtoField field)
     {
-        while (_position < _end)
+        if (_position >= _end)
         {
-            field = ReadOne();
-            if (field.Wire == 3)
-            {
-                SkipGroup(field.Number);
-            }
-            else if (field.Wire == 4)
-            {
-                throw PbfError.Damaged("a group ends that never started");
-            }
-            else
-            {
-                return true;
-            }
+            field = default;
+            return false;
         }
 
-        field = default;
-        return false;
+        field = ReadOne();
+        if (field.Wire == 3)
+        {
+            SkipGroup(field.Number);
+        }
+        else if (field.Wire == 4)
+        {
+            throw PbfError.Damaged("a group ends that never started");
+        }
+
+        return true;
     }
 
     private void SkipGroup(int number)

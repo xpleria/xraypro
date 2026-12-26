@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.IO.Compression;
 using System.Text;
+using System.Text.Unicode;
 using Xpleria.Xraypro.Core;
 
 namespace Xpleria.Xraypro.Geo.Map;
@@ -158,6 +159,12 @@ internal sealed class PbfReader
                 type = name.SequenceEqual("OSMData"u8) ? BlockType.Data
                     : name.SequenceEqual("OSMHeader"u8) ? BlockType.Header
                     : BlockType.Unknown;
+                // The type is a string: a damaged one must not pass for an unknown type, whose block is skipped.
+                if (type == BlockType.Unknown && !Utf8.IsValid(name))
+                {
+                    throw PbfError.Damaged("the type of a block is not valid UTF-8");
+                }
+
                 hasType = true;
             }
             else if (field.Number == 3)
@@ -265,6 +272,13 @@ internal sealed class PbfReader
         {
             // The source is memory, so every failure here comes from the compressed data.
             throw PbfError.Damaged("a compressed block cannot be unpacked to its stated size");
+        }
+
+        // The runtime may take a stream whose end is missing for a whole one, so the checksum that closes it
+        // (RFC 1950) is compared here as well.
+        if (packed.Length < 4 || BinaryPrimitives.ReadUInt32BigEndian(packed.Bytes(blob)[^4..]) != Adler32.Of(into))
+        {
+            throw PbfError.Damaged("a compressed block does not end with the checksum of its content");
         }
     }
 

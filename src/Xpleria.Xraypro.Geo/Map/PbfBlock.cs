@@ -340,6 +340,12 @@ internal sealed class PbfBlock
         {
             if (field.Number == 2)
             {
+                // Each piece must be a whole message: joined, a number cut off at its end would run on into the next.
+                ProtoReader piece = field.Message(_data);
+                while (piece.Next(out _))
+                {
+                }
+
                 field.Bytes(_data).CopyTo(joined.AsSpan(at));
                 at += field.Length;
             }
@@ -385,6 +391,12 @@ internal sealed class PbfBlock
             }
             else if (field.Number is 9 or 10 && !(field.Wire == ProtoField.BytesWire && field.Length == 0))
             {
+                // A group holds no coordinates; it is simply the wrong wire type.
+                if (field.Wire == 3)
+                {
+                    throw field.WrongWire();
+                }
+
                 throw new NotSupportedException(PbfReader.LocationsOnWaysMessage);
             }
         }
