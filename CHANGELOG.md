@@ -15,7 +15,7 @@ First version. There is no earlier one, so this lists what it holds.
 - `Core`: positions, scans, scenes, credits, notices and the interfaces between the modules.
 - `Geo`: terrain, buildings, bridges, roads, land cover, water and the sea from OpenStreetMap extracts and GeoTIFF or XYZ elevation tiles; estimated ground where only a surface model exists.
 - `World`: simulated radar aircraft, air, ground and maritime targets, trees and parked cars.
-- `Weather`: rain in spokes and blocks. Since the review a scan that is cut at the region's edge can have more blocks at the far end; the others keep their values.
+- `Weather`: rain in spokes and blocks.
 - `Mti`: plots and tracks of moving targets.
 - `Sar`: radar images with shadows, series that match, PNG output, limits for size and memory.
 - `Ppi`: the ground picture of a rotating radar.

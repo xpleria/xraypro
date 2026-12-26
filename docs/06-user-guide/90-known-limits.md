@@ -14,7 +14,7 @@ classification: [ATTN-PUBLIC]
 
 - Echo strengths and rain are invented, not measured.
 - The same inputs give the same result with the same library version and data. Between Windows and Linux results can differ slightly. In one comparison with real data (December 2026) all targets were practically the same, weather and PPI were the same, and 138 of 4 million SAR pixels differed, by 0.0005 dB.
-- The height bounds of a scene made by hand (`SceneHeights`) hold up to 600 km from the origin of its frame. Farther out the upper bound can be too low, 22 m at 700 km.
+- The height bounds of a scene made by hand (`FixedSceneSource`) hold up to 600 km from the origin of its frame. Farther out the upper bound can be too low, 22 m at 700 km.
 - No downloads, no radar exchange formats, no GeoTIFF output, no graphics card.
 
 ## .NET 8
