@@ -66,14 +66,15 @@ This file is the single source of status for the topic.
 
 - **Accepted:** the design, 2026-12-22, with conditions on [the build order page](50-radar-products-design/85-build-order.md); slice S1 (skeleton), checked and merged by the Orchestrator on 2026-12-22: seven empty modules with test projects, the build workflow, the module rule and the public API files (`bbf8def`); the first real image (milestone M2), 2026-12-23; the demo page at `fcdb150`, 2026-12-23
 - **Merged into `main`:** S1 to S8, S7b, W0 to W3, M1, E1, C1, L1, G1, P1, D1, the documents of R1, the setting `Objects` of a scene request and the modules on .NET 8 beside .NET 10 (`6274ed2`, [page 10](50-radar-products-design/10-modules-and-packages.md#target-framework)); commits under "Built but unverified"
-- **Built, not merged:** none for `0.1.0`. Moving vehicles (V1) have begun on `slice/v1-moving` and wait for the tag
-- **Real data on both systems:** the workflow `Real data` is merged (`ed953b6`). The demo answered every product with real data on Windows and Linux on 2026-12-23, with almost no difference ([page 80](50-radar-products-design/80-testing.md#real-data))
+- **Built, not merged:** none for `0.1.0`. Moving vehicles (V1) are on `slice/v1-moving`, which is brought up to date with `main` next
+- **Real data on both systems:** the workflow `Real data` is merged (`ed953b6`). The demo answered every product with real data on Windows and Linux on 2026-12-23, and again on 2026-12-26 with version `0.1.0`, with almost no difference ([page 80](50-radar-products-design/80-testing.md#real-data))
 - **Accepted, not merged:** none
 - **Implemented, awaiting owner check:** none yet
 - **Blocked on an owner answer:** none yet
 - **Milestone M3:** met. The first ground scan is measured at 10, 25 and 50 km from two radar places ([page 90](50-radar-products-design/90-choices-and-risks.md)).
-- **In work:** R1, the release, against the nine criteria on [the build order page](50-radar-products-design/85-build-order.md). The release commit is made; the run of `Real data` on the merge commit, the tag and the release on GitHub follow. Met since the dry run: 1, every product for the test place on Windows and Linux; 6, the times and memory of images, target requests, weather scans and ground pictures are in the guide with their machine; and 8, the first image and the demo are accepted
-- **Queued:** V1 and V2 (step 5), on a branch that is not merged before the tag; then step 6
+- **Milestone M5:** met on 2026-12-26 with R1, the release: [version `0.1.0`](https://github.com/xpleria/xraypro/releases/tag/v0.1.0), tag `v0.1.0` on `7908e1f`. Of the nine criteria on [the build order page](50-radar-products-design/85-build-order.md), these were met after the dry run: 1, every product for the test place on Windows and Linux; 6, the times and memory of images, target requests, weather scans and ground pictures are in the guide with their machine; and 8, the first image and the demo are accepted
+- **In work:** V1 and V2 (step 5) for milestone M6
+- **Queued:** step 6
 
 ## Notes for S5
 
@@ -139,7 +140,7 @@ Found by the independent review, documented as known limits in `0.1.0`:
 ## Next actions
 
 1. Research (step 1) is complete.
-2. The release: steps 5 and 6 on [the build order page](50-radar-products-design/85-build-order.md#steps-of-the-release). The rest is in the standing list.
+2. Moving vehicles in SAR images: merge `main` into `slice/v1-moving`, then check milestone M6 against [page 80](50-radar-products-design/80-testing.md). The rest is in the standing list.
 3. Test block, approved 2026-12-22: the lakefront block around the town hall and the K42 media centre, near 47.651 north, 9.481 east. Report the share of tagged, level-based and otherwise estimated building heights with the first image.
 
 ## Slice S7, map data
