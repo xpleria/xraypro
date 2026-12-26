@@ -1,6 +1,3 @@
-using OsmSharp;
-using OsmSharp.Streams;
-using OsmSharp.Tags;
 using Xpleria.Xraypro.Core;
 using Xpleria.Xraypro.Geo.Map;
 
@@ -30,26 +27,21 @@ public sealed class ParkingTests : IDisposable
     public async Task OnlyAnOpenCarParkAtGroundLevelIsOne(string? key, string? value, bool open)
     {
         string path = Path.Combine(_folder, "extract.osm.pbf");
-        using (FileStream stream = File.Create(path))
+        var objects = new List<OsmObject>();
+        (double North, double East)[] corners = [(48, 9), (48, 9.001), (48.001, 9.001), (48.001, 9)];
+        for (int i = 0; i < 4; i++)
         {
-            var target = new PBFOsmStreamTarget(stream);
-            target.Initialize();
-            (double North, double East)[] corners = [(48, 9), (48, 9.001), (48.001, 9.001), (48.001, 9)];
-            for (int i = 0; i < 4; i++)
-            {
-                target.AddNode(new Node { Id = i + 1, Latitude = corners[i].North, Longitude = corners[i].East, UserName = "u" });
-            }
-
-            var tags = new TagsCollection(new Tag("amenity", "parking"));
-            if (key is not null)
-            {
-                tags.Add(new Tag(key, value!));
-            }
-
-            target.AddWay(new Way { Id = 1, Nodes = [1, 2, 3, 4, 1], Tags = tags });
-            target.Flush();
-            target.Close();
+            objects.Add(new OsmNode(i + 1, corners[i].North, corners[i].East, OsmTags.None));
         }
+
+        var tags = new List<OsmTag> { new("amenity", "parking") };
+        if (key is not null)
+        {
+            tags.Add(new OsmTag(key, value!));
+        }
+
+        objects.Add(new OsmWay(1, [1, 2, 3, 4, 1], new OsmTags([.. tags])));
+        File.WriteAllBytes(path, PbfWriter.Write(objects));
 
         var source = new SourceDescriptor(new DataCredit
         {

@@ -1,8 +1,5 @@
 using System.Globalization;
 using System.Text;
-using OsmSharp;
-using OsmSharp.Streams;
-using OsmSharp.Tags;
 using Xpleria.Xraypro.Core;
 using Xpleria.Xraypro.Geo.Elevation;
 using Xpleria.Xraypro.Geo.Map;
@@ -175,7 +172,12 @@ public sealed class ExampleTests : IDisposable
         Duties = LicenceDuties.Attribution,
     });
 
-    // One building of about 22 x 15 m.
+    // A map file with one building of about 15 x 22 m, its corner at 48 north, 9 east.
+    private const string House =
+        "AAAADQoJT1NNSGVhZGVyGB4KHCIOT3NtU2NoZW1hLVYwLjYiCkRlbnNlTm9kZXMAAAAMCgdPU01EYXRhGJsBCpUBChYKAAoBdQoI" +
+        "YnVpbGRpbmcKBWhvdXNlEmQKFwgCEgAaACIECAAoAUCA4OHJA0iAqupVChcIBBIAGgAiBAgAKAFAgODhyQNInsnqVQoXCAYSABoA" +
+        "IgQIACgBQKD/4ckDSJ7J6lUKFwgIEgAaACIECAAoAUCg/+HJA0iAqupVEhUaEwgBEgECGgEDIgIIAEIFAgICAgUQlQE=";
+
     private static void WriteMap(string path)
     {
         if (Path.GetDirectoryName(path) is { Length: > 0 } folder)
@@ -183,18 +185,7 @@ public sealed class ExampleTests : IDisposable
             Directory.CreateDirectory(folder);
         }
 
-        using FileStream stream = File.Create(path);
-        var target = new PBFOsmStreamTarget(stream);
-        target.Initialize();
-        (double North, double East)[] corners = [(48, 9), (48, 9.0002), (48.0002, 9.0002), (48.0002, 9)];
-        for (int i = 0; i < corners.Length; i++)
-        {
-            target.AddNode(new Node { Id = i + 1, Latitude = corners[i].North, Longitude = corners[i].East, UserName = "u" });
-        }
-
-        target.AddWay(new Way { Id = 1, Nodes = [1, 2, 3, 4, 1], Tags = new TagsCollection(new Tag("building", "house")) });
-        target.Flush();
-        target.Close();
+        File.WriteAllBytes(path, Convert.FromBase64String(House));
     }
 
     // Level ground at 400 m: a square of points around a place.

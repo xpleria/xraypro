@@ -3,9 +3,6 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using OsmSharp;
-using OsmSharp.Streams;
-using OsmSharp.Tags;
 using Xpleria.Xraypro.Core;
 using Xpleria.Xraypro.Geo.Elevation;
 using Xpleria.Xraypro.Geo.Rules;
@@ -21,7 +18,7 @@ namespace Xpleria.Xraypro.Geo.Map;
 /// </remarks>
 public sealed partial class PbfMapSource : IMapSource
 {
-    private const int FormatVersion = 7;
+    private const int FormatVersion = 8;
     private const double TileNorth = 0.02;
     private const double TileEast = 0.03;
 
@@ -113,7 +110,7 @@ public sealed partial class PbfMapSource : IMapSource
         while (true)
         {
             var clock = System.Diagnostics.Stopwatch.StartNew();
-            foreach (OsmGeo[] tile in Fetch(prepared, [.. keys.Where(objects.Read.Add)], layers, ct))
+            foreach (OsmObject[] tile in Fetch(prepared, [.. keys.Where(objects.Read.Add)], layers, ct))
             {
                 objects.Add(tile);
             }
@@ -276,64 +273,52 @@ public sealed partial class PbfMapSource : IMapSource
     private GeoBounds? Sort(Action<string, byte[]> write, Action<byte[]> writeCoasts, CancellationToken ct)
     {
         SortStarts?.Invoke(ct);
-        GeoBounds? header;
-        using (ExtractStream first = ExtractStream.Open(_file, Descriptor.Id))
-        {
-            header = PbfHeader.ReadBounds(first);
-        }
-
-        using ExtractStream stream = ExtractStream.Open(_file, Descriptor.Id);
-        using var source = new PBFOsmStreamSource(stream);
-        var relations = new Dictionary<long, Relation>();
-        var ways = new Dictionary<long, Way>();
+        using var extract = new Extract(_file, Descriptor.Id);
+        GeoBounds? header = extract.Bounds;
+        var relations = new Dictionary<long, OsmRelation>();
+        var ways = new Dictionary<long, OsmWay>();
         var nodes = new Dictionary<long, (double North, double East)>();
-        var points = new Dictionary<long, TagsCollectionBase>();
+        var points = new Dictionary<long, OsmTags>();
         var memberWays = new HashSet<long>();
         var neededNodes = new HashSet<long>();
 
-        while (source.MoveNext(true, true, false))
+        foreach (OsmRelation relation in extract.Relations())
         {
             ct.ThrowIfCancellationRequested();
-            if (source.Current() is Relation relation && relation.Id is long id && Relevant(relation.Tags))
+            if (Relevant(relation.Tags))
             {
-                relations[id] = relation;
-                memberWays.UnionWith((relation.Members ?? []).Where(m => m.Type == OsmGeoType.Way).Select(m => m.Id));
+                relations[relation.Id] = relation;
+                memberWays.UnionWith(relation.Members.Where(m => m.Kind == OsmKind.Way).Select(m => m.Id));
             }
         }
 
-        source.Reset();
-        while (source.MoveNext(true, false, true))
+        foreach (OsmWay way in extract.Ways())
         {
             ct.ThrowIfCancellationRequested();
-            if (source.Current() is Way way && way.Id is long id && (memberWays.Contains(id) || Relevant(way.Tags)))
+            if (memberWays.Contains(way.Id) || Relevant(way.Tags))
             {
-                ways[id] = way;
-                neededNodes.UnionWith(way.Nodes ?? []);
+                ways[way.Id] = way;
+                neededNodes.UnionWith(way.Nodes);
             }
         }
 
-        source.Reset();
-        while (source.MoveNext(false, true, true))
+        foreach (OsmNode node in extract.Nodes())
         {
             ct.ThrowIfCancellationRequested();
-            if (source.Current() is Node node && node.Id is long id
-                && node.Latitude is double north && node.Longitude is double east)
+            bool point = Relevant(node.Tags);
+            if (point)
             {
-                bool point = node.Tags is { Count: > 0 } && Relevant(node.Tags);
-                if (point)
-                {
-                    points[id] = node.Tags!;
-                }
+                points[node.Id] = node.Tags;
+            }
 
-                if (point || neededNodes.Contains(id))
-                {
-                    nodes[id] = (north, east);
-                }
+            if (point || neededNodes.Contains(node.Id))
+            {
+                nodes[node.Id] = (node.Latitude, node.Longitude);
             }
         }
 
         var tiles = new Dictionary<string, Members>(StringComparer.Ordinal);
-        void Assign(Box box, TagsCollectionBase? tags, Action<Members> add)
+        void Assign(Box box, OsmTags tags, Action<Members> add)
         {
             foreach (string key in TileKeys(box, tags))
             {
@@ -361,28 +346,28 @@ public sealed partial class PbfMapSource : IMapSource
         }
 
         var coasts = new List<ImmutableArray<GeoPoint>>();
-        foreach ((long id, Way way) in ways.OrderBy(w => w.Key))
+        foreach ((long id, OsmWay way) in ways.OrderBy(w => w.Key))
         {
             if (IsCoast(way.Tags))
             {
-                AddCoast(coasts, way.Nodes ?? [], node => nodes.TryGetValue(node, out (double North, double East) at)
+                AddCoast(coasts, way.Nodes, node => nodes.TryGetValue(node, out (double North, double East) at)
                     ? new GeoPoint(at.North, at.East) : null);
             }
         }
 
         writeCoasts(CoastBytes(coasts, header));
-        foreach ((long id, Way way) in ways)
+        foreach ((long id, OsmWay way) in ways)
         {
-            if (Relevant(way.Tags) && Extent(way.Nodes ?? []) is Box box)
+            if (Relevant(way.Tags) && Extent(way.Nodes) is Box box)
             {
                 Assign(box, way.Tags, m => m.Ways.Add(id));
             }
         }
 
-        foreach ((long id, Relation relation) in relations)
+        foreach ((long id, OsmRelation relation) in relations)
         {
-            IEnumerable<long> its = (relation.Members ?? []).Where(m => m.Type == OsmGeoType.Way && ways.ContainsKey(m.Id))
-                .SelectMany(m => ways[m.Id].Nodes ?? []);
+            IEnumerable<long> its = relation.Members.Where(m => m.Kind == OsmKind.Way && ways.ContainsKey(m.Id))
+                .SelectMany(m => ways[m.Id].Nodes);
             if (Extent(its) is Box box)
             {
                 Assign(box, relation.Tags, m => m.Relations.Add(id));
@@ -392,7 +377,7 @@ public sealed partial class PbfMapSource : IMapSource
         foreach (long id in points.Keys)
         {
             (double north, double east) = nodes[id];
-            Assign(Box.Add(null, north, east), null, m => m.Points.Add(id));
+            Assign(Box.Add(null, north, east), OsmTags.None, m => m.Points.Add(id));
         }
 
         foreach ((string key, Members members) in tiles)
@@ -405,118 +390,64 @@ public sealed partial class PbfMapSource : IMapSource
     }
 
     private byte[] Tile(
-        Members members, Dictionary<long, Relation> relations, Dictionary<long, Way> ways,
-        Dictionary<long, (double North, double East)> nodes, Dictionary<long, TagsCollectionBase> points,
+        Members members, Dictionary<long, OsmRelation> relations, Dictionary<long, OsmWay> ways,
+        Dictionary<long, (double North, double East)> nodes, Dictionary<long, OsmTags> points,
         Objects? written = null)
     {
         var wayIds = new SortedSet<long>(members.Ways);
         foreach (long id in members.Relations)
         {
-            wayIds.UnionWith((relations[id].Members ?? [])
-                .Where(m => m.Type == OsmGeoType.Way && ways.ContainsKey(m.Id)).Select(m => m.Id));
+            wayIds.UnionWith(relations[id].Members
+                .Where(m => m.Kind == OsmKind.Way && ways.ContainsKey(m.Id)).Select(m => m.Id));
         }
 
         var nodeIds = new SortedSet<long>(members.Points);
         foreach (long id in wayIds)
         {
-            nodeIds.UnionWith((ways[id].Nodes ?? []).Where(nodes.ContainsKey));
+            nodeIds.UnionWith(ways[id].Nodes.Where(nodes.ContainsKey));
         }
 
-        // A block of the file whose objects have neither tags nor a user name is written without a table of
-        // strings and cannot be read back. So an object without tags gets a name, which the reader drops again.
-        static void Name(OsmGeo item)
-        {
-            if (item.Tags is null || item.Tags.Count == 0)
-            {
-                item.UserName = TileUser;
-            }
-        }
+        return PbfWriter.Write(InOrder());
 
-        // A writer that failed is not put back.
-        PbfTileWriter writer = _writers.TryTake(out PbfTileWriter? free) ? free : new PbfTileWriter();
-        byte[] bytes = writer.Write(InOrder());
-        _writers.Add(writer);
-        if (written is not null)
-        {
-            AsRead(written);
-        }
-
-        return bytes;
-
-        IEnumerable<OsmGeo> InOrder()
+        IEnumerable<OsmObject> InOrder()
         {
             foreach (long id in nodeIds)
             {
                 (double north, double east) = nodes[id];
-                var node = new Node
-                {
-                    Id = id,
-                    Latitude = north,
-                    Longitude = east,
-                    Tags = points.TryGetValue(id, out TagsCollectionBase? tags) ? tags : null,
-                };
-                Name(node);
+                var node = new OsmNode(id, north, east, points.GetValueOrDefault(id, OsmTags.None));
                 written?.Nodes.Add(id, node);
                 yield return node;
             }
 
             foreach (long id in wayIds)
             {
-                Name(ways[id]);
                 written?.Ways.Add(id, ways[id]);
                 yield return ways[id];
             }
 
             foreach (long id in members.Relations.Order())
             {
-                Name(relations[id]);
                 written?.Relations.Add(id, relations[id]);
                 yield return relations[id];
             }
         }
     }
 
-    // Makes the objects of a written tile into what reading it gives: coordinates in the steps of the
-    // format, computed as the writer and the reader do, and empty tags instead of none.
-    private static void AsRead(Objects tile)
-    {
-        static double Stored(double degrees) => OsmSharp.IO.PBF.Encoder.DecodeLatLon(OsmSharp.IO.PBF.Encoder.EncodeLatLon(degrees, 0, 100), 0, 100);
-
-        foreach (Node node in tile.Nodes.Values)
-        {
-            node.Latitude = Stored(node.Latitude!.Value);
-            node.Longitude = Stored(node.Longitude!.Value);
-            node.Tags ??= new TagsCollection();
-        }
-
-        foreach (Way way in tile.Ways.Values)
-        {
-            way.Nodes ??= [];
-            way.Tags ??= new TagsCollection();
-        }
-
-        foreach (Relation relation in tile.Relations.Values)
-        {
-            relation.Tags ??= new TagsCollection();
-        }
-    }
-
     // More than the conversion needs is kept; the meaning of the tags is read in one place only.
-    private static bool Relevant(TagsCollectionBase? tags) => tags is not null
-        && (tags.ContainsKey("building") || tags.ContainsKey("building:part") || tags.ContainsKey("highway")
-            || tags.ContainsKey("railway") || tags.ContainsKey("waterway") || tags.ContainsKey("water")
-            || tags.ContainsKey("natural") || tags.ContainsKey("landuse") || tags.ContainsKey("man_made")
-            || tags.ContainsKey("amenity") || tags.ContainsKey("power"));
+    private static bool Relevant(OsmTags tags) => tags.Count > 0
+        && (tags.Has("building") || tags.Has("building:part") || tags.Has("highway")
+            || tags.Has("railway") || tags.Has("waterway") || tags.Has("water")
+            || tags.Has("natural") || tags.Has("landuse") || tags.Has("man_made")
+            || tags.Has("amenity") || tags.Has("power"));
 
     // Whether a water request may return something of an object with these tags.
-    private static bool IsWater(TagsCollectionBase? tags) => tags is not null
-        && (tags.ContainsKey("waterway") || tags.ContainsKey("water")
-            || (tags.TryGetValue("natural", out string? natural) && natural is "water" or "coastline" or "wetland")
-            || (tags.TryGetValue("landuse", out string? use) && use is "reservoir" or "basin"));
+    private static bool IsWater(OsmTags tags) => tags.Count > 0
+        && (tags.Has("waterway") || tags.Has("water")
+            || tags.Find("natural") is "water" or "coastline" or "wetland"
+            || tags.Find("landuse") is "reservoir" or "basin");
 
     // Whether a roads request may return something of an object with these tags.
-    private static bool IsRoad(TagsCollectionBase? tags) => tags is not null
-        && (tags.ContainsKey("highway") || tags.ContainsKey("railway"));
+    private static bool IsRoad(OsmTags tags) => tags.Has("highway") || tags.Has("railway");
 
     private static void AddKeys(SortedSet<string> keys, IEnumerable<Box> boxes, string set)
     {
@@ -601,26 +532,26 @@ public sealed partial class PbfMapSource : IMapSource
     {
         public HashSet<string> Read { get; } = new(StringComparer.Ordinal);
 
-        public Dictionary<long, Node> Nodes { get; } = [];
+        public Dictionary<long, OsmNode> Nodes { get; } = [];
 
-        public Dictionary<long, Way> Ways { get; } = [];
+        public Dictionary<long, OsmWay> Ways { get; } = [];
 
-        public Dictionary<long, Relation> Relations { get; } = [];
+        public Dictionary<long, OsmRelation> Relations { get; } = [];
 
-        public void Add(OsmGeo[] tile)
+        public void Add(OsmObject[] tile)
         {
-            foreach (OsmGeo item in tile)
+            foreach (OsmObject item in tile)
             {
                 switch (item)
                 {
-                    case Node node when node.Id is long id:
-                        Nodes[id] = node;
+                    case OsmNode node:
+                        Nodes[node.Id] = node;
                         break;
-                    case Way way when way.Id is long id:
-                        Ways[id] = way;
+                    case OsmWay way:
+                        Ways[way.Id] = way;
                         break;
-                    case Relation relation when relation.Id is long id:
-                        Relations[id] = relation;
+                    case OsmRelation relation:
+                        Relations[relation.Id] = relation;
                         break;
                 }
             }

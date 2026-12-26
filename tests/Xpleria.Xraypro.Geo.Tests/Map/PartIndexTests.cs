@@ -1,5 +1,3 @@
-using OsmSharp;
-using OsmSharp.Tags;
 using Xpleria.Xraypro.Core;
 using Xpleria.Xraypro.Geo.Map;
 using Xpleria.Xraypro.Geo.Rules;
@@ -14,8 +12,8 @@ public sealed class PartIndexTests
     public void PartsGoToTheFirstBuildingThatHoldsThemAsWithoutAnIndex()
     {
         var random = new Random(7);
-        var nodes = new Dictionary<long, Node>();
-        var ways = new Dictionary<long, Way>();
+        var nodes = new Dictionary<long, OsmNode>();
+        var ways = new Dictionary<long, OsmWay>();
         var boxes = new List<(bool Part, int West, int South, int East, int North)>();
         for (int w = 0; w < 400; w++)
         {
@@ -27,15 +25,13 @@ public sealed class PartIndexTests
             foreach ((int east, int north) in new[] { (box.Item2, box.Item3), (box.Item4, box.Item3), (box.Item4, box.Item5), (box.Item2, box.Item5) })
             {
                 long id = nodes.Count + 1;
-                nodes[id] = new Node { Id = id, Latitude = 48 + (north * 1e-4), Longitude = 9 + (east * 1e-4) };
+                nodes[id] = new OsmNode(id, 48 + (north * 1e-4), 9 + (east * 1e-4), OsmTags.None);
             }
 
-            ways[w + 1] = new Way
-            {
-                Id = w + 1,
-                Nodes = [first, first + 1, first + 2, first + 3, first],
-                Tags = new TagsCollection(new Tag(part ? "building:part" : "building", "yes")),
-            };
+            ways[w + 1] = new OsmWay(
+                w + 1,
+                [first, first + 1, first + 2, first + 3, first],
+                new OsmTags(new OsmTag(part ? "building:part" : "building", "yes")));
         }
 
         // The buildings come in the order of their ids as text.
