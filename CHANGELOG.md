@@ -8,6 +8,10 @@ classification: [ATTN-PUBLIC]
 - **Updated:** 2026-12-26
 - **Sources:** the merges into `main`
 
+## 0.2.0 (not released yet)
+
+No changes yet.
+
 ## 0.1.0 (2026-12-26)
 
 First version. There is no earlier one, so this lists what it holds.
