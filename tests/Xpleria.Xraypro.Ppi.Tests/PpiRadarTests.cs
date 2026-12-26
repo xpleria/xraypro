@@ -158,6 +158,30 @@ public sealed class PpiRadarTests
         Assert.Null(open.Spokes[0].States);
     }
 
+    // The ground straight below is 200 m away, beyond the range. A ridge 80 m to the east and 150 m high is not: its
+    // edge lies at the root of 80^2 + 50^2, 94.3 m.
+    [Fact]
+    public async Task ARidgeWithinTheRangeIsSeenWhereTheGroundIsBeyondIt()
+    {
+        static void Ridge(SceneParts parts) => parts.Solids.Add(new Solid
+        {
+            Id = new FeatureId("ridge"),
+            Outline = Box(80, -200, 90, 200),
+            Holes = [],
+            BaseUpMetres = 0,
+            TopUpMetres = From(150f),
+            Roof = From(RoofShape.Flat),
+            RoofHeightMetres = From(0f),
+        });
+
+        ushort[] with = (await Ask(Place(500, 5, add: Ridge), 200, 150, 10)).Spokes[0].Blocks.ToArray();
+        ushort[] without = (await Ask(Place(500, 5), 200, 150, 10)).Spokes[0].Blocks.ToArray();
+
+        Assert.All(with[..9], value => Assert.Equal(0, value));
+        Assert.All(with[9..], value => Assert.True(value > 0));
+        Assert.All(without, value => Assert.Equal(0, value));
+    }
+
     [Fact]
     public async Task ATownOnFlatGroundHidesWhatLiesBehindIt()
     {

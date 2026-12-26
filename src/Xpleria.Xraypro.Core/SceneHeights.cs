@@ -3,7 +3,9 @@ namespace Xpleria.Xraypro.Core;
 /// <summary>Finds bounds above mean sea level for the heights of a scene, which count from the plane of its frame.</summary>
 internal static class SceneHeights
 {
-    // The Earth is curved between these two radii everywhere, with room for heights of 30 km.
+    // The Earth is curved between these two radii everywhere, with room for heights of 30 km. The formula puts the plane
+    // above a sphere along the radius, not upright in the frame: up to 600 km from the origin the small radius makes up
+    // for that; at 700 km the upper bound is some 20 m too low.
     private const double SmallRadius = 6_300_000;
     private const double GreatRadius = 6_450_000;
 

@@ -28,10 +28,8 @@ public sealed class TerrainBuilder
     private readonly SurfaceModelPolicy _policy;
     private readonly IMapSource? _map;
 
-    // A water level is found once per body and source; a changed outline is a new body.
-    private readonly ConcurrentDictionary<(IElevationSource Source, FeatureId Water, string Shapes), double?> _levels = new();
-
-    // Shapes and levels of the water of the last builds.
+    // Shapes and levels of the water of the last builds. A level kept there is found once per body and source; a
+    // changed outline is a new body.
     private readonly WaterSets _waters = new();
 
     internal long MaxCachedWaterBytes { get => _waters.Limit; set => _waters.Limit = value; }
@@ -164,25 +162,31 @@ public sealed class TerrainBuilder
             .ThenBy(other => other.Body.Id.Value, StringComparer.Ordinal)
             .First();
 
-        // Other water beside the shore is not land, so it belongs to what the level depends on.
-        WaterShape[] neighbours = [.. all.Where(other => other != host
-            && Touches(other, (host.West, host.South, host.East, host.North), plane, WaterReachMetres))];
-        var key = (source, host.Body.Id, string.Concat(neighbours.Prepend(host).Select(set.Fingerprint)));
-        if (!_levels.TryGetValue(key, out double? level))
+        if (!set.HostLevels.TryGetValue(host, out double? level))
         {
-            string? stored = LevelFolder is not null && source is IStampedElevation files
-                ? LevelStore.PathFor(LevelFolder, await files.StampAsync(ct).ConfigureAwait(false), key.Item3)
-                : null;
-            if (stored is null || !LevelStore.TryRead(stored, out level))
+            // Other water beside the shore is not land, so it belongs to what the level depends on.
+            WaterShape[] neighbours = [.. all.Where(other => other != host
+                && Touches(other, (host.West, host.South, host.East, host.North), plane, WaterReachMetres))];
+            var key = new WaterSets.LevelKey(
+                source, host.Body.Id, string.Concat(neighbours.Prepend(host).Select(set.Fingerprint)));
+            if (!_waters.TryLevel(key, out level))
             {
-                level = await WaterLevel.FindAsync(source, plane, host, neighbours, ct).ConfigureAwait(false);
-                if (stored is not null)
+                string? stored = LevelFolder is not null && source is IStampedElevation files
+                    ? LevelStore.PathFor(LevelFolder, await files.StampAsync(ct).ConfigureAwait(false), key.Shapes)
+                    : null;
+                if (stored is null || !LevelStore.TryRead(stored, out level))
                 {
-                    LevelStore.Write(stored, level);
+                    level = await WaterLevel.FindAsync(source, plane, host, neighbours, ct).ConfigureAwait(false);
+                    if (stored is not null)
+                    {
+                        LevelStore.Write(stored, level);
+                    }
                 }
+
+                _waters.KeepLevel(key, level);
             }
 
-            _levels[key] = level;
+            set.HostLevels[host] = level;
         }
 
         set.Levels[shape] = level;

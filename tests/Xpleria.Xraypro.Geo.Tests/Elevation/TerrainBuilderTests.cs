@@ -651,6 +651,29 @@ public sealed class TerrainBuilderTests : IDisposable
         Assert.Equal(400, await Level(), 1e-3);
     }
 
+    [Fact]
+    public async Task FoldersWithEqualFilesDoNotShareAStoredWaterLevel()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        ElevationDescriptor descriptor = Source("a", (x, y) => 400).Descriptor;
+        Source("b", (x, y) => 500);
+        string first = Path.Combine(_folder, "a", "tile.xyz"), second = Path.Combine(_folder, "b", "tile.xyz");
+        File.SetLastWriteTimeUtc(second, File.GetLastWriteTimeUtc(first));
+        Assert.Equal(new FileInfo(first).Length, new FileInfo(second).Length);
+        WaterBody[] lake = [Water("lake", WaterKind.Standing, 100, 100, 300, 300)];
+        GeoBounds area = GeoBounds.From(Ring(100, 100, 300, 300));
+
+        async Task<double> Level(string folder)
+        {
+            var source = new ElevationTileSource(Path.Combine(_folder, folder), descriptor);
+            return Assert.Single(await new TerrainBuilder([source]) { LevelFolder = Path.Combine(_folder, "store") }
+                .WaterLevelsAsync(source, lake, area, ct));
+        }
+
+        Assert.Equal(400, await Level("a"), 1e-3);
+        Assert.Equal(500, await Level("b"), 1e-3);
+    }
+
     // Blocks of 30 m start 10 m east of the tile's corner: the one from 190 m has data in a third
     // of its cells only, and lies between the last land block and the lake.
     [Fact]
@@ -732,6 +755,62 @@ public sealed class TerrainBuilderTests : IDisposable
 
         Assert.NotEqual(first, changed);
         Assert.Equal(Bits(await Build(source, request, moved)), changed);
+    }
+
+    [Theory]
+    [InlineData(64L << 20, false)]
+    [InlineData(0L, true)]
+    public async Task NoWaterLevelIsKeptWithALimitOfZero(long limit, bool again)
+    {
+        var source = new Counting(new Flat("a", 400, 30));
+        var builder = new TerrainBuilder([source]) { MaxCachedWaterBytes = limit };
+
+        await LevelOf(builder, source, 0);
+        int asked = source.Asked;
+        await LevelOf(builder, source, 0);
+
+        Assert.True(asked > 0);
+        Assert.Equal(again ? 2 * asked : asked, source.Asked);
+        Assert.Equal(limit == 0, builder.CachedWaterBytes == 0);
+    }
+
+    [Fact]
+    public async Task WaterLevelsCountTowardsTheLimitAndTheOldestGoFirst()
+    {
+        var source = new Counting(new Flat("a", 400, 30));
+        var builder = new TerrainBuilder([source]) { MaxCachedWaterBytes = 20_000 };
+        for (int i = 0; i < 100; i++)
+        {
+            await LevelOf(builder, source, i);
+            Assert.InRange(builder.CachedWaterBytes, 1, 20_000);
+        }
+
+        int asked = source.Asked;
+        await LevelOf(builder, source, 99);
+        Assert.Equal(asked, source.Asked);
+        await LevelOf(builder, source, 0);
+        Assert.True(source.Asked > asked);
+    }
+
+    private async Task LevelOf(TerrainBuilder builder, IElevationSource source, int lake)
+    {
+        double west = 500 * lake;
+        Assert.Equal(400, Assert.Single(await builder.WaterLevelsAsync(
+            source, [Water($"lake{lake}", WaterKind.Standing, west, 0, west + 200, 200)],
+            GeoBounds.From(Ring(west, 0, west + 200, 200)), TestContext.Current.CancellationToken)), 1e-3);
+    }
+
+    private sealed class Counting(IElevationSource inner) : IElevationSource
+    {
+        public int Asked { get; private set; }
+
+        public ElevationDescriptor Descriptor => inner.Descriptor;
+
+        public ValueTask<ElevationGrid> GetElevationAsync(GeoBounds bounds, double spacingMetres, CancellationToken ct)
+        {
+            Asked++;
+            return inner.GetElevationAsync(bounds, spacingMetres, ct);
+        }
     }
 
     // Overlapping lakes, an island, a piece of sea, and a grid across the longitude 180.

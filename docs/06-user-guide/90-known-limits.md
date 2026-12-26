@@ -5,7 +5,7 @@ classification: [ATTN-PUBLIC]
 - **Scope:** What can the library not do, or only roughly?
 - **Keywords:** limits, accuracy, missing, not supported
 - **Status:** current
-- **Updated:** 2026-12-25
+- **Updated:** 2026-12-26
 - **Sources:** `src/`, the module pages of this folder
 
 **The independent review of the code is not finished. Do not use the results for navigation, safety or the design of a radar.**
@@ -14,6 +14,7 @@ classification: [ATTN-PUBLIC]
 
 - Echo strengths and rain are invented, not measured.
 - The same inputs give the same result with the same library version and data. Between Windows and Linux results can differ slightly. In one comparison with real data (December 2026) all targets were practically the same, weather and PPI were the same, and 138 of 4 million SAR pixels differed, by 0.0005 dB.
+- The height bounds of a scene made by hand (`SceneHeights`) hold up to 600 km from the origin of its frame. Farther out the upper bound can be too low, 22 m at 700 km.
 - No downloads, no radar exchange formats, no GeoTIFF output, no graphics card.
 
 ## .NET 8
@@ -27,6 +28,8 @@ classification: [ATTN-PUBLIC]
 - Nearly all building and bridge heights are estimates.
 - Without a ground model the ground is estimated from a 30 m surface model. It can be up to about 25 m too low on steep wooded hills, is too high under cover taller than 25 m, and is assumed deep in a large wood. A ground model removes all of this.
 - That estimate is rough, in towns above all.
+- **A bridge that crosses at a flat angle,** below about 11.5 degrees, keeps its clearance over a part of the crossing only.
+- A building part that sticks out of an outline with a notch, but has all its corners inside or on it, counts as a part of that building and can replace the whole of it.
 - Elevation models have no vertical walls. One terrain source serves a whole scene. The sea lies at height 0.
 - The ground estimate is compared with a ground model at one real place only. Coasts, lakes, bridges and buildings made of parts are tested with made-up map data, not against reality.
 - Folders with thousands of elevation files are not measured.

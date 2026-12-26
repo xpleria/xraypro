@@ -11,18 +11,24 @@ namespace Xpleria.Xraypro.Geo.Elevation;
 // found so far. Neither depends on the requested area or the step, only on the bodies and the source.
 internal sealed class WaterSet
 {
+    // Roughly what a shape's fingerprint and levels take.
+    private const long BytesForLevels = 400;
+
     private readonly ConcurrentDictionary<WaterShape, string> _fingerprints = new();
 
     internal WaterSet(IReadOnlyList<WaterBody> water, SourcePlane plane)
     {
         Shapes = [.. water.OrderBy(body => body.Kind == WaterKind.Sea).ThenBy(body => body.Id.Value, StringComparer.Ordinal)
             .Select(body => new WaterShape(body, plane))];
-        Bytes = Shapes.Sum(shape => shape.Bytes);
+        Bytes = Shapes.Sum(shape => shape.Bytes + BytesForLevels);
     }
 
     internal WaterShape[] Shapes { get; }
 
     internal ConcurrentDictionary<WaterShape, double?> Levels { get; } = new();
+
+    // By the outermost body, whose level those inside it take.
+    internal ConcurrentDictionary<WaterShape, double?> HostLevels { get; } = new();
 
     internal long Bytes { get; }
 
@@ -54,11 +60,16 @@ internal sealed class WaterSet
     }
 }
 
-// The sets last used, up to a number of bytes.
+// The sets and the single levels last used, together up to a number of bytes. A level is kept apart from its set
+// too, because another area has another set with the same bodies in it.
 internal sealed class WaterSets
 {
+    // Roughly what an entry takes beside its content.
+    private const long BytesForEntry = 300;
+
     private readonly Lock _gate = new();
-    private readonly LinkedList<((IElevationSource Source, string Water) Key, WaterSet Set)> _used = new();
+    private readonly LinkedList<(object Key, object? Value, long Bytes)> _used = new();
+    private readonly Dictionary<object, LinkedListNode<(object Key, object? Value, long Bytes)>> _places = [];
     private long _bytes;
 
     internal long Limit { get; set; } = 64L << 20;
@@ -76,52 +87,73 @@ internal sealed class WaterSets
 
     internal WaterSet Of(IElevationSource source, SourcePlane plane, IReadOnlyList<WaterBody> water)
     {
-        (IElevationSource, string) key = (source, WaterSet.Hash(water));
-        lock (_gate)
+        var key = new SetKey(source, WaterSet.Hash(water));
+        if (TryFind(key, out object? kept))
         {
-            if (Find(key) is { } kept)
-            {
-                return kept;
-            }
+            return (WaterSet)kept!;
         }
 
         var made = new WaterSet(water, plane);
+        return (WaterSet)Keep(key, made, made.Bytes)!;
+    }
+
+    internal bool TryLevel(LevelKey key, out double? level)
+    {
+        bool found = TryFind(key, out object? kept);
+        level = (double?)kept;
+        return found;
+    }
+
+    internal void KeepLevel(LevelKey key, double? level) => Keep(key, level, 2L * key.Shapes.Length);
+
+    private bool TryFind(object key, out object? value)
+    {
         lock (_gate)
         {
-            if (Find(key) is { } other)
+            if (!_places.TryGetValue(key, out var node))
             {
-                return other;
+                value = null;
+                return false;
             }
 
-            // A set larger than the limit is not kept, and does not push the others out.
-            if (made.Bytes <= Limit)
+            _used.Remove(node);
+            _used.AddFirst(node);
+            value = node.Value.Value;
+            return true;
+        }
+    }
+
+    // Gives what is used from now on: another request may have been faster.
+    private object? Keep(object key, object? value, long content)
+    {
+        long bytes = content + BytesForEntry;
+        lock (_gate)
+        {
+            if (_places.TryGetValue(key, out var other))
             {
-                _used.AddFirst((key, made));
-                _bytes += made.Bytes;
+                return other.Value.Value;
+            }
+
+            // What is larger than the limit is not kept, and does not push the others out.
+            if (bytes <= Limit)
+            {
+                _places[key] = _used.AddFirst((key, value, bytes));
+                _bytes += bytes;
                 while (_bytes > Limit)
                 {
-                    _bytes -= _used.Last!.Value.Set.Bytes;
+                    (object last, _, long freed) = _used.Last!.Value;
                     _used.RemoveLast();
+                    _places.Remove(last);
+                    _bytes -= freed;
                 }
             }
-        }
 
-        return made;
+            return value;
+        }
     }
 
-    // Under the lock. A handful of sets at most, so a walk is enough.
-    private WaterSet? Find((IElevationSource, string) key)
-    {
-        for (var node = _used.First; node is not null; node = node.Next)
-        {
-            if (node.Value.Key.Equals(key))
-            {
-                _used.Remove(node);
-                _used.AddFirst(node);
-                return node.Value.Set;
-            }
-        }
+    /// <summary>A level depends on the source, the body and the outlines of the body and of the water beside it.</summary>
+    internal sealed record LevelKey(IElevationSource Source, FeatureId Water, string Shapes);
 
-        return null;
-    }
+    private sealed record SetKey(IElevationSource Source, string Water);
 }

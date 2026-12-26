@@ -153,7 +153,7 @@ public sealed class MtiRadar
 
             bool visible = mask is not null && onTerrain
                 ? mask.Sees(radar.Position, state.Position, target.Size.HeightMetres)
-                : AboveHorizon(radar.Position, state.Position);
+                : AboveHorizon(radar.Position, state.Position, target.Size.HeightMetres);
             if (!visible)
             {
                 continue;
@@ -318,12 +318,13 @@ public sealed class MtiRadar
             south, Turned(centre.LongitudeDegrees - sideways), north, Turned(centre.LongitudeDegrees + sideways));
     }
 
-    // Two points see each other over a smooth Earth if they are not farther apart than their two horizons.
-    private static bool AboveHorizon(GeoPosition radar, GeoPosition target)
+    // Two points see each other over a smooth Earth if they are not farther apart than their two horizons. The top of
+    // the target counts, as over terrain.
+    private static bool AboveHorizon(GeoPosition radar, GeoPosition target, double targetHeightMetres)
     {
         static double Horizon(double height) => Math.Sqrt(2 * Refraction * EarthRadius * Math.Max(0, height));
         return Geodesy.Between(radar.Point, target.Point).DistanceMetres
-            <= Horizon(radar.HeightMetres) + Horizon(target.HeightMetres);
+            <= Horizon(radar.HeightMetres) + Horizon(target.HeightMetres + targetHeightMetres);
     }
 
     private static Plot Measured(

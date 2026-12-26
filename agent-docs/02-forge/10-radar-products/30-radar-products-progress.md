@@ -5,7 +5,7 @@ classification: [ATTN-PUBLIC]
 - **Scope:** What is the current state of this workstream, and what are the next actions?
 - **Keywords:** radar products, progress, status, verified, blockers, next actions, awaiting owner check
 - **Status:** forge: active
-- **Updated:** 2026-12-25
+- **Updated:** 2026-12-26
 - **Sources:** [plan](20-radar-products-plan.md)
 
 This file is the single source of status for the topic.
@@ -115,6 +115,14 @@ Two tests of [page 53](50-radar-products-design/53-sar-area-and-neighbours.md) n
 - **"Slant range" alone is ambiguous.** Note 42 proposes the distance to the centre of the swath, with the swath width measured on the ground.
 - **No exchange format in the first version is proposed.** The products stay neutral, and format writers are optional later additions. The ASTERIX CAT048 and CAT062 documents may not be used for commercial purposes; what that means for a writer in a freely licensed library is to be settled before one is built.
 - **OSM has almost no building heights at the test place.** In the box 47.645 to 47.665 north, 9.460 to 9.500 east, 4942 buildings are mapped: 2 have `height`, 769 have only `building:levels`, 4171 have neither. Source: Overpass API, data of 2026-12-22 03:47 UTC, ways and relations tagged `building`. So most heights there will be estimates. The first version accepts this and marks them.
+
+## For 0.2.0
+
+Found by the independent review, documented as known limits in `0.1.0`:
+
+- **Bridges at a flat angle:** `BridgeRule` limits the sine of the crossing angle to 0.2, so below about 11.5 degrees the clearance holds only for a part of the crossing. A correction changes heights and needs a new rule name, because `bridge/1` is published.
+- **A building part that sticks out of a concave outline:** `ContainsPolygon` in `OsmFeatures.cs` tests corners only, so such a part can replace the whole building.
+- **`SceneHeights` of a scene made by hand:** the upper bound holds up to 600 km from the origin; at 700 km it is 22 m too low.
 
 ## Pending docs update
 

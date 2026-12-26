@@ -5,7 +5,7 @@ classification: [ATTN-PUBLIC]
 - **Scope:** How does the library represent and read map data?
 - **Keywords:** map, OpenStreetMap, PBF, layers, features, tags, cache, notices
 - **Status:** current
-- **Updated:** 2026-12-22
+- **Updated:** 2026-12-26
 - **Sources:** `src/Xpleria.Xraypro.Core/MapData.cs` (the contract, in `Core`: `IMapSource`, `MapLayers`, `MapData` and feature types, `WaterBody`, `WaterKind`, `SourceDescriptor`); `src/Xpleria.Xraypro.Geo/Map/PbfMapSource.cs` (`PbfMapSource`); `src/Xpleria.Xraypro.Geo/Map/OsmFeatures.cs` (`OsmFeatures`); `src/Xpleria.Xraypro.Geo/Map/MapTagValues.cs` (`MapTagValues`); `src/Xpleria.Xraypro.Geo/Map/PbfHeader.cs` (`PbfHeader`)
 
 ## Data model
@@ -84,4 +84,4 @@ Coordinates must be finite and within latitude −90 to 90 and longitude −180 
 
 Notices are collected while converting loaded objects, before layer and bounds selection, so they are not limited to returned features. Unsupported tags and feature types are not returned; missing tags alone do not produce invalid-tag notices. (`OsmFeatures.cs`: `Invalid`, `Broken`, `MissingWater`, `Read`; `MapTagValues.cs`: `Height`, `Levels`; `PbfMapSource.cs`: `Features`, `Selected`.)
 
-**Stored water levels.** `GeoSceneSource` takes an optional cache folder. The level of each standing water body found from an `ElevationTileSource` is written to `water-levels/` there, one small file, under a key of the source, its dataset version and every elevation file with size and time, and the outlines of the body and of the water beside it. A changed or added elevation file gives a new key. Other elevation sources cannot say what their heights depend on, so their levels are kept in memory only. Old files are never removed; the folder may be deleted at any time.
+**Stored water levels.** `GeoSceneSource` takes an optional cache folder. The level of each standing water body found from an `ElevationTileSource` is written to `water-levels/` there, one small file, under a key of the source, its dataset version, the folder of the elevation files and each of them with size and time, and the outlines of the body and of the water beside it. A changed or added elevation file gives a new key. Other elevation sources cannot say what their heights depend on, so their levels are kept in memory only. Old files are never removed; the folder may be deleted at any time.

@@ -340,14 +340,14 @@ public sealed partial class ElevationTileSource : IElevationSource, IStampedElev
         return false;
     }
 
-    // Everything its heights depend on: the source, the way of reading and every file with its size and
-    // time. Missing tiles count too: a new one changes the stamp.
+    // Everything its heights depend on: the source, the way of reading, the folder and every file with its size
+    // and time. Missing tiles count too: a new one changes the stamp.
     async Task<string> IStampedElevation.StampAsync(CancellationToken ct)
     {
         Index index = await IndexAsync(ct).ConfigureAwait(false);
         var text = new System.Text.StringBuilder();
         text.Append(System.Globalization.CultureInfo.InvariantCulture,
-            $"{FormatVersion}|{Descriptor.Source.Id}|{Descriptor.Source.Credit.DatasetVersion}|{Descriptor.Kind}|{Descriptor.Crs}|{Descriptor.NativeSpacingMetres:R}|{Descriptor.Datum}");
+            $"{FormatVersion}|{Descriptor.Source.Id}|{Descriptor.Source.Credit.DatasetVersion}|{Descriptor.Kind}|{Descriptor.Crs}|{Descriptor.NativeSpacingMetres:R}|{Descriptor.Datum}|{Path.GetFullPath(_folder)}");
         foreach (Tile tile in index.Tiles.OrderBy(t => t.Path, StringComparer.Ordinal))
         {
             text.Append(System.Globalization.CultureInfo.InvariantCulture,
@@ -463,7 +463,7 @@ public sealed partial class ElevationTileSource : IElevationSource, IStampedElev
         }
 
         string? cached = CachePath(path);
-        ElevationRaster? held = cached is not null && File.Exists(cached) ? TileFile.Read(cached) : null;
+        ElevationRaster? held = cached is not null && File.Exists(cached) ? TileFile.TryRead(cached) : null;
         ElevationRaster raster;
         if (held is not null)
         {
@@ -484,11 +484,7 @@ public sealed partial class ElevationTileSource : IElevationSource, IStampedElev
         CheckDatum(raster.VerticalEpsgCode);
         if (cached is not null && held is null)
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(cached)!);
-
-            // The credit lies next to the data, so cached data never loses its licence.
-            File.WriteAllText(cached + ".credit.json", JsonSerializer.Serialize(Descriptor.Source.Credit));
-            TileFile.Write(cached, raster);
+            TileFile.TryWrite(cached, JsonSerializer.Serialize(Descriptor.Source.Credit), raster);
         }
 
         // A GeoTIFF was listed by its header; its lowest and highest height are known from now on.
@@ -500,7 +496,8 @@ public sealed partial class ElevationTileSource : IElevationSource, IStampedElev
         return raster;
     }
 
-    // Source, dataset version, tile and format version; a changed file gets a new name.
+    // Source, dataset version, tile, way of reading and format version; a changed file gets a new name. The spacing
+    // counts because an XYZ file is read with it.
     private string? CachePath(string path)
     {
         if (_cache.Folder is null)
@@ -514,7 +511,8 @@ public sealed partial class ElevationTileSource : IElevationSource, IStampedElev
             file.Length.ToString(System.Globalization.CultureInfo.InvariantCulture),
             file.LastWriteTimeUtc.Ticks.ToString(System.Globalization.CultureInfo.InvariantCulture),
             Descriptor.Crs.UtmZone.ToString(System.Globalization.CultureInfo.InvariantCulture),
-            Descriptor.Crs.IsNorth ? "N" : "S");
+            Descriptor.Crs.IsNorth ? "N" : "S",
+            Descriptor.NativeSpacingMetres.ToString("R", System.Globalization.CultureInfo.InvariantCulture));
         byte[] hash = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(key));
         return Path.Combine(_cache.Folder, $"elevation-{FormatVersion}", Convert.ToHexString(hash) + ".tile");
     }

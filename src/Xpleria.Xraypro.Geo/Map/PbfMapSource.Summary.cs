@@ -295,7 +295,7 @@ public sealed partial class PbfMapSource : ISummarisedMapSource
             return entries.Count == count ? entries : throw new InvalidDataException("The summary is cut off.");
         }
 
-        // The stored entries of a tile folder. A file that is missing or damaged is built from the tiles again.
+        // The stored entries of a tile folder. A file that is missing, in use or damaged is built from the tiles again.
         public static List<Entry> FromFolder(string folder)
         {
             string path = Path.Combine(folder, SummaryFile);
@@ -303,7 +303,8 @@ public sealed partial class PbfMapSource : ISummarisedMapSource
             {
                 return FromBytes(File.ReadAllBytes(path));
             }
-            catch (Exception error) when (error is IOException or InvalidDataException or ArgumentException or OverflowException)
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException
+                or ArgumentException or OverflowException)
             {
                 var summaries = new Summaries();
                 foreach (string tile in Directory.EnumerateFiles(folder, "*.pbf").Order(StringComparer.Ordinal))
@@ -311,17 +312,7 @@ public sealed partial class PbfMapSource : ISummarisedMapSource
                     summaries.Add(Path.GetFileNameWithoutExtension(tile), File.ReadAllBytes(tile), CancellationToken.None);
                 }
 
-                string beside = path + ".tmp-" + Guid.NewGuid().ToString("N");
-                try
-                {
-                    File.WriteAllBytes(beside, summaries.ToBytes());
-                    File.Move(beside, path, true);
-                }
-                catch (Exception stored) when (stored is IOException or UnauthorizedAccessException)
-                {
-                    // Costs time in a later run, not a result.
-                }
-
+                CacheFile.TryStore(path, beside => File.WriteAllBytes(beside, summaries.ToBytes()));
                 return summaries.Entries;
             }
         }

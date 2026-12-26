@@ -137,29 +137,16 @@ public sealed partial class ElevationTileSource : IElevationExtentSource
         }
     }
 
-    private static void WriteBlocks(string path, Blocks blocks)
+    private static void WriteBlocks(string path, Blocks blocks) => CacheFile.TryStore(path, beside =>
     {
-        string beside = path + ".tmp-" + Guid.NewGuid().ToString("N");
-        try
+        using var into = new BinaryWriter(File.Create(beside));
+        into.Write(ExtentVersion);
+        into.Write(blocks.Size);
+        foreach (float value in blocks.Values)
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            using (var into = new BinaryWriter(File.Create(beside)))
-            {
-                into.Write(ExtentVersion);
-                into.Write(blocks.Size);
-                foreach (float value in blocks.Values)
-                {
-                    into.Write(value);
-                }
-            }
-
-            File.Move(beside, path, true);
+            into.Write(value);
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-        {
-            // Costs time in a later run, not a result.
-        }
-    }
+    });
 
     // Lowest and highest of each block of Size x Size samples, south row first.
     private sealed record Blocks(int Size, int Columns, float[] Values);
