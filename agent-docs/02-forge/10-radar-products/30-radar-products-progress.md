@@ -31,10 +31,10 @@ This file is the single source of status for the topic.
 
 - The approved design, on paper only: [50-radar-products-design/](50-radar-products-design/00-radar-products-design-index.md). The Orchestrator accepted the structure of its first part and asked for corrections, which are included. The independent review of the whole design asked for changes. They are written, and so are the ten corrections from the second check, which the Orchestrator compared with the pages; findings, rulings and answers: [60-radar-products-design-review.md](60-radar-products-design-review.md).
 
-**State of `main` at `861d090`.** "Independent review" means the two reviewers who did not build the library. They have seen the design and slice S4, nothing else.
+**The independent review of the code is done, 2026-12-26.** Other AI models than the ones that wrote the code read all modules; no person reviewed it. 18 faults are fixed (`966e2b6`, `3d0b08a`, `195f7f1`, merged as `476e51e`). 8 findings are documented: seven are listed under [For 0.2.0](#for-020), and for `MaximumRangeMetres` the description in the code was corrected.
 
-- **S4, image geometry** (`e98348b`): both reviewers read `dab97f1` and asked for changes ([page 61](61-radar-products-s4-code-review.md)). The changes are made and were checked by reviewers of the implementer's own model family. **The verdict of the two reviewers on them is open.** The Orchestrator counted the dark strip behind the box in the first picture (`9fd6a67`): 145 fully dark pixels of 0.5 m and two partly dark ones, which fits the calculated 73.10 m.
-- **No independent review yet,** each named with its merge into `main`:
+- **S4, image geometry** (`e98348b`): both reviewers read `dab97f1` and asked for changes ([page 61](61-radar-products-s4-code-review.md)). The changes are made and were checked by reviewers of the implementer's own model family. The review of 2026-12-26 read them with the rest of `Sar`. The Orchestrator counted the dark strip behind the box in the first picture (`9fd6a67`): 145 fully dark pixels of 0.5 m and two partly dark ones, which fits the calculated 73.10 m.
+- **Read in the review of 2026-12-26,** each named with its merge into `main`:
   - S7, map data (`637aa64`), with its follow-ups: `05a801b`, roof levels `a6cb95c`, stored water levels `c14bebd`, buildings without a floor above ground `16f782d`, bridge rule, sort on disk and water tiles `2aee15a`, bridges in several pieces `f1aced8`, map tiles in memory `39580de`, index of building parts `bb33c75`, outline beside small parts `4d7f445`, early removal of the sort's files `1fb1974`
   - S7b, height bounds, and W0, trees and parked cars (`ff63918`)
   - W1, radar aircraft and air targets (`a3461d8`)
@@ -48,11 +48,11 @@ This file is the single source of status for the topic.
   - W2, ground targets on the road network (`cc50794`)
   - Faster repeated MTI scan (`0240b05`)
   - Faster sort of a map extract (`0f72f11`, merged as `415968c`): 151.9 s instead of 555.3 s, tiles identical
-  - G1, worldwide terrain (`b763466`). It goes to the two reviewers after 2026-12-26, 22:56
-  - The setting `Objects`, single objects or areas (`d028148`). It goes to the two reviewers with P1
-  - L1, large images (`861d090`). It goes to the two reviewers after 2026-12-26, 22:56. Not measured: 5 x 5 km of real terrain and buildings
+  - G1, worldwide terrain (`b763466`)
+  - The setting `Objects`, single objects or areas (`d028148`)
+  - L1, large images (`861d090`). Not measured: 5 x 5 km of real terrain and buildings
   - Merged after `861d090`: P1, PPI (`7274718`); track course of standing targets (`f0b36ce`); less memory for wide scenes (`4acd5f5`); D1, web demo (`a17fd19`); ground estimate `ground/2` (`3924138`); wide picture without bridge decks (`c5f75e7`); one reader and one writer for many map tiles (`d7c4ba4`, `8e714bf`); usual elevation of each product (`8c3f39c`); notices in plain words (`fc5b4a1`); heights of false MTI plots and of far terrain (`96a729d`); the region's edge over the curved Earth (`39b7da5`)
-- **Under "Verified done", but without an independent review either:** S2 (`1683114`), S3 (`52bcd0e`), S6 (`4a352aa`) and the faster terrain grid (`e9bc6d4`). What was checked there, and by whom, is in their entries.
+- **Under "Verified done", and read in the same review:** S2 (`1683114`), S3 (`52bcd0e`), S6 (`4a352aa`) and the faster terrain grid (`e9bc6d4`). What else was checked there, and by whom, is in their entries.
 
 ## Broken
 
@@ -60,7 +60,7 @@ This file is the single source of status for the topic.
 
 ## Blockers
 
-- None for the work in progress. Before `0.1.0` is tagged, the two independent reviewers must judge the corrections of S4; they are available again after 2026-12-26.
+- None.
 
 ## Standing list
 
@@ -72,7 +72,7 @@ This file is the single source of status for the topic.
 - **Implemented, awaiting owner check:** none yet
 - **Blocked on an owner answer:** none yet
 - **Milestone M3:** met. The first ground scan is measured at 10, 25 and 50 km from two radar places ([page 90](50-radar-products-design/90-choices-and-risks.md)).
-- **In work:** R1, the release, against the nine criteria on [the build order page](50-radar-products-design/85-build-order.md). Met since the dry run: 1, every product for the test place on Windows and Linux; 6, the times and memory of images, target requests, weather scans and ground pictures are in the guide with their machine; and 8, the first image and the demo are accepted
+- **In work:** R1, the release, against the nine criteria on [the build order page](50-radar-products-design/85-build-order.md). The release commit is made; the run of `Real data` on the merge commit, the tag and the release on GitHub follow. Met since the dry run: 1, every product for the test place on Windows and Linux; 6, the times and memory of images, target requests, weather scans and ground pictures are in the guide with their machine; and 8, the first image and the demo are accepted
 - **Queued:** V1 and V2 (step 5), on a branch that is not merged before the tag; then step 6
 
 ## Notes for S5
@@ -139,7 +139,7 @@ Found by the independent review, documented as known limits in `0.1.0`:
 ## Next actions
 
 1. Research (step 1) is complete.
-2. The verdict of the two reviewers, then the release. The rest is in the standing list.
+2. The release: steps 5 and 6 on [the build order page](50-radar-products-design/85-build-order.md#steps-of-the-release). The rest is in the standing list.
 3. Test block, approved 2026-12-22: the lakefront block around the town hall and the K42 media centre, near 47.651 north, 9.481 east. Report the share of tagged, level-based and otherwise estimated building heights with the first image.
 
 ## Slice S7, map data
@@ -176,19 +176,19 @@ Wider than needed, on purpose: the small objects of a tile count as one box; dec
 Built in `World`: `RadarWorld`, `RadarPlatform`, `ITrajectory`, `RacetrackTrajectory`, `WaypointTrajectory`, `WorldOptions`; loops in `Flight/FlightPath.cs`, air targets in `Air/AirTargets.cs`. CI green; no change in `Core`.
 
 - Start values are on page 40.
-- Not done: ground and maritime targets (W2, W3), detection (M1). No timing measured. No independent review yet.
+- Not done: ground and maritime targets (W2, W3), detection (M1). No timing measured.
 - An air query flies every loop near the area; a home too far away is skipped on a rough distance. For areas over 40 degrees nothing is skipped.
 
 ## M1 handoff
 
-Built in `Mti`: `MtiRadar`, plots, `SimulationTracks`, `ITrackSource`, profiles `mti/1`; terrain masking in `TerrainMask.cs`, from an `ISceneSource`. Start values are on page 60. Ground and maritime targets come from a hand-made source in the tests until W2 and W3. No independent review yet. Time for a wide sector with real terrain: in the measuring test, not yet run.
+Built in `Mti`: `MtiRadar`, plots, `SimulationTracks`, `ITrackSource`, profiles `mti/1`; terrain masking in `TerrainMask.cs`, from an `ISceneSource`. Start values are on page 60. Ground and maritime targets come from a hand-made source in the tests until W2 and W3. Time for a wide sector with real terrain: in the measuring test, not yet run.
 
 ## W3 handoff
 
 Merged into `main` (`069e098`): `World/Maritime/` (`WaterNetwork`, `VesselRoute`, `MaritimeTargets`), start values on page 40.
 
 - Tested on synthetic water (`MaritimeTests`). Measured on a lake, Malta and a made-up open sea (`MeasureMaritimeTargets`): no vessel on land, 100 km of open sea first answered in 11.2 s, turns at most 6.6 degrees per second.
-- Open: the first request at Lake Constance ([page 90](50-radar-products-design/90-choices-and-risks.md)). No independent review.
+- Open: the first request at Lake Constance ([page 90](50-radar-products-design/90-choices-and-risks.md)).
 - The check of milestone M3 is `MilestoneM3Tests` in the World tests, on a made-up map. The first ground scan of that milestone is measured by `MeasureGroundScan`; M3 is met.
 
 ## G1 handoff
@@ -198,4 +198,4 @@ On `slice/g1-ground`, not merged: `ground/1` in `Geo/Elevation/GroundEstimator.c
 - `TerrainBuilder` takes the map as a new optional argument. Without a map it passes over a surface model when the ground is to be estimated.
 - The bounds of `GetHeightExtentAsync` are 1 mm wider on each side: the fast conversion of heights may be off by 0.5 mm.
 - Measure again with `GroundEstimateMeasurements` (only with `XRAYPRO_DATA` and `XRAYPRO_MEASURE`).
-- Not done: a second place, a run across the 180 degree meridian or near a pole. No independent review.
+- Not done: a second place, a run across the 180 degree meridian or near a pole.

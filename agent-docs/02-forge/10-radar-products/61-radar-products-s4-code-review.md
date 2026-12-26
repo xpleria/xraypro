@@ -5,7 +5,7 @@ classification: [ATTN-PUBLIC]
 - **Scope:** What did the independent review of the image geometry (S4) find, which findings hold, and what is proposed for each?
 - **Keywords:** review, S4, height bounds, margins, slant range, series, layers, cancellation, sink, H-01 to H-10
 - **Status:** forge: active
-- **Updated:** 2026-12-22
+- **Updated:** 2026-12-26
 - **Sources:** two independent reviews of the code at commit `dab97f1`, one for rays, margins and series, one for loading, meshes, threads and delivery; the code at that commit; own recalculation where marked
 
 ## Result
@@ -72,7 +72,7 @@ The tests for J-07 to J-20 were written together with the corrections, so nobody
 
 ## Second look
 
-A second look at the corrections was made by reviewers of the **implementer's own model family**. It does not replace the judgement of the two independent reviewers, which is still open. They read the code and calculated examples, and ran no tests. J-01 to J-09 and J-11 to J-20 hold, except J-16. The four gaps in the tests count as closed. The implementer compared the points below with the code. **All are corrected;** for each one a test failed on the code before the correction.
+A second look at the corrections was made by reviewers of the **implementer's own model family**. It did not replace an independent judgement; that came with the review of all modules, finished on 2026-12-26 ([progress](30-radar-products-progress.md#built-but-unverified)). The reviewers of the second look read the code and calculated examples, and ran no tests. J-01 to J-09 and J-11 to J-20 hold, except J-16. The four gaps in the tests count as closed. The implementer compared the points below with the code. **All are corrected;** for each one a test failed on the code before the correction.
 
 | No. | Finding | Checked | Correction |
 | --- | --- | --- | --- |

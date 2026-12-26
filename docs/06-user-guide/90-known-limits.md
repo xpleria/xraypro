@@ -8,7 +8,9 @@ classification: [ATTN-PUBLIC]
 - **Updated:** 2026-12-26
 - **Sources:** `src/`, the module pages of this folder
 
-**The independent review of the code is not finished. Do not use the results for navigation, safety or the design of a radar.**
+**Do not use the results for navigation, safety or the design of a radar.**
+
+Other AI models than the ones that wrote the code have read all modules; the faults they found are fixed or listed on this page.
 
 ## All products
 
