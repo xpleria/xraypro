@@ -227,7 +227,7 @@ public sealed class OutsideVehicleTests
         Scene scene = await new Land().GetSceneAsync(
             SceneLoader.Request(area.Series, 1, SceneFootprint.FromQuad(placement.Outline(0)), null), Token);
         MovingVehicles expected = MovingVehicles.Choose(
-            scene, SceneMesh.Create(scene, 1, Token), placement.ToFrame(0, 1.5), area.Series.Geometry, exposure, [], 0, 0, Token);
+            scene, SceneMesh.Create(scene, 1, Token), placement.ToFrame(0, 1.5, ct: Token), area.Series.Geometry, exposure, [], 0, 0, Token);
         GeoBounds search = placement.Search(0, 1.5, 0, 3, 36, flight, 2, MovingVehicles.GreatestDisplacement);
         var random = new Random(3);
         int inImage = 0;

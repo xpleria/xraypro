@@ -74,6 +74,26 @@ public sealed class SceneShapeTests
         }
     }
 
+    [Theory]
+    [InlineData(float.Epsilon)]
+    [InlineData(1e-15f)]
+    [InlineData(4e-7f)]
+    public async Task ARoofTooLowToTellFromAFlatOneIsFlat(float rise)
+    {
+        foreach (RoofShape shape in new[] { RoofShape.Gabled, RoofShape.Hipped, RoofShape.Pyramidal, RoofShape.Skillion })
+        {
+            Solid house = House(shape, null, Box(0, 10, 0, 20)) with { RoofHeightMetres = From(rise) };
+            SceneMesh mesh = Mesh(parts => parts.Solids.Add(house));
+            float[] found = await Heights(mesh, (5, 10), (1, 1), (9, 19));
+            Assert.All(found, height => Assert.Equal(10, height, 4));
+            Assert.Null(RoofForm.Of(house, Triangulation.Divide(house.Outline, [], "", "", TestContext.Current.CancellationToken)));
+        }
+
+        // A millimetre is a roof.
+        Solid low = House(RoofShape.Gabled, null, Box(0, 10, 0, 20)) with { RoofHeightMetres = From(0.001f) };
+        Assert.NotNull(RoofForm.Of(low, Triangulation.Divide(low.Outline, [], "", "", TestContext.Current.CancellationToken)));
+    }
+
     [Fact]
     public async Task TheRidgeFollowsATurnedBuilding()
     {
@@ -100,7 +120,7 @@ public sealed class SceneShapeTests
             PlanePoint On(double east, double north) =>
                 new((float)((east * cosine) + (north * sine)), (float)((north * cosine) - (east * sine)));
             Solid solid = House(RoofShape.Skillion, null, [On(0, 0), On(wide, 0), On(wide, deep), On(0, deep)]);
-            return RoofForm.Of(solid, Triangulation.Divide(solid.Outline, [], "", ""))!.Height(new PlanPoint(1, deep / 2));
+            return RoofForm.Of(solid, Triangulation.Divide(solid.Outline, [], "", "", TestContext.Current.CancellationToken))!.Height(new PlanPoint(1, deep / 2));
         })];
         Assert.InRange(heights.Max() - heights.Min(), 0, 0.02);
     }
@@ -138,7 +158,8 @@ public sealed class SceneShapeTests
                 [.. Enumerable.Range(0, 4).Select(i => On(-Math.PI * i / 2, 1))]);
             SceneMesh mesh = Mesh(parts => parts.Solids.Add(solid));
             RoofForm roof = RoofForm.Of(
-                solid, Triangulation.Divide(solid.Outline, [.. solid.Holes.Select(hole => (IReadOnlyList<PlanePoint>)hole)], "", ""))!;
+                solid, Triangulation.Divide(solid.Outline, [.. solid.Holes.Select(hole => (IReadOnlyList<PlanePoint>)hole)], "", "",
+                TestContext.Current.CancellationToken))!;
             PlanePoint origin = solid.Outline[0];
 
             // Straight down onto the roof, and from all sides to a point inside the walls.

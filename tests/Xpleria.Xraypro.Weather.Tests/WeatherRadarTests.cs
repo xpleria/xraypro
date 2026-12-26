@@ -33,6 +33,45 @@ public sealed class WeatherRadarTests
             async () => await Ask(new Field((_, _) => 1f), From(100_585), Radar(10_000, 100_000), 10));
     }
 
+    // A region of 300 km around a radar at 1,000 m, blocks of 100 m from 299 km. Where the samples leave the region,
+    // calculated on the ellipsoid apart from the library: the highest one at 0 degrees 300,268 m, at -0.1 degrees
+    // 300,243 m, at 2.1 degrees 300,988 m. A block counts if half of its six samples are inside.
+    [Theory]
+    [InlineData(-0.1, 13, 12)]
+    [InlineData(-0.2, 13, 12)]
+    [InlineData(2.0, 20, 20)]
+    public async Task AFarScanKeepsItsLastBlocksInsideTheRegion(double elevation, int blocks, int valid)
+    {
+        SpokeSet set = await Ask(new Field((_, _) => 1f), Far(elevation, 320_000), Radar(1_000, 300_000), 100);
+
+        Spoke spoke = set.Spokes[0];
+        Assert.Equal(blocks, spoke.Blocks.Length);
+        for (int i = 0; i < blocks; i++)
+        {
+            Assert.Equal(i < valid ? BlockState.Valid : BlockState.OutsideCoverage, spoke.States?.Span[i] ?? BlockState.Valid);
+            Assert.Equal(i < valid ? 1023 : 0, spoke.Blocks.Span[i]);
+        }
+    }
+
+    // The blocks up to 299.9 km are those of a scan that ends there and is not cut.
+    [Theory]
+    [InlineData(-0.1)]
+    [InlineData(-0.2)]
+    [InlineData(2.0)]
+    public async Task TheEndOfTheRangeDoesNotChangeTheBlocksBeforeIt(double elevation)
+    {
+        var field = new Field((at, frame) => (float)(0.5 + (0.4 * Math.Sin(Range(frame, at) / 150))));
+        ReadOnlyMemory<ushort> cut = (await Ask(field, Far(elevation, 320_000), Radar(1_000, 300_000), 100)).Spokes[0].Blocks;
+        ReadOnlyMemory<ushort> near = (await Ask(field, Far(elevation, 299_900), Radar(1_000, 300_000), 100)).Spokes[0].Blocks;
+
+        Assert.Equal(9, near.Length);
+        Assert.Equal(near.ToArray(), cut[..9].ToArray());
+        Assert.True(near.ToArray().Distinct().Count() > 1);
+    }
+
+    private static Scan Far(double elevation, double maximum) =>
+        Core.Scan.Create(new Sector(90, 0.3, elevation, 0.3, 299_000, maximum), 0.3);
+
     [Fact]
     public async Task AUniformCellGivesTheSameValueInEveryBlock()
     {

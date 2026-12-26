@@ -210,13 +210,30 @@ public sealed class MtiRadarTests
     [Fact]
     public async Task ASmoothEarthHidesWhatIsBeyondBothHorizons()
     {
-        // At 100 m and 4/3 of the Earth's radius the horizon is 41.2 km away.
+        // At 100 m and 4/3 of the Earth's radius the horizon is 41.2 km away, that of a vehicle 2 m high 5.8 km.
         MtiScan scan = await Run(
             Request(radar: Radar(height: 100)), Certain(),
-            Target(1, 0, 40_000, 30, 0), Target(2, 0, 43_000, 30, 0), Target(3, 0, 43_000, 30, 0, height: 100));
+            Target(1, 0, 40_000, 30, 0), Target(2, 0, 48_000, 30, 0), Target(3, 0, 48_000, 30, 0, height: 100),
+            Target(4, 0, 43_000, 30, 0));
 
-        Assert.Equal([1UL, 3UL], scan.Tracks.Select(t => t.Number));
+        Assert.Equal([1UL, 3UL, 4UL], scan.Tracks.Select(t => t.Number));
         Assert.Contains(scan.Info.Notices, n => n.Code == "mti.no-terrain");
+    }
+
+    // A radar at 100 m sees 41.2 km far, the top of a ship 20 m high 18.4 km: together 59.7 km.
+    [Theory]
+    [InlineData(55_000, true)]
+    [InlineData(61_000, false)]
+    public async Task AShipIsSeenUntilItsTopIsBelowTheHorizonWithAndWithoutTerrain(double distance, bool seen)
+    {
+        Target ship = Target(1, 0, distance, 30, 0) with { Size = new TargetSize(100, 15, 20) };
+        PlatformState radar = Radar(height: 100);
+
+        MtiScan without = await Run(Request(radar: radar), Certain(), ship);
+        MtiScan with = await Scanned(new Terrain((_, _) => 0), radar, ship);
+
+        Assert.Equal(seen ? 1 : 0, without.Tracks.Count);
+        Assert.Equal(seen ? 1 : 0, with.Tracks.Count);
     }
 
     [Fact]

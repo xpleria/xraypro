@@ -5,7 +5,7 @@ classification: [ATTN-PUBLIC]
 - **Scope:** Where and how does a moving vehicle appear in a SAR image, and what must the first image already prepare for it?
 - **Keywords:** moving vehicles, displacement, smear, exposure, path speed, radial speed, shadow, acceleration, margins, parked cars, ITargetSource
 - **Status:** forge: active
-- **Updated:** 2026-12-23
+- **Updated:** 2026-12-26
 - **Sources:** [requirements, "SAR images"](../../../../docs/02-requirements.md); [plan, step 5](../20-radar-products-plan.md); Weihing et al. 2006 and two texts on shadows, linked in place, read 2026-12-22 (the first in long extracts, the other two in the parts quoted by the search service); arithmetic on this page
 
 **Decided:** the first images show parked cars only. Moving vehicles follow in step 5 of the plan and are required before the project counts as finished. They are the same vehicles as in MTI. How this is done was approved with this page on 2026-12-22. On 2026-12-23 it was compared with the finished image code and changed: exposure, waiting vehicles, memory, rays, and what V1 has to add. The second part (V2) was approved the same day: vehicles from outside the scene, then the shadow; [note 64](../64-radar-products-moving-vehicles-v2.md) has the calculations behind it.
@@ -129,7 +129,7 @@ A picture without moving vehicles must stay the same, bit for bit, and **which v
 - **If the share is not enough,** the vehicles are taken in the order of their `Id`; one that no longer fits is left out, and the next one is tried. The same request with the same settings always leaves out the same ones. The notice `sar.vehicles-left-out` gives their number. The limit of 1,000 vehicles uses the same order and the same notice.
 - An image returned in memory leaves less than one handed over row by row. Close to the limit the two can therefore differ in their vehicles, never without the notice.
 - **In a series, each image chooses for itself,** by its own memory and its own limit of 1,000. Close to either limit a vehicle can therefore be in one image and missing in its neighbour; every image that leaves one out has the notice. Choosing once for the whole series is not possible, because an image does not know which others will follow.
-- **Rays:** once the vehicles are known, theirs are added to the estimate from which the limit follows. `SarImager.Estimate` loads no data and does not contain them.
+- **Rays:** once the vehicles are known, theirs are added to the estimate from which the limit follows. The usual limit counts a ray of the static scene once for each height layer; a ray to a vehicle has no layers. `SarImager.Estimate` loads no data and does not contain them.
 - **Heights:** `LineTops` and the margins of the static scene do not know moving vehicles. Their rays get tops and margins of their own, which include the vehicle. Otherwise a tall lorry would be cut off at the edge of a height layer, or would change the picture around it.
 
 ### The shadow
@@ -197,7 +197,7 @@ Built in `OutsideVehicles`. In the example of this page with vehicles at 14 m/s,
 **How V1 draws a moving vehicle** (`MovingVehicles`, `EchoRuns`):
 
 - **A grid of rays of its own in each step,** with the density of the image's first rays and at least 16 by 16 (start value). Each ray that meets the vehicle gets a second one that asks whether the static scene hides the place. The lines of the static scene are traced as before and do not know the vehicle, so nothing around it changes.
-- **The echo of a ray is spread along the straight line** between its places at the start and the end of the step, widened by the strip of surface that the ray stands for. Otherwise gaps would open between two rays.
+- **The echo of a ray is spread along the straight line** between its places at the start and the end of the step, widened by the strip of surface that the ray stands for. Otherwise gaps would open between two rays. In slant range its energy is divided by the area of the pixel in its middle; the static scene does that for each column, but the echo of one ray is hardly wider than a pixel.
 - **Before the first block all vehicles are traced,** several at a time but each by one thread. Their sums are integers and are added to a row before it is finished. Neither the order nor the number of threads changes a bit.
 - **Heights:** the tops of all vehicles count for the choice of the area, waiting and moving ones, a moving one with its highest moment. The rays start above the highest place of the scene and of the vehicle.
 - **A moving vehicle beside the terrain** has no echo in the steps in which there is no ground below it.

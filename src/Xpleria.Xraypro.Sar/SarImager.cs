@@ -50,7 +50,10 @@ public sealed record SarEstimate
     /// <summary>Pixels of the image.</summary>
     public required long Pixels { get; init; }
 
-    /// <summary>Rays on level ground, with the usual share for buildings. Steep ground can need several times as many.</summary>
+    /// <summary>
+    /// Rays on level ground, with the usual share for buildings. Steep ground can need several times as many, and so can
+    /// anything that lies more than 500 m above the ground height of the image.
+    /// </summary>
     public required long Rays { get; init; }
 
     /// <summary>
@@ -97,7 +100,9 @@ public sealed record SarOptions
 
     /// <summary>
     /// Rays that one image may use. They are estimated before the scene is loaded and again with its slopes, and counted
-    /// while the image is made. Null means 4 times the second estimate (start value).
+    /// while the image is made. Null means 4 times the second estimate (start value), and more where something lies more
+    /// than 500 m above the ground height of the image: a ray counts once for each 500 m of height that it is followed
+    /// through. The estimates leave that out, so a limit given here can stop such an image that they let pass.
     /// </summary>
     public long? MaxRays { get; init; }
 
@@ -448,7 +453,7 @@ public sealed class SarImager
         // For another tracer this is only an estimate; its real size is checked as well.
         limits.Check(mesh.SizeBytes, ProcessorRayScene.GreatestBytes(mesh.Geometry));
         ImageFrame frame = picture.ToFrame(
-            mesh.LowestMetres, mesh.HighestMetres, _reflection, aimed => LineTops.Of(mesh, aimed, ct));
+            mesh.LowestMetres, mesh.HighestMetres, _reflection, aimed => LineTops.Of(mesh, aimed, ct), ct);
 
         (long expected, long coarser) = RayEstimate.On(mesh.Geometry.Terrain!, frame, ct);
         long prepares = ProcessorRayScene.GreatestBytes(mesh.Geometry);
@@ -459,6 +464,7 @@ public sealed class SarImager
         MovingVehicles? moving = null;
         OutsideVehicles? outside = null;
         VehicleShadows? shadows = null;
+        long more = 0;
         if (collected is not null && !(around ?? vehicles!).Moving.IsEmpty)
         {
             long share = (long)(MovingShare * limits.Left(mesh.SizeBytes + prepares));
@@ -484,12 +490,14 @@ public sealed class SarImager
             shadows = VehicleShadows.Create(
                 frame, exposure.Steps, (around ?? vehicles!).Moving.Select(moving.BoxesOf), MovingVehicles.Most,
                 share - moving.SizeBytes - outside.SizeBytes, ct);
-            long more = moving.Rays + outside.Rays;
-            expected += more;
-            limits.Check(mesh.SizeBytes, prepares, expected, coarser + more);
+            more = moving.Rays + outside.Rays;
+            limits.Check(mesh.SizeBytes, prepares, expected + more, coarser + more);
         }
 
-        var budget = new RayBudget(_mostRays ?? (RaysPerEstimated * expected), frame.Rows, outside?.Rays ?? 0);
+        // The estimate counts a ray once. How many layers it really passes is not known before it is traced, so only the
+        // usual limit allows for them, and no image is refused because of them. A ray to a vehicle has no layers.
+        double usual = RaysPerEstimated * ((expected * RayEstimate.MostLayers(frame, mesh.HighestMetres)) + more);
+        var budget = new RayBudget(_mostRays ?? (long)Math.Ceiling(usual), frame.Rows, outside?.Rays ?? 0);
 
         var notices = new List<Notice>(scene.Report.Notices);
         notices.AddRange(((around ?? vehicles)?.Notices ?? []).Except(notices));

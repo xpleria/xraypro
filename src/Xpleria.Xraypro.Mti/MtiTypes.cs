@@ -64,7 +64,10 @@ public sealed record MtiOptions
     /// <summary>For debugging: each plot of a real target names it.</summary>
     public bool ExposeTargetIds { get; init; }
 
-    /// <summary>The farthest range a scan may reach after the region has cut it.</summary>
+    /// <summary>
+    /// The farthest range a scan may ask for; beyond it the scan is refused. With a region, the distance to the region's
+    /// edge on the ground counts if it is shorter. A target high up inside the region can be farther away than this.
+    /// </summary>
     public double MaximumRangeMetres { get; init; } = 1_000_000;
 
     /// <summary>

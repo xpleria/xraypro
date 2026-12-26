@@ -517,12 +517,14 @@ internal sealed class MovingVehicles
             (across * _across.Y) + (plane.Along * _along.Y) - foot.NorthMetres,
             plane.RadarUp - (distance * cosine) - foot.UpMetres);
         (LinePlane startPlane, double startRange, double startRow, double startColumn) = Landing(shape.Track, step, offset);
-        (_, double endRange, double endRow, double endColumn) = Landing(shape.Track, step + 1, offset);
+        (_, _, double endRow, double endColumn) = Landing(shape.Track, step + 1, offset);
 
+        // The echo of one ray is hardly wider than a pixel, so the pixel in its middle gives the area.
+        int column = (int)Math.Clamp(Math.Floor((startColumn + endColumn) / 2), 0, _frame.Columns - 1);
         double facing = Math.Abs(Vector3.Dot(face.Normal, Direction(sine, cosine)));
         double area = window.AlongStep * distance * window.AngleStep;
         double energy = brightness.PerArea(face.Class, facing) * area
-            / _frame.PixelArea(startPlane, (startRange + endRange) / 2) / _exposure.Steps;
+            / _frame.PixelArea(startPlane, column) / _exposure.Steps;
         if (!(energy > 0 && double.IsFinite(energy)))
         {
             return;

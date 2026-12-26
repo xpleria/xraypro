@@ -101,6 +101,70 @@ public sealed class TileIndexTests : IDisposable
         Assert.Equal(2, Directory.GetFiles(Cache, "*.tile", SearchOption.AllDirectories).Length);
     }
 
+    // Two processes with one cache folder get in each other's way: a file cannot be replaced or read for a moment.
+    // A folder in the place of the file is refused in the same way on every system.
+    [Theory]
+    [InlineData("credit")]
+    [InlineData("tile")]
+    [InlineData("open")]
+    [InlineData("cache")]
+    public async Task ACacheThatCannotBeUsedCostsNoResult(string blocked)
+    {
+        Write("a.xyz", 0);
+        var bounds = new GeoBounds(47.852, 9.0, 47.854, 9.001);
+        float[] expected = (await Source().GetElevationAsync(bounds, 1, CancellationToken.None)).Heights.ToArray();
+        string tile = Assert.Single(Directory.GetFiles(Cache, "*.tile", SearchOption.AllDirectories));
+        Assert.Equal([400f, 401f, 402f, 403f], expected.Where(float.IsFinite).Order());
+        string credit = tile + ".credit.json";
+        Assert.True(File.Exists(credit));
+
+        FileStream? open = null;
+        if (blocked == "open")
+        {
+            open = new FileStream(tile, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        }
+        else if (blocked == "cache")
+        {
+            Directory.Delete(Cache, recursive: true);
+            File.WriteAllText(Cache, "not a folder");
+        }
+        else
+        {
+            File.Delete(tile);
+            File.Delete(credit);
+            Directory.CreateDirectory(blocked == "tile" ? tile : credit);
+        }
+
+        using (open)
+        {
+            ElevationGrid grid = await Source().GetElevationAsync(bounds, 1, CancellationToken.None);
+            Assert.Equal(expected, grid.Heights.ToArray());
+        }
+
+        // Without its credit no tile is stored, and nothing half written stays behind.
+        Assert.True(blocked != "credit" || !File.Exists(tile));
+        Assert.True(blocked == "cache" || Directory.GetFiles(Cache, "*", SearchOption.AllDirectories)
+            .All(file => file.EndsWith(".json", StringComparison.Ordinal) || file.EndsWith(".tile", StringComparison.Ordinal)));
+    }
+
+    // Samples 2 m apart: read with a spacing of 1 m there is a gap between them.
+    [Fact]
+    public async Task ATileReadWithAnotherSpacingIsNotTakenFromTheCache()
+    {
+        File.WriteAllText(
+            Path.Combine(Tiles, "a.xyz"), "500000 5300000 400\n500002 5300000 401\n500000 5300002 402\n500002 5300002 403\n");
+        var bounds = new GeoBounds(47.852, 9.0, 47.854, 9.001);
+
+        await Source(spacing: 2).PrepareAsync(CancellationToken.None);
+        await Source(spacing: 1).PrepareAsync(CancellationToken.None);
+        ElevationGrid wide = await Source(spacing: 2).GetElevationAsync(bounds, 1, CancellationToken.None);
+        ElevationGrid close = await Source(spacing: 1).GetElevationAsync(bounds, 1, CancellationToken.None);
+
+        Assert.Equal(2, wide.SpacingX);
+        Assert.Equal(1, close.SpacingX);
+        Assert.Equal([400f, 401f, 402f, 403f], close.Heights.ToArray().Where(float.IsFinite).Order());
+    }
+
     // Two by two samples of 1 m in UTM 32 with the heights 400 to 403.
     private string Write(string name, int west)
     {
@@ -118,7 +182,7 @@ public sealed class TileIndexTests : IDisposable
         File.SetLastWriteTimeUtc(path, keepTime ? written : written.AddSeconds(5));
     }
 
-    private ElevationTileSource Source(int threads = -1, string? folder = null) => new(
+    private ElevationTileSource Source(int threads = -1, string? folder = null, double spacing = 1) => new(
         folder ?? Tiles,
         new ElevationDescriptor(
             new SourceDescriptor(new DataCredit
@@ -131,7 +195,7 @@ public sealed class TileIndexTests : IDisposable
                 DatasetVersion = "1",
                 Duties = LicenceDuties.Attribution,
             }),
-            ElevationKind.Ground, ElevationCrs.Utm(32, true), 1, new VerticalDatum("DHHN2016"), null),
+            ElevationKind.Ground, ElevationCrs.Utm(32, true), spacing, new VerticalDatum("DHHN2016"), null),
         new ElevationCacheOptions(Cache))
     { Threads = threads };
 }

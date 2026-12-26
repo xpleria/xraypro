@@ -516,6 +516,23 @@ public sealed class SarImagerTests
     }
 
     [Fact]
+    public async Task AHighDeckDoesNotUseUpTheUsualRays()
+    {
+        // The deck lies across all lines, 4,000 m up. Each ray that misses it is traced in nine layers of 500 m.
+        Solid box = LineTracerTests.Box(0, 10, -500, 500, 4000);
+        FixedSceneSource scenes = Fixed((_, _) => 0, [box with { UndersideUpMetres = box.TopUpMetres with { Value = 3995 } }]);
+        SarRequest request = Request(radar: Radar(10_000, 6000)) with { PixelSpacingMetres = 4 };
+        var counter = new CountsRays();
+        Assert.NotNull(await new SarImager(scenes, tracer: counter).RenderAsync(request, Token));
+
+        // A limit of the user's own stays exact.
+        await new SarImager(scenes, options: new SarOptions { MaxRays = counter.Rays }).RenderAsync(request, Token);
+        var tight = new SarImager(scenes, options: new SarOptions { MaxRays = counter.Rays - 1 });
+        var refusal = await Assert.ThrowsAsync<RequestTooLargeException>(() => tight.RenderAsync(request, Token));
+        Assert.Contains("was finished", refusal.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task ASteepSlopeIsRefusedBeforeTheFirstRay()
     {
         // The beam falls by 0.3 m per metre and the ground by 0.25.

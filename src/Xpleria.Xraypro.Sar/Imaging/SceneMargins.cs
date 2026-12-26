@@ -26,21 +26,29 @@ internal static class SceneMargins
 
     /// <summary>
     /// Adds rays in front of and behind an image, so that they reach every place between the lowest and the highest that
-    /// appears inside it. Both margins are whole ray distances.
+    /// appears inside it. Both margins are whole ray distances, and the line that needs most gives them for all: on the
+    /// curved Earth that can be one in the middle. The lines of the rows before and after the image count too.
     /// </summary>
     /// <param name="frame">The image.</param>
     /// <param name="lowest">Lowest height in the scene's frame.</param>
     /// <param name="highest">Greatest height in the scene's frame.</param>
-    public static ImageFrame Aim(ImageFrame frame, double lowest, double highest)
+    /// <param name="ct">Cancels the work.</param>
+    public static ImageFrame Aim(ImageFrame frame, double lowest, double highest, CancellationToken ct = default)
     {
         double near = frame.StartAcrossMetres;
         double far = near + frame.WidthMetres;
         double first = near;
         double last = far;
         bool cut = false;
-        foreach (LinePlane plane in new[] { frame.Line(0), frame.Line(frame.Lines - 1) })
+        int border = frame.BorderRows * ImageFrame.Density;
+        for (int line = -border; line < frame.Lines + border; line++)
         {
-            (double before, double behind, bool isCut) = Targets(frame, plane, near, far, lowest, highest);
+            if (line % 4096 == 0)
+            {
+                ct.ThrowIfCancellationRequested();
+            }
+
+            (double before, double behind, bool isCut) = Targets(frame, frame.Line(line), near, far, lowest, highest);
             cut |= isCut;
             (first, last) = (Math.Min(first, before), Math.Max(last, behind));
         }

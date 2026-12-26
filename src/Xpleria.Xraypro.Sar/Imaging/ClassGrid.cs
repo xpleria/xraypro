@@ -78,7 +78,7 @@ internal sealed class ClassGrid
             ct.ThrowIfCancellationRequested();
             SurfacePatch patch = scene.Surfaces[i];
             IReadOnlyList<PlanePoint>[] rings = [patch.Outline, .. patch.Holes];
-            if (OutlineCheck.HasCrossing(rings))
+            if (OutlineCheck.HasCrossing(rings, ct))
             {
                 string name = patch.Id?.Value ?? string.Create(CultureInfo.InvariantCulture, $"entry {i} of the list");
                 throw Triangulation.Refused(nameof(Scene.Surfaces), name);

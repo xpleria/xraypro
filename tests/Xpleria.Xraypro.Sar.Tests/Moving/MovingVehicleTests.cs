@@ -99,6 +99,61 @@ public sealed class MovingVehicleTests
             new SarImager(slope, options: options, targets: new Vehicles(vehicle)).RenderAsync(Request(100), Token);
     }
 
+    // In slant range a pixel covers more ground the steeper the radar looks: here 1.41 and 3.2 times its length, and with
+    // pixels of 3 m neighbouring columns differ by up to 9 percent. Each column is compared on its own. The echo of a moving
+    // vehicle is widened by the strip of one ray, which shows in the first and last column of a face.
+    [Theory]
+    [InlineData(3000, 3000, 0.5, 0.05)]
+    [InlineData(300, 900, 3, 0.01)]
+    public async Task InSlantRangeEachColumnIsAsBrightAsThatOfAParkedVehicle(
+        double distance, double height, double spacing, double within)
+    {
+        SarOptions options = SarImagerTests.Plain with { MaxReflectionMetres = 0, Brightness = new OnlyMetal() };
+        Target vehicle = Vehicle(1, new TargetSize(16.5, 12, 4), 0, 0, 0.01, 0);
+
+        double[] moving = await Columns(vehicle);
+        double[] parked = await Columns(vehicle with { States = [vehicle.States[0] with { Velocity = new Velocity(0, 0, 0) }] });
+
+        Assert.True(parked.Sum() > 0);
+        Assert.InRange(moving.Sum() / parked.Sum(), 0.98, 1.02);
+        for (int column = 0; column < parked.Length; column++)
+        {
+            Assert.InRange(moving[column] - parked[column], -within * parked.Max(), within * parked.Max());
+        }
+
+        async Task<double[]> Columns(Target vehicle)
+        {
+            SarRequest request = Request(100, radar: SarImagerTests.Radar(distance, height, new Velocity(0, 100, 0))) with
+            {
+                PixelSpacingMetres = spacing, Projection = RangeProjection.Slant, ResolutionMetres = 0, ExposureSeconds = 1,
+            };
+            SarImage image = await new SarImager(Level(), options: options, targets: new Vehicles(vehicle)).RenderAsync(request, Token);
+            var sums = new double[image.Grid.Columns];
+            for (int i = 0; i < image.Intensity.Length; i++)
+            {
+                sums[i % sums.Length] += image.Intensity.Span[i];
+            }
+
+            return sums;
+        }
+    }
+
+    // The deck lies across all lines, 4,000 m up, and each ray that misses it is traced in nine layers of 500 m.
+    [Fact]
+    public async Task AHighDeckAndVehiclesDoNotUseUpTheUsualRays()
+    {
+        Solid box = LineTracerTests.Box(0, 10, -500, 500, 4000);
+        FixedSceneSource scenes = SarImagerTests.Fixed(
+            (_, _) => 0, [box with { UndersideUpMetres = box.TopUpMetres with { Value = 3995 } }]);
+        SarRequest request = Request(100, radar: SarImagerTests.Radar(10_000, 6000, new Velocity(0, 100, 0))) with { PixelSpacingMetres = 4 };
+        Target[] vehicles = Many(20);
+
+        SarImage without = await new SarImager(scenes).RenderAsync(request, Token);
+        SarImage with = await new SarImager(scenes, targets: new Vehicles(vehicles)).RenderAsync(request, Token);
+
+        Assert.NotEmpty(Changed(without, with));
+    }
+
     // The shape of a vehicle reaches into the ground. Without reflections, the only question whether anything is in the
     // way is that for the vehicle, and on open level ground nothing is.
     [Theory]

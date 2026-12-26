@@ -5,7 +5,7 @@ classification: [ATTN-PUBLIC]
 - **Scope:** How does an area become a SAR image, through which stages and interfaces, and what does it cost?
 - **Keywords:** SAR, ray tracing, BVH, height field, virtual path, margins, coverage, tiling, memory, cancellation, cost, graphics card, IRayTracer
 - **Status:** forge: active
-- **Updated:** 2026-12-23
+- **Updated:** 2026-12-26
 - **Sources:** [requirements, "SAR images"](../../../../docs/02-requirements.md); [note 42](../42-radar-products-sar-geometry.md); papers linked in place, read 2026-12-22 (abstracts and the parts quoted by the search service, not every full text); arithmetic on this page
 
 Approved on 2026-12-22. What a hit contributes to the image is on [55-sar-image-formation.md](55-sar-image-formation.md).
@@ -367,7 +367,8 @@ Sloping ground adds rays by halving. The factor below is the mean over slopes wi
 ### Expected and greatest cost
 
 - `Estimate` gives the **expected** number of rays without reading data, for flat ground. After the scene is loaded, the estimate is repeated with its real slopes, before the first ray. If it is above the limit, the request is refused then.
-- **The greatest possible cost** is far higher: 64 parts per first pair, each with a reflection and a return path. A limit on it would refuse nearly every request. So the number is not predicted but **counted**: when an image has used `MaxRays` (default: 4 times the repeated estimate), it stops with `RequestTooLargeException`, naming the finished share.
+- **The greatest possible cost** is far higher: 64 parts per first pair, each with a reflection and a return path. A limit on it would refuse nearly every request. So the number is not predicted but **counted**: when an image has used `MaxRays` (default: 4 times the repeated estimate, times the layers below), it stops with `RequestTooLargeException`, naming the finished share.
+- **Layers count in the default limit only.** A ray is traced and counted once for each 500 m layer until it hits, so a deck at 4,000 m costs nine rays for each one that misses it. The default limit is multiplied by the mean number of layers over all first rays, from the greatest height of each line. That is an upper bound, because a ray that hits early needs fewer. For the same reason `Estimate` and the check before tracing leave the layers out: they give the expected cost, and with the bound they would refuse images that keep to `MaxRays`.
 - **How the estimate is made** (built in slice L1): the number of first rays is known exactly. It is multiplied by 1.7 for edges, reflections and return paths (start value, 1.65 measured on the artificial town). With the scene, up to 250,000 places of its terrain add the halvings that their slopes cause. That takes about 10 ms.
 - **How good it is,** in million rays, 1 x 1 km at 0.5 m:
 

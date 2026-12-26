@@ -46,25 +46,6 @@ internal static class LevelStore
         }
     }
 
-    internal static void Write(string path, double? level)
-    {
-        string beside = path + ".tmp-" + Guid.NewGuid().ToString("N");
-        try
-        {
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            File.WriteAllText(beside, level?.ToString("R", CultureInfo.InvariantCulture) ?? "none");
-            File.Move(beside, path, true);
-        }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-        {
-            try
-            {
-                File.Delete(beside);
-            }
-            catch (Exception again) when (again is IOException or UnauthorizedAccessException)
-            {
-                // Left behind; it is never read.
-            }
-        }
-    }
+    internal static void Write(string path, double? level) => CacheFile.TryStore(
+        path, beside => File.WriteAllText(beside, level?.ToString("R", CultureInfo.InvariantCulture) ?? "none"));
 }

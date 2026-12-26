@@ -77,7 +77,7 @@ public sealed class LineTopsTests
             LineTracerTests.Box(190, 196, -22, -16, 1200), LineTracerTests.Box(20, 26, 90, 96, 1500));
         ImageFrame usual = SceneMargins.Aim(
             LineTracerTests.Frame with { LookDirectionDegrees = look, Columns = 200, ReflectionMetres = 40 },
-            mesh.LowestMetres, mesh.HighestMetres);
+            mesh.LowestMetres, mesh.HighestMetres, ct: Token);
         (RowSums expected, LineTracer all) = await LineTracerTests.Render(mesh, usual);
         (RowSums actual, LineTracer fewer) = await LineTracerTests.Render(mesh, Narrowed(mesh, usual));
         Assert.Equal(0, Different(expected, actual));
@@ -86,6 +86,37 @@ public sealed class LineTopsTests
         // Heights that are too small are noticed.
         (RowSums wrong, _) = await LineTracerTests.Render(mesh, Narrowed(mesh, usual, lower: 600));
         Assert.True(Different(expected, wrong) > 0);
+    }
+
+    [Theory]
+    [InlineData(39)]
+    [InlineData(44)]
+    [InlineData(51)]
+    [InlineData(136)]
+    public async Task AVeryDistantRadarLosesNoShadow(double look)
+    {
+        // The radar is 250 km away and 28.8 km up, a small deck 1.7 km in front of it. The rays begin at the radar, where
+        // the numbers of a float are 16 mm apart, and the lines are 5 mm apart. In these directions a ray beside the deck is
+        // shifted onto it.
+        ImageFrame frame = LineTracerTests.Frame with
+        {
+            LookDirectionDegrees = look, RadarAcrossMetres = -250_000, RadarHeightMetres = 28_800,
+            StartAcrossMetres = 0, StartAlongMetres = -0.4, Columns = 10, Rows = 80, SpacingMetres = 0.01,
+        };
+        (double sine, double cosine) = Math.SinCos(look * Math.PI / 180);
+        PlanePoint At(double across, double along) =>
+            new((float)((across * sine) + (along * cosine)), (float)((across * cosine) - (along * sine)));
+        Solid box = LineTracerTests.Box(0, 1, 0, 1, 28_600);
+        SceneMesh mesh = LineTracerTests.Mesh((_, _) => 0, box with
+        {
+            Outline = [At(-248_300, 0.2), At(-248_200, 0.2), At(-248_200, -0.2), At(-248_300, -0.2)],
+            UndersideUpMetres = box.TopUpMetres with { Value = 28_500 },
+        });
+        (RowSums expected, _) = await LineTracerTests.Render(mesh, frame);
+        (RowSums actual, _) = await LineTracerTests.Render(mesh, Narrowed(mesh, frame));
+        int lit = Enumerable.Range(0, frame.Rows).Count(row => expected.IsLit(row, 5));
+        Assert.InRange(lit, 20, 60);
+        Assert.Equal(0, Different(expected, actual));
     }
 
     [Theory]

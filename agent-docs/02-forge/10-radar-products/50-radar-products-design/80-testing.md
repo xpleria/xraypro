@@ -5,7 +5,7 @@ classification: [ATTN-PUBLIC]
 - **Scope:** How is correctness shown, and with which known answers?
 - **Keywords:** tests, known answers, shadow length, repeatability, concurrency, property tests, reference scene, performance, CI, Windows, Linux
 - **Status:** forge: active
-- **Updated:** 2026-12-23
+- **Updated:** 2026-12-26
 - **Sources:** [requirements](../../../../docs/02-requirements.md); arithmetic on this page; Random123 test vectors, linked in place, read 2026-12-22
 
 Approved on 2026-12-22.
@@ -185,14 +185,14 @@ Three tests need the raw files and are skipped without `XRAYPRO_DATA`. Run on Wi
 
 **Between Windows and Linux** results can differ slightly. No test of the repository compares the two systems; each runs the same tests. This is the same rule as in [40-simulation.md](40-simulation.md).
 
-The workflow `Real data`, started by hand, measures the difference. Both systems load the same map extract and terrain files from their publishers, one system after the other, and check them. The demo then answers for the test place. It reports differences and does not fail because of them. Result of 2026-12-23 at `50e8be3`, one run on GitHub's machines (x64, 4 processors each):
+The workflow `Real data`, started by hand, measures the difference. Both systems load the same map extract and terrain files from their publishers, one system after the other, and check them. The demo then answers for the test place. It reports differences and does not fail because of them. Two runs on GitHub's machines (x64), one on 2026-12-23 at `50e8be3` and one on 2026-12-26 at `7908e1f`, the commit with the tag `v0.1.0`:
 
-| Answer | Difference between the systems |
-| --- | --- |
-| Air, ground, ships | The same 16, 87 and 5 tracks and 13, 23 and 2 plots; positions less than 0.00001 mm apart |
-| Weather, PPI | None in 24,000 and 153,720 blocks |
-| SAR image of the demo, 1000 x 1000, 256 grey values | None |
-| SAR image of the sample, 2000 x 2000, 65,536 grey values from -30 to 0 dB | 138 of 4,000,000 pixels, each by one step (0.0005 dB) |
+| Answer | Difference between the systems, 2026-12-23 | 2026-12-26, version `0.1.0` |
+| --- | --- | --- |
+| Air, ground, ships | The same 16, 87 and 5 tracks and 13, 23 and 2 plots; positions less than 0.00001 mm apart | The same 16, 85 and 5 tracks and 13, 20 and 2 plots; positions at most 0.000002 mm apart |
+| Weather, PPI | None in 24,000 and 153,720 blocks | None |
+| SAR image of the demo, 1000 x 1000, 256 grey values | None | None |
+| SAR image of the sample, 2000 x 2000, 65,536 grey values from -30 to 0 dB | 138 of 4,000,000 pixels, each by one step (0.0005 dB) | 138 of 4,000,000 pixels, each by less than 0.0005 dB |
 
 Values below -30 dB and above 0 dB are cut off in these images, so a difference there would not be seen.
 

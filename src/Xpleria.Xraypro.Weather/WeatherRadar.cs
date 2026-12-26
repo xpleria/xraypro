@@ -170,9 +170,9 @@ public sealed class WeatherRadar
         return (_platforms.GetState(request.PlatformId!, time), time);
     }
 
-    // The slant range at which the highest sample above the horizon leaves the region: beyond it no sample of any
-    // row lies inside. Its ground distance on a sphere of radius R is about r cos e * R / (R + h + r sin e); the
-    // smallest radius of curvature of the Earth keeps the result on the safe side.
+    // The slant range at which the highest sample leaves the region: beyond it no sample of any row lies inside. From
+    // the triangle of the Earth's centre, the radar and the sample, with the angle t = region / R at the centre: the
+    // range is (R + h) sin t / cos(t + e). The smallest radius of curvature of the Earth keeps it on the safe side.
     private static double ReachOfTheHighestSample(Sector sector, double beam, double region, double height)
     {
         const double Radius = 6_335_000;
@@ -183,14 +183,16 @@ public sealed class WeatherRadar
             ? sector.CentreElevationDegrees
             : sector.CentreElevationDegrees + (sector.ElevationOpeningDegrees / 2 * (1 - (1 / rows)));
         double highest = Math.Min(top + (beam * ((InHeight - 1) / (2.0 * InHeight))), 90);
-        if (highest <= 0)
+        double elevation = highest * (Math.PI / 180), centre = region / Radius;
+        double closing = Math.Cos(centre + elevation);
+        if (closing <= 0)
         {
-            return 0;
+            return double.PositiveInfinity;
         }
 
-        (double sin, double cos) = Trigonometry.SinCos(highest * (Math.PI / 180));
-        double closing = (Radius * cos) - (region * sin);
-        return closing > 0 ? region * (Radius + height) / closing : double.PositiveInfinity;
+        // Below sea level at the edge it met the surface inside the region.
+        double up = ((Radius + height) * Math.Cos(elevation) / closing) - Radius;
+        return up > 0 ? (Radius + height) * Math.Sin(centre) / closing : 0;
     }
 
     private static double Rows(double opening, double beam) =>
