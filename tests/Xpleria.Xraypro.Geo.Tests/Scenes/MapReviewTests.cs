@@ -1,6 +1,4 @@
 using System.Collections.Immutable;
-using OsmSharp;
-using OsmSharp.Tags;
 using Xpleria.Xraypro.Core;
 using Xpleria.Xraypro.Geo.Elevation;
 using Xpleria.Xraypro.Geo.Map;
@@ -387,26 +385,26 @@ public sealed class MapReviewTests
         Roof = roof,
     };
 
-    private static TagsCollection Tags(params string[] values)
+    private static OsmTags Tags(params string[] values)
     {
-        var tags = new TagsCollection();
+        var tags = new List<OsmTag>();
         for (int i = 0; i < values.Length; i += 2)
         {
-            tags.Add(values[i], values[i + 1]);
+            tags.Add(new OsmTag(values[i], values[i + 1]));
         }
 
-        return tags;
+        return new OsmTags([.. tags]);
     }
 
-    private static MapData Read(TagsCollection tags, NoticeCounts counts)
+    private static MapData Read(OsmTags tags, NoticeCounts counts)
     {
-        var nodes = new Dictionary<long, Node>
+        var nodes = new Dictionary<long, OsmNode>
         {
-            [1] = new Node { Id = 1, Latitude = 0, Longitude = 0 },
-            [2] = new Node { Id = 2, Latitude = 0, Longitude = 1 },
-            [3] = new Node { Id = 3, Latitude = 1, Longitude = 1 },
+            [1] = new OsmNode(1, 0, 0, OsmTags.None),
+            [2] = new OsmNode(2, 0, 1, OsmTags.None),
+            [3] = new OsmNode(3, 1, 1, OsmTags.None),
         };
-        var ways = new Dictionary<long, Way> { [1] = new Way { Id = 1, Nodes = [1, 2, 3, 1], Tags = tags } };
+        var ways = new Dictionary<long, OsmWay> { [1] = new OsmWay(1, [1, 2, 3, 1], tags) };
         return OsmFeatures.Read(nodes, ways, [], null, counts);
     }
 

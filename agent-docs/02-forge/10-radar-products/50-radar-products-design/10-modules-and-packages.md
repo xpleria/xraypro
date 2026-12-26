@@ -5,7 +5,7 @@ classification: [ATTN-PUBLIC]
 - **Scope:** Which modules exist, what may each depend on, and how are they packaged?
 - **Keywords:** modules, dependencies, Core, Geo, World, Weather, Mti, Ppi, Sar, .NET 8, .NET 10, packages, licences, repository layout
 - **Status:** forge: active
-- **Updated:** 2026-12-25
+- **Updated:** 2026-12-26
 - **Sources:** [requirements, "Constraints"](../../../../docs/02-requirements.md); .NET release list and NuGet package metadata, linked in place, read 2026-12-22
 
 Approved on 2026-12-22. The modules support .NET 8 and .NET 10 since 2026-12-25.
@@ -89,7 +89,6 @@ The rule: permissive licence, commercial use free of charge, managed code where 
 | Need | Proposed | Licence | Linux | Notes |
 | --- | --- | --- | --- | --- |
 | Triangulate building footprints with holes (`Sar`) | [LibTessDotNet](https://www.nuget.org/packages/LibTessDotNet) 1.1.15 | package MIT; tessellator code under [SGI Free Software License B 2.0](https://github.com/speps/LibTessDotNet/blob/master/LICENSE.txt) | managed | Accepts self-touching outlines, which real map data contains. Kept behind one internal class |
-| Read OSM extracts, PBF format (`Geo`) | [OsmSharp](https://www.nuget.org/packages/OsmSharp) 6.2.0 | [MIT](https://github.com/OsmSharp/core/blob/develop/LICENSE.md); depends on protobuf-net (Apache-2.0) | managed | [note 41](../41-radar-products-data-sources.md) recommends regional PBF extracts |
 | Read GeoTIFF elevation (`Geo`) | [BitMiracle.LibTiff.NET](https://www.nuget.org/packages/BitMiracle.LibTiff.NET) 2.4.660 | [BSD 3-clause style](https://github.com/BitMiracle/libtiff.net/blob/master/license.txt) | managed | GLO-30 comes as GeoTIFF. DGM1 of the test place comes as XYZ text ([note 45](../45-radar-products-test-references.md)), which the library reads itself without a package. A real GLO-30 tile was read on 2026-12-23: 3,600 x 3,600 cells, at the expected place |
 | Tests | [xunit.v3](https://www.nuget.org/packages/xunit.v3) 4.0.4, [CsCheck](https://www.nuget.org/packages/CsCheck) 5.0.2 | Apache-2.0 | managed | Not shipped |
 | Public API file (all modules) | [Microsoft.CodeAnalysis.PublicApiAnalyzers](https://www.nuget.org/packages/Microsoft.CodeAnalysis.PublicApiAnalyzers) 5.6.0 | MIT | yes | Build only, not shipped. Added in slice S1: a public type missing from `PublicAPI.Unshipped.txt` breaks the build |
@@ -98,6 +97,7 @@ The rule: permissive licence, commercial use free of charge, managed code where 
 Written in the library instead of taken from a package:
 
 - **PNG writer:** 8 and 16-bit grey with embedded credits, on the base library's `ZLibStream`. Small, and avoids a graphics package for one format.
+- **Map extracts in PBF format, reader and writer** (since 2026-12-26). Written from the public description only: the OpenStreetMap wiki page [PBF Format](https://wiki.openstreetmap.org/wiki/PBF_Format), [`fileformat.proto`](https://github.com/openstreetmap/OSM-binary/blob/master/osmpbf/fileformat.proto) and [`osmformat.proto`](https://github.com/openstreetmap/OSM-binary/blob/master/osmpbf/osmformat.proto), the [encoding of protocol buffers](https://protobuf.dev/programming-guides/encoding/), and RFC 1950 and 1951 for zlib. Unpacking is the base library's `ZLibStream`. What it reads and refuses is in [the architecture](../../../../docs/03-architecture.md#pbf-source-and-selection).
 - **Geodesy:** WGS84 to Earth-centred to local frames, from published formulas. DGM1 comes on a UTM grid (EPSG:25832), so a transverse Mercator projection is needed; the series of [Karney 2011](https://doi.org/10.1007/s00190-011-0445-3) is the reference.
 - **Random numbers:** Philox 4x32-10, checked against its published test vectors (see [40-simulation.md](40-simulation.md)).
 
@@ -106,6 +106,7 @@ Written in the library instead of taken from a package:
 | Package | Reason |
 | --- | --- |
 | SixLabors.ImageSharp 4 | [Split licence](https://sixlabors.com/pricing/): closed-source, for-profit users above 1 million USD yearly revenue need a paid licence when they reference it directly, and builds need a licence key. Not a burden to place on users of an MIT library |
+| OsmSharp 6.2.0 | Used until 2026-12-26. The package is under MIT, but some of its source files name the GPL; it also brings protobuf-net 2.3.7 |
 | ProjNET 2.1 | LGPL-2.1-or-later ([package metadata](https://www.nuget.org/packages/ProjNET)). Usable, but adds copyleft duties for one projection |
 | FluentAssertions 8 | [Free for non-commercial use only](https://github.com/fluentassertions/fluentassertions/blob/main/LICENSE) |
 | MaxRev.Gdal.Core | MIT wrapper, but brings the large native GDAL library per platform. Reconsider only if many raster formats are needed |

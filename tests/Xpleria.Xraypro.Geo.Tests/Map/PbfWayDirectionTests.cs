@@ -1,6 +1,3 @@
-using OsmSharp;
-using OsmSharp.Streams;
-using OsmSharp.Tags;
 using Xpleria.Xraypro.Core;
 using Xpleria.Xraypro.Geo.Map;
 
@@ -57,27 +54,22 @@ public sealed class PbfWayDirectionTests : IDisposable
     private string Extract()
     {
         string path = Path.Combine(_folder, "extract.osm.pbf");
-        using FileStream stream = File.Create(path);
-        var target = new PBFOsmStreamTarget(stream);
-        target.Initialize();
+        var objects = new List<OsmObject>();
         for (int i = 0; i < Ways.Length; i++)
         {
-            target.AddNode(new Node { Id = (2 * i) + 1, Latitude = 48 + (i * 0.001), Longitude = 8.999 });
-            target.AddNode(new Node { Id = (2 * i) + 2, Latitude = 48 + (i * 0.001), Longitude = 9.001 });
+            objects.Add(new OsmNode((2 * i) + 1, 48 + (i * 0.001), 8.999, OsmTags.None));
+            objects.Add(new OsmNode((2 * i) + 2, 48 + (i * 0.001), 9.001, OsmTags.None));
         }
 
         for (int i = 0; i < Ways.Length; i++)
         {
-            target.AddWay(new Way
-            {
-                Id = i + 1,
-                Nodes = [(2 * i) + 1, (2 * i) + 2],
-                Tags = new TagsCollection([.. Ways[i].Tags.Select(t => new Tag(t.Split('=')[0], t.Split('=')[1]))]),
-            });
+            objects.Add(new OsmWay(
+                i + 1,
+                [(2 * i) + 1, (2 * i) + 2],
+                new OsmTags([.. Ways[i].Tags.Select(t => new OsmTag(t.Split('=')[0], t.Split('=')[1]))])));
         }
 
-        target.Flush();
-        target.Close();
+        File.WriteAllBytes(path, PbfWriter.Write(objects));
         return path;
     }
 }

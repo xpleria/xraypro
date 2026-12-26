@@ -36,7 +36,7 @@ Other AI models than the ones that wrote the code have read all modules; the fau
 - The ground estimate is compared with a ground model at one real place only. Coasts, lakes, bridges and buildings made of parts are tested with made-up map data, not against reality.
 - Folders with thousands of elevation files are not measured.
 - Two questions about the ODbL, the licence of OpenStreetMap, are open: how exported MTI tracks and raw Ppi spokes are classed, and whether the published height and bridge rules are enough for public images (section 4.6 b). The reading is that they may be; it is not settled. [Geo](20-geo.md#duties-that-come-with-the-data) says what to avoid until then.
-- The licence of one package, OsmSharp, is contradictory: some of its source files name the GPL ([notices](../../THIRD-PARTY-NOTICES.md#osmsharp)). If you cannot accept that, leave out `Geo`, the only module that uses it, and bring scenes and maps of your own through the interfaces of `Core`.
+- A map extract may not hold the coordinates of nodes inside its ways (`LocationsOnWays`), past versions of objects (`HistoricalInformation`), or blocks packed with lzma, lz4 or zstd. Such a file is refused with a message that says so.
 
 ## SAR
 

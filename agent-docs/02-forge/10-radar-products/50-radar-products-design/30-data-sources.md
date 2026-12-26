@@ -5,7 +5,7 @@ classification: [ATTN-PUBLIC]
 - **Scope:** How do map, elevation and building data enter the library, with their type, origin and licence?
 - **Keywords:** OSM, elevation, ground model, surface model, DGM1, GLO-30, building height, roof, origin, estimate, licence, attribution, credits, cache
 - **Status:** forge: active
-- **Updated:** 2026-12-23
+- **Updated:** 2026-12-26
 - **Sources:** [requirements](../../../../docs/02-requirements.md); [note 41](../41-radar-products-data-sources.md) for licences, datums and data properties; [progress, "Findings that shape the design"](../30-radar-products-progress.md); OpenStreetMap wiki, linked in place, read 2026-12-22
 
 Approved on 2026-12-22. Licence statements here come from [note 41](../41-radar-products-data-sources.md) and are a reading, not legal advice.
@@ -195,7 +195,7 @@ Decided for the offline sources:
 - Loaded tiles are immutable and shared between requests.
 - A dataset version stays fixed while the application runs. New data arrive by an explicit refresh, never in the middle of a series of requests, which would break repeatability.
 
-The map source keeps its parsed tiles in this way: a limit of 256 MB (settable, 0 = off) of estimated object bytes, the least recently used tile dropped first. Cached tiles are not changed. Tiles that are missing are parsed with at most four threads. The readers of the format are used again from tile to tile: a new one prepares its types anew, about 23 ms of processor time each. For the 644 water tiles of a wide picture that was 14.6 of 14.8 s (measured 2026-12-23). A request holds only the objects that its layers can show, with the member ways and nodes they need, and drops the rest tile by tile: all objects of 100 x 100 km took about 2.3 GB (measured 2026-12-23), most of them houses and roads that a wide picture does not ask for.
+The map source keeps its parsed tiles in this way: a limit of 256 MB (settable, 0 = off) of estimated object bytes, the least recently used tile dropped first. Cached tiles are not changed. Tiles that are missing are parsed with at most four threads. A request holds only the objects that its layers can show, with the member ways and nodes they need, and drops the rest tile by tile: all objects of 100 x 100 km took about 2.3 GB (measured 2026-12-23), most of them houses and roads that a wide picture does not ask for.
 
 ## Reading the files
 

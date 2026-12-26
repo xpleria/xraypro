@@ -1,6 +1,5 @@
 using System.Collections.Immutable;
 using System.Globalization;
-using OsmSharp;
 using Xpleria.Xraypro.Core;
 using Xpleria.Xraypro.Geo.Elevation;
 using Xpleria.Xraypro.Geo.Rules;
@@ -11,8 +10,8 @@ namespace Xpleria.Xraypro.Geo.Map;
 internal static class OsmFeatures
 {
     internal static MapData Read(
-        IReadOnlyDictionary<long, Node> nodes, IReadOnlyDictionary<long, Way> ways,
-        IReadOnlyCollection<Relation> relations, GeoBounds? extractBox, NoticeCounts counts, MapLayers layers = MapLayers.All)
+        IReadOnlyDictionary<long, OsmNode> nodes, IReadOnlyDictionary<long, OsmWay> ways,
+        IReadOnlyCollection<OsmRelation> relations, GeoBounds? extractBox, NoticeCounts counts, MapLayers layers = MapLayers.All)
     {
         var reader = new Reader(nodes, ways, extractBox, counts, layers);
         return reader.Read(relations);
@@ -22,33 +21,33 @@ internal static class OsmFeatures
     /// The objects of a tile that <see cref="Read"/> can use for these layers. A tile holds the members and the nodes
     /// of its objects, so each can be looked at by itself.
     /// </summary>
-    internal static OsmGeo[] Needed(OsmGeo[] tile, MapLayers layers)
+    internal static OsmObject[] Needed(OsmObject[] tile, MapLayers layers)
     {
         var ways = new HashSet<long>();
-        foreach (OsmGeo item in tile)
+        foreach (OsmObject item in tile)
         {
-            if (item is Relation relation && Reader.Uses(relation, layers))
+            if (item is OsmRelation relation && Reader.Uses(relation, layers))
             {
-                ways.UnionWith((relation.Members ?? []).Where(m => m.Type == OsmGeoType.Way).Select(m => m.Id));
+                ways.UnionWith(relation.Members.Where(m => m.Kind == OsmKind.Way).Select(m => m.Id));
             }
         }
 
         var nodes = new HashSet<long>();
-        foreach (OsmGeo item in tile)
+        foreach (OsmObject item in tile)
         {
-            if (item is Way { Id: long id } way && (ways.Contains(id) || Reader.Uses(way, layers)))
+            if (item is OsmWay way && (ways.Contains(way.Id) || Reader.Uses(way, layers)))
             {
-                ways.Add(id);
-                nodes.UnionWith(way.Nodes ?? []);
+                ways.Add(way.Id);
+                nodes.UnionWith(way.Nodes);
             }
         }
 
         bool points = (layers & Reader.PointLayers) != 0;
         return [.. tile.Where(item => item switch
         {
-            Node { Id: long id } node => nodes.Contains(id) || (points && node.Tags is { Count: > 0 }),
-            Way { Id: long id } => ways.Contains(id),
-            Relation relation => Reader.Uses(relation, layers),
+            OsmNode node => nodes.Contains(node.Id) || (points && node.Tags.Count > 0),
+            OsmWay way => ways.Contains(way.Id),
+            OsmRelation relation => Reader.Uses(relation, layers),
             _ => false,
         })];
     }
@@ -62,7 +61,7 @@ internal static class OsmFeatures
 
     // Only what the asked layers hold is made; notices are about these features only.
     private sealed class Reader(
-        IReadOnlyDictionary<long, Node> nodes, IReadOnlyDictionary<long, Way> ways,
+        IReadOnlyDictionary<long, OsmNode> nodes, IReadOnlyDictionary<long, OsmWay> ways,
         GeoBounds? box, NoticeCounts counts, MapLayers layers)
     {
         private readonly List<MapBuilding> buildings = [];
@@ -79,13 +78,13 @@ internal static class OsmFeatures
 
         private bool Has(MapLayers layer) => (layers & layer) != 0;
 
-        internal static bool Uses(Relation relation, MapLayers layers) =>
+        internal static bool Uses(OsmRelation relation, MapLayers layers) =>
             Tag(relation, "type") == "multipolygon" && AsArea(relation, layers);
 
-        internal static bool Uses(Way way, MapLayers layers) => (ShownAsLine(way) & layers) != 0 || AsArea(way, layers);
+        internal static bool Uses(OsmWay way, MapLayers layers) => (ShownAsLine(way) & layers) != 0 || AsArea(way, layers);
 
         // The layers an area feature can show in; one that shows in none is read with the land cover.
-        private static MapLayers Shown(OsmGeo o)
+        private static MapLayers Shown(OsmObject o)
         {
             MapLayers shown = (IsBuilding(o) || IsPart(o) ? MapLayers.Buildings : MapLayers.None)
                 | (WaterType(o) is not null ? MapLayers.Water : MapLayers.None)
@@ -95,7 +94,7 @@ internal static class OsmFeatures
         }
 
         // The layers a way can show in as a line; to be kept in step with AddWay.
-        private static MapLayers ShownAsLine(Way way)
+        private static MapLayers ShownAsLine(OsmWay way)
         {
             MapLayers shown = Tag(way, "natural") == "coastline" ? MapLayers.Water : MapLayers.None;
             MapLayers line = Tag(way, "highway") is not null && Tag(way, "area") != "yes" ? MapLayers.Roads
@@ -106,27 +105,27 @@ internal static class OsmFeatures
                 : shown | line | (Yes(Tag(way, "bridge")) ? MapLayers.Bridges : MapLayers.None);
         }
 
-        private static bool AsArea(OsmGeo o, MapLayers layers) => IsAreaFeature(o) && (Shown(o) & layers) != 0;
+        private static bool AsArea(OsmObject o, MapLayers layers) => IsAreaFeature(o) && (Shown(o) & layers) != 0;
 
-        internal MapData Read(IReadOnlyCollection<Relation> relations)
+        internal MapData Read(IReadOnlyCollection<OsmRelation> relations)
         {
-            foreach (Relation relation in relations.OrderBy(r => r.Id))
+            foreach (OsmRelation relation in relations.OrderBy(r => r.Id))
             {
-                if (relation.Id is not long id || !Uses(relation, layers)) continue;
-                string key = Id("relation", id).Value;
+                if (!Uses(relation, layers)) continue;
+                string key = Id("relation", relation.Id).Value;
                 bool isWater = WaterType(relation) is not null;
                 List<MapPolygon> polygons = RelationPolygons(relation, key, isWater);
                 foreach (MapPolygon polygon in polygons) AddArea(relation, key, polygon);
                 // An outer way that says what the relation says is not a second feature.
-                if (polygons.Count > 0) foreach (RelationMember member in relation.Members ?? [])
-                    if (member.Type == OsmGeoType.Way && (member.Role == "outer" || string.IsNullOrEmpty(member.Role))
-                        && ways.TryGetValue(member.Id, out Way? outline) && Meaning(outline) == Meaning(relation))
+                if (polygons.Count > 0) foreach (OsmMember member in relation.Members)
+                    if (member.Kind == OsmKind.Way && member.Role is "outer" or ""
+                        && ways.TryGetValue(member.Id, out OsmWay? outline) && Meaning(outline) == Meaning(relation))
                         areaMembers.Add(member.Id);
             }
 
             foreach (var pair in ways.Where(p => Uses(p.Value, layers)).OrderBy(p => p.Key))
             {
-                Way way = pair.Value;
+                OsmWay way = pair.Value;
                 string key = Id("way", pair.Key).Value;
                 if (Has(MapLayers.Water) && Tag(way, "natural") == "coastline" && TryLine(way.Nodes, out var coast)) coasts.Add((key, coast));
                 if (Has(ShownAsLine(way))) AddWay(way, key);
@@ -139,7 +138,7 @@ internal static class OsmFeatures
             }
 
             if (Has(PointLayers))
-                foreach (var pair in nodes.Where(p => p.Value.Tags is { Count: > 0 }).OrderBy(p => p.Key)) AddPoint(pair.Value, Id("node", pair.Key).Value);
+                foreach (var pair in nodes.Where(p => p.Value.Tags.Count > 0).OrderBy(p => p.Key)) AddPoint(pair.Value, Id("node", pair.Key).Value);
             var assigned = new HashSet<MapBuilding>();
             var index = new PartIndex(parts);
             var outputBuildings = new List<MapBuilding>();
@@ -171,33 +170,32 @@ internal static class OsmFeatures
         }
 
         private static FeatureId Id(string kind, long id) => new(FormattableString.Invariant($"osm:{kind}/{id}"));
-        private static string? Tag(OsmGeo item, string key) =>
-            item.Tags is not null && item.Tags.TryGetValue(key, out string value) ? value : null;
+        private static string? Tag(OsmObject item, string key) => item.Tags.Find(key);
         private static bool Yes(string? value) => value is not null && value != "no" && value != "false" && value != "0";
-        private static bool IsBuilding(OsmGeo o) => Yes(Tag(o, "building")) || Tag(o, "man_made") == "windmill";
-        private static bool IsPart(OsmGeo o) => Yes(Tag(o, "building:part"));
-        private static WaterKind? WaterType(OsmGeo o) =>
+        private static bool IsBuilding(OsmObject o) => Yes(Tag(o, "building")) || Tag(o, "man_made") == "windmill";
+        private static bool IsPart(OsmObject o) => Yes(Tag(o, "building:part"));
+        private static WaterKind? WaterType(OsmObject o) =>
             Tag(o, "waterway") == "riverbank" || Tag(o, "water") is "river" or "canal" or "stream" or "ditch" or "rapids"
                 ? WaterKind.River :
             Tag(o, "natural") == "water" || Tag(o, "landuse") is "reservoir" or "basin" ||
             Tag(o, "waterway") == "dock" || Tag(o, "natural") == "wetland" && Tag(o, "wetland") == "tidalflat"
                 ? WaterKind.Standing : null;
-        private static bool IsAreaFeature(OsmGeo o) => IsBuilding(o) || IsPart(o) || WaterType(o) is not null ||
+        private static bool IsAreaFeature(OsmObject o) => IsBuilding(o) || IsPart(o) || WaterType(o) is not null ||
             Tag(o, "man_made") == "bridge" || IsOpenCarPark(o) ||
             (Tag(o, "highway") is not null && Tag(o, "area") == "yes") ||
             Tag(o, "landuse") is not null || Tag(o, "natural") is "wood" or "grassland" or "scrub" or "sand" or "bare_rock" or "beach";
 
         // A car park that lies open at ground level. Cars below ground, on a roof or under one are not seen there.
-        private static bool IsOpenCarPark(OsmGeo o) => Tag(o, "amenity") == "parking"
+        private static bool IsOpenCarPark(OsmObject o) => Tag(o, "amenity") == "parking"
             && Tag(o, "parking") is null or "surface" or "street_side" or "lane" or "layby"
             && Tag(o, "location") != "underground"
             && !(int.TryParse(Tag(o, "layer"), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out int layer)
                 && layer < 0);
 
-        private static (bool, bool, WaterKind?, bool, (MapAreaKind, SurfaceClass)?) Meaning(OsmGeo o) =>
+        private static (bool, bool, WaterKind?, bool, (MapAreaKind, SurfaceClass)?) Meaning(OsmObject o) =>
             (IsBuilding(o), IsPart(o), WaterType(o), Tag(o, "man_made") == "bridge", AreaClass(o));
 
-        private void AddArea(OsmGeo item, string key, MapPolygon polygon)
+        private void AddArea(OsmObject item, string key, MapPolygon polygon)
         {
             var id = new FeatureId(key);
             if (Has(MapLayers.Buildings) && (IsBuilding(item) || IsPart(item)))
@@ -213,7 +211,7 @@ internal static class OsmFeatures
                 areas.Add(new MapArea { Id = id, Area = polygon, Kind = areaKind, Class = surface });
         }
 
-        private static (MapAreaKind, SurfaceClass)? AreaClass(OsmGeo item)
+        private static (MapAreaKind, SurfaceClass)? AreaClass(OsmObject item)
         {
             string? surface = Tag(item, "surface");
             SurfaceClass? explicitSurface = surface switch
@@ -239,7 +237,7 @@ internal static class OsmFeatures
             return land is SurfaceClass c ? (MapAreaKind.LandCover, explicitSurface ?? c) : null;
         }
 
-        private MapBuilding Building(OsmGeo item, FeatureId id, MapPolygon polygon)
+        private MapBuilding Building(OsmObject item, FeatureId id, MapPolygon polygon)
         {
             string? roofTag = Tag(item, "roof:shape");
             RoofShape? roof = roofTag switch
@@ -277,7 +275,7 @@ internal static class OsmFeatures
             RoofDirectionDegrees = b.RoofDirectionDegrees, RoofLevels = b.RoofLevels, Parts = children,
         };
 
-        private void AddWay(Way way, string key)
+        private void AddWay(OsmWay way, string key)
         {
             string? highway = Tag(way, "highway"), railway = Tag(way, "railway"), waterway = Tag(way, "waterway");
             MapWayKind kind;
@@ -299,7 +297,7 @@ internal static class OsmFeatures
         }
 
         // A tag wins over what the kind of road says without one; a value that means neither way only is both.
-        private static WayDirection DirectionOf(Way way) => Tag(way, "oneway") switch
+        private static WayDirection DirectionOf(OsmWay way) => Tag(way, "oneway") switch
         {
             "yes" or "true" or "1" => WayDirection.Forward,
             "-1" or "reverse" => WayDirection.Backward,
@@ -307,7 +305,7 @@ internal static class OsmFeatures
             _ => WayDirection.Both,
         };
 
-        private void AddPoint(Node node, string key)
+        private void AddPoint(OsmNode node, string key)
         {
             MapPointKind? kind = Tag(node, "natural") == "tree" ? MapPointKind.Tree :
                 Tag(node, "power") == "generator" && Tag(node, "generator:source") == "wind" ? MapPointKind.WindTurbine :
@@ -318,30 +316,30 @@ internal static class OsmFeatures
                 HeightMetres = Height(node, "height"), HubHeightMetres = Height(node, "height:hub"), RotorDiameterMetres = Height(node, "rotor:diameter") });
         }
 
-        private double? Height(OsmGeo o, string key, bool allowZero = false)
+        private double? Height(OsmObject o, string key, bool allowZero = false)
         {
             double? value = MapTagValues.Height(Tag(o, key), counts, allowZero, Name(o));
             if (value is null) Reject(o, key);
             return value;
         }
-        private int? Levels(OsmGeo o, string key, bool allowZero = false)
+        private int? Levels(OsmObject o, string key, bool allowZero = false)
         {
             int? value = MapTagValues.Levels(Tag(o, key), counts, allowZero, Name(o));
             if (value is null) Reject(o, key);
             return value;
         }
-        private void Reject(OsmGeo o, string key)
+        private void Reject(OsmObject o, string key)
         {
-            if (Tag(o, key) is string text) counts.Rejected?.Invoke($"{o.Type}/{o.Id}", key, text);
+            if (Tag(o, key) is string text) counts.Rejected?.Invoke($"{o.Kind}/{o.Id}", key, text);
         }
-        private int? Integer(OsmGeo o, string key)
+        private int? Integer(OsmObject o, string key)
         {
             string? text = Tag(o, key);
             if (text is null) return null;
             if (int.TryParse(text, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out int value)) return value;
             Invalid(o); Reject(o, key); return null;
         }
-        private double? Number(OsmGeo o, string key, double min, double max, bool includeMin)
+        private double? Number(OsmObject o, string key, double min, double max, bool includeMin)
         {
             string? text = Tag(o, key);
             if (text is null) return null;
@@ -349,9 +347,9 @@ internal static class OsmFeatures
                 double.IsFinite(value) && (includeMin ? value >= min : value > min) && value < max) return value;
             Invalid(o); Reject(o, key); return null;
         }
-        private void Invalid(OsmGeo o) => counts.Add("map.tag.invalid", "Some map details were ignored as unreadable ({0} values)", "Some map details were ignored as unreadable ({0} value)", example: Name(o));
+        private void Invalid(OsmObject o) => counts.Add("map.tag.invalid", "Some map details were ignored as unreadable ({0} values)", "Some map details were ignored as unreadable ({0} value)", example: Name(o));
         private void Broken(string key) => counts.Add("map.geometry.invalid", "Left out: {0} map shapes that are broken", "Left out: {0} map shape that is broken", example: key);
-        private static string Name(OsmGeo o) => $"osm:{o.Type.ToString().ToLowerInvariant()}/{o.Id}";
+        private static string Name(OsmObject o) => $"osm:{o.Kind.ToString().ToLowerInvariant()}/{o.Id}";
         private void MissingWater(string key, string? name)
         {
             string body = (name is null ? key : $"{name} ({key})").Replace("{", "{{", StringComparison.Ordinal).Replace("}", "}}", StringComparison.Ordinal);
@@ -359,7 +357,7 @@ internal static class OsmFeatures
                 $"Water may be missing: {body} has a gap in its outline ({{0}} part)");
         }
 
-        private static bool Point(Node node, out GeoPoint point)
+        private static bool Point(OsmNode node, out GeoPoint point)
         {
             if (node.Latitude is double lat && node.Longitude is double lon && double.IsFinite(lat) && double.IsFinite(lon) && lat is >= -90 and <= 90 && lon is >= -180 and <= 180)
             { point = new GeoPoint(lat, lon); return true; }
@@ -370,7 +368,7 @@ internal static class OsmFeatures
             var result = ImmutableArray.CreateBuilder<GeoPoint>();
             if (ids is not null) foreach (long id in ids)
             {
-                if (!nodes.TryGetValue(id, out Node? node) || !Point(node, out GeoPoint point)) { line = []; return false; }
+                if (!nodes.TryGetValue(id, out OsmNode? node) || !Point(node, out GeoPoint point)) { line = []; return false; }
                 result.Add(point);
             }
             line = result.ToImmutable(); return line.Length >= 2;
@@ -381,7 +379,7 @@ internal static class OsmFeatures
             Broken(key); return [];
         }
 
-        private List<MapPolygon> RelationPolygons(Relation relation, string key, bool isWater)
+        private List<MapPolygon> RelationPolygons(OsmRelation relation, string key, bool isWater)
         {
             var outer = Assemble(relation, key, false, isWater);
             var inner = Assemble(relation, key, true, false);
@@ -396,13 +394,13 @@ internal static class OsmFeatures
             return polygons;
         }
 
-        private List<List<GeoPoint>> Assemble(Relation relation, string key, bool inner, bool isWater)
+        private List<List<GeoPoint>> Assemble(OsmRelation relation, string key, bool inner, bool isWater)
         {
             var segments = new List<List<long>>();
-            foreach (RelationMember member in relation.Members ?? [])
+            foreach (OsmMember member in relation.Members)
             {
-                if (member.Type != OsmGeoType.Way || (inner ? member.Role != "inner" : member.Role != "outer" && !string.IsNullOrEmpty(member.Role))) continue;
-                if (!ways.TryGetValue(member.Id, out Way? way) || way.Nodes is null || way.Nodes.Length < 2)
+                if (member.Kind != OsmKind.Way || (inner ? member.Role != "inner" : member.Role is not ("outer" or ""))) continue;
+                if (!ways.TryGetValue(member.Id, out OsmWay? way) || way.Nodes.Length < 2)
                 {
                     if (!isWater) Broken(key);
                     continue;

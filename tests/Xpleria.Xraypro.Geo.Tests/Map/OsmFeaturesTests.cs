@@ -1,5 +1,3 @@
-using OsmSharp;
-using OsmSharp.Tags;
 using Xpleria.Xraypro.Core;
 using Xpleria.Xraypro.Geo.Map;
 using Xpleria.Xraypro.Geo.Rules;
@@ -8,23 +6,23 @@ namespace Xpleria.Xraypro.Geo.Tests.Map;
 
 public sealed class OsmFeaturesTests
 {
-    private static TagsCollection Tags(params string[] values)
+    private static OsmTags Tags(params string[] values)
     {
-        var tags = new TagsCollection();
-        for (int i = 0; i < values.Length; i += 2) tags.Add(values[i], values[i + 1]);
-        return tags;
+        var tags = new List<OsmTag>();
+        for (int i = 0; i < values.Length; i += 2) tags.Add(new OsmTag(values[i], values[i + 1]));
+        return new OsmTags([.. tags]);
     }
 
-    private static Dictionary<long, Node> Nodes() => new()
+    private static Dictionary<long, OsmNode> Nodes() => new()
     {
-        [1] = new Node { Id = 1, Latitude = 0, Longitude = 0 },
-        [2] = new Node { Id = 2, Latitude = 0, Longitude = 10 },
-        [3] = new Node { Id = 3, Latitude = 10, Longitude = 10 },
-        [4] = new Node { Id = 4, Latitude = 10, Longitude = 0 },
-        [5] = new Node { Id = 5, Latitude = 2, Longitude = 2 },
-        [6] = new Node { Id = 6, Latitude = 2, Longitude = 3 },
-        [7] = new Node { Id = 7, Latitude = 3, Longitude = 3 },
-        [8] = new Node { Id = 8, Latitude = 3, Longitude = 2 },
+        [1] = new OsmNode(1, 0, 0, OsmTags.None),
+        [2] = new OsmNode(2, 0, 10, OsmTags.None),
+        [3] = new OsmNode(3, 10, 10, OsmTags.None),
+        [4] = new OsmNode(4, 10, 0, OsmTags.None),
+        [5] = new OsmNode(5, 2, 2, OsmTags.None),
+        [6] = new OsmNode(6, 2, 3, OsmTags.None),
+        [7] = new OsmNode(7, 3, 3, OsmTags.None),
+        [8] = new OsmNode(8, 3, 2, OsmTags.None),
     };
 
     [Fact]
@@ -40,10 +38,10 @@ public sealed class OsmFeaturesTests
     [Fact]
     public void BuildingPartsInheritTypeAndTagsAreParsed()
     {
-        var ways = new Dictionary<long, Way>
+        var ways = new Dictionary<long, OsmWay>
         {
-            [1] = new Way { Id = 1, Nodes = [1, 2, 3, 4, 1], Tags = Tags("building", "house", "height", "12'6\"", "building:levels", "2") },
-            [2] = new Way { Id = 2, Nodes = [5, 6, 7, 8, 5], Tags = Tags("building:part", "yes", "height", "bad") },
+            [1] = new OsmWay(1, [1, 2, 3, 4, 1], Tags("building", "house", "height", "12'6\"", "building:levels", "2")),
+            [2] = new OsmWay(2, [5, 6, 7, 8, 5], Tags("building:part", "yes", "height", "bad")),
         };
         var counts = new NoticeCounts();
         MapData result = OsmFeatures.Read(Nodes(), ways, [], null, counts);
@@ -60,14 +58,15 @@ public sealed class OsmFeaturesTests
     [Fact]
     public void MultipolygonHasIslandAndDoesNotDuplicateMembers()
     {
-        var ways = new Dictionary<long, Way>
+        var ways = new Dictionary<long, OsmWay>
         {
-            [1] = new Way { Id = 1, Nodes = [1, 2, 3] },
-            [2] = new Way { Id = 2, Nodes = [3, 4, 1] },
-            [3] = new Way { Id = 3, Nodes = [5, 6, 7, 8, 5] },
+            [1] = new OsmWay(1, [1, 2, 3], OsmTags.None),
+            [2] = new OsmWay(2, [3, 4, 1], OsmTags.None),
+            [3] = new OsmWay(3, [5, 6, 7, 8, 5], OsmTags.None),
         };
-        var relation = new Relation { Id = 9, Tags = Tags("type", "multipolygon", "natural", "water"), Members =
-        [new RelationMember(1, "outer", OsmGeoType.Way), new RelationMember(2, "outer", OsmGeoType.Way), new RelationMember(3, "inner", OsmGeoType.Way)] };
+        var relation = new OsmRelation(9,
+        [new OsmMember(OsmKind.Way, 1, "outer"), new OsmMember(OsmKind.Way, 2, "outer"), new OsmMember(OsmKind.Way, 3, "inner")],
+            Tags("type", "multipolygon", "natural", "water"));
         MapData data = OsmFeatures.Read(Nodes(), ways, [relation], null, new NoticeCounts());
         var water = Assert.Single(data.Water);
         Assert.Equal("osm:relation/9", water.Id.Value);
@@ -79,10 +78,10 @@ public sealed class OsmFeaturesTests
     public void LakeCutAtExtractEdgeClosesButInteriorBreakIsReported()
     {
         var nodes = Nodes();
-        var ways = new Dictionary<long, Way>
+        var ways = new Dictionary<long, OsmWay>
         {
-            [1] = new Way { Id = 1, Nodes = [1, 5, 6, 2], Tags = Tags("natural", "water") },
-            [2] = new Way { Id = 2, Nodes = [5, 6, 7], Tags = Tags("natural", "water", "name", "Lost lake") },
+            [1] = new OsmWay(1, [1, 5, 6, 2], Tags("natural", "water")),
+            [2] = new OsmWay(2, [5, 6, 7], Tags("natural", "water", "name", "Lost lake")),
         };
         var counts = new NoticeCounts();
         MapData data = OsmFeatures.Read(nodes, ways, [], new GeoBounds(0, 0, 10, 10), counts);
@@ -93,11 +92,11 @@ public sealed class OsmFeaturesTests
     [Fact]
     public void CoastlinesAndLayerDefaultsArePreserved()
     {
-        var ways = new Dictionary<long, Way>
+        var ways = new Dictionary<long, OsmWay>
         {
-            [1] = new Way { Id = 1, Nodes = [1, 2], Tags = Tags("natural", "coastline") },
-            [2] = new Way { Id = 2, Nodes = [1, 2], Tags = Tags("highway", "primary", "bridge", "yes") },
-            [3] = new Way { Id = 3, Nodes = [2, 3], Tags = Tags("highway", "service") },
+            [1] = new OsmWay(1, [1, 2], Tags("natural", "coastline")),
+            [2] = new OsmWay(2, [1, 2], Tags("highway", "primary", "bridge", "yes")),
+            [3] = new OsmWay(3, [2, 3], Tags("highway", "service")),
         };
         MapData data = OsmFeatures.Read(Nodes(), ways, [], null, new NoticeCounts());
         Assert.Single(data.Coastlines);

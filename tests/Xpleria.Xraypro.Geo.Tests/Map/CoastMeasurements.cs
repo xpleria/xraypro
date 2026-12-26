@@ -26,7 +26,7 @@ public sealed class CoastMeasurements
                 GeoBounds box;
                 using (ExtractStream stream = ExtractStream.Open(extract, "osm"))
                 {
-                    box = PbfHeader.ReadBounds(stream) ?? throw new InvalidDataException("The extract states no box.");
+                    box = new PbfReader(stream).Bounds ?? throw new InvalidDataException("The extract states no box.");
                 }
 
                 var credit = new SourceDescriptor(new DataCredit

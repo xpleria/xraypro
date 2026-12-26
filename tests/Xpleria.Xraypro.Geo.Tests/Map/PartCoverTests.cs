@@ -1,5 +1,3 @@
-using OsmSharp;
-using OsmSharp.Tags;
 using Xpleria.Xraypro.Core;
 using Xpleria.Xraypro.Geo.Map;
 using Xpleria.Xraypro.Geo.Rules;
@@ -12,28 +10,25 @@ public sealed class PartCoverTests
     private static MapBuilding Read(
         (string Key, string Value)[] tags, params (int West, int South, int East, int North, string Height)[] parts)
     {
-        var nodes = new Dictionary<long, Node>();
-        var ways = new Dictionary<long, Way>();
-        void Box(int west, int south, int east, int north, params Tag[] own)
+        var nodes = new Dictionary<long, OsmNode>();
+        var ways = new Dictionary<long, OsmWay>();
+        void Box(int west, int south, int east, int north, params OsmTag[] own)
         {
             long first = nodes.Count + 1;
             foreach ((int x, int y) in new[] { (west, south), (east, south), (east, north), (west, north) })
             {
                 long id = nodes.Count + 1;
-                nodes[id] = new Node { Id = id, Latitude = 48 + (y * 1e-5), Longitude = 9 + (x * 1e-5) };
+                nodes[id] = new OsmNode(id, 48 + (y * 1e-5), 9 + (x * 1e-5), OsmTags.None);
             }
 
             long way = ways.Count + 1;
-            ways[way] = new Way
-            {
-                Id = way, Nodes = [first, first + 1, first + 2, first + 3, first], Tags = new TagsCollection(own),
-            };
+            ways[way] = new OsmWay(way, [first, first + 1, first + 2, first + 3, first], new OsmTags(own));
         }
 
-        Box(0, 0, 100, 100, [new Tag("building", "yes"), .. tags.Select(t => new Tag(t.Key, t.Value))]);
+        Box(0, 0, 100, 100, [new OsmTag("building", "yes"), .. tags.Select(t => new OsmTag(t.Key, t.Value))]);
         foreach ((int west, int south, int east, int north, string height) in parts)
         {
-            Box(west, south, east, north, new Tag("building:part", "yes"), new Tag("height", height));
+            Box(west, south, east, north, new OsmTag("building:part", "yes"), new OsmTag("height", height));
         }
 
         MapData data = OsmFeatures.Read(nodes, ways, [], null, new NoticeCounts());

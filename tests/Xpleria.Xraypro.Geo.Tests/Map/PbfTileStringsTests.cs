@@ -1,6 +1,3 @@
-using OsmSharp;
-using OsmSharp.Streams;
-using OsmSharp.Tags;
 using Xpleria.Xraypro.Core;
 using Xpleria.Xraypro.Geo.Elevation;
 using Xpleria.Xraypro.Geo.Map;
@@ -27,99 +24,73 @@ public sealed class PbfTileStringsTests : IDisposable
         Duties = LicenceDuties.Attribution,
     });
 
-    private static Node Place(long id) => new()
-    {
-        Id = id, Latitude = 48.0005 + (id % 100 * 0.000001), Longitude = 9.0005 + (id / 100 % 500 * 0.000001),
-    };
+    private static OsmNode Place(long id, OsmTags? tags = null) => new(
+        id, 48.0005 + (id % 100 * 0.000001), 9.0005 + (id / 100 % 500 * 0.000001), tags ?? OsmTags.None);
 
-    private string Extract(IEnumerable<OsmGeo> objects)
+    private string Extract(IEnumerable<OsmObject> objects)
     {
         string path = Path.Combine(_folder, "extract.osm.pbf");
-        using FileStream stream = File.Create(path);
-        var target = new PBFOsmStreamTarget(stream);
-        target.Initialize();
+        var all = new List<OsmObject>();
         int written = 0;
-        foreach (OsmGeo item in objects)
+        foreach (OsmObject item in objects)
         {
-            // The extract itself needs a string in every block too. An object that no tile takes brings it,
-            // so that the objects under test reach the tiles without one.
+            // Every block of the extract gets an object with a tag that no tile takes, so that blocks without
+            // any text come up in the tiles only.
             if (written++ % 7_000 == 0)
             {
-                var filler = new TagsCollection(new Tag("source", "survey"));
-                if (item is Node)
+                var filler = new OsmTags(new OsmTag("source", "survey"));
+                if (item is OsmNode)
                 {
-                    Node extra = Place(item.Id!.Value - 1);
-                    extra.Tags = filler;
-                    target.AddNode(extra);
+                    all.Add(Place(item.Id - 1, filler));
                 }
-                else if (item is Way)
+                else if (item is OsmWay)
                 {
-                    target.AddWay(new Way { Id = item.Id!.Value - 1, Nodes = [2, 4], Tags = filler });
+                    all.Add(new OsmWay(item.Id - 1, [2, 4], filler));
                 }
             }
 
-            switch (item)
-            {
-                case Node node:
-                    target.AddNode(node);
-                    break;
-                case Way way:
-                    target.AddWay(way);
-                    break;
-                case Relation relation:
-                    target.AddRelation(relation);
-                    break;
-            }
+            all.Add(item);
         }
 
-        target.Flush();
-        target.Close();
+        File.WriteAllBytes(path, PbfWriter.Write(all));
         return path;
     }
 
     // The ids are even; the odd ones are free for the objects that Extract adds.
     // 8,000 single trees, then 9,000 nodes of roads, which have no tags.
-    private static IEnumerable<OsmGeo> ManyNodes()
+    private static IEnumerable<OsmObject> ManyNodes()
     {
         for (long id = 1; id <= 17_000; id++)
         {
-            Node node = Place(2 * id);
-            node.Tags = id <= 8_000 ? new TagsCollection(new Tag("natural", "tree")) : null;
-            yield return node;
+            yield return Place(2 * id, id <= 8_000 ? new OsmTags(new OsmTag("natural", "tree")) : null);
         }
 
         for (int way = 0; way < 9; way++)
         {
-            yield return new Way
-            {
-                Id = 2 * (way + 1),
-                Nodes = [.. Enumerable.Range(0, 1_000).Select(i => 2 * (8_001L + (way * 1_000) + i))],
-                Tags = new TagsCollection(new Tag("highway", "residential")),
-            };
+            yield return new OsmWay(
+                2 * (way + 1),
+                [.. Enumerable.Range(0, 1_000).Select(i => 2 * (8_001L + (way * 1_000) + i))],
+                new OsmTags(new OsmTag("highway", "residential")));
         }
     }
 
     // 8,000 roads, then 17,000 ways without tags that a relation holds.
-    private static IEnumerable<OsmGeo> ManyWays()
+    private static IEnumerable<OsmObject> ManyWays()
     {
         yield return Place(2);
         yield return Place(4);
         for (long id = 1; id <= 25_000; id++)
         {
-            yield return new Way
-            {
-                Id = 2 * id,
-                Nodes = [2, 4],
-                Tags = id <= 8_000 ? new TagsCollection(new Tag("highway", "residential")) : null,
-            };
+            yield return new OsmWay(
+                2 * id,
+                [2, 4],
+                id <= 8_000 ? new OsmTags(new OsmTag("highway", "residential")) : OsmTags.None);
         }
 
-        yield return new Relation
-        {
-            Id = 1,
-            Members = [.. Enumerable.Range(8_001, 17_000).Select(id => new RelationMember(2 * id, "", OsmGeoType.Way))],
-            Tags = new TagsCollection(new Tag("type", "site"), new Tag("amenity", "school")),
-        };
+        yield return new OsmRelation(
+            1,
+            [.. Enumerable.Range(8_001, 17_000).Select(id => new OsmMember(OsmKind.Way, 2 * id, ""))],
+            new OsmTags(new OsmTag("type", "site"), new OsmTag("amenity", "school")));
     }
 
     [Theory]

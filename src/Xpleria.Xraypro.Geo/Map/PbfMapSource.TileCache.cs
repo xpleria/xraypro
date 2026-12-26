@@ -1,6 +1,4 @@
-using System.Collections.Concurrent;
 using System.Runtime.ExceptionServices;
-using OsmSharp;
 using Xpleria.Xraypro.Core;
 
 namespace Xpleria.Xraypro.Geo.Map;
@@ -9,10 +7,6 @@ public sealed partial class PbfMapSource
 {
     // How many tiles are parsed at once, at most.
     internal int ParseThreads { get; init; } = Math.Min(4, Environment.ProcessorCount);
-
-    // Readers and writers that are not in use; at most as many as were ever needed at once.
-    private readonly ConcurrentBag<PbfTileReader> _readers = [];
-    private readonly ConcurrentBag<PbfTileWriter> _writers = [];
 
     // For tests: called after each tile that was parsed.
     internal Action? TileParsed { get; set; }
@@ -23,13 +17,13 @@ public sealed partial class PbfMapSource
     // What the layers need of the tiles of these keys, in the order of the keys. The rest is let go tile by tile:
     // of a wide area it is far more than the cache may keep. Tiles in memory are taken first, so that
     // parsing the others does not drop one that this request needs.
-    private OsmGeo[][] Fetch(Prepared prepared, IReadOnlyList<string> keys, MapLayers layers, CancellationToken ct)
+    private OsmObject[][] Fetch(Prepared prepared, IReadOnlyList<string> keys, MapLayers layers, CancellationToken ct)
     {
-        var parsed = new OsmGeo[keys.Count][];
+        var parsed = new OsmObject[keys.Count][];
         var missing = new List<int>();
         for (int i = 0; i < keys.Count; i++)
         {
-            if (_tiles.TryGet(keys[i], out OsmGeo[] tile))
+            if (_tiles.TryGet(keys[i], out OsmObject[] tile))
             {
                 parsed[i] = Needed(tile);
             }
@@ -52,11 +46,11 @@ public sealed partial class PbfMapSource
 
         return parsed;
 
-        OsmGeo[] Needed(OsmGeo[] tile) => HoldEverything ? tile : OsmFeatures.Needed(tile, layers);
+        OsmObject[] Needed(OsmObject[] tile) => HoldEverything ? tile : OsmFeatures.Needed(tile, layers);
     }
 
     // Parses a whole tile and keeps it. Nothing changes the objects of a tile after this.
-    private OsmGeo[] Parse(Prepared prepared, string key)
+    private OsmObject[] Parse(Prepared prepared, string key)
     {
         byte[]? bytes = null;
         if (prepared.Folder is null)
@@ -69,29 +63,19 @@ public sealed partial class PbfMapSource
             bytes = File.Exists(path) ? File.ReadAllBytes(path) : null;
         }
 
-        OsmGeo[] tile = bytes is null ? [] : ReadTile(prepared.Folder, key, bytes);
+        OsmObject[] tile = bytes is null ? [] : ReadTile(prepared.Folder, key, bytes);
         _tiles.Add(key, tile, Estimate(key, tile));
         TileParsed?.Invoke();
         return tile;
     }
 
-    private const string TileUser = "-";
-
     // The objects of one stored tile, as they were before writing.
-    private OsmGeo[] ReadTile(string? folder, string key, byte[] bytes)
+    private OsmObject[] ReadTile(string? folder, string key, byte[] bytes)
     {
         try
         {
-            // A reader that failed in a tile is not put back.
-            PbfTileReader reader = _readers.TryTake(out PbfTileReader? free) ? free : new PbfTileReader();
-            List<OsmGeo> objects = reader.Read(bytes);
-            _readers.Add(reader);
-            foreach (OsmGeo item in objects)
-            {
-                item.UserName = null;
-            }
-
-            return objects.Count > 0 ? [.. objects] : throw new InvalidDataException("It holds no object.");
+            OsmObject[] objects = PbfReader.ReadAll(bytes);
+            return objects.Length > 0 ? objects : throw new InvalidDataException("It holds no object.");
         }
         catch (Exception error) when (error is not OperationCanceledException and not OutOfMemoryException)
         {
@@ -120,32 +104,33 @@ public sealed partial class PbfMapSource
     }
 
     // What the objects of a tile take in memory, from the sizes of their fields on a 64 bit runtime.
-    private static long Estimate(string key, OsmGeo[] tile)
+    private static long Estimate(string key, OsmObject[] tile)
     {
-        static long Text(string? text) => text is null ? 0 : 24 + (2L * text.Length);
+        static long Text(string text) => 24 + (2L * text.Length);
 
         long bytes = 128 + Text(key);
-        foreach (OsmGeo item in tile)
+        foreach (OsmObject item in tile)
         {
-            bytes += 8 + 144;
-            if (item.Tags is { } tags)
+            bytes += 8 + 48;
+            if (item.Tags.Count > 0)
             {
-                bytes += 64;
-                foreach (OsmSharp.Tags.Tag tag in tags)
+                bytes += 24 + 24;
+                foreach (OsmTag tag in item.Tags)
                 {
-                    bytes += 24 + Text(tag.Key) + Text(tag.Value);
+                    bytes += 16 + Text(tag.Key) + Text(tag.Value);
                 }
             }
 
             switch (item)
             {
-                case Way { Nodes: { } nodes }:
-                    bytes += 24 + (8L * nodes.Length);
+                case OsmWay way:
+                    bytes += 24 + (8L * way.Nodes.Length);
                     break;
-                case Relation { Members: { } members }:
-                    foreach (RelationMember member in members)
+                case OsmRelation relation:
+                    bytes += 24;
+                    foreach (OsmMember member in relation.Members)
                     {
-                        bytes += 8 + 40 + Text(member.Role);
+                        bytes += 24 + Text(member.Role);
                     }
 
                     break;
@@ -159,8 +144,8 @@ public sealed partial class PbfMapSource
     private sealed class TileCache
     {
         private readonly Lock _gate = new();
-        private readonly LinkedList<(string Key, OsmGeo[] Tile, long Bytes)> _used = new();
-        private readonly Dictionary<string, LinkedListNode<(string Key, OsmGeo[] Tile, long Bytes)>> _byKey =
+        private readonly LinkedList<(string Key, OsmObject[] Tile, long Bytes)> _used = new();
+        private readonly Dictionary<string, LinkedListNode<(string Key, OsmObject[] Tile, long Bytes)>> _byKey =
             new(StringComparer.Ordinal);
 
         private long _bytes;
@@ -178,11 +163,11 @@ public sealed partial class PbfMapSource
             }
         }
 
-        public bool TryGet(string key, out OsmGeo[] tile)
+        public bool TryGet(string key, out OsmObject[] tile)
         {
             lock (_gate)
             {
-                if (!_byKey.TryGetValue(key, out LinkedListNode<(string Key, OsmGeo[] Tile, long Bytes)>? node))
+                if (!_byKey.TryGetValue(key, out LinkedListNode<(string Key, OsmObject[] Tile, long Bytes)>? node))
                 {
                     tile = [];
                     return false;
@@ -195,7 +180,7 @@ public sealed partial class PbfMapSource
             }
         }
 
-        public void Add(string key, OsmGeo[] tile, long bytes)
+        public void Add(string key, OsmObject[] tile, long bytes)
         {
             lock (_gate)
             {

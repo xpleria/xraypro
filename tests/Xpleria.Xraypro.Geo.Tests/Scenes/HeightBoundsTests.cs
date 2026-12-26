@@ -1,7 +1,4 @@
 using System.Collections.Immutable;
-using OsmSharp;
-using OsmSharp.Streams;
-using OsmSharp.Tags;
 using Xpleria.Xraypro.Core;
 using Xpleria.Xraypro.Geo.Elevation;
 using Xpleria.Xraypro.Geo.Map;
@@ -81,12 +78,9 @@ public sealed class HeightBoundsTests : IDisposable
     private string Extract()
     {
         string path = Path.Combine(_folder, "extract.osm.pbf");
-        using FileStream stream = File.Create(path);
-        var target = new PBFOsmStreamTarget(stream);
-        target.Initialize();
         var nodes = new List<GeoPoint>();
-        var ways = new List<Way>();
-        void Line(bool closed, long[]? shared, TagsCollection tags, params GeoPoint[] points)
+        var ways = new List<OsmWay>();
+        void Line(bool closed, long[]? shared, OsmTags tags, params GeoPoint[] points)
         {
             var ids = new List<long>(shared ?? []);
             foreach (GeoPoint point in points)
@@ -100,32 +94,28 @@ public sealed class HeightBoundsTests : IDisposable
                 ids.Add(ids[0]);
             }
 
-            ways.Add(new Way { Id = ways.Count + 1, Nodes = [.. ids], Tags = tags });
+            ways.Add(new OsmWay(ways.Count + 1, [.. ids], tags));
         }
 
-        Line(true, null, new TagsCollection(new Tag("natural", "water")),
+        Line(true, null, new OsmTags(new OsmTag("natural", "water")),
             At(30, 5), At(75, 5), At(120, 5), At(120, 15), At(30, 15));
-        Line(false, null, new TagsCollection(new Tag("highway", "residential"), new Tag("bridge", "yes"), new Tag("layer", "1")),
+        Line(false, null, new OsmTags(new OsmTag("highway", "residential"), new OsmTag("bridge", "yes"), new OsmTag("layer", "1")),
             At(10, 8), At(10, 12), At(10, 45));
         for (int i = 0; i < 12; i++)
         {
             double east = 2 + (i * 2), north = 3 + (i * 7 % 17);
-            Line(true, null, new TagsCollection(new Tag("building", "yes"), new Tag("height", $"{4 + (i * 3)}")),
+            Line(true, null, new OsmTags(new OsmTag("building", "yes"), new OsmTag("height", $"{4 + (i * 3)}")),
                 At(east, north), At(east + 0.3, north), At(east + 0.3, north + 0.2), At(east, north + 0.2));
         }
 
+        var objects = new List<OsmObject>();
         for (int i = 0; i < nodes.Count; i++)
         {
-            target.AddNode(new Node { Id = i + 1, Latitude = nodes[i].LatitudeDegrees, Longitude = nodes[i].LongitudeDegrees });
+            objects.Add(new OsmNode(i + 1, nodes[i].LatitudeDegrees, nodes[i].LongitudeDegrees, OsmTags.None));
         }
 
-        foreach (Way way in ways)
-        {
-            target.AddWay(way);
-        }
-
-        target.Flush();
-        target.Close();
+        objects.AddRange(ways);
+        File.WriteAllBytes(path, PbfWriter.Write(objects));
         return path;
     }
 
@@ -306,21 +296,16 @@ public sealed class HeightBoundsTests : IDisposable
         {
             double side = Math.Sqrt(397 + (i * 0.5));
             string path = Path.Combine(_folder, $"house{i}.osm.pbf");
-            using (FileStream stream = File.Create(path))
+            var objects = new List<OsmObject>();
+            (double East, double North)[] corners = [(0, 0), (side, 0), (side, side), (0, side)];
+            for (int corner = 0; corner < 4; corner++)
             {
-                var target = new PBFOsmStreamTarget(stream);
-                target.Initialize();
-                (double East, double North)[] corners = [(0, 0), (side, 0), (side, side), (0, side)];
-                for (int corner = 0; corner < 4; corner++)
-                {
-                    GeoPosition at = request.Frame.ToGeographic(new LocalPoint(corners[corner].East, corners[corner].North, 0));
-                    target.AddNode(new Node { Id = corner + 1, Latitude = at.LatitudeDegrees, Longitude = at.LongitudeDegrees });
-                }
-
-                target.AddWay(new Way { Id = 1, Nodes = [1, 2, 3, 4, 1], Tags = new TagsCollection(new Tag("building", "yes")) });
-                target.Flush();
-                target.Close();
+                GeoPosition at = request.Frame.ToGeographic(new LocalPoint(corners[corner].East, corners[corner].North, 0));
+                objects.Add(new OsmNode(corner + 1, at.LatitudeDegrees, at.LongitudeDegrees, OsmTags.None));
             }
+
+            objects.Add(new OsmWay(1, [1, 2, 3, 4, 1], new OsmTags(new OsmTag("building", "yes"))));
+            File.WriteAllBytes(path, PbfWriter.Write(objects));
 
             var scenes = new GeoSceneSource(new PbfMapSource(path, Source("map")), [new Ground((_, _) => 500)]);
             HeightExtent extent = await scenes.GetHeightExtentAsync(request, ct);

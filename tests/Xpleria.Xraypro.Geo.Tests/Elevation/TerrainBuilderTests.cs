@@ -1,9 +1,6 @@
 using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text;
-using OsmSharp;
-using OsmSharp.Streams;
-using OsmSharp.Tags;
 using Xpleria.Xraypro.Core;
 using Xpleria.Xraypro.Geo.Elevation;
 using Xpleria.Xraypro.Geo.Map;
@@ -485,25 +482,17 @@ public sealed class TerrainBuilderTests : IDisposable
         ElevationTileSource source = Source("a", (x, y) => x >= 220 ? 5 : x is >= 100 and < 200 && y is >= 100 and < 300 ? 390 : 400);
         Directory.CreateDirectory(_folder);
         string extract = Path.Combine(_folder, "coast.osm.pbf");
-        using (FileStream stream = File.Create(extract))
+        var objects = new List<OsmObject>();
+
+        // A coast that runs clockwise has the sea inside: 20 m east of the lake and 30 km on.
+        GeoPoint[] corners = [Place(220, -30_000), Place(220, 30_000), Place(30_000, 30_000), Place(30_000, -30_000)];
+        for (int i = 0; i < corners.Length; i++)
         {
-            var target = new PBFOsmStreamTarget(stream);
-            target.Initialize();
-
-            // A coast that runs clockwise has the sea inside: 20 m east of the lake and 30 km on.
-            GeoPoint[] corners = [Place(220, -30_000), Place(220, 30_000), Place(30_000, 30_000), Place(30_000, -30_000)];
-            for (int i = 0; i < corners.Length; i++)
-            {
-                target.AddNode(new Node { Id = i + 1, Latitude = corners[i].LatitudeDegrees, Longitude = corners[i].LongitudeDegrees });
-            }
-
-            target.AddWay(new Way
-            {
-                Id = 1, Nodes = [1, 2, 3, 4, 1], Tags = new TagsCollection(new Tag("natural", "coastline")),
-            });
-            target.Flush();
-            target.Close();
+            objects.Add(new OsmNode(i + 1, corners[i].LatitudeDegrees, corners[i].LongitudeDegrees, OsmTags.None));
         }
+
+        objects.Add(new OsmWay(1, [1, 2, 3, 4, 1], new OsmTags(new OsmTag("natural", "coastline"))));
+        File.WriteAllBytes(extract, PbfWriter.Write(objects));
 
         var map = new PbfMapSource(
             extract,

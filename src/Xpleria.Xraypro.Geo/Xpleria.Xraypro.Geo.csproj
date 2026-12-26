@@ -7,7 +7,6 @@
   <ItemGroup>
     <ProjectReference Include="../Xpleria.Xraypro.Core/Xpleria.Xraypro.Core.csproj" />
     <PackageReference Include="BitMiracle.LibTiff.NET" />
-    <PackageReference Include="OsmSharp" />
   </ItemGroup>
 
   <ItemGroup>
