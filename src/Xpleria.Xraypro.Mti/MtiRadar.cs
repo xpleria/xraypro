@@ -110,7 +110,7 @@ public sealed class MtiRadar
         {
             long from = Stopwatch.GetTimestamp();
             terrain = await _terrain.GetTerrainAsync(
-                TerrainRequest(radar.Position.Point, sector, farthest, time), ct).ConfigureAwait(false);
+                TerrainRequest(radar.Position.Point, sector, farthest, time, request.Type), ct).ConfigureAwait(false);
             Lap("terrain, all of it", from);
             from = Stopwatch.GetTimestamp();
             mask = new TerrainMask(terrain);
@@ -279,7 +279,8 @@ public sealed class MtiRadar
     }
 
     // What the sector covers, whatever targets there are: a scene source may pick its data by the area.
-    private SceneRequest TerrainRequest(GeoPoint below, Sector sector, double farthest, DateTimeOffset time)
+    private SceneRequest TerrainRequest(
+        GeoPoint below, Sector sector, double farthest, DateTimeOffset time, TargetType type)
     {
         GeoBounds area;
         if (sector.AzimuthOpeningDegrees > 180)
@@ -304,7 +305,7 @@ public sealed class MtiRadar
             Frame = new LocalFrame(
                 new GeoPosition(below.LatitudeDegrees, below.LongitudeDegrees, 0, VerticalReference.MeanSeaLevel)),
             RequestedArea = SceneFootprint.FromSector(below, sector, farthest),
-            LoadedArea = Wider(area, GroundMotion.ReachMetres),
+            LoadedArea = type == TargetType.Ground ? Wider(area, GroundMotion.ReachMetres) : area,
             SmallestDetailMetres = Math.Max(_options.TerrainDetailMetres, farthest / 2_000),
             Time = time,
             SurfacePolicy = SurfaceModelPolicy.UseWithoutObjects,

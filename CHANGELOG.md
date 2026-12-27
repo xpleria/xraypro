@@ -11,7 +11,7 @@ classification: [ATTN-PUBLIC]
 ## 0.2.0 (not released yet)
 
 - `Sar`: moving ground vehicles in radar images, from the same source as `Mti`: echoes moved and smeared along the flight path, shadows where the vehicles are. `SarRequest.ExposureSeconds` is new, and `SarImager` takes a source of targets as its last, optional parameter: code stays as it is, but a program built against `0.1.0` must be built again.
-- `Mti` and `Sar`: **ground vehicles climb with the terrain** where it comes from a ground model. That changes the speed of MTI plots on slopes, and tracks give a climb rate. On a surface model vehicles count as driving level, with the notices `mti.climb-unknown` and `sar.climb-unknown`.
+- `Mti` and `Sar`: **ground vehicles climb with the terrain** where it comes from a ground model. That changes the speed of MTI plots on slopes, and tracks give a climb rate. On a surface model vehicles count as driving level, unless their source gives a climb of its own, with the notices `mti.climb-unknown` and `sar.climb-unknown`.
 - `Core`: `GroundMotion` calculates that climb, also for your own code. `TargetState.RoadLeavesTerrain` marks a vehicle on or close to a bridge or in a tunnel; `World` sets it.
 - Demo: radar images with the moving vehicles of the simulated world; `--traffic` sets how many there are.
 - **`Geo` reads map extracts with a reader of its own.** The packages OsmSharp and protobuf-net are gone, and with them the unclear licence of some of OsmSharp's files.

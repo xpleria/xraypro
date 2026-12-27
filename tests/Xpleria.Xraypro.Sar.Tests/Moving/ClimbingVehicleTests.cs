@@ -1,4 +1,5 @@
 using Xpleria.Xraypro.Core;
+using Xpleria.Xraypro.Sar.Moving;
 using Xunit;
 using static Xpleria.Xraypro.Sar.Tests.Moving.MovingVehicleTests;
 
@@ -67,6 +68,24 @@ public sealed class ClimbingVehicleTests
 
         Assert.Equal(0, Sum(await Imager(new Slope(), vehicle).RenderAsync(request, Token)));
         Assert.True(Sum(await Imager(new Slope { Height = Eastwards(0.1) }, vehicle).RenderAsync(request, Token)) > 0);
+    }
+
+    // Only 50 vehicles from outside can be drawn. With some climb the first 50 could appear in this image, but on a surface
+    // model they have none. The last one appears without a climb.
+    [Fact]
+    public async Task OnASurfaceModelNoPlaceIsKeptForClimbsThatCannotBe()
+    {
+        Target[] vehicles =
+        [
+            .. Enumerable.Range(1, OutsideVehicles.Most).Select(id => Vehicle((ulong)id, Small, 0, 0, 20, 0)),
+            Vehicle(100, Small, 0, 60, 20, 0),
+        ];
+
+        SarImage image = await Imager(new Slope { IsSurface = true }, vehicles)
+            .RenderAsync(OutsideVehicleTests.Request(-190, -1940, 60), Token);
+
+        Assert.True(Sum(image) > 0);
+        Assert.Equal(["sar.climb-unknown"], Codes(image));
     }
 
     // The vehicle drives north and uphill with 2.85 m/s, so its echo lies 85 m ahead of it. The images end at different places

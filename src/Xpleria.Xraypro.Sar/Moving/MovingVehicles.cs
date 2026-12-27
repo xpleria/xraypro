@@ -197,38 +197,44 @@ internal sealed class MovingVehicles
     /// <returns>Whether it can, and whether it could in a step in which it is displaced too far to be drawn.</returns>
     public (bool CanAppear, bool IsBeyondBeam) Expect(Target vehicle, double lowest, double highest)
     {
-        // The distance from the radar grows steadily with the depth below it, so the two ends hold all heights between them.
+        // Above the radar no ground is possible that it could see.
         double top = Math.Max(lowest, Math.Min(highest, _frame.RadarHeightMetres)) - lowest;
-        (Track track, Track rising) = (With(-GroundMotion.GreatestClimbMetresPerSecond), With(GroundMotion.GreatestClimbMetresPerSecond));
-        float high = (float)((vehicle.StandsOnGround ? top : 0) + track.Size.HeightMetres);
+        const double Climb = GroundMotion.GreatestClimbMetresPerSecond;
+        (Track track, Track rising) = (With(-Climb, lowest), With(Climb, lowest));
+
+        // How far the echo of a climbing vehicle is displaced depends on its height too.
+        Track[] ends = [track, rising, With(-Climb, lowest + top), With(Climb, lowest + top)];
         float around = (float)HalfDiagonal(track.Size);
         var extent = new EchoExtent(_frame.Rows, _frame.Columns);
         var beyond = new EchoExtent(_frame.Rows, _frame.Columns);
         var corners = new Vector3[8];
         for (int step = 0; step < _exposure.Steps; step++)
         {
-            LocalPoint foot = Middle(track, step);
+            // On the curved Earth the highest ground is not exactly above the lowest one.
+            (LocalPoint foot, LocalPoint upper) = (Middle(track, step), Middle(ends[2], step));
             for (int i = 0; i < corners.Length; i++)
             {
+                (LocalPoint place, double more) = (i & 4) == 0 ? (foot, 0) : (upper, track.Size.HeightMetres);
                 corners[i] = new Vector3(
-                    (float)foot.EastMetres + ((i & 1) == 0 ? -around : around),
-                    (float)foot.NorthMetres + ((i & 2) == 0 ? -around : around),
-                    (float)foot.UpMetres + ((i & 4) == 0 ? 0 : high));
+                    (float)place.EastMetres + ((i & 1) == 0 ? -around : around),
+                    (float)place.NorthMetres + ((i & 2) == 0 ? -around : around),
+                    (float)(place.UpMetres + more));
             }
 
             // The radar looks to one side only. A place on the other side has the same distance, but no ray goes there.
             if (Across(foot.EastMetres, foot.NorthMetres) > _frame.RadarAcrossMetres)
             {
-                Include(Track.CanBeDrawn(track, rising, step) ? extent : beyond, track, step, foot, corners, rising);
+                Include(Track.CanBeDrawn(ends, step) ? extent : beyond, track, step, foot, corners, rising);
             }
         }
 
         return (!extent.IsEmpty, !beyond.IsEmpty);
 
-        // The same vehicle, with this climb wherever the terrain will give one.
-        Track With(double climb) => TrackOf(
-            _scene, vehicle, state => vehicle.StandsOnGround ? lowest : state.Position.HeightMetres,
-            state => GroundMotion.ClimbsWithTerrain(vehicle, state) ? state.Velocity with { UpMetresPerSecond = climb } : state.Velocity);
+        // The same vehicle on this ground, with this climb wherever the terrain will give one.
+        Track With(double climb, double ground) => TrackOf(
+            _scene, vehicle, state => vehicle.StandsOnGround ? ground : state.Position.HeightMetres,
+            state => GroundMotion.KnowsSlopes(_terrain) && GroundMotion.ClimbsWithTerrain(vehicle, state)
+                ? state.Velocity with { UpMetresPerSecond = climb } : state.Velocity);
     }
 
     /// <summary>Traces the vehicles. Each one is worked on by one thread at a time.</summary>
@@ -370,18 +376,18 @@ internal sealed class MovingVehicles
 
         LocalPoint centre = moments[_exposure.CentreMoment].Foot;
         LinePlane abeam = _frame.Plane(Along(centre.EastMetres, centre.NorthMetres));
-        var within = new bool[moments.Length];
         var displaced = new double[moments.Length];
+        var limits = new double[moments.Length];
         for (int i = 0; i < moments.Length; i++)
         {
             PathVector place = From(abeam, moments[i].Foot);
             EchoPlace echo = EchoPlace.At(place, moments[i].Velocity, _speed, _exposure.Offset(i));
             double range = Math.Sqrt((place.Across * place.Across) + (place.Up * place.Up));
             displaced[i] = echo.Ahead - place.Ahead;
-            within[i] = Math.Abs(displaced[i]) <= GreatestDisplacement * range;
+            limits[i] = GreatestDisplacement * range;
         }
 
-        return new Track(moments, within, displaced, abeam, vehicle.Size!);
+        return new Track(moments, displaced, limits, abeam, vehicle.Size!);
     }
 
     private static double HalfDiagonal(TargetSize size) =>
@@ -467,19 +473,26 @@ internal sealed class MovingVehicles
 
     // Both the place and the range are nearly linear within a vehicle, so its corners hold all of it. One pixel more on
     // each side is room for the width of a ray. With a second track, which differs only in its climb, everything between
-    // the two is held as well.
+    // the two is held as well, for every height between the four lower corners, which come first, and the upper ones.
     private void Include(
         EchoExtent extent, Track track, int step, LocalPoint foot, ReadOnlySpan<Vector3> corners, Track? rising = null)
     {
         (double top, double bottom) = (double.PositiveInfinity, double.NegativeInfinity);
         (double left, double right) = (double.PositiveInfinity, double.NegativeInfinity);
-        foreach (Vector3 corner in corners)
+        for (int i = 0; i < corners.Length; i++)
         {
-            var offset = new LocalPoint(corner.X - foot.EastMetres, corner.Y - foot.NorthMetres, corner.Z - foot.UpMetres);
+            LocalPoint offset = Offset(corners[i]);
             for (int moment = step; moment <= step + 1; moment++)
             {
                 PathVector velocity = track.Moments[moment].Velocity;
                 Cover(moment, offset, velocity);
+                if (rising is not null && i < 4)
+                {
+                    LocalPoint above = Offset(corners[i + 4]);
+                    CoverNearest(moment, offset, above, velocity);
+                    CoverNearest(moment, offset, above, rising.Moments[moment].Velocity);
+                }
+
                 if (rising is not null && rising.Moments[moment].Velocity is var other && other != velocity)
                 {
                     Cover(moment, offset, other);
@@ -501,11 +514,30 @@ internal sealed class MovingVehicles
 
         extent.Add(top - 1, bottom + 1, left - 1, right + 1);
 
+        LocalPoint Offset(Vector3 corner) => new(corner.X - foot.EastMetres, corner.Y - foot.NorthMetres, corner.Z - foot.UpMetres);
+
         void Cover(int moment, in LocalPoint offset, in PathVector velocity)
         {
             (_, _, double row, double column) = Landing(track, moment, offset, velocity);
             (top, bottom) = (Math.Min(top, row), Math.Max(bottom, row));
             (left, right) = (Math.Min(left, column), Math.Max(right, column));
+        }
+
+        // With a climb, the distance is smallest at some height below the radar, and that can lie between the corners. For
+        // the climbs between two others it is never smaller than for both of them.
+        void CoverNearest(int moment, in LocalPoint offset, in LocalPoint above, in PathVector velocity)
+        {
+            double climb = velocity.Up / _speed;
+            double from = track.Moments[moment].Foot.UpMetres + offset.UpMetres - track.Abeam.RadarUp;
+            double nearest = -climb * (Seen(moment, offset, velocity) + (climb * from)) / (1 - (climb * climb));
+            double share = (nearest - from) / (above.UpMetres - offset.UpMetres);
+            if (share > 0 && share < 1)
+            {
+                Cover(moment, new LocalPoint(
+                    offset.EastMetres + (share * (above.EastMetres - offset.EastMetres)),
+                    offset.NorthMetres + (share * (above.NorthMetres - offset.NorthMetres)),
+                    offset.UpMetres + nearest - from), velocity);
+            }
         }
 
         // How far ahead of the radar the echo of a point seems to be.
@@ -659,7 +691,7 @@ internal sealed class MovingVehicles
     private readonly record struct Moment(LocalPoint Foot, bool OnGround, PathVector Velocity, (double East, double North) Ahead);
 
     /// <summary>A vehicle during the exposure, with the plane in which the radar is at the centre time.</summary>
-    private sealed class Track(Moment[] moments, bool[] within, double[] displaced, LinePlane abeam, TargetSize size)
+    private sealed class Track(Moment[] moments, double[] displaced, double[] limits, LinePlane abeam, TargetSize size)
     {
         public Moment[] Moments { get; } = moments;
 
@@ -668,23 +700,38 @@ internal sealed class MovingVehicles
         public TargetSize Size { get; } = size;
 
         /// <summary>Whether a step has no echo because it is displaced too far.</summary>
-        public bool LosesSteps => Within.Contains(false);
+        public bool LosesSteps => Enumerable.Range(0, Moments.Length).Any(moment => !IsWithin(moment));
 
         public EchoRuns? Echoes { get; set; }
 
         /// <summary>Whether the echo of a step is not displaced too far, neither at its start nor at its end.</summary>
-        public bool IsDrawn(int step) => Within[step] && Within[step + 1];
+        public bool IsDrawn(int step) => IsWithin(step) && IsWithin(step + 1);
 
-        /// <summary>The same for a vehicle whose climb is anywhere between those of two tracks.</summary>
-        public static bool CanBeDrawn(Track one, Track other, int step) =>
-            CanBeWithin(one, other, step) && CanBeWithin(one, other, step + 1);
+        /// <summary>
+        /// The same for a vehicle whose climb and ground are anywhere between those of some tracks: the least and the
+        /// greatest climb, each on the lowest and on the highest ground.
+        /// </summary>
+        public static bool CanBeDrawn(Track[] ends, int step) => CanBeWithin(ends, step) && CanBeWithin(ends, step + 1);
 
-        private static bool CanBeWithin(Track one, Track other, int moment) =>
-            one.Within[moment] || other.Within[moment] || (one.Displaced[moment] < 0) != (other.Displaced[moment] < 0);
+        // The displacement changes evenly with the climb and with the height, so it is least at an end, or 0 between them.
+        private static bool CanBeWithin(Track[] ends, int moment)
+        {
+            (double least, double greatest, double limit) = (double.PositiveInfinity, double.NegativeInfinity, 0);
+            foreach (Track end in ends)
+            {
+                least = Math.Min(least, end.Displaced[moment]);
+                greatest = Math.Max(greatest, end.Displaced[moment]);
+                limit = Math.Max(limit, end.Limits[moment]);
+            }
 
-        private bool[] Within { get; } = within;
+            return least <= limit && greatest >= -limit;
+        }
+
+        private bool IsWithin(int moment) => Math.Abs(Displaced[moment]) <= Limits[moment];
 
         private double[] Displaced { get; } = displaced;
+
+        private double[] Limits { get; } = limits;
     }
 
     /// <summary>A grid of rays: places along the path, and angles from straight down.</summary>

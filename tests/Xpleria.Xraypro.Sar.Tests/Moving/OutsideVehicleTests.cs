@@ -416,6 +416,88 @@ public sealed class OutsideVehicleTests
         Assert.True(inImage > 100);
     }
 
+    // The distance to a climbing vehicle is smallest at some height between the lowest and the highest ground.
+    [Fact]
+    public async Task AVehicleIsExpectedForEveryHeightOfTheGroundBetweenTheEnds()
+    {
+        SarArea area = Request(0, 0, 1000, flight: 20).Area;
+        Exposure exposure = Exposure.Of(2);
+        MovingVehicles expected = await Expected(area, ImagePlacement.Create(area, 1, RangeProjection.Ground), exposure);
+        var random = new Random(3);
+        int inImage = 0;
+        for (int i = 0; i < 100_000; i++)
+        {
+            double heading = random.NextDouble() * 2 * Math.PI;
+            double speed = random.NextDouble() * 36;
+            Target vehicle = During(
+                Vehicle(
+                    1, new TargetSize(1, 1, 1.5), (random.NextDouble() * 4000) - 500, (random.NextDouble() * 14_000) - 7000,
+                    speed * Math.Sin(heading), speed * Math.Cos(heading)),
+                exposure);
+            double climb = random.Next(2) == 0 ? -3 : 3;
+            Target climbing = vehicle with
+            {
+                States = [.. vehicle.States.Select(state => state with { Velocity = state.Velocity with { UpMetresPerSecond = climb } })],
+            };
+            double height = 2000 + (random.NextDouble() * 990);
+            if (expected.Expect(climbing, height, height).CanAppear)
+            {
+                inImage++;
+                Assert.True(expected.Expect(climbing, 0, 9000).CanAppear, $"own climb {climb}, height {height}, {vehicle.States[0]}");
+                Assert.True(expected.Expect(vehicle, 0, 9000).CanAppear, $"climb {climb}, height {height}, {vehicle.States[0]}");
+            }
+        }
+
+        Assert.True(inImage > 100, $"only {inImage}");
+    }
+
+    // On the curved Earth, ground 2,900 m higher lies up to 2 m farther from the middle of the frame. The test looks for the
+    // last place from which a level vehicle still appears, and asks there again without knowing the height.
+    [Theory]
+    [InlineData(8)]
+    [InlineData(-8)]
+    public async Task AtTheEdgeOfTheImageTheHighestGroundCountsWhereItReallyLies(double east)
+    {
+        const double Height = 2900;
+        SarArea area = Request(0, 0, 1000, flight: 20).Area;
+        Exposure exposure = Exposure.Of(2);
+        MovingVehicles expected = await Expected(area, ImagePlacement.Create(area, 1, RangeProjection.Ground), exposure);
+        double middle = Enumerable.Range(-700, 1401).Select(i => i * 10.0).Where(north => Appears(north, Height)).Average();
+        Assert.True(Math.Abs(middle) > 3000, $"middle {middle}");
+
+        foreach (int side in new[] { -1, 1 })
+        {
+            (double inside, double outside) = (middle, middle + (side * 3000));
+            Assert.True(Appears(inside, Height) && !Appears(outside, Height));
+            while (Math.Abs(outside - inside) > 0.01)
+            {
+                double between = (inside + outside) / 2;
+                (inside, outside) = Appears(between, Height) ? (between, outside) : (inside, between);
+            }
+
+            Assert.True(Appears(inside, 0, 9000), $"side {side}, {inside} m north");
+        }
+
+        bool Appears(double north, double lowest, double? highest = null)
+        {
+            Target vehicle = During(Vehicle(1, new TargetSize(1, 1, 1.5), 1400, north, east, 0), exposure);
+            return expected.Expect(
+                vehicle with { States = [.. vehicle.States.Select(state => state with { RoadLeavesTerrain = true })] },
+                lowest, highest ?? lowest).CanAppear;
+        }
+    }
+
+    // The place reaches 5 m beyond the point below the radar.
+    [Fact]
+    public void AVehicleAlmostBelowTheRadarKeepsTheGroundAroundIt()
+    {
+        ImagePlacement placement = ImagePlacement.Create(Request(-8900, 0, 1000).Area, 1, RangeProjection.Ground);
+        GroundPart inFront = placement.WithFront(new GroundPart(0, 1, 0, 1), 0, 4000);
+        var place = new GroundPart(inFront.Near - 5, inFront.Near + 25, -15, 15);
+
+        Assert.Equal(place, placement.WithFront(place, 0, 20));
+    }
+
     // The near edge is 600 m from the path. The middle of the lorry is 594 m from it, but its front reaches into the image.
     [Fact]
     public async Task ALorryThatReachesIntoTheImageIsInTheSearchArea()

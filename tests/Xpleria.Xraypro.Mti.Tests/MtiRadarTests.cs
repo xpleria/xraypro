@@ -345,6 +345,8 @@ public sealed class MtiRadarTests
         double speed = Assert.Single(bridge.Plots).LineOfSightSpeedMetresPerSecond;
         Assert.Equal(-0.243, Assert.Single(climbing.Plots).LineOfSightSpeedMetresPerSecond - speed, 0.003);
         Assert.Equal(speed, Assert.Single(unknown.Plots).LineOfSightSpeedMetresPerSecond);
+        Assert.Equal(-2.4, Assert.Single(climbing.Tracks).ClimbMetresPerSecond, 1e-2);
+        Assert.Equal(0, Assert.Single(unknown.Tracks).ClimbMetresPerSecond);
         Assert.Contains(unknown.Info.Notices, n => n.Code == "mti.climb-unknown");
         Assert.All([climbing, bridge, none], scan => Assert.DoesNotContain(scan.Info.Notices, n => n.Code == "mti.climb-unknown"));
 
@@ -367,6 +369,12 @@ public sealed class MtiRadarTests
         Assert.True(area.Contains(Geodesy.From(north, 270, GroundMotion.ReachMetres).Point));
         Assert.False(area.Contains(Geodesy.From(north, 270, 2 * GroundMotion.ReachMetres).Point));
         Assert.True(area.Contains(Geodesy.From(Below, 180, GroundMotion.ReachMetres).Point));
+
+        // Nothing in the air takes its climb from the ground.
+        MtiRequest other = Request(scan: Scan(maximum: 50_000, centre: 45, opening: 90));
+        await new MtiRadar(new Source([]), terrain: terrain).ScanAsync(
+            new MtiRequest { Radar = other.Radar, Scan = other.Scan, Type = TargetType.Air }, TestContext.Current.CancellationToken);
+        Assert.False(terrain.Asked!.LoadedArea.Contains(Geodesy.From(Below, 270, 1).Point));
     }
 
     [Fact]

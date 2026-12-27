@@ -272,7 +272,12 @@ internal sealed class ImagePlacement
     public GroundPart WithFront(in GroundPart place, double lowest, double highest)
     {
         LinePlane plane = _view.Plane((place.From + place.To) / 2);
-        return place with { Near = highest > lowest ? plane.AcrossBefore(place.Near, lowest, highest) : place.Near };
+
+        // Nothing beyond the point below the radar hides anything, but the place itself can reach beyond it.
+        return place with
+        {
+            Near = highest > lowest ? Math.Min(place.Near, plane.AcrossBefore(place.Near, lowest, highest)) : place.Near,
+        };
     }
 
     /// <summary>The corners of a part of the ground.</summary>

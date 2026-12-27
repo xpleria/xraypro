@@ -105,13 +105,17 @@ The rule reads heights 15 m ahead of the vehicle and 15 m behind it. If one of t
 - **`Sar`, scene of the image:** the box around the places of a vehicle becomes 15 m larger on every side. A vehicle counts as inside only if the loaded area holds that box and what can hide it. All others get a small scene. The scene of the image itself does not grow.
 - **`Sar`, small scenes:** they are loaded for the same box, so they reach far enough by themselves.
 - **`Sar`, if the source has no vehicles for the wider area:** until now all vehicles of the scene were drawn in it, also those at its edge. Now those at the edge get a small scene here too. The notice `sar.outside-vehicles-missing` stays.
-- **`Mti`:** the loaded area becomes 15 m larger on every side. Until now a sector with one side towards north ended exactly below the vehicles on that side.
+- **`Mti`:** the loaded area becomes 15 m larger on every side, for ground targets only. Until now a sector with one side towards north ended exactly below the vehicles on that side.
 
 ## The choice before the terrain is known
 
 `MovingVehicles.Expect` decides whether the echo of a vehicle from outside can touch the image at all, before its ground is known. For a vehicle to which the rule applies it now allows **every climb from −3 to 3 m/s.** Otherwise it would drop vehicles that the wider search area has just found.
 
 The place along the path changes evenly with the climb, so the two ends hold everything between them. The distance does not: it is greatest where the echo is not displaced, and that can lie between the ends. That climb is tried as well.
+
+**Every height of the ground between the lowest and the highest is held too.** Without a climb the distance grows steadily with the depth below the radar. With one it is smallest at some depth *-(c/V) · s / (1 - (c/V)²)*, where *s* is how far ahead the echo would seem to be at the radar's own height. That matters only for ground a few hundred metres below the radar, and by a few metres. Whether the echo is displaced too far for this aircraft is asked for the least and the greatest climb on the lowest and the highest ground.
+
+**On a surface model no climb is allowed for,** because none can come: otherwise vehicles that never appear could take the 50 places for vehicles from outside. The small scenes stand on the same terrain as the image, so the image's terrain decides.
 
 ## What changes in SAR
 
