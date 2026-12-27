@@ -5,7 +5,7 @@ classification: [ATTN-PUBLIC]
 - **Scope:** How is correctness shown, and with which known answers?
 - **Keywords:** tests, known answers, shadow length, repeatability, concurrency, property tests, reference scene, performance, CI, Windows, Linux
 - **Status:** forge: active
-- **Updated:** 2026-12-27
+- **Updated:** 2026-12-28
 - **Sources:** [requirements](../../../../docs/02-requirements.md); arithmetic on this page; Random123 test vectors, linked in place, read 2026-12-22
 
 Approved on 2026-12-22.
@@ -169,6 +169,46 @@ Random models are tested with fixed seeds and enough samples, against bounds der
 Measured with BenchmarkDotNet on a named machine, never as a pass or fail in the shared CI, whose machines vary. This also holds for the time until cancelled work stops (target: 250 ms). Recorded per slice: tree building time, rays per second by scene, seconds per image, peak memory, and time for an MTI scan with a cold and a warm cache.
 
 The ray tracer's speed was measured in slice S2 and is in [50-sar-pipeline.md](50-sar-pipeline.md). The size limits and the measurements behind them are in [70-backend-use.md](70-backend-use.md).
+
+## Graphics card
+
+Decided on 2026-12-28 for slices C1 and C2; not built yet. What is tested is on [page 50](50-sar-pipeline.md#the-graphics-card-version).
+
+| Where | What | Slice |
+| --- | --- | --- |
+| CI, Linux, software device | The contract tests, the same class as for the processor version, and a small image against the processor's | C1 |
+| CI, Windows and Linux, no device | The constructor does not throw, preparing fails at once with the reason; a software device alone is refused | C1 |
+| CI, Windows and Linux, simulated card | Failure at every single step of starting, sending, building and tracing: everything taken so far is released once, in the right order. Calls from many threads, disposal while they run, cancelling at each point where something waits | C1 |
+| CI, Windows and Linux, simulated card | The three failure tests: while preparing, in the middle of a whole image, after the first streamed row. Also: no answer, fall back switched off, one new attempt after a lost card and none after the second | C2 |
+| CI, Windows and Linux, simulated card | The account: many images at the same moment, order of arrival, cancelling while waiting, waiting too long, another program taking memory meanwhile, too large even alone, everything given back after a failure | C2 |
+| PC with a card, by hand, before every release | Contract tests; the images against the tolerance of M7; times | C1, C2 |
+| PC with a card, by hand, once for C2 | The long run, the comparison for the other kinds of image and the final times, see below | C2 |
+
+**The software device** is Mesa's lavapipe:
+
+- It has offered ray queries [since Mesa 24.1](https://docs.mesa3d.org/relnotes/24.1.0.html). **Not tried here yet.** Another project [lost the device](https://github.com/codepawl/cook/issues/37) at the first ray query on one of GitHub's machines, so C1 tries this first. If it does not work, C1 stops for a decision.
+- **Pinned:** a named Ubuntu version instead of the newest, and the Mesa package from Ubuntu's [archive of a fixed day](https://snapshot.ubuntu.com/).
+- **The tests fail, not skip, if the device is missing.** The job sets a variable that says a device must be there.
+- The library refuses software devices. An internal switch, open to the tests only, allows them.
+- It shows that the code follows the rules of Vulkan, not that the drivers of real cards work. Times on it mean nothing.
+
+**The simulated card** is a second implementation of a small internal interface below the tracer: read the free memory, send a scene, trace, release. The account, the turns, the waiting and the way back after a loss are above it, so they are tested without a card.
+
+### Checks by hand for C2
+
+All on a PC with a card, real data, speckle off where images are compared:
+
+1. **Long run:** at least 300 images one after the other, then as many with four at once. Memory of the process and of the card at the start and at the end, read after everything is released: neither may grow with the number of images. Every image is compared with the first one of the same area.
+2. **Comparison with the processor version for the kinds of image that the trial left out,** each inside the tolerance of M7:
+   - turned image
+   - slant range
+   - several layers of rays
+   - moving vehicles
+   - two neighbouring images of a series, once both from the card and once one from each tracer
+   - the edges of the five recognisable buildings, within one pixel
+3. **Final times for M7,** as in the trial: from request to finished image, scene included, moving vehicles off, processor and card in turn. The load of the card and its greatest memory are recorded **throughout**. Before the start a short trial must show that the recording runs and gives values other than 0.
+
+**Cannot be tested here:** cards by AMD and Intel, and Linux with a real card. The guide names what was tested.
 
 ## Real data
 

@@ -5,10 +5,10 @@ classification: [ATTN-PUBLIC]
 - **Scope:** How does an area become a SAR image, through which stages and interfaces, and what does it cost?
 - **Keywords:** SAR, ray tracing, BVH, height field, virtual path, margins, coverage, tiling, memory, cancellation, cost, graphics card, IRayTracer
 - **Status:** forge: active
-- **Updated:** 2026-12-26
+- **Updated:** 2026-12-28
 - **Sources:** [requirements, "SAR images"](../../../../docs/02-requirements.md); [note 42](../42-radar-products-sar-geometry.md); papers linked in place, read 2026-12-22 (abstracts and the parts quoted by the search service, not every full text); arithmetic on this page
 
-Approved on 2026-12-22. What a hit contributes to the image is on [55-sar-image-formation.md](55-sar-image-formation.md).
+Approved on 2026-12-22. The graphics-card version was decided on 2026-12-28, see [below](#the-graphics-card-version). What a hit contributes to the image is on [55-sar-image-formation.md](55-sar-image-formation.md).
 
 ## Approach
 
@@ -161,8 +161,8 @@ public interface IRayScene : IAsyncDisposable {
   3. Reflections and return paths of the finished intervals follow at once, in batches of at most *B*, before the next step.
 
   Halving *B/2* pairs gives at most *B* new ones, and their list was empty. So the lists never hold more than 5 · *B/2* + *B* = **3.5 *B*** pairs, however rough the ground is. The result does not depend on *B*, because each pair is decided on its own.
-- A ray and its hit take 48 bytes. The 5 km case below moves 48 GB to and from a graphics card on flat ground and 79 GB on steep ground. At an assumed 10 to 25 GB per second that is 2 to 5 and 3 to 8 seconds. **This is the payload only.** Copying through staging memory, waiting for each batch and uploading the scene come on top and are not estimated here; slice C1 measures them.
-- **Alternative kept in reserve:** a coarser interface, "render this block", with the whole pipeline on the card. It is faster but doubles the physics in a second language. Revisit it if a measured prototype shows that the transfer dominates.
+- A ray and its hit take 48 bytes. The 5 km case below moves 48 GB to and from a graphics card on flat ground and 79 GB on steep ground. At an assumed 10 to 25 GB per second that is 2 to 5 and 3 to 8 seconds. **This is the payload only.** Copying through staging memory, waiting for each batch and sending the scene come on top; the trial measured them ([page 65](../65-radar-products-graphics-card-gain.md)).
+- **Alternative kept in reserve:** a coarser interface, "render this block", with the whole pipeline on the card. It is faster but doubles the physics in a second language. The trial estimated the gain, and it stays out for now ([page 66](../66-radar-products-sar-gpu-proposal.md#adding-up-on-the-card-not-now)).
 
 **The two versions need not agree bit for bit.** They must pass the same reference tests, and their images of the test block must agree within a tolerance:
 
@@ -210,15 +210,22 @@ These rules bind every implementation of `IRayTracer`. One set of contract tests
 **Failure and fall back**
 
 - A tracer that cannot start or continue throws `RayTracerException`. A program fault is not wrapped in it.
-- **Before the image:** without a suitable card (one that is only emulated in software does not count), or if preparing fails, the processor version is used, with the notice `sar.tracer-fallback`.
+- **Before the image:** without a suitable card (one that is only emulated in software does not count), or if preparing fails, the processor version is used, with the notice `sar.tracer-fallback`. The failed tracer has answered no ray yet, so the image simply goes on with a scene prepared by the processor version.
 - **During the image, before `BeginAsync`:** the whole image starts again on the processor, with the same notice. That covers every image returned as a whole, and a streamed one whose sink has not been called yet. `BeginAsync` is called only when the first row is ready, so a file header is never written for an image that then restarts.
+  - An image returned as a whole goes through a sink of the library's own. That one may begin a second time; a sink of the application never does.
+  - The restart keeps the loaded scene and its triangles. Everything that counts or adds up is made anew: `MaxRays`, vehicles, shadows, filter. The failed tracer's scene is released first, so the two never need memory at the same time. Progress starts again.
+- **Only a `RayTracerException` leads to the processor,** and only if the image was not made there already. Cancelling, a limit that is reached and a failing sink never do.
+- **The notice contains the message of the exception.** It reaches the application's clients, so a tracer's messages name the reason, but no card, driver or path. Those are in the inner exception and in the tracer's own properties.
 - **During a streamed image, after `BeginAsync`:** the image ends with `AbortAsync` and the exception. Continuing on the processor would mix two versions in one image, and rows already sent cannot be taken back. The application can request it again, naming the processor version.
 - `SarOptions.FallBackToProcessor` (default: yes) turns the fall back off.
-- `ProductInfo.Profiles` names the version that made the image. "Identical, bit for bit" holds for the same version of the tracer on the same machine.
+- **`Tracer` in `SarImageHeader` and `SarImage` names the version that made the image,** always, also without a fall back. The library always sets it. It is not a required member, so existing code that builds a header still compiles; there it is null. `ProductInfo.Profiles` keeps the same name as its last entry.
+- Header and `ProductInfo` are therefore built when the choice is final: after the scene is prepared, and again after a restart.
+- "Identical, bit for bit" holds for `processor/1` on the same machine. For `vulkan/1` it was seen in every repeat of the trial, but it is not promised.
 
 **Two scenes**
 
 - Static scene and vehicles are traced separately, and the nearer hit is chosen above the tracer. At equal distance the static scene wins. For `AnyHit`, a hit in either counts.
+- **Scenes of vehicles are always prepared by the processor version,** whichever tracer the application gives. This covers the small scene of each time step and the surroundings of a vehicle from outside. They are small, there are many of them, and preparing each on a card would probably cost more than it saves. Rays of vehicles against the static scene go to the given tracer.
 - A combined query may be added later as an interface of its own. Existing tracers stay valid.
 
 Device handles, buffer types and a fixed memory layout are deliberately not part of the contract. The sizes in the comments are for planning.
@@ -239,6 +246,75 @@ Device handles, buffer types and a fixed memory layout are deliberately not part
   - A scene that rises less than 500 m above the reference height has one layer and costs nothing extra.
 - **Range:** the range of a hit is computed in `double` from the hit point and the radar position.
 - **Ties** between two surfaces at exactly the same distance go to the lower primitive number, so the answer does not depend on the shape of the tree. The caller lists triangles in the order of object identities, so which of two objects wins does not depend on the loaded area either.
+
+## The graphics-card version
+
+**Decided on 2026-12-28,** after the trial on [page 65](../65-radar-products-graphics-card-gain.md) and the proposal on [page 66](../66-radar-products-sar-gpu-proposal.md): Vulkan through Silk.NET, in the package `Sar.Gpu`. `Sar` gets no new dependency. The interface above does not change. Not built yet; the names below may still change.
+
+```csharp
+public sealed class VulkanRayTracer : IRayTracer, IAsyncDisposable {
+    public VulkanRayTracer(VulkanRayTracerOptions? options = null);  // starts the card; does not throw without one
+    public string Name { get; }                                      // "vulkan/1"
+    public string? DeviceName { get; }                               // model and driver, for the application's log
+    public string? UnavailableReason { get; }                        // null while the card can be used
+}
+
+public sealed record VulkanRayTracerOptions {
+    public string? DeviceName { get; init; }                         // default: the first suitable card, separate ones first
+    public long? MaxCardMemoryBytes { get; init; }                   // default: a share of what the driver reports
+}
+```
+
+- **The application makes the tracer and gives it to `SarImager`.** Without it nothing changes. It keeps one for as long as it runs, for all imagers, and disposes it after them. `SarImager` does not dispose it. Disposing refuses new scenes and waits until the scenes in use are released.
+- **Make it when the application starts.** Starting the card took about 0.4 s in the trial.
+- **Without a suitable card the constructor does not throw,** so the same program runs on a server without one. Preparing a scene then fails at once with `RayTracerException`, before any work, and the rules above lead to the processor. The application sees the reason in `UnavailableReason`.
+
+### Scene and rays
+
+| Part | How | Why |
+| --- | --- | --- |
+| Search tree | One tree of the card, built by the driver, with two parts: objects first, then terrain. The simpler, quickly built kind, as in the trial | The part and the number inside it give `PrimitiveId` directly. A new scene comes with every image, so building time counts |
+| Terrain | As triangles in that tree, with the diagonal and the order of corners from the contract | One search and very little shader code. A height field in a compute step would be a second search to write and to test. Price: memory on the card, see below |
+| Cells without data | Triangles whose first coordinate is "not a number" | [Vulkan](https://docs.vulkan.org/spec/latest/chapters/accelstructures.html#acceleration-structure-inactive-prims) leaves such triangles out and still counts them, so the numbers stay right |
+| Rays | One compute shader with ray queries | No further stages are needed. The finished shader is a file inside the package, so nobody needs a shader compiler. A test fails if its source was changed without compiling it again |
+| Batches of up to 1,024 rays | The processor version answers them. Each scene therefore holds its tree as well | The way to the card costs more than such a batch. It is part of `vulkan/1` |
+| Larger batches | Copied to staging memory, split at 32,768 rays, copied back when the card is done | The caller's memory is touched by the processor only. So the contract also holds when a card is lost in the middle of a batch |
+
+- **Memory of the process:** at most as many batches travel at once as the processor has threads; further calls wait. Each needs 1.5 MB of staging memory, and sending a scene 16 MB: 46 MB with 20 threads. This belongs to the tracer, not to an image, and stays the same however many images are made. So `SizeBytes` contains the processor's tree only, and `MaxMemoryBytes` does not contain the staging memory; the guide names it. Counted for each image, it would be counted several times, and an image just below the limit would be refused with the card and made without it.
+- **Watertight:** Vulkan [says "should", not "must"](https://docs.vulkan.org/spec/latest/chapters/raytraversal.html#ray-traversal-watertight), but expects and tests it. The contract tests check it on the card.
+- **Limits of a ray** are to be exclusive, see "Rays" above. C1 checks it.
+
+### Memory of the card
+
+One tracer keeps **one account** for all its images. Without it, four images that look at the same moment would see the same free memory and together take too much.
+
+- **The limit** is 80 % (start value) of what the driver reports as [usable by this process](https://docs.vulkan.org/refpages/latest/refpages/source/VkPhysicalDeviceMemoryBudgetPropertiesEXT.html), or `MaxCardMemoryBytes` if that is less. It is read again at every check. Without the Vulkan extension for it: half of the card's memory (start value).
+- **Reserve, then send.** The driver names the size of a tree before it is built. Checking and reserving are one step under a lock, and the reservation is for the greatest need, which is while the tree is built. The processor's tree is built only after that, so a refusal costs almost nothing.
+- **One scene at a time is sent and built.** Afterwards the reservation shrinks to what stays. The sent triangles are released then too: Vulkan allows it, because a finished tree is complete in itself. The trial kept them.
+- **It is given back when the scene is released,** in every case: finished, failed or cancelled.
+- A tree above the driver's limits for one block of memory or for the number of triangles counts as too large.
+
+| Case | What happens |
+| --- | --- |
+| Need above the limit, even if this tracer held nothing else | The processor makes the image at once |
+| Fits, but other images of this tracer hold the memory | Waits in the order of arrival and can be cancelled. After 10 s (start value) the processor makes it, otherwise a slow receiver of a streamed image could hold up all others |
+| Another program takes memory while an image waits | The next check sees it, because the limit is read again |
+| The driver refuses in spite of the check | The processor makes the image |
+| The driver moves memory out of the card instead | The image is right but slow. The tracer does not notice |
+
+Images cannot wait for each other in a circle: each reserves once, before its first ray, and vehicles need nothing from this account. A second tracer or a second process counts as another program.
+
+### A card that fails
+
+- **Lost:** the driver reports it, or the card has not answered for 10 s (start value). Every call on every scene of that card then throws `RayTracerException`, and each image follows the rules under "Failure and fall back".
+- **What belongs to a lost card is still released.** Vulkan [requires and allows it](https://docs.vulkan.org/spec/latest/chapters/devsandqueues.html#devsandqueues-lost-device). It happens when the last scene on it is released.
+- **A card that does not answer and is not reported as lost** may still write to its staging memory. That memory and the card's objects are then never released, because releasing them could end the process. This can happen at most twice per tracer.
+- **The next image** makes one new attempt with a new device. If that is lost too, the tracer stays on the processor until the application makes a new one. `UnavailableReason` says so.
+- **Cancelling** takes effect before a batch, between the parts of a scene that is sent, and while waiting for memory or for a turn. What the card has already begun is waited for: a batch takes milliseconds, a tree 0.1 s at 2 x 2 km. For a much larger tree the 250 ms may not hold; not measured.
+
+### Neighbouring images
+
+The strict promise of a series holds for `processor/1` only, see [page 53](53-sar-area-and-neighbours.md#series-and-graphics-card).
 
 ## Large areas
 
@@ -409,7 +485,7 @@ With margins of 200 m towards the radar and 100 m on the other sides (assumed), 
 
 What follows from it:
 
-- **Rays, hits and waiting lists** take 633 bytes x *B* for each block in progress, whatever the size of the image. The first rays take 545 of them, calculated from the types in the code: 113 for the batch itself (rays, hits, angles and the part that goes on into lower layers), and six waiting lists that each grow to *B* pairs of 72 bytes and keep that size. Reflections and return paths take the other 88. With *B* = 32,768 the first rays take 17.9 MB, all together 20.7 MB, for 8 blocks 166 MB. A graphics card that asks for a million rays per batch needs about 640 MB for each block, so fewer blocks run at once; `Estimate` counts it.
+- **Rays, hits and waiting lists** take 633 bytes x *B* for each block in progress, whatever the size of the image. The first rays take 545 of them, calculated from the types in the code: 113 for the batch itself (rays, hits, angles and the part that goes on into lower layers), and six waiting lists that each grow to *B* pairs of 72 bytes and keep that size. Reflections and return paths take the other 88. With *B* = 32,768 the first rays take 17.9 MB, all together 20.7 MB, for 8 blocks 166 MB. A graphics card that asked for a million rays per batch would need about 640 MB for each block, so fewer blocks would run at once. The card's version therefore keeps 32,768.
 - **Blocks:** the image is worked on in blocks of consecutive lines (start value 64). Only blocks in progress hold 64-bit sums: at 20,000 pixels per line, about 10 MB each.
 - **Reflections across block borders:** a double reflection can land some lines away. It lands in the middle between its two surfaces, so at most half their greatest distance away: 50 m, 100 rows of 0.5 m. Such contributions wait in a list until their row is handed over. As many rows are traced before and after the image, so that nothing is missing at its edges. A line is finished when every block within the greatest possible shift is done, plus the few lines that the resolution filter needs. With integer sums the order does not matter.
 - **Streaming:** finished lines go to an `ISarImageSink` in order, so an image never has to fit in memory as a whole. The exception is a turned image (see [53-sar-area-and-neighbours.md](53-sar-area-and-neighbours.md)).
@@ -471,7 +547,7 @@ public interface ISarImageSink {
 | Simulating raw signals and focusing them | Highest realism and very high cost; the required realism does not need it |
 | Drawing triangles per line instead of tracing the first hit | Fast, but gives no reflections between surfaces. May later speed up the first hit |
 | Floating-point sums merged in a fixed order | Repeatable too, but forces threads to wait and depends on the block size |
-| Terrain as triangles | Memory, see above |
+| Terrain as triangles in the processor version | Memory, see above. On the card it is done this way |
 | Shared geometry for repeated objects such as trees | Saves memory at the price of a second tree level. Add it if props dominate memory in the measurement |
 
 ## Open until measured

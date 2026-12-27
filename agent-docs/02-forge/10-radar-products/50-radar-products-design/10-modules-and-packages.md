@@ -5,21 +5,21 @@ classification: [ATTN-PUBLIC]
 - **Scope:** Which modules exist, what may each depend on, and how are they packaged?
 - **Keywords:** modules, dependencies, Core, Geo, World, Weather, Mti, Ppi, Sar, .NET 8, .NET 10, packages, licences, repository layout
 - **Status:** forge: active
-- **Updated:** 2026-12-26
+- **Updated:** 2026-12-28
 - **Sources:** [requirements, "Constraints"](../../../../docs/02-requirements.md); .NET release list and NuGet package metadata, linked in place, read 2026-12-22
 
 Approved on 2026-12-22. The modules support .NET 8 and .NET 10 since 2026-12-25.
 
 ## Module map
 
-Every module depends on `Core` and on no other module. The one exception comes after `0.1.0`: a graphics-card package that extends `Sar`.
+Every module depends on `Core` and on no other module. The one exception is `Sar.Gpu`, a graphics-card package that extends `Sar` and may refer to it. It was decided on 2026-12-28 and is not built yet.
 
 ```text
  data and world                 products
  Geo ----+                +---- Weather
          +----> Core <----+---- Mti
  World --+                +---- Ppi
-                          +---- Sar <---- Sar.Gpu (later)
+                          +---- Sar <---- Sar.Gpu (being built)
 
  Demo ----> all of them
 ```
@@ -33,6 +33,7 @@ Every module depends on `Core` and on no other module. The one exception comes a
 | `Mti` | Plots and tracks for one data type in a sector | - | `ITargetSource`; `ISceneSource` (optional, for masking: it gives terrain already in a local frame); `IPlatformSource` (optional) |
 | `Ppi` | PPI spokes from terrain, map and props | - | `ISceneSource`; `IPlatformSource` (optional) |
 | `Sar` | SAR images, ray tracer, image writers | - | `ISceneSource`; `ITargetSource` (optional, for moving vehicles); `IPlatformSource` (optional) |
+| `Sar.Gpu` | Ray tracer on a graphics card, `IRayTracer` from `Sar` | - | - |
 
 The build itself checks this: any other reference between modules is error `XRP0001`. A test builds small projects with forbidden references and expects that error.
 
@@ -92,6 +93,7 @@ The rule: permissive licence, commercial use free of charge, managed code where 
 | Read GeoTIFF elevation (`Geo`) | [BitMiracle.LibTiff.NET](https://www.nuget.org/packages/BitMiracle.LibTiff.NET) 2.4.660 | [BSD 3-clause style](https://github.com/BitMiracle/libtiff.net/blob/master/license.txt) | managed | GLO-30 comes as GeoTIFF. DGM1 of the test place comes as XYZ text ([note 45](../45-radar-products-test-references.md)), which the library reads itself without a package. A real GLO-30 tile was read on 2026-12-23: 3,600 x 3,600 cells, at the expected place |
 | Tests | [xunit.v3](https://www.nuget.org/packages/xunit.v3) 4.0.4, [CsCheck](https://www.nuget.org/packages/CsCheck) 5.0.2 | Apache-2.0 | managed | Not shipped |
 | Public API file (all modules) | [Microsoft.CodeAnalysis.PublicApiAnalyzers](https://www.nuget.org/packages/Microsoft.CodeAnalysis.PublicApiAnalyzers) 5.6.0 | MIT | yes | Build only, not shipped. Added in slice S1: a public type missing from `PublicAPI.Unshipped.txt` breaks the build |
+| Vulkan from C# (`Sar.Gpu` only, from slice C1) | [Silk.NET.Vulkan](https://www.nuget.org/packages/Silk.NET.Vulkan/2.23.0) and [Silk.NET.Vulkan.Extensions.KHR](https://www.nuget.org/packages/Silk.NET.Vulkan.Extensions.KHR/2.23.0) 2.23.0 | MIT | yes | Decided on 2026-12-28 (P-41). They bring `Silk.NET.Core` and some small Microsoft packages; C1 lists all of them with their licences in the third-party notices. The Vulkan loader itself comes with the card's driver or the system and is not shipped |
 | Benchmarks | [BenchmarkDotNet](https://www.nuget.org/packages/BenchmarkDotNet) 0.15.8 | MIT | yes | Not shipped |
 
 Written in the library instead of taken from a package:
@@ -111,7 +113,7 @@ Written in the library instead of taken from a package:
 | FluentAssertions 8 | [Free for non-commercial use only](https://github.com/fluentassertions/fluentassertions/blob/main/LICENSE) |
 | MaxRev.Gdal.Core | MIT wrapper, but brings the large native GDAL library per platform. Reconsider only if many raster formats are needed |
 | Embree bindings | Apache-2.0 and fast, but native. The requirement is rendering directly in C#. It can still be added by anyone behind the ray-tracing interface |
-| ComputeSharp | MIT, but builds on DirectX 12, so Windows only. For the later graphics-card version, [note 44](../44-radar-products-graphics-card.md) compares it with others |
+| ComputeSharp | MIT, but builds on DirectX 12, so Windows only. [Note 44](../44-radar-products-graphics-card.md) compares it with others |
 
 ## Format writers
 

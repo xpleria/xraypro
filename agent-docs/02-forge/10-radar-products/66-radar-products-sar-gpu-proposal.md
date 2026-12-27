@@ -4,9 +4,27 @@ classification: [ATTN-PUBLIC]
 
 - **Scope:** What `Sar.Gpu` would contain in slices C1 and C2, what it costs, how it behaves without a suitable card or when the card fails, how it is tested, and what the trial leaves open.
 - **Keywords:** graphics card, GPU, Sar.Gpu, C1, C2, M7, P-41, fall back, device lost, lavapipe, proposal
-- **Status:** forge: proposed on 2026-12-27, extended the same day, not decided. The final timing of 2026-12-28 confirms both limits
+- **Status:** forge: decided on 2026-12-28, C1 and C2 are built. The design pages hold; this page keeps the reasons
 - **Updated:** 2026-12-28
 - **Sources:** the trial on [page 65](65-radar-products-graphics-card-gain.md); [page 50](50-radar-products-design/50-sar-pipeline.md), failure and fall back; [page 85](50-radar-products-design/85-build-order.md), step 6; code of `v0.2.0`
+
+## Decision
+
+**Decided on 2026-12-28, as recommended below:**
+
+- C1 and C2 are built, in this order, each on a branch of its own.
+- P-41: Vulkan through Silk.NET, in `Sar.Gpu` only.
+- The three points that differ from the design, the account of the card's memory, and `Tracer` in image and header.
+- A series is strictly equal for `processor/1`. With an image from the card the tolerance of M7 holds.
+- Adding up on the card stays out.
+
+**Where it is now:** how it works on [page 50](50-radar-products-design/50-sar-pipeline.md#the-graphics-card-version), series on [53](50-radar-products-design/53-sar-area-and-neighbours.md#series-and-graphics-card), vehicles on [57](50-radar-products-design/57-sar-moving-vehicles.md), tests on [80](50-radar-products-design/80-testing.md#graphics-card), slices on [85](50-radar-products-design/85-build-order.md#step-6-graphics-card-version), choices on [90](50-radar-products-design/90-choices-and-risks.md). Where they differ from this page, they hold.
+
+**Made more exact there:**
+
+- If preparing fails, the image goes on with the processor instead of starting again, because nothing was traced yet.
+- An image waits for the card's memory only if images of the same tracer finishing would be enough. The limit is read again at every check.
+- The sent triangles are released once the tree is built. The trial kept them, so the figures for memory below are on the high side.
 
 ## Recommendation
 
@@ -16,7 +34,7 @@ classification: [ATTN-PUBLIC]
 - **Against it:** a second tracer has to be maintained, with a native interface where faults end the process instead of throwing an exception. It can be tested on real hardware of one maker only.
 - **The first image after a start is slower with the card,** by about 0.5 s at 1 x 1 km. The tracer should therefore be made when the application starts, not with the first request; the guide would say so.
 
-Three things would differ from the design. **Accepted on 2026-12-27, valid only if the decision is to build.** Pages 50, 57 and 85 then change before any code:
+Three things would differ from the design. **Accepted on 2026-12-27, valid since the decision of 2026-12-28:**
 
 1. **Terrain as triangles in the card's search tree,** not as a compute step. The trial did it this way: one search tree, very little shader code, and an accuracy inside the tolerance. It costs memory on the card, see below.
 2. **Scenes of moving vehicles stay on the processor.** Every time step has a small scene of its own, and preparing each on the card would probably cost more than it saves. Large batches of their rays against the static scene can still go to the card.
@@ -51,7 +69,7 @@ Three things would differ from the design. **Accepted on 2026-12-27, valid only 
 | Next image after a lost card | One new attempt with a new device. If that is lost too, this tracer stays on the processor until it is made anew |
 | `FallBackToProcessor` switched off | An exception instead of the processor version |
 
-Page 50 already decides the way back to the processor, before and during an image, and the switch. New and proposed here are the memory check, the time limit and the new attempt after a lost card.
+Page 50 already decided the way back to the processor, before and during an image, and the switch. New here are the memory check, the time limit and the new attempt after a lost card.
 
 **Memory on the card,** measured in the trial with the simpler search tree: 2 x 2 km needs 1.3 GB while the tree is built and 0.8 GB afterwards. 5 x 5 km was not tried. Calculated by area it would need about 8 GB while building, so on many cards it would run on the processor.
 
@@ -80,7 +98,7 @@ A check of the free memory alone is not enough: four images that look at the sam
 
 **Today:** `ProductInfo.Profiles` holds the name of the tracer as its last entry, `processor/1`, beside the names of the brightness profile and of the scene's rules. So a returned image already says it, but nothing marks which entry is the tracer. `SarImageHeader`, which a streamed image gets, does not say it at all.
 
-**New in the public interface, proposed:**
+**New in the public interface:**
 
 | Member | Contents |
 | --- | --- |
@@ -102,7 +120,7 @@ A check of the free memory alone is not enough: four images that look at the sam
 | Both from the card | **Not measured, probably not equal in every pixel.** The processor always gives a tie to the lower triangle number. The card has no such rule: in the trial its two kinds of search tree already named different triangles at some ties, and another image has another scene and so another tree |
 
 - The figures come from whole images without speckle, not from edges. An edge is nothing special for the rays, so the same is expected there. A seam should not be visible, but single pixels can differ.
-- **Proposed:** the strict promise holds for `processor/1`. As soon as an image from the card takes part, the tolerance of M7 holds. Pages 50 and 53 and the guide say so, and C2 measures it.
+- **Decided:** the strict promise holds for `processor/1`. As soon as an image from the card takes part, the tolerance of M7 holds. Page 53 says so, the guide follows with C2, and C2 measures it.
 - **Who needs equal pixels** chooses the processor for the whole series. A series is not tied to a tracer automatically, because the card can fail between two images.
 - **Rejected: a rule for ties on the card.** The card would have to report every hit at nearly the same distance to the shader. That costs speed, and rounding would still make some ties come out differently.
 

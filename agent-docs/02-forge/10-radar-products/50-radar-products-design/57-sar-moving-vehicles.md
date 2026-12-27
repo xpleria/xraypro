@@ -5,7 +5,7 @@ classification: [ATTN-PUBLIC]
 - **Scope:** Where and how does a moving vehicle appear in a SAR image, and what must the first image already prepare for it?
 - **Keywords:** moving vehicles, displacement, smear, exposure, path speed, radial speed, shadow, acceleration, margins, parked cars, ITargetSource
 - **Status:** forge: active
-- **Updated:** 2026-12-27
+- **Updated:** 2026-12-28
 - **Sources:** [requirements, "SAR images"](../../../../docs/02-requirements.md); [plan, step 5](../20-radar-products-plan.md); Weihing et al. 2006 and two texts on shadows, linked in place, read 2026-12-22 (the first in long extracts, the other two in the parts quoted by the search service); arithmetic on this page
 
 **Decided:** the first images show parked cars only. Moving vehicles follow in step 5 of the plan and are required before the project counts as finished. They are the same vehicles as in MTI. How this is done was approved with this page on 2026-12-22. On 2026-12-23 it was compared with the finished image code and changed: exposure, waiting vehicles, memory, rays, and what V1 has to add. The second part (V2) was approved the same day: vehicles from outside the scene, then the shadow; [note 64](../64-radar-products-moving-vehicles-v2.md) has the calculations behind it.
@@ -117,7 +117,15 @@ A vehicle that stops or starts during the exposure is a moving one.
 
 **A moving vehicle has no double reflections** (decided 2026-12-23). Measured on a parked car and a parked lorry, they make the echo at most 1.4 times as bright, and only within about 10 degrees of four directions: along the path and across it. A car that waits and then drives off can lose that much.
 
-The vehicles form a small geometry of their own per time step, prepared by the same `IRayTracer`. The nearer hit of both geometries counts; at equal distance the static scene wins. **The ray-tracing interface needs no change**, also not for a graphics card.
+The vehicles form a small geometry of their own per time step. The nearer hit of both geometries counts; at equal distance the static scene wins. **The ray-tracing interface needs no change**, also not for a graphics card.
+
+**With a graphics card** (decided on 2026-12-28, built with slice C2):
+
+- **Every scene of vehicles is prepared by the processor version,** whichever tracer the application gives: the scene of each time step, and the small scene around a vehicle from outside. Until now the given tracer prepares them.
+- Their rays against the **static** scene go to the given tracer, like all others: large batches to the card, small ones to the processor.
+- So an image needs memory of the card once, for the static scene. It cannot hold that and wait for more, and images cannot block each other.
+- The limits for vehicles stay right, because they are calculated for the processor version.
+- Which vehicles are drawn does not depend on the tracer.
 
 ### Memory, rays and heights
 

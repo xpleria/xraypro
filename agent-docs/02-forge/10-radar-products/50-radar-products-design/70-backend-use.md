@@ -5,7 +5,7 @@ classification: [ATTN-PUBLIC]
 - **Scope:** How does a C# backend register, limit, cancel and stream the library's work, and handle its errors?
 - **Keywords:** backend, dependency injection, ASP.NET Core, thread safety, cancellation, streaming, limits, errors, logging
 - **Status:** forge: active
-- **Updated:** 2026-12-26
+- **Updated:** 2026-12-28
 - **Sources:** [requirements, "Purpose"](../../../../docs/02-requirements.md); the other pages of this design
 
 Approved on 2026-12-22.
@@ -23,6 +23,14 @@ services.AddSingleton<IPlatformSource>(sp => sp.GetRequiredService<RadarWorld>()
 services.AddSingleton<IPropSource>(sp => sp.GetRequiredService<RadarWorld>());
 services.AddSingleton<ISceneSource, GeoSceneSource>();
 services.AddSingleton<SarImager>();
+```
+
+**With a graphics card** (from slice C2) the last line becomes these. The tracer is made at the start, not with the first request, because starting the card takes about 0.4 s:
+
+```csharp
+var card = new VulkanRayTracer();                        // does not throw without a card
+services.AddSingleton<IRayTracer>(_ => card);            // made by a factory, so the container disposes it
+services.AddSingleton<SarImager>();                      // takes the tracer; without that line it uses the processor
 ```
 
 A separate registration package was considered and left out: it would depend on every module to save these few lines. The demo program shows them in full.
@@ -50,7 +58,7 @@ One large image can occupy every core for minutes. `SarOptions` therefore has:
 | `Speckle` | The grain of a real radar image; without it the image shows the mean | On |
 | `NoiseFloorDecibels` | The radar's own noise, -100 to 0; null leaves it out | -25, start value |
 | `MaxRays` | Rays one image may use; counted while it is made | 4 times the repeated estimate, more where something lies over 500 m above the ground height of the image |
-| `FallBackToProcessor` | Use the processor version if a graphics card fails | Yes |
+| `FallBackToProcessor` | Use the processor version if the given tracer fails, with the notice `sar.tracer-fallback`. From slice C2 | Yes |
 
 `Estimate` answers without loading data, so a backend can warn the user or suggest a coarser pixel before starting. It does not refuse; `FittingPixelSpacingMetres` equals the requested spacing if the image keeps to the limits.
 
@@ -60,7 +68,8 @@ One large image can occupy every core for minutes. `SarOptions` therefore has:
 - A request that is invalid or too large by its pixels and memory is refused at once, without waiting.
 - An image keeps its place from loading its scene until the sink is done, also while a slow receiver holds it back. It gives the place back when it fails or is cancelled.
 - A sink must not wait for another image of the same imager: with one place, both would wait forever.
-- `MaxMemoryBytes` holds for each image, so two places can take twice as much.
+- `MaxMemoryBytes` holds for each image, so two places can take twice as much. It counts the memory of the process. The card's memory has an account of its own ([page 50](50-sar-pipeline.md#memory-of-the-card)).
+- An image that waits for the card's memory keeps its place, for 10 s at most.
 
 ## Cancellation, progress, streaming
 
