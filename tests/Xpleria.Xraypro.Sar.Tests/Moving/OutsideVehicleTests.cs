@@ -270,7 +270,7 @@ public sealed class OutsideVehicleTests
     {
         ImagePlacement placement = ImagePlacement.Create(Request(-500, 0, 1000, flight: speed).Area, 1, RangeProjection.Ground);
 
-        GeoBounds search = placement.Search(0, 0, 0, 0, 36, speed, seconds, 0.5);
+        GeoBounds search = placement.Search(0, 0, 0, 0, 36, speed, seconds, 0.5, 0);
 
         LocalPoint corner = Local(new GeoPoint(search.NorthDegrees, search.EastDegrees));
         LocalPoint other = Local(new GeoPoint(search.SouthDegrees, search.WestDegrees));
@@ -288,7 +288,7 @@ public sealed class OutsideVehicleTests
     {
         ImagePlacement placement = ImagePlacement.Create(Request(-8500, 0, 1000).Area, 1, RangeProjection.Ground);
 
-        GeoBounds search = placement.Search(0, 0, 0, 0, 36, 100, 32, 0.5);
+        GeoBounds search = placement.Search(0, 0, 0, 0, 36, 100, 32, 0.5, 10);
 
         Assert.Equal(-10_000, Local(new GeoPoint(search.NorthDegrees, search.WestDegrees)).EastMetres, 5.0);
     }
@@ -311,7 +311,7 @@ public sealed class OutsideVehicleTests
         const double Half = 500;
         (double near, double far) = (10_000 + atEast - Half, 10_000 + atEast + Half);
         ImagePlacement placement = ImagePlacement.Create(Request(atEast, 0, 2 * Half, flight: flight).Area, 1, RangeProjection.Ground);
-        GeoBounds search = placement.Search(0, 0, 0, 0, 36, flight, seconds, 0.5);
+        GeoBounds search = placement.Search(0, 0, 0, 0, 36, flight, seconds, 0.5, 0);
         LocalPoint low = Local(new GeoPoint(search.SouthDegrees, search.WestDegrees));
         LocalPoint high = Local(new GeoPoint(search.NorthDegrees, search.EastDegrees));
 
@@ -382,7 +382,8 @@ public sealed class OutsideVehicleTests
         ImagePlacement placement = ImagePlacement.Create(area, 1, RangeProjection.Ground);
         Exposure exposure = Exposure.Of(seconds);
         MovingVehicles expected = await Expected(area, placement, exposure);
-        GeoBounds search = placement.Search(0, 1.5, 0, 3, 36, flight, seconds, MovingVehicles.GreatestDisplacement);
+        GeoBounds search = placement.Search(
+            0, 1.5, 0, 3, 36, flight, seconds, MovingVehicles.GreatestDisplacement, MovingVehicles.GreatestHalfDiagonal);
         var random = new Random(3);
         int inImage = 0;
         for (int i = 0; i < count; i++)
@@ -403,13 +404,54 @@ public sealed class OutsideVehicleTests
         Assert.True(inImage > 100);
     }
 
-    // Knows the image, but has no vehicles yet.
-    private static async Task<MovingVehicles> Expected(SarArea area, ImagePlacement placement, Exposure exposure)
+    // The near edge is 600 m from the path. The middle of the lorry is 594 m from it, but its front reaches into the image.
+    [Fact]
+    public async Task ALorryThatReachesIntoTheImageIsInTheSearchArea()
     {
+        SarArea area = Request(-8900, 0, 1000).Area;
+        ImagePlacement placement = ImagePlacement.Create(area, 1, RangeProjection.Ground);
+        Exposure exposure = Exposure.Of(0.2);
+        Target lorry = During(Vehicle(1, new TargetSize(16.5, 2.55, 4), -9406, 0, 0.01, 0), exposure);
+
+        GeoBounds search = placement.Search(
+            0, 10, 0, 0, 36, 100, 0.2, MovingVehicles.GreatestDisplacement, MovingVehicles.GreatestHalfDiagonal);
+
+        Assert.Equal((true, false), (await Expected(area, placement, exposure)).Expect(lorry, 0, 0));
+        Assert.True(search.Contains(lorry.States[0].Position.Point));
+    }
+
+    [Fact]
+    public async Task AVehicleThatOnlyHidesOthersTakesNoMemoryFromAnEcho()
+    {
+        SarArea area = Request(0, 0, 60).Area;
+        ImagePlacement placement = ImagePlacement.Create(area, 1, RangeProjection.Ground);
+        Exposure exposure = Exposure.Of(0.2);
+        Target car = During(Vehicle(1, Car, 0, 0, 0, 0.01), exposure);
+        Target other = During(Vehicle(2, new TargetSize(3, 16.5, 8), -5, 0, 10, 0), exposure);
+        MovingVehicles one = await Expected(area, placement, exposure, car);
+        MovingVehicles both = await Expected(area, placement, exposure, car, other);
+
+        Assert.Equal((1, 1), (one.Count, both.Count));
+        Assert.Equal(one.SizeBytes, both.SizeBytes);
+        both.KeepOthers(int.MaxValue);
+        Assert.True(both.SizeBytes > one.SizeBytes);
+    }
+
+    // Knows the image and the vehicles in it.
+    private static async Task<MovingVehicles> Expected(
+        SarArea area, ImagePlacement placement, Exposure exposure, params Target[] vehicles)
+    {
+        SceneRequest request = SceneLoader.Request(area.Series, 1, SceneFootprint.FromQuad(placement.Outline(0)), null);
         Scene scene = await new Land().GetSceneAsync(
-            SceneLoader.Request(area.Series, 1, SceneFootprint.FromQuad(placement.Outline(0)), null), Token);
+            new SceneRequest
+            {
+                Frame = request.Frame, RequestedArea = request.RequestedArea, LoadedArea = placement.Loaded(0, 10, 0, 0),
+                SmallestDetailMetres = request.SmallestDetailMetres, Time = request.Time,
+            },
+            Token);
         return MovingVehicles.Choose(
-            scene, SceneMesh.Create(scene, 1, Token), placement.ToFrame(0, 1.5, ct: Token), area.Series.Geometry, exposure, [], 0, 0, Token);
+            scene, SceneMesh.Create(scene, 1, Token), placement.ToFrame(0, 1.5, ct: Token), area.Series.Geometry, exposure, vehicles,
+            MovingVehicles.Most, int.MaxValue, Token);
     }
 
     private static Target During(Target vehicle, Exposure exposure) => vehicle with

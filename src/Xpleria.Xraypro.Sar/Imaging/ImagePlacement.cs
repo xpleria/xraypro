@@ -216,9 +216,10 @@ internal sealed class ImagePlacement
     /// <param name="pathSpeed">Speed of the radar along its path.</param>
     /// <param name="seconds">Duration of the exposure.</param>
     /// <param name="mostDisplacement">Greatest displacement that is drawn, as a share of the distance from the path.</param>
+    /// <param name="room">Room for the size of a vehicle: a part of it can be in the picture when its middle is not.</param>
     public GeoBounds Search(
         double lowest, double highest, double reflection, double border, double speed, double pathSpeed, double seconds,
-        double mostDisplacement)
+        double mostDisplacement, double room)
     {
         GroundPart loaded = Needed(lowest, highest, reflection, border);
         double far = loaded.Far - _view.RadarAcrossMetres;
@@ -239,9 +240,9 @@ internal sealed class ImagePlacement
         // An echo appears farther away the more its displacement makes up for the radar's own way along the path.
         double left = Math.Max(0, late - Displacement(near));
         double before = Math.Sqrt(Math.Max(0, (near * near) - (late * late) + (left * left)));
-        double beside = (2 * speed * seconds) + Displacement(reach);
+        double beside = (2 * speed * seconds) + Displacement(reach) + room;
         return Bounds(new GroundPart(
-            Math.Min(loaded.Near, _view.RadarAcrossMetres + before), _view.RadarAcrossMetres + reach,
+            Math.Min(loaded.Near, _view.RadarAcrossMetres + Math.Max(0, before - room)), _view.RadarAcrossMetres + reach + room,
             loaded.From - beside, loaded.To + beside));
 
         // Greatest displacement of the echo of a vehicle this far from the path on the ground.

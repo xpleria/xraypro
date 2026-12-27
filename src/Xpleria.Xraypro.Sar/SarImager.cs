@@ -434,7 +434,7 @@ public sealed class SarImager
             return await find(picture.Search(
                 loaded.LowestMetres, loaded.HighestMetres, _reflection, picture.BorderMetres,
                 MovingVehicles.GreatestSpeed, geometry.PathSpeedMetresPerSecond!.Value, exposure.Seconds,
-                MovingVehicles.GreatestDisplacement)).ConfigureAwait(false);
+                MovingVehicles.GreatestDisplacement, MovingVehicles.GreatestHalfDiagonal)).ConfigureAwait(false);
         }
         catch (Exception e) when (e is DataUnavailableException or RequestTooLargeException)
         {
@@ -490,6 +490,9 @@ public sealed class SarImager
                     CheckRays = rays => limits.Check(mesh.SizeBytes, prepares, expected + own + rays, coarser + own + rays),
                 },
                 around ?? vehicles!, inside[false], moving, ct).ConfigureAwait(false);
+
+            // They get the memory that all echoes leave, so they never cost a vehicle its echo.
+            moving.KeepOthers(share - outside.SizeBytes);
 
             // A vehicle whose echo is not in the image can still throw its shadow into it. For that it must stand in the
             // loaded scene, which reaches towards the radar as far as anything can hide the image.

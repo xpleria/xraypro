@@ -26,6 +26,12 @@ internal sealed class MovingVehicles
     /// </summary>
     public const double GreatestDisplacement = 0.5;
 
+    /// <summary>
+    /// Greatest distance from the middle of a vehicle to a corner for which the search area has room (start value). For a
+    /// lorry of 16.5 m it is 8.4 m.
+    /// </summary>
+    public const double GreatestHalfDiagonal = 10;
+
     // Rays across a vehicle in each direction, if the pixels are too large to need as many (start value).
     private const int FewestRays = 16;
 
@@ -120,16 +126,23 @@ internal sealed class MovingVehicles
             chosen.Take(chosen.OnGround(vehicle), most, mostBytes);
         }
 
-        // They get the memory that the echoes leave, so they never cost a vehicle its echo.
-        long each = ShapeBytes + ((long)MomentBytes * exposure.Moments);
-        long room = chosen._tracks.Count == 0 ? 0 : Math.Clamp((mostBytes - chosen.SizeBytes) / each, 0, Most);
-        if (chosen._others.Count > room)
+        return chosen;
+    }
+
+    /// <summary>
+    /// Keeps as many of the vehicles without an echo as fit. They only hide those with one, so they come after all echoes.
+    /// </summary>
+    /// <param name="mostBytes">Memory for them and for the vehicles that are drawn.</param>
+    public void KeepOthers(long mostBytes)
+    {
+        long each = ShapeBytes + ((long)MomentBytes * _exposure.Moments);
+        long room = _tracks.Count == 0 ? 0 : Math.Clamp((mostBytes - SizeBytes) / each, 0, Most);
+        if (_others.Count > room)
         {
-            chosen._others.RemoveRange((int)room, chosen._others.Count - (int)room);
+            _others.RemoveRange((int)room, _others.Count - (int)room);
         }
 
-        chosen.SizeBytes += each * chosen._others.Count;
-        return chosen;
+        SizeBytes += each * _others.Count;
     }
 
     /// <summary>A vehicle in each step in which it stands on the ground of the scene, whether its echo is drawn or not.</summary>

@@ -168,6 +168,7 @@ The margins of page 50 do not cover displaced vehicles. The search area for vehi
    It is solved for *p = k, b = L* and for *p = ½, b = H*, and **the smaller result counts**. From *k* = 1 on, for example at the permitted 20 m/s, where *k* is 1.8, only the second one has a solution.
 5. **Near edge,** at the distance *N*: from 1, *y² = N² − x² + (x + d)²*, which is at least *N² − L² + max(0, L − D(N))²*. The search begins at the root of that.
 6. **Along the path:** the echo lies *d* beside its vehicle, so *D(y)* at the far end of the search is enough. The smear is added because the source is asked for whole tracks.
+7. **Size of the vehicle:** steps 1 to 6 hold for its middle, but a lorry can reach into the image with its front only. So 10 m are added on every side (start value, `MovingVehicles.GreatestHalfDiagonal`); a lorry of 16.5 m needs 8.4 m. The figures below are without them.
 
 For a height *H* = 3,000 m, a vehicle at 36 m/s, a near edge at 9 km and a far edge at 10 km, without the smear:
 
@@ -177,13 +178,15 @@ For a height *H* = 3,000 m, a vehicle at 36 m/s, a near edge at 9 km and a far e
 | 20 m/s, 2 s | 0 m | 1,715 m | 6,046 m |
 | 100 m/s, 32 s | 267 m | 1,706 m | 4,286 m |
 
-**The area is wider than needed, on purpose.** Steps 2 and 3 take the greatest *x* and the greatest *d* together, but a vehicle has them in different directions: driving along the path makes *x* long, driving across it makes *d* long. A vehicle that drives straight across needs less:
+**The area is wider than needed, on purpose.** Steps 2 and 3 take the greatest *x* and the greatest *d* together, but a vehicle has them in different directions: driving along the path makes *x* long, driving across it makes *d* long. So the worst real vehicle needs less, above all with long exposures:
 
-| Edge, aircraft at 100 m/s | Needed, straight across | Formula | Before the change |
+| Edge, aircraft at 100 m/s | Needed | Formula | Before the change |
 | --- | --- | --- | --- |
 | Far edge at 10 km, 2 s | about 760 m | 775 m | 719 m |
-| Far edge at 10 km, 32 s | about 1,425 m | 1,706 m | 719 m |
-| Near edge at 3 km, 32 s | about 410 m | 770 m | 0 m |
+| Far edge at 10 km, 32 s | about 1,480 m | 1,706 m | 719 m |
+| Near edge at 3 km, 32 s | about 380 m | 770 m | 0 m |
+
+**How "needed" was found:** a vehicle at 36 m/s, abeam of the radar in the middle of the exposure. All headings in steps of 1 degree, at the start, the middle and the end of the exposure, with the place that this heading gives at that time, and distances from the path in steps of 5 m. For each, step 1 gives the place of the echo; displacements above the limit for slow aircraft do not count. The farthest and the nearest distance whose echo lies between the two edges are the values in the table, exact to 5 m. For the first two rows the edges are 9 and 10 km away, for the last one 3 and 4 km.
 
 An area that is somewhat too wide costs a few vehicles more; one that is too narrow loses an echo. A test tries places, headings and speeds one by one without this formula, at both edges and along the path.
 
@@ -301,6 +304,11 @@ One image of 1 x 1 km at the test place on 2026-12-23, with V1 on its branch:
 - **A moving vehicle has no double reflections,** see "Drawing".
 - **A vehicle on a bridge stands on the terrain below it,** as in MTI, because its source says only that it stands on the ground. The deck can hide it.
 - **The climb of a road is missing from the speed.** A vehicle takes its height from the terrain, but its velocity from the source, and the simulated world gives ground vehicles no climb rate. Its echo is therefore displaced wrongly by about *radar height · slope · speed / V*: 21 m for a radar 3,000 m up at 100 m/s and a vehicle at 14 m/s on a slope of 5 percent. `Mti` calculates the speed along the line of sight in the same way, so the two agree. To be corrected in both before `0.2.0`.
+- **A vehicle longer than about 20 m** from an application's own source can be missed by the search if only its end reaches into the image: the search has room for 10 m from the middle to a corner. The limit is like that for vehicles higher than 10 m, whose shadow can be missing.
+- **Three rare cases at the edge of what is possible:**
+  - In slant range, an echo almost directly below the aircraft can be too faint, if a step of the exposure begins nearer to the radar than the ground is.
+  - A vehicle that crosses the path below the aircraft can count in the notice for steps that no ray reaches.
+  - An image just below `MaxRays` is refused when a vehicle from outside would exceed it, even if that vehicle would then be left out for lack of memory.
 - **A vehicle on higher ground than the image can be missed by the search,** because the search area is calculated on level ground. Ground 100 m higher needs about 30 m more. It matters only at the edge of the search area, for vehicles close to 36 m/s.
 
 ## Idea for later, not decided

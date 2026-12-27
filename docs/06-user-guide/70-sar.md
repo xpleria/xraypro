@@ -110,7 +110,9 @@ With the usual traffic of the simulated world, 0.05 ground vehicles for each squ
 - **On a slope the echo is moved by a wrong distance,** because the simulated world gives ground vehicles no climb rate. From a radar 3,000 m up at 100 m/s, a vehicle at 14 m/s on a slope of 5 percent appears about 21 m from its right place along the flight path. [MTI](50-mti.md#known-limits) has the same fault.
 - A vehicle that stands much higher than the image and drives at nearly 36 m/s can be missing at the edge of the area that is searched: 100 m of height need about 30 m more.
 - `Estimate` does not know the vehicles. The first image at a new place also waits some seconds while the source loads the roads.
-- With a source of your own: the shadow of a vehicle higher than 10 m that stands just outside the loaded area can be missing, and on a slope a shadow can be slightly too large.
+- With a source of your own: the shadow of a vehicle higher than 10 m that stands just outside the loaded area can be missing, and on a slope a shadow can be slightly too large. A vehicle longer than about 20 m can be missing if only its end reaches into the image.
+- In rare cases almost directly below the aircraft, an echo in a slant range image can be too faint, and the notice can count a vehicle that crosses the flight path although nothing is missing.
+- An image just below `MaxRays` can be refused because of a vehicle from outside, even if that vehicle would be left out for lack of memory. A higher `MaxRays` helps.
 
 ### What moving vehicles cost
 
