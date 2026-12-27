@@ -119,8 +119,8 @@ With the usual traffic of the simulated world, 0.05 ground vehicles for each squ
 - The usual traffic adds nothing measurable to an image.
 - **Dense traffic costs more.** Measured on 2026-12-27 at a real place, 1 x 1 km with 0.5 m pixels, on the processor named below, with 8 ground vehicles for each square kilometre, 160 times the usual traffic: about 3.2 s instead of 2.1 s for an exposure of 2 s, and about 6 s for 32 s. The program used up to 2.1 GB of memory.
 - **The first image with dense traffic waits for the routes:** about 35 s for an exposure of 2 s, and about 50 s for 32 s. With 32 s the second image was slow too, about 25 s, because the routes did not all fit into their cache. With `WorldOptions.MaxCachedRouteBytes` at 1 GB instead of 128 MB it took 6 s like the others.
-- 1,000 vehicles take about 1.8 times the processor time.
-- A vehicle from outside the loaded area that needs a small scene of its own adds about 0.3 s, so the most of 50 about 15 s.
+- **1,000 vehicles in the image** take about 2.5 times the processor time and make an image of 1.8 s one of 4.0 s.
+- **A vehicle from outside the loaded area** that needs a small scene of its own adds about 0.15 s, so the most of 50 about 8 s. Both measured on 2026-12-27 with the same area, pixels and processor.
 
 ## Time
 

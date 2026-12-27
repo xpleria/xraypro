@@ -252,6 +252,18 @@ The last row has 10 images from one program: other work started on the computer 
 
 With 8 vehicles and 32 s the first image takes 49 to 54 s instead of 38 to 39 s, and the second one 25 s instead of 6 s: the wider area needs more routes than `WorldOptions.MaxCachedRouteBytes` keeps (128 MB). With 1 GB the first takes 36 to 40 s and the second 6 s.
 
+**The drawing itself, with made-up vehicles, 2026-12-27:** the same place, 2,000 x 2,000 pixels of 0.5 m, the usual exposure of about 2 s, speckle and double reflections on, .NET 10. Three processes for each row in alternating order, no other booked run beside them. Medians of the five images after the first; the range is over all 15. No image named a vehicle as left out.
+
+| Moving vehicles | Time | Processor time per image |
+| --- | --- | --- |
+| No source | 1.79 s (1.65 to 2.66) | 20.5 s (19.8 to 24.6) |
+| 1,000 in the image, 14 m/s, one lorry for every six cars | 4.04 s (3.90 to 5.08) | 50.3 s (49.3 to 53.3) |
+| 10 from outside | 3.30 s (3.19 to 3.51) | 23.0 s (22.2 to 24.2) |
+| 50 from outside | 9.39 s (9.14 to 10.04) | 32.9 s (31.8 to 34.0) |
+
+- **1,000 vehicles take about 2.5 times the processor time.** Each small scene adds about 0.15 s. The guide has these figures.
+- They replace the 1.8 times and 0.3 s of the older measurement below, which ran beside other programs and with older code.
+
 **Older measurement of the drawing itself:**
 
 One image of 1 x 1 km at the test place on 2026-12-23, with V1 on its branch:
