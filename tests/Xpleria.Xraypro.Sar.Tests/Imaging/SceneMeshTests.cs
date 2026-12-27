@@ -13,23 +13,49 @@ public sealed class SceneMeshTests
     private static PlanePoint[] Divide(PlanePoint[] outline, params PlanePoint[][] holes) =>
         Triangulation.Divide(outline, holes, "Solids", "osm:way/1", TestContext.Current.CancellationToken);
 
-    // Two sides from south to north with many points each, so that every side is compared with all others.
-    private static PlanePoint[] Ladder(int points) =>
-    [
-        .. Enumerable.Range(0, points).Select(i => new PlanePoint(1, i * 0.01f)),
-        .. Enumerable.Range(0, points).Select(i => new PlanePoint(0, (points - 1 - i) * 0.01f)),
-    ];
+    // Two sides from south to north with many points each, so that every side is compared with all others. The two sides
+    // that cross lie farthest east and are compared last.
+    private static PlanePoint[] LadderWithACrossingAtItsEnd(int points)
+    {
+        float top = points * 0.01f;
+        return
+        [
+            .. Enumerable.Range(0, points).Select(i => new PlanePoint(1, i * 0.01f)),
+            new(2, top + 1), new(3, top + 3), new(2, top + 3), new(3, top + 1), new(4, top + 1), new(4, top + 9), new(0, top + 9),
+            .. Enumerable.Range(0, points).Select(i => new PlanePoint(0, (points - 1 - i) * 0.01f)),
+        ];
+    }
 
-    private static PlanePoint[] Circle(double radius, int points, int turn) =>
-        [.. Enumerable.Range(0, points).Select(i => 2 * Math.PI * turn * i / points)
-            .Select(angle => new PlanePoint((float)(radius * Math.Cos(angle)), (float)(radius * Math.Sin(angle))))];
+    // A circle with a notch, and a hole that touches both ends of the notch. No sides cross, but the hole's side from one end
+    // to the other lies outside, and it is looked at last.
+    private static (PlanePoint[] Outline, PlanePoint[] Hole) HoleAcrossANotchAtItsEnd(int points)
+    {
+        static PlanePoint On(double radius, double angle) => new((float)(radius * Math.Cos(angle)), (float)(radius * Math.Sin(angle)));
+        IEnumerable<double> angles = Enumerable.Range(0, points).Select(i => 0.2 + (((2 * Math.PI) - 0.4) * i / (points - 1)));
+        PlanePoint[] ends = [On(100, -0.1), On(100, 0.1)];
+        return ([.. angles.Select(angle => On(100, angle)), ends[0], On(80, 0), ends[1]],
+            [.. angles.Reverse().Select(angle => On(50, angle)), ends[1], ends[0]]);
+    }
 
-    // The sides of the circles are found not to cross at once; whether one lies in the other takes long.
+    // Each outline has a fault that is found last, after about 30 times as much work as fits into the time before the
+    // cancelling. Work that goes on after it ends with the refusal of the outline instead. A slow computer changes nothing.
     [Theory]
     [InlineData("ground")]
     [InlineData("building")]
     [InlineData("hole")]
     public async Task CheckingALongOutlineCanBeCancelled(string kind)
+    {
+        // Without cancelling the fault is found.
+        Assert.Throws<InvalidRequestException>(() => SceneMesh.Create(Long(kind, 100), 0.5, TestContext.Current.CancellationToken));
+
+        Scene scene = Long(kind, 40_000);
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        stop.CancelAfter(300);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => Task.Run(() => SceneMesh.Create(scene, 0.5, stop.Token), CancellationToken.None));
+    }
+
+    private static Scene Long(string kind, int points)
     {
         Sourced<T> From<T>(T value) => new(value, ValueOrigin.Estimated, "test", "test", null);
         var parts = new SceneParts
@@ -38,7 +64,9 @@ public sealed class SceneMeshTests
             Terrain = GroundGrid.Create(new TerrainLayout(-200, -200, 400, 2, 2), new float[4], new VerticalDatum("test")),
             Credits = CreditSet.None,
         };
-        PlanePoint[] outline = kind == "hole" ? Circle(100, 40_000, 1) : Ladder(40_000);
+        (PlanePoint[] outline, PlanePoint[] hole) = kind == "hole"
+            ? HoleAcrossANotchAtItsEnd(points)
+            : (LadderWithACrossingAtItsEnd(points), []);
         if (kind == "ground")
         {
             parts.Surfaces.Add(new SurfacePatch { Class = SurfaceClass.Asphalt, Outline = [.. outline], OutlineOrigin = ValueOrigin.Estimated });
@@ -47,18 +75,12 @@ public sealed class SceneMeshTests
         {
             parts.Solids.Add(new Solid
             {
-                Outline = [.. outline], Holes = kind == "hole" ? [[.. Circle(50, 40_000, -1)]] : [], BaseUpMetres = -1,
+                Outline = [.. outline], Holes = kind == "hole" ? [[.. hole]] : [], BaseUpMetres = -1,
                 TopUpMetres = From(10f), Roof = From(RoofShape.Flat), RoofHeightMetres = From(0f),
             });
         }
 
-        Scene scene = Scene.Create(parts);
-        using var stop = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
-        stop.CancelAfter(500);
-        long begin = System.Diagnostics.Stopwatch.GetTimestamp();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(
-            () => Task.Run(() => SceneMesh.Create(scene, 0.5, stop.Token), CancellationToken.None));
-        Assert.InRange(System.Diagnostics.Stopwatch.GetElapsedTime(begin).TotalSeconds, 0.4, 5);
+        return Scene.Create(parts);
     }
 
     private static double Covered(PlanePoint[] corners) =>
