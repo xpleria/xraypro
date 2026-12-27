@@ -1,5 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
+  <!-- The examples must also compile in a project on .NET 8 that sets no language version. -->
+  <PropertyGroup Condition="'$(TargetFramework)' == 'net8.0'">
+    <LangVersion>12.0</LangVersion>
+  </PropertyGroup>
+
   <!-- The examples of the web page are a web server. -->
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />

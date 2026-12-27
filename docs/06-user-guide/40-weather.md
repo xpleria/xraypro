@@ -34,7 +34,7 @@ int wet = 0;
 int strongest = 0;
 foreach (Spoke spoke in spokes.Spokes)
 {
-    foreach (ushort value in spoke.Blocks.Span)
+    foreach (ushort value in spoke.Blocks.ToArray())
     {
         if (value > 0)
         {

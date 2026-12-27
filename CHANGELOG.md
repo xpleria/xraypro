@@ -34,6 +34,10 @@ New: moving vehicles in radar images, vehicles that climb with the terrain, and 
 
 - `Geo` reads map extracts with a reader of its own. With OsmSharp and protobuf-net goes the unclear licence of some of OsmSharp's files.
 
+### Corrected
+
+- Guide: the [weather example](docs/06-user-guide/40-weather.md) did not compile in a project on .NET 8 that sets no language version (error CS9202). The library was not affected.
+
 ## 0.1.0 (2026-12-26)
 
 First version. There is no earlier one, so this lists what it holds.
