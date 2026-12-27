@@ -239,6 +239,19 @@ Built in `OutsideVehicles`. In the example of this page with vehicles at 14 m/s,
 
 ### Measured
 
+**The wider search area, 2026-12-27:** one image of 1 x 1 km at the test place, 0.5 m pixels, 12 threads, radar 3,000 m high and 10 km away at 100 m/s. "Before" is the branch before the review's corrections. Each time is the median of 20 images from two programs, without the first image of each imager:
+
+| Ground vehicles for each square kilometre | Exposure | Before | Now | Change |
+| --- | --- | --- | --- | --- |
+| 0.05 (usual) | 2 s | 2.01 s | 2.06 s | +2.7 % |
+| 0.05 (usual) | 32 s | 2.03 s | 2.05 s | +0.9 % |
+| 8 | 2 s | 3.14 s | 3.21 s | +2.2 % |
+| 8 | 32 s | 6.12 s | 6.07 s | −0.7 % |
+
+With 8 vehicles and 32 s the first image takes 49 to 54 s instead of 38 to 39 s, and the second one 25 s instead of 6 s: the wider area needs more routes than `WorldOptions.MaxCachedRouteBytes` keeps (128 MB). With 1 GB the first takes 36 to 40 s and the second 6 s.
+
+**Older measurement of the drawing itself:**
+
 One image of 1 x 1 km at the test place on 2026-12-23, with V1 on its branch:
 
 - **Settings:** 2,000 x 2,000 pixels of 0.5 m, radar 3,000 m high and 10 km away, 100 m/s, exposure 2.14 s in 16 steps. Double reflections and speckle on, usual limits.
