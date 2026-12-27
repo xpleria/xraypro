@@ -292,19 +292,23 @@ internal sealed class GroundTargets
     // One route with its times; a copy, so that it does not hold on to the network.
     private sealed class Journey
     {
+        // The slope is read 15 m ahead of a vehicle and behind it; the rest is room (start value).
+        private const double OffTerrainMetres = GroundMotion.ReachMetres + 5;
+
         private readonly RoadPoint[] _points;
         private readonly double[] _times;
         private readonly (double East, double North)[] _offsets;
         private readonly bool[] _tunnels;
+        private readonly bool[] _bridges;
         private readonly double _standing;
 
         private Journey(
-            RoadPoint[] points, double[] times, (double, double)[] offsets, bool[] tunnels, double standing)
+            RoadPoint[] points, double[] times, (double, double)[] offsets, bool[] tunnels, bool[] bridges, double standing)
         {
-            (_points, _times, _offsets, _tunnels, _standing) = (points, times, offsets, tunnels, standing);
+            (_points, _times, _offsets, _tunnels, _bridges, _standing) = (points, times, offsets, tunnels, bridges, standing);
         }
 
-        public long Bytes => 200 + (33L * _points.Length);
+        public long Bytes => 200 + (34L * _points.Length);
 
         public static Journey Along(RoadNetwork network, int[] nodes, RoadEdge[] edges)
         {
@@ -312,6 +316,7 @@ internal sealed class GroundTargets
             var times = new double[nodes.Length];
             var offsets = new (double, double)[edges.Length];
             var tunnels = new bool[edges.Length];
+            var bridges = new bool[edges.Length];
             for (int i = 0; i < nodes.Length; i++)
             {
                 points[i] = network.Nodes[nodes[i]];
@@ -320,6 +325,7 @@ internal sealed class GroundTargets
                     times[i] = times[i - 1] + (edges[i - 1].Milliseconds / 1000.0);
                     offsets[i - 1] = network.Plane.Offset(points[i - 1], points[i]);
                     tunnels[i - 1] = edges[i - 1].Tunnel;
+                    bridges[i - 1] = edges[i - 1].Bridge;
                 }
             }
 
@@ -331,7 +337,7 @@ internal sealed class GroundTargets
                 standing = Heading(east, north);
             }
 
-            return new Journey(points, times, offsets, tunnels, standing);
+            return new Journey(points, times, offsets, tunnels, bridges, standing);
         }
 
         // Where the vehicle is so many seconds after the start of its period, and whether that is in a tunnel.
@@ -363,8 +369,34 @@ internal sealed class GroundTargets
                     from.Longitude + (share * RoadPoint.Across(from.Longitude, to.Longitude)),
                     (east / duration * factor, north / duration * factor),
                     (east / duration * rate, north / duration * rate),
-                    Heading(east, north)),
+                    Heading(east, north)) with { RoadLeavesTerrain = LeavesTerrain(i, share) },
                 _tunnels[i] && along < total && (along > _times[i] || (i > 0 && _tunnels[i - 1])));
+        }
+
+        // Whether a bridge or a tunnel is within reach along the route, at a share of a stretch.
+        private bool LeavesTerrain(int stretch, double share)
+        {
+            double length = Length(stretch), behind = share * length, ahead = length - behind;
+            bool leaves = _bridges[stretch] || _tunnels[stretch];
+            for (int i = stretch - 1; !leaves && i >= 0 && behind <= OffTerrainMetres; i--)
+            {
+                leaves = _bridges[i] || _tunnels[i];
+                behind += Length(i);
+            }
+
+            for (int i = stretch + 1; !leaves && i < _offsets.Length && ahead <= OffTerrainMetres; i++)
+            {
+                leaves = _bridges[i] || _tunnels[i];
+                ahead += Length(i);
+            }
+
+            return leaves;
+        }
+
+        private double Length(int stretch)
+        {
+            (double east, double north) = _offsets[stretch];
+            return Math.Sqrt((east * east) + (north * north));
         }
 
         private static double Heading(double east, double north) =>

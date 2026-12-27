@@ -5,7 +5,7 @@ classification: [ATTN-PUBLIC]
 - **Scope:** How do I make radar images, one or several that match?
 - **Keywords:** moving vehicles, exposure, Sar, SAR, SarImager, image, pixel spacing, looks, resolution, shadow, layover, series, PNG, memory, estimate
 - **Status:** current
-- **Updated:** 2026-12-26
+- **Updated:** 2026-12-27
 - **Sources:** `src/Xpleria.Xraypro.Sar/SarImager.cs`, `src/Xpleria.Xraypro.Sar/SarImage.cs`, `src/Xpleria.Xraypro.Sar/Output/PngWriter.cs`, `src/Xpleria.Xraypro.Sar/Moving/`
 
 `Sar` makes synthetic aperture radar images of a scene: with shadows, with high things leaning towards the radar, and with the grain of a real image. The scene comes from [Geo](20-geo.md) or, as in the [README](../../README.md), is built by hand.
@@ -97,6 +97,7 @@ With the usual traffic of the simulated world, 0.05 ground vehicles for each squ
 - `sar.moving-not-drawn`: there is a source but the radar has no usable speed, or `ExposureSeconds` is set but there is no source. Without a source and without `ExposureSeconds` there is no notice.
 - `sar.exposure-shortened`: an exposure above 32 s is shortened to 32 s for the vehicles, so they are smeared too little.
 - `sar.vehicles-left-out` and `sar.shadows-left-out`: more than 1,000 vehicles, more than 50 from outside the loaded area, too little memory, or (for the echo) no data around a vehicle, or a vehicle too fast for this aircraft: its echo would move by more than half its distance. That matters with slow aircraft. If it is too fast for a part of the exposure only, its echo is drawn without that part, so it is too faint, and it counts as well. The notice gives the number. An image in which only the missing part of such an echo would lie may have no notice; that part is not drawn in any image.
+- `sar.climb-unknown`: the ground heights come from a surface model, so the echoes of vehicles on slopes are misplaced, see below.
 - `sar.outside-vehicles-missing`: the source has no data around the image, took too long, or the area is too large for it. A new attempt may help.
 
 ### Limits of moving vehicles
@@ -105,9 +106,9 @@ With the usual traffic of the simulated world, 0.05 ground vehicles for each squ
 - One exposure around the time of the request for the whole image.
 - A moving vehicle has no double reflections.
 - A vehicle from outside the loaded area is not hidden by another moving vehicle.
-- At a bend of a road, which in the map is a chain of straight pieces, the echo can jump.
+- **Along a road the echo can jump:** at a bend, which in the map is a corner between straight pieces, and on a slope where the climb is no longer known. That is 20 m before and behind a bridge or tunnel, and beside a gap in the terrain; the vehicle then counts as driving level. From a radar 3,000 m up at 100 m/s, the echo of a vehicle at 14 m/s on a slope of 5 percent jumps by about 21 m there.
 - A vehicle on a bridge stands on the terrain below it. One that is in a tunnel at any moment of the exposure is not drawn.
-- **On a slope the echo is moved by a wrong distance,** because the simulated world gives ground vehicles no climb rate. From a radar 3,000 m up at 100 m/s, a vehicle at 14 m/s on a slope of 5 percent appears about 21 m from its right place along the flight path. [MTI](50-mti.md#known-limits) has the same fault.
+- **On slopes the echo is right only on a ground model.** There the library takes the climb of a vehicle from the terrain 15 m ahead of it and 15 m behind it, at most 3 m/s. A surface model has steps at roofs and trees that are steeper than roads, so there every vehicle counts as driving level: outside the area of your ground model, the echo of the vehicle in the example above is about 21 m from its right place along the flight path. The notice is `sar.climb-unknown`. [MTI](50-mti.md#known-limits) follows the same rule.
 - A vehicle that stands much higher than the image and drives at nearly 36 m/s can be missing at the edge of the area that is searched: 100 m of height need about 30 m more.
 - `Estimate` does not know the vehicles. The first image at a new place also waits some seconds while the source loads the roads.
 - With a source of your own: the shadow of a vehicle higher than 10 m that stands just outside the loaded area can be missing, and on a slope a shadow can be slightly too large. A vehicle longer than about 20 m can be missing if only its end reaches into the image.

@@ -98,6 +98,7 @@ public sealed class MtiRadar
             .ConfigureAwait(false);
         notices.AddRange(found.Notices);
         CreditSet credits = found.Credits;
+        TerrainResult? terrain = null;
         TerrainMask? mask = null;
         string? datum = null;
         if (_terrain is null)
@@ -108,7 +109,7 @@ public sealed class MtiRadar
         else
         {
             long from = Stopwatch.GetTimestamp();
-            TerrainResult terrain = await _terrain.GetTerrainAsync(
+            terrain = await _terrain.GetTerrainAsync(
                 TerrainRequest(radar.Position.Point, sector, farthest, time), ct).ConfigureAwait(false);
             Lap("terrain, all of it", from);
             from = Stopwatch.GetTimestamp();
@@ -125,11 +126,11 @@ public sealed class MtiRadar
         PhiloxKey key = RandomKeys.ForMeasurement(request.MeasurementSeed, Purpose, radar.Position, time);
         var plots = ImmutableArray.CreateBuilder<Plot>();
         var seen = ImmutableArray.CreateBuilder<Target>();
-        bool heightAssumed = false;
+        bool heightAssumed = false, climbUnknown = false;
         foreach (Target item in found.Items.Where(t => t.Type == request.Type).OrderBy(t => t.Id))
         {
             ct.ThrowIfCancellationRequested();
-            (Target target, bool onTerrain) = Placed(item, mask);
+            (Target target, bool onTerrain) = Placed(item, terrain, mask);
             TargetState state = target.States[0];
             LocalPoint at = frame.ToLocal(state.Position);
             PolarPoint polar = PolarPoint.Between(default, at);
@@ -160,6 +161,8 @@ public sealed class MtiRadar
             }
 
             seen.Add(target);
+            climbUnknown |= terrain is not null && onTerrain && !GroundMotion.KnowsSlopes(terrain)
+                && GroundMotion.ClimbsWithTerrain(target, state);
 
             // The target's own velocity, turned into the radar's level frame; the line of sight points away.
             LocalVector speed = frame.ToLocalDirection(state.Position.Point, state.Velocity.Vector);
@@ -196,6 +199,13 @@ public sealed class MtiRadar
             notices.Add(new Notice(
                 "mti.ground-height-assumed",
                 "Ground targets may be placed wrongly: their height is taken as 0 m."));
+        }
+
+        if (climbUnknown)
+        {
+            notices.Add(new Notice(
+                "mti.climb-unknown",
+                "Vehicles are taken to drive level: the ground heights come from a surface model, which gives no usable slopes."));
         }
 
         if (mask?.HasGaps == true)
@@ -249,9 +259,9 @@ public sealed class MtiRadar
         return (_platforms.GetState(request.PlatformId!, time), time);
     }
 
-    // A target that stands on the ground gets the ground of the terrain, at the same place. The second value is
-    // false if there is no ground to compare with: then the target is treated as without terrain.
-    private static (Target Target, bool OnTerrain) Placed(Target target, TerrainMask? mask)
+    // A target that stands on the ground gets the ground of the terrain, at the same place, and climbs with it. The
+    // second value is false if there is no ground to compare with: then the target is treated as without terrain.
+    private static (Target Target, bool OnTerrain) Placed(Target target, TerrainResult? terrain, TerrainMask? mask)
     {
         if (!target.StandsOnGround)
         {
@@ -264,7 +274,8 @@ public sealed class MtiRadar
         GeoPosition place = new(
             state.Position.LatitudeDegrees, state.Position.LongitudeDegrees, known ? ground : 0,
             VerticalReference.MeanSeaLevel);
-        return (target with { States = [state with { Position = place }] }, known);
+        Velocity velocity = known ? GroundMotion.VelocityOn(terrain!, target, state) : state.Velocity;
+        return (target with { States = [state with { Position = place, Velocity = velocity }] }, known);
     }
 
     // What the sector covers, whatever targets there are: a scene source may pick its data by the area.
@@ -293,12 +304,28 @@ public sealed class MtiRadar
             Frame = new LocalFrame(
                 new GeoPosition(below.LatitudeDegrees, below.LongitudeDegrees, 0, VerticalReference.MeanSeaLevel)),
             RequestedArea = SceneFootprint.FromSector(below, sector, farthest),
-            LoadedArea = area,
+            LoadedArea = Wider(area, GroundMotion.ReachMetres),
             SmallestDetailMetres = Math.Max(_options.TerrainDetailMetres, farthest / 2_000),
             Time = time,
             SurfacePolicy = SurfaceModelPolicy.UseWithoutObjects,
         };
     }
+
+    // The slope under a vehicle at the edge of the sector is read on both sides of it. A degree of latitude is nowhere
+    // shorter than 110 km.
+    private static GeoBounds Wider(GeoBounds area, double metres)
+    {
+        double up = metres / 110_000;
+        double south = Math.Max(-90, area.SouthDegrees - up), north = Math.Min(90, area.NorthDegrees + up);
+        double width = area.EastDegrees - area.WestDegrees;
+        width += width < 0 ? 360 : 0;
+        double sideways = up / Math.Cos(Math.Max(-south, north) * Math.PI / 180);
+        return width + (2 * sideways) < 360 && south > -90 && north < 90
+            ? new GeoBounds(south, Turned(area.WestDegrees - sideways), north, Turned(area.EastDegrees + sideways))
+            : new GeoBounds(south, -180, north, 180);
+    }
+
+    private static double Turned(double longitude) => longitude - (360 * Math.Floor((longitude + 180) / 360));
 
     // Bounds around every point within a ground distance of the centre, with 1 % to spare.
     private static GeoBounds Around(GeoPoint centre, double metres)
@@ -313,7 +340,6 @@ public sealed class MtiRadar
 
         double sideways = Math.Asin(Math.Sin(angle) / Math.Cos(centre.LatitudeDegrees * Math.PI / 180))
             * 180 / Math.PI;
-        static double Turned(double longitude) => longitude - (360 * Math.Floor((longitude + 180) / 360));
         return new GeoBounds(
             south, Turned(centre.LongitudeDegrees - sideways), north, Turned(centre.LongitudeDegrees + sideways));
     }

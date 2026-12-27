@@ -73,8 +73,53 @@ public sealed class MilestoneM6Tests
         Assert.All(drawn, target => Assert.Contains(scanned[target.Id], target.States));
     }
 
+    // A slope of 10 percent that rises to the east. The vehicle drives up at 20 m/s and climbs at 2 m/s; without its climb the
+    // echo would lie 60 m farther back, and with a climb in one product only the two would not fit together.
+    [Fact]
+    public async Task OnASlopeTheImageAndTheScanShowTheSameClimb()
+    {
+        GeoPoint below = Geodesy.From(Middle, 270, 10_000).Point;
+        var radar = new PlatformState(
+            new GeoPosition(below.LatitudeDegrees, below.LongitudeDegrees, 3000, VerticalReference.MeanSeaLevel),
+            new Velocity(0, Flight, 0), null, Noon);
+        var source = new Uphill();
+        SarSeries series = RequestConvention.Default.ToSarArea(
+            new SarInputs { CentrePoint = Middle, SwathWidthMetres = 60 }, radar, 0).Value.Series;
+        FixedSceneSource slope = Terrain(series, 1500);
+
+        MtiScan scan = await new MtiRadar(
+            source, terrain: slope, options: new MtiOptions { Ground = new MtiProfile(1, 0, 0, 0), ProfileName = "exact" })
+            .ScanAsync(
+                new MtiRequest { Radar = radar, Type = TargetType.Ground, Scan = Scan.Create(new Sector(90, 40, 0, 180, 0, 12_000), 2) },
+                Token);
+        Plot plot = Assert.Single(scan.Plots);
+
+        double ahead = plot.SlantRangeMetres * plot.LineOfSightSpeedMetresPerSecond / Flight;
+        Assert.Equal(-1940, ahead, 2.0);
+        var frame = new LocalFrame(radar.Position);
+        LocalPoint there = frame.ToLocal(plot.Position);
+        double across = Math.Sqrt(
+            (plot.SlantRangeMetres * plot.SlantRangeMetres) - (ahead * ahead) - (there.UpMetres * there.UpMetres));
+        GeoPoint echo = frame.ToGeographic(new LocalPoint(across, there.NorthMetres + ahead, there.UpMetres)).Point;
+
+        (double distance, double change) = await Difference(source, series, echo, slope);
+
+        Assert.InRange(distance, 0, 5);
+        Assert.True(change > 0);
+    }
+
+    private static FixedSceneSource Terrain(SarSeries series, float rise) => new(Scene.Create(new SceneParts
+    {
+        Frame = new LocalFrame(new GeoPosition(
+            series.Geometry.Anchor.LatitudeDegrees, series.Geometry.Anchor.LongitudeDegrees, 0, VerticalReference.MeanSeaLevel)),
+        Credits = CreditSet.None,
+        Terrain = GroundGrid.Create(
+            new TerrainLayout(-15_000, -15_000, 30_000, 2, 2), [-rise, rise, -rise, rise], new VerticalDatum("test")),
+    }));
+
     // Distance of the middle of all that changed from the middle of the image, and by how much the echo changed.
-    private static async Task<(double Distance, double Change)> Difference(ITargetSource world, SarSeries series, GeoPoint centre)
+    private static async Task<(double Distance, double Change)> Difference(
+        ITargetSource world, SarSeries series, GeoPoint centre, FixedSceneSource? terrain = null)
     {
         var request = new SarRequest
         {
@@ -82,13 +127,7 @@ public sealed class MilestoneM6Tests
             PixelSpacingMetres = 0.5, ResolutionMetres = 0, ExposureSeconds = 0.2,
         };
         var options = new SarOptions { Speckle = false, NoiseFloorDecibels = null };
-        var level = new FixedSceneSource(Scene.Create(new SceneParts
-        {
-            Frame = new LocalFrame(new GeoPosition(
-                series.Geometry.Anchor.LatitudeDegrees, series.Geometry.Anchor.LongitudeDegrees, 0, VerticalReference.MeanSeaLevel)),
-            Credits = CreditSet.None,
-            Terrain = GroundGrid.Create(new TerrainLayout(-15_000, -15_000, 30_000, 2, 2), [0, 0, 0, 0], new VerticalDatum("test")),
-        }));
+        FixedSceneSource level = terrain ?? Terrain(series, 0);
         SarImage without = await new SarImager(level, options: options).RenderAsync(request, Token);
         SarImage with = await new SarImager(level, options: options, targets: world).RenderAsync(request, Token);
 
@@ -110,6 +149,28 @@ public sealed class MilestoneM6Tests
     private static GeoBounds Around(GeoPoint point, double degrees) => new(
         point.LatitudeDegrees - degrees, point.LongitudeDegrees - degrees,
         point.LatitudeDegrees + degrees, point.LongitudeDegrees + degrees);
+
+    /// <summary>One vehicle that drives east through the middle at noon.</summary>
+    private sealed class Uphill : ITargetSource
+    {
+        public IReadOnlyList<SeedUse> Seeds => [];
+
+        public ValueTask<SourceResult<Target>> GetTargetsAsync(TargetQuery query, CancellationToken ct)
+        {
+            var vehicle = new Target(1, TargetType.Ground, new TargetSize(4, 2, 1.5), [.. query.Times.Select(time =>
+            {
+                double gone = 20 * (time - Noon).TotalSeconds;
+                GeoPoint place = Geodesy.From(Middle, gone < 0 ? 270 : 90, Math.Abs(gone)).Point;
+                return new TargetState(
+                    new GeoPosition(place.LatitudeDegrees, place.LongitudeDegrees, 0, VerticalReference.MeanSeaLevel),
+                    new Velocity(20, 0, 0), default, 90);
+            })])
+            {
+                StandsOnGround = true,
+            };
+            return new(new SourceResult<Target>([vehicle], CreditSet.None, []));
+        }
+    }
 
     /// <summary>Keeps what the products were given.</summary>
     private sealed class Recorder(ITargetSource inner) : ITargetSource

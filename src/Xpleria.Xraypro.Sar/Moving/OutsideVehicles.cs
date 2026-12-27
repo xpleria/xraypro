@@ -72,6 +72,9 @@ internal sealed class OutsideVehicles
     /// </summary>
     public int LeftOut { get; private set; }
 
+    /// <summary>Whether one that is drawn would climb or descend if the terrain could tell slopes.</summary>
+    public bool MissesClimb { get; private set; }
+
     /// <summary>Number of vehicles that are drawn.</summary>
     public int Count => _echoes.Count;
 
@@ -241,6 +244,7 @@ internal sealed class OutsideVehicles
         }
 
         LeftOut += vehicle.LeftOut;
+        MissesClimb |= vehicle.MissesClimb;
         _echoes.AddRange(vehicle.Echoes);
         Credits = Credits.Union(small.Scene.Credits);
         Notices.AddRange(small.Scene.Report.Notices.Where(notice => Notices.TrueForAll(known => known.Code != notice.Code)));

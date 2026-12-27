@@ -35,7 +35,14 @@ public sealed record TargetState(
     GeoPosition Position,
     Velocity Velocity,
     Acceleration Acceleration,
-    double HeadingDegrees);
+    double HeadingDegrees)
+{
+    /// <summary>
+    /// The road is not on the terrain here, or leaves it close by: on a bridge, in a tunnel, and just before and behind
+    /// them. The terrain then says nothing about the climb of the vehicle, see <see cref="GroundMotion"/>.
+    /// </summary>
+    public bool RoadLeavesTerrain { get; init; }
+}
 
 /// <summary>A moving thing with one state for each time asked for.</summary>
 /// <param name="Id">Identity; text in JSON, because it can exceed what a JavaScript number holds.</param>

@@ -98,6 +98,9 @@ internal sealed class MovingVehicles
     /// <summary>Rays that they need at most.</summary>
     public long Rays { get; private set; }
 
+    /// <summary>Whether one of those that are drawn would climb or descend if the terrain could tell slopes.</summary>
+    public bool MissesClimb { get; private set; }
+
     /// <summary>The echoes of those that are drawn.</summary>
     public IEnumerable<EchoRuns> Echoes => _tracks.Select(track => track.Echoes!);
 
@@ -123,7 +126,7 @@ internal sealed class MovingVehicles
         foreach (Target vehicle in vehicles)
         {
             ct.ThrowIfCancellationRequested();
-            chosen.Take(chosen.OnGround(vehicle), most, mostBytes);
+            chosen.Take(vehicle, most, mostBytes);
         }
 
         return chosen;
@@ -171,19 +174,22 @@ internal sealed class MovingVehicles
         return boxes;
     }
 
-    /// <summary>Where a vehicle is during the exposure, whatever its height, with room for its size in any direction.</summary>
+    /// <summary>
+    /// Where a vehicle is during the exposure, whatever its height, with room for its size in any direction and for the
+    /// ground from which its climb is taken. A scene that holds all of it shows the vehicle like any other that does.
+    /// </summary>
     public GroundPart PlacesOf(Target vehicle)
     {
-        Track track = TrackOf(_scene, vehicle, _ => 0);
-        double around = HalfDiagonal(track.Size);
+        Track track = TrackOf(_scene, vehicle, _ => 0, state => state.Velocity);
+        double around = HalfDiagonal(track.Size) + GroundMotion.ReachMetres;
         double[] across = [.. track.Moments.Select(moment => Across(moment.Foot.EastMetres, moment.Foot.NorthMetres))];
         double[] along = [.. track.Moments.Select(moment => Along(moment.Foot.EastMetres, moment.Foot.NorthMetres))];
         return new GroundPart(across.Min() - around, across.Max() + around, along.Min() - around, along.Max() + around);
     }
 
     /// <summary>
-    /// Whether the echo of a vehicle can touch the image, before its ground is known. It says yes too often rather than
-    /// too rarely.
+    /// Whether the echo of a vehicle can touch the image, before its ground and so its climb are known. It says yes too
+    /// often rather than too rarely.
     /// </summary>
     /// <param name="vehicle">The vehicle.</param>
     /// <param name="lowest">Lowest ground that is possible there, above mean sea level.</param>
@@ -193,7 +199,7 @@ internal sealed class MovingVehicles
     {
         // The distance from the radar grows steadily with the depth below it, so the two ends hold all heights between them.
         double top = Math.Max(lowest, Math.Min(highest, _frame.RadarHeightMetres)) - lowest;
-        Track track = TrackOf(_scene, vehicle, state => vehicle.StandsOnGround ? lowest : state.Position.HeightMetres);
+        (Track track, Track rising) = (With(-GroundMotion.GreatestClimbMetresPerSecond), With(GroundMotion.GreatestClimbMetresPerSecond));
         float high = (float)((vehicle.StandsOnGround ? top : 0) + track.Size.HeightMetres);
         float around = (float)HalfDiagonal(track.Size);
         var extent = new EchoExtent(_frame.Rows, _frame.Columns);
@@ -213,11 +219,16 @@ internal sealed class MovingVehicles
             // The radar looks to one side only. A place on the other side has the same distance, but no ray goes there.
             if (Across(foot.EastMetres, foot.NorthMetres) > _frame.RadarAcrossMetres)
             {
-                Include(track.IsDrawn(step) ? extent : beyond, track, step, foot, corners);
+                Include(Track.CanBeDrawn(track, rising, step) ? extent : beyond, track, step, foot, corners, rising);
             }
         }
 
         return (!extent.IsEmpty, !beyond.IsEmpty);
+
+        // The same vehicle, with this climb wherever the terrain will give one.
+        Track With(double climb) => TrackOf(
+            _scene, vehicle, state => vehicle.StandsOnGround ? lowest : state.Position.HeightMetres,
+            state => GroundMotion.ClimbsWithTerrain(vehicle, state) ? state.Velocity with { UpMetresPerSecond = climb } : state.Velocity);
     }
 
     /// <summary>Traces the vehicles. Each one is worked on by one thread at a time.</summary>
@@ -281,8 +292,9 @@ internal sealed class MovingVehicles
         }
     }
 
-    private void Take(Track track, int most, long mostBytes)
+    private void Take(Target vehicle, int most, long mostBytes)
     {
+        Track track = OnGround(vehicle);
         var extent = new EchoExtent(_frame.Rows, _frame.Columns);
         var beyond = new EchoExtent(_frame.Rows, _frame.Columns);
         long rays = 0;
@@ -322,15 +334,19 @@ internal sealed class MovingVehicles
         LeftOut += track.LosesSteps ? 1 : 0;
         track.Echoes = new EchoRuns(firstRow, runs);
         _tracks.Add(track);
+        MissesClimb |= !GroundMotion.KnowsSlopes(_terrain)
+            && vehicle.States.Any(state => GroundMotion.ClimbsWithTerrain(vehicle, state));
         SizeBytes += bytes;
         Rays += rays;
     }
 
-    private Track OnGround(Target vehicle) =>
-        TrackOf(_scene, vehicle, state => WaitingVehicles.BaseHeight(_terrain, vehicle, state));
+    private Track OnGround(Target vehicle) => TrackOf(
+        _scene, vehicle, state => WaitingVehicles.BaseHeight(_terrain, vehicle, state),
+        state => GroundMotion.VelocityOn(_terrain, vehicle, state));
 
     // The height of a state is that of the vehicle's underside above mean sea level, NaN beside the terrain.
-    private Track TrackOf(LocalFrame frame, Target vehicle, Func<TargetState, double> heightOf)
+    private Track TrackOf(
+        LocalFrame frame, Target vehicle, Func<TargetState, double> heightOf, Func<TargetState, Velocity> velocityOf)
     {
         var moments = new Moment[_exposure.Moments];
         for (int i = 0; i < moments.Length; i++)
@@ -342,7 +358,7 @@ internal sealed class MovingVehicles
             // Without ground only the place along the path is used, and a height hardly moves that.
             LocalPoint foot = frame.ToLocal(new GeoPosition(
                 at.LatitudeDegrees, at.LongitudeDegrees, double.IsNaN(height) ? 0 : height, VerticalReference.MeanSeaLevel));
-            LocalVector velocity = frame.ToLocalDirection(at, state.Velocity.Vector);
+            LocalVector velocity = frame.ToLocalDirection(at, velocityOf(state).Vector);
             (double east, double north) = Trigonometry.SinCos(state.HeadingDegrees * Math.PI / 180);
             LocalVector ahead = frame.ToLocalDirection(at, new LocalVector(east, north, 0));
             moments[i] = new Moment(
@@ -355,15 +371,17 @@ internal sealed class MovingVehicles
         LocalPoint centre = moments[_exposure.CentreMoment].Foot;
         LinePlane abeam = _frame.Plane(Along(centre.EastMetres, centre.NorthMetres));
         var within = new bool[moments.Length];
+        var displaced = new double[moments.Length];
         for (int i = 0; i < moments.Length; i++)
         {
             PathVector place = From(abeam, moments[i].Foot);
             EchoPlace echo = EchoPlace.At(place, moments[i].Velocity, _speed, _exposure.Offset(i));
             double range = Math.Sqrt((place.Across * place.Across) + (place.Up * place.Up));
-            within[i] = Math.Abs(echo.Ahead - place.Ahead) <= GreatestDisplacement * range;
+            displaced[i] = echo.Ahead - place.Ahead;
+            within[i] = Math.Abs(displaced[i]) <= GreatestDisplacement * range;
         }
 
-        return new Track(moments, within, abeam, vehicle.Size!);
+        return new Track(moments, within, displaced, abeam, vehicle.Size!);
     }
 
     private static double HalfDiagonal(TargetSize size) =>
@@ -448,8 +466,10 @@ internal sealed class MovingVehicles
     }
 
     // Both the place and the range are nearly linear within a vehicle, so its corners hold all of it. One pixel more on
-    // each side is room for the width of a ray.
-    private void Include(EchoExtent extent, Track track, int step, LocalPoint foot, ReadOnlySpan<Vector3> corners)
+    // each side is room for the width of a ray. With a second track, which differs only in its climb, everything between
+    // the two is held as well.
+    private void Include(
+        EchoExtent extent, Track track, int step, LocalPoint foot, ReadOnlySpan<Vector3> corners, Track? rising = null)
     {
         (double top, double bottom) = (double.PositiveInfinity, double.NegativeInfinity);
         (double left, double right) = (double.PositiveInfinity, double.NegativeInfinity);
@@ -458,27 +478,61 @@ internal sealed class MovingVehicles
             var offset = new LocalPoint(corner.X - foot.EastMetres, corner.Y - foot.NorthMetres, corner.Z - foot.UpMetres);
             for (int moment = step; moment <= step + 1; moment++)
             {
-                (_, _, double row, double column) = Landing(track, moment, offset);
-                (top, bottom) = (Math.Min(top, row), Math.Max(bottom, row));
-                (left, right) = (Math.Min(left, column), Math.Max(right, column));
+                PathVector velocity = track.Moments[moment].Velocity;
+                Cover(moment, offset, velocity);
+                if (rising is not null && rising.Moments[moment].Velocity is var other && other != velocity)
+                {
+                    Cover(moment, offset, other);
+
+                    // The place along the path changes evenly with the climb. The distance does not: it is greatest where
+                    // the echo comes from abeam of the radar.
+                    double from = Seen(moment, offset, velocity), to = Seen(moment, offset, other);
+                    if ((from < 0) != (to < 0))
+                    {
+                        double share = from / (from - to);
+                        Cover(moment, offset, new PathVector(
+                            velocity.Ahead + (share * (other.Ahead - velocity.Ahead)),
+                            velocity.Across + (share * (other.Across - velocity.Across)),
+                            velocity.Up + (share * (other.Up - velocity.Up))));
+                    }
+                }
             }
         }
 
         extent.Add(top - 1, bottom + 1, left - 1, right + 1);
+
+        void Cover(int moment, in LocalPoint offset, in PathVector velocity)
+        {
+            (_, _, double row, double column) = Landing(track, moment, offset, velocity);
+            (top, bottom) = (Math.Min(top, row), Math.Max(bottom, row));
+            (left, right) = (Math.Min(left, column), Math.Max(right, column));
+        }
+
+        // How far ahead of the radar the echo of a point seems to be.
+        double Seen(int moment, in LocalPoint offset, in PathVector velocity) =>
+            EchoOf(track, moment, offset, velocity).Ahead - (_speed * _exposure.Offset(moment));
     }
 
     // Where the echo of a point of the vehicle lands at a moment. All points have the vehicle's velocity: that a vehicle
     // turns on the spot while it drives through a bend is left out.
-    private (LinePlane Plane, double Range, double Row, double Column) Landing(Track track, int moment, in LocalPoint offset)
+    private (LinePlane Plane, double Range, double Row, double Column) Landing(Track track, int moment, in LocalPoint offset) =>
+        Landing(track, moment, offset, track.Moments[moment].Velocity);
+
+    private (LinePlane Plane, double Range, double Row, double Column) Landing(
+        Track track, int moment, in LocalPoint offset, in PathVector velocity)
     {
-        Moment state = track.Moments[moment];
-        PathVector point = From(track.Abeam, new LocalPoint(
-            state.Foot.EastMetres + offset.EastMetres, state.Foot.NorthMetres + offset.NorthMetres,
-            state.Foot.UpMetres + offset.UpMetres));
-        EchoPlace echo = EchoPlace.At(point, state.Velocity, _speed, _exposure.Offset(moment));
+        EchoPlace echo = EchoOf(track, moment, offset, velocity);
         double along = track.Abeam.Along + (_flight * echo.Ahead);
         LinePlane plane = _frame.Plane(along);
         return (plane, echo.Range, (along - _frame.StartAlongMetres) / _frame.SpacingMetres, _frame.Column(plane, echo.Range));
+    }
+
+    private EchoPlace EchoOf(Track track, int moment, in LocalPoint offset, in PathVector velocity)
+    {
+        LocalPoint foot = track.Moments[moment].Foot;
+        PathVector point = From(track.Abeam, new LocalPoint(
+            foot.EastMetres + offset.EastMetres, foot.NorthMetres + offset.NorthMetres, foot.UpMetres + offset.UpMetres));
+        return EchoPlace.At(point, velocity, _speed, _exposure.Offset(moment));
     }
 
     private PathVector From(in LinePlane abeam, in LocalPoint point) => new(
@@ -605,7 +659,7 @@ internal sealed class MovingVehicles
     private readonly record struct Moment(LocalPoint Foot, bool OnGround, PathVector Velocity, (double East, double North) Ahead);
 
     /// <summary>A vehicle during the exposure, with the plane in which the radar is at the centre time.</summary>
-    private sealed class Track(Moment[] moments, bool[] within, LinePlane abeam, TargetSize size)
+    private sealed class Track(Moment[] moments, bool[] within, double[] displaced, LinePlane abeam, TargetSize size)
     {
         public Moment[] Moments { get; } = moments;
 
@@ -614,12 +668,23 @@ internal sealed class MovingVehicles
         public TargetSize Size { get; } = size;
 
         /// <summary>Whether a step has no echo because it is displaced too far.</summary>
-        public bool LosesSteps { get; } = within.Contains(false);
+        public bool LosesSteps => Within.Contains(false);
 
         public EchoRuns? Echoes { get; set; }
 
         /// <summary>Whether the echo of a step is not displaced too far, neither at its start nor at its end.</summary>
-        public bool IsDrawn(int step) => within[step] && within[step + 1];
+        public bool IsDrawn(int step) => Within[step] && Within[step + 1];
+
+        /// <summary>The same for a vehicle whose climb is anywhere between those of two tracks.</summary>
+        public static bool CanBeDrawn(Track one, Track other, int step) =>
+            CanBeWithin(one, other, step) && CanBeWithin(one, other, step + 1);
+
+        private static bool CanBeWithin(Track one, Track other, int moment) =>
+            one.Within[moment] || other.Within[moment] || (one.Displaced[moment] < 0) != (other.Displaced[moment] < 0);
+
+        private bool[] Within { get; } = within;
+
+        private double[] Displaced { get; } = displaced;
     }
 
     /// <summary>A grid of rays: places along the path, and angles from straight down.</summary>

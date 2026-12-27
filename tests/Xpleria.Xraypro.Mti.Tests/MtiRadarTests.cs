@@ -326,6 +326,49 @@ public sealed class MtiRadarTests
         Assert.DoesNotContain(scan.Info.Notices, n => n.Code == "mti.ground-height-assumed");
     }
 
+    // Ground that rises northwards by 8 percent, 800 m high at 40 km. The vehicle comes down towards the radar at 30 m/s and
+    // 2.4 m/s. The radar is 4,074 m above the plane through the vehicle and 40,238 m away, so the descent takes
+    // 2.4 * 4,074 / 40,238 = 0.243 m/s from the speed at which it approaches.
+    [Fact]
+    public async Task OnASlopeTheClimbIsPartOfTheSpeed()
+    {
+        static double Steep(double east, double north) => 800 + ((north - 40_000) * 0.08);
+        var ground = new Terrain(Steep);
+        var surface = new Terrain(Steep) { IsSurface = true };
+        Target level = Vehicle() with { States = [Vehicle().States[0] with { RoadLeavesTerrain = true }] };
+
+        MtiScan climbing = await Exactly(ground, Vehicle());
+        MtiScan bridge = await Exactly(ground, level);
+        MtiScan unknown = await Exactly(surface, Vehicle());
+        MtiScan none = await Exactly(surface, level);
+
+        double speed = Assert.Single(bridge.Plots).LineOfSightSpeedMetresPerSecond;
+        Assert.Equal(-0.243, Assert.Single(climbing.Plots).LineOfSightSpeedMetresPerSecond - speed, 0.003);
+        Assert.Equal(speed, Assert.Single(unknown.Plots).LineOfSightSpeedMetresPerSecond);
+        Assert.Contains(unknown.Info.Notices, n => n.Code == "mti.climb-unknown");
+        Assert.All([climbing, bridge, none], scan => Assert.DoesNotContain(scan.Info.Notices, n => n.Code == "mti.climb-unknown"));
+
+        static async Task<MtiScan> Exactly(Terrain terrain, Target vehicle) =>
+            await new MtiRadar(new Source([vehicle]), terrain: terrain, options: Exact())
+                .ScanAsync(Request(), TestContext.Current.CancellationToken);
+    }
+
+    // The sector begins exactly north of the radar. The slope of a vehicle there is read on both sides of it.
+    [Fact]
+    public async Task TheTerrainReachesFartherThanTheSector()
+    {
+        var terrain = new Terrain((_, _) => 0);
+
+        await new MtiRadar(new Source([]), terrain: terrain).ScanAsync(
+            Request(scan: Scan(maximum: 50_000, centre: 45, opening: 90)), TestContext.Current.CancellationToken);
+
+        GeoBounds area = terrain.Asked!.LoadedArea;
+        GeoPoint north = Geodesy.From(Below, 0, 20_000).Point;
+        Assert.True(area.Contains(Geodesy.From(north, 270, GroundMotion.ReachMetres).Point));
+        Assert.False(area.Contains(Geodesy.From(north, 270, 2 * GroundMotion.ReachMetres).Point));
+        Assert.True(area.Contains(Geodesy.From(Below, 180, GroundMotion.ReachMetres).Point));
+    }
+
     [Fact]
     public async Task ARidgeStillHidesAVehicle()
     {
@@ -436,6 +479,8 @@ public sealed class MtiRadarTests
     {
         public SceneRequest? Asked { get; private set; }
 
+        public bool IsSurface { get; init; }
+
         public ValueTask<TerrainResult> GetTerrainAsync(SceneRequest request, CancellationToken ct)
         {
             Asked = request;
@@ -453,7 +498,7 @@ public sealed class MtiRadarTests
             }
 
             return ValueTask.FromResult(new TerrainResult(
-                request.Frame, builder.ToGround(), new TerrainOrigin("hills", "1", null),
+                request.Frame, IsSurface ? builder.ToSurface() : builder.ToGround(), new TerrainOrigin("hills", "1", null),
                 new CreditSet([new DataCredit { SourceId = "hills", AttributionText = "made up", LicenceName = "none", LicenceUrl = new Uri("https://example.org/"), DatasetVersion = "1", Duties = default }]),
                 [new Notice("hills.coarse", "made up")]));
         }

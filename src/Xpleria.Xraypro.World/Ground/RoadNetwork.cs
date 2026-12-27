@@ -52,7 +52,7 @@ internal readonly record struct RoadPlane(RoadPoint Centre, double EastMetresPer
 }
 
 // One stretch of road in one direction.
-internal readonly record struct RoadEdge(int To, int Milliseconds, bool Tunnel);
+internal readonly record struct RoadEdge(int To, int Milliseconds, bool Tunnel, bool Bridge);
 
 // The roads that vehicles use within the reach around the centre of a home cell.
 internal sealed class RoadNetwork
@@ -109,7 +109,7 @@ internal sealed class RoadNetwork
 
     public static RoadNetwork Build(RoadPlane plane, IEnumerable<MapWay> ways, double reachMetres, CancellationToken ct)
     {
-        var stretches = new List<(RoadPoint From, RoadPoint To, int Milliseconds, bool Tunnel)>();
+        var stretches = new List<(RoadPoint From, RoadPoint To, int Milliseconds, bool Tunnel, bool Bridge)>();
         foreach (MapWay way in ways.OrderBy(w => w.Id.Value, StringComparer.Ordinal))
         {
             ct.ThrowIfCancellationRequested();
@@ -130,12 +130,12 @@ internal sealed class RoadNetwork
                 int time = Math.Max(1, (int)Math.Round(plane.Distance(a, b) / speed * 1000));
                 if (way.Direction != WayDirection.Backward)
                 {
-                    stretches.Add((a, b, time, way.Tunnel));
+                    stretches.Add((a, b, time, way.Tunnel, way.Bridge));
                 }
 
                 if (way.Direction != WayDirection.Forward)
                 {
-                    stretches.Add((b, a, time, way.Tunnel));
+                    stretches.Add((b, a, time, way.Tunnel, way.Bridge));
                 }
             }
         }
@@ -149,7 +149,7 @@ internal sealed class RoadNetwork
 
         return new RoadNetwork(
             plane, nodes,
-            [.. stretches.Select(s => (index[s.From], new RoadEdge(index[s.To], s.Milliseconds, s.Tunnel)))]);
+            [.. stretches.Select(s => (index[s.From], new RoadEdge(index[s.To], s.Milliseconds, s.Tunnel, s.Bridge)))]);
     }
 
     // Whether a trip may begin or end here: not inside a tunnel.
@@ -252,7 +252,7 @@ internal sealed class RoadNetwork
         var table = new RoadEdge[edges.Count];
         int i = 0;
         foreach ((int from, RoadEdge edge) in edges.OrderBy(e => e.From).ThenBy(e => e.Edge.To)
-            .ThenBy(e => e.Edge.Milliseconds).ThenBy(e => e.Edge.Tunnel))
+            .ThenBy(e => e.Edge.Milliseconds).ThenBy(e => e.Edge.Tunnel).ThenBy(e => e.Edge.Bridge))
         {
             first[from + 1]++;
             table[i++] = edge;

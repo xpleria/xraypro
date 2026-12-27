@@ -8,7 +8,7 @@ classification: [ATTN-PUBLIC]
 - **Updated:** 2026-12-27
 - **Sources:** [moving vehicles in SAR images](57-sar-moving-vehicles.md); [weather, MTI and PPI](60-weather-mti-ppi.md); measurements with the real map and terrain of the test place, 2026-12-27, described on this page
 
-**Proposed, not approved.** No code before the approval. The slice comes before the tag `v0.2.0`.
+**Approved on 2026-12-27 with three additions,** which are on this page: [the edge of the loaded terrain](#the-edge-of-the-loaded-terrain), [the choice before the terrain is known](#the-choice-before-the-terrain-is-known) and [jumps](#jumps). The slice comes before the tag `v0.2.0`.
 
 ## The fault
 
@@ -35,14 +35,14 @@ One function in `Core` gives the velocity of a target on a terrain. `Sar` calls 
 | Standing vehicle | 0 | The speed over ground is 0. Waiting vehicles in SAR stay waiting |
 | Ship | 0 | Water is level; differences in the terrain there are errors |
 | On a bridge, in a tunnel, or within 20 m of one along the route | 0 | The terrain is not the road there, see below |
-| No height at one of the two places (edge of the terrain, gap) | 0 | As today. Half the distance would be a second rule for a few vehicles |
+| No height at one of the two places (gap, end of the data) | 0 | As today. Half the distance would be a second rule for a few vehicles. The edge of what was loaded is no such case, [see below](#the-edge-of-the-loaded-terrain) |
 | Terrain from a surface model, as it is or with estimated ground | 0, with a notice | It makes the result worse, see below |
 | `Mti` without terrain | 0 | As today, with the notice `mti.no-terrain` |
 
 ### New in the public API
 
-- `Core`: the function, for example `GroundMotion.VelocityOn(TerrainResult, Target, TargetState)`. It is public because the modules share nothing but the public part of `Core`, and a source or product of an application can use it too.
-- `Core`: `TargetState.RoadLeavesTerrain`, false by default. `World` sets it on bridges and up to 20 m before and behind them along the route, and in the same way at tunnels. The 20 m are the 15 m of the rule and some room. The road graph must keep the map's bridge mark for this, as it already does for tunnels. **Routes, places and times must not change.**
+- `Core`: `GroundMotion.VelocityOn(TerrainResult, Target, TargetState)`. It is public because the modules share nothing but the public part of `Core`, and a source or product of an application can use it too. Beside it stand what a product needs before it has the terrain, and for the notice: `GreatestClimbMetresPerSecond` (3), `ReachMetres` (15), `ClimbsWithTerrain(Target, TargetState)` (whether the rule applies to a target) and `KnowsSlopes(TerrainResult)` (whether the terrain is a ground model).
+- `Core`: `TargetState.RoadLeavesTerrain`, false by default. `World` sets it on bridges and up to 20 m before and behind them along the route, and in the same way at tunnels. The 20 m are the 15 m of the rule and some room. The route is that of one trip: at the start of a trip the bridge at the end of the trip before is not marked. The vehicle is still slow there. The road graph must keep the map's bridge mark for this, as it already does for tunnels. **Routes, places and times must not change.**
 - Notices `sar.climb-unknown` and `mti.climb-unknown`: climb is left out because the ground heights come from a surface model. Only if at least one vehicle would have got one.
 
 A ground model is recognised by `GroundGrid` together with an empty `TerrainOrigin.Method`.
@@ -98,6 +98,21 @@ So 0 is five times better than the rule. The 180 m are no better than 0 and wors
 
 `World` leaves out vehicles in tunnels. The mark matters there for the 20 m outside, where the terrain rises over the portal.
 
+## The edge of the loaded terrain
+
+The rule reads heights 15 m ahead of the vehicle and 15 m behind it. If one of them lay outside the loaded terrain, the climb would be 0. A vehicle near that edge would then have a climb in one image and none in its neighbour, and its echo would jump by some 20 m between them. **So the terrain reaches at least 15 m farther than every place where a vehicle is drawn.** Climb 0 is left for real gaps and for the end of the data.
+
+- **`Sar`, scene of the image:** the box around the places of a vehicle becomes 15 m larger on every side. A vehicle counts as inside only if the loaded area holds that box and what can hide it. All others get a small scene. The scene of the image itself does not grow.
+- **`Sar`, small scenes:** they are loaded for the same box, so they reach far enough by themselves.
+- **`Sar`, if the source has no vehicles for the wider area:** until now all vehicles of the scene were drawn in it, also those at its edge. Now those at the edge get a small scene here too. The notice `sar.outside-vehicles-missing` stays.
+- **`Mti`:** the loaded area becomes 15 m larger on every side. Until now a sector with one side towards north ended exactly below the vehicles on that side.
+
+## The choice before the terrain is known
+
+`MovingVehicles.Expect` decides whether the echo of a vehicle from outside can touch the image at all, before its ground is known. For a vehicle to which the rule applies it now allows **every climb from −3 to 3 m/s.** Otherwise it would drop vehicles that the wider search area has just found.
+
+The place along the path changes evenly with the climb, so the two ends hold everything between them. The distance does not: it is greatest where the echo is not displaced, and that can lie between the ends. That climb is tried as well.
+
 ## What changes in SAR
 
 - **The echo** of a vehicle on a slope moves along the path, by 21 m in the example below. Its shadow and its true place stay.
@@ -117,6 +132,10 @@ So 0 is five times better than the rule. The 180 m are no better than 0 and wors
 The new formula was compared with single vehicles at 36 m/s: headings in steps of 2 degrees, five climb rates from −3 to 3 m/s, three moments, distances in steps of 5 m. For the first and last row they needed at most 795 and 1,535 m behind the far edge, 0 and 220 m before the near edge, and 3,976 and 4,282 m along the path. All are within the formula.
 
 A vehicle whose own source gives more than 3 m/s can be missed at the edge of the search, like one faster than 36 m/s.
+
+### Jumps
+
+Where the climb changes to 0, the echo jumps, by about 21 m in the example below. That happens 20 m before and behind a bridge or tunnel, and at a gap in the terrain. The guide names it beside the jump at bends, together with the limit for surface models: outside the area of a ground model the fault on slopes stays.
 
 ## What changes in MTI
 
@@ -143,7 +162,9 @@ Radar 3,000 m above the vehicle, 10,000 m away on the ground, *V* = 100 m/s, veh
 4. **Every row of the table of cases** has a test: own climb rate, reversing, standing, ship, mark, edge, gap, both kinds of surface model with the notice, limit.
 5. **`World`:** the mark on a bridge, 19 m before it and not 21 m before it, along a route with a bend; the same at a tunnel. Routes, places and times are the same as before for a fixed seed.
 6. **Search area:** the test that tries vehicles one by one also tries climb rates of −3 and 3 m/s, at both edges and along the path.
-7. **Real data, once, not in the repository:** one image and one MTI scan before and after. Vehicles on level roads stay within a pixel, the others move by the calculated distance. The time of the usual 2 s image is measured again.
+7. **The same vehicle in two images:** on a slope close to the edge of the loaded area, in two neighbouring images and as a vehicle from outside, with the same place of the echo each time.
+8. **A vehicle that appears only because of its climb,** from outside the scene.
+9. **Real data, once, not in the repository:** one image and one MTI scan before and after. Vehicles on level roads stay within a pixel, the others move by the calculated distance. The time of the usual 2 s image is measured again.
 
 ## Rejected alternatives
 
@@ -153,6 +174,7 @@ Radar 3,000 m above the vehicle, 10,000 m away on the ground, *V* = 100 m/s, veh
 | Each module calculates it | The two would drift apart |
 | Slope of the grid cell under the vehicle | With 1 m cells this is the row for 2 m |
 | Distance that depends on the grid | No gain on a ground model |
+| Load 15 m more around the scene of the image | Every image would load more for a few vehicles at its edge, which have the small scenes already |
 | Follow the bent road instead of a straight line | The source gives no road, and 30 m are short enough: 2.2 m beside the road in a bend of 50 m radius |
 | Recognise bridges by a steep slope | More than half of the places on bridges are below 10 percent |
 | Give the climb of the deck from its two ends | Better than 0, but the source would have to give both ends, for a few metres of echo |

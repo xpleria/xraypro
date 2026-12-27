@@ -433,7 +433,8 @@ public sealed class SarImager
         {
             return await find(picture.Search(
                 loaded.LowestMetres, loaded.HighestMetres, _reflection, picture.BorderMetres,
-                MovingVehicles.GreatestSpeed, geometry.PathSpeedMetresPerSecond!.Value, exposure.Seconds,
+                MovingVehicles.GreatestSpeed, GroundMotion.GreatestClimbMetresPerSecond,
+                geometry.PathSpeedMetresPerSecond!.Value, exposure.Seconds,
                 MovingVehicles.GreatestDisplacement, MovingVehicles.GreatestHalfDiagonal)).ConfigureAwait(false);
         }
         catch (Exception e) when (e is DataUnavailableException or RequestTooLargeException)
@@ -473,7 +474,7 @@ public sealed class SarImager
             long share = (long)(MovingShare * limits.Left(mesh.SizeBytes + prepares));
             moving = MovingVehicles.Choose(scene, mesh, frame, geometry, exposure, [], MovingVehicles.Most, share, ct);
             ILookup<bool, Target> inside = (around ?? vehicles!).Moving.ToLookup(
-                vehicle => around is null || Holds(picture, loaded, moving.PlacesOf(vehicle)));
+                vehicle => Holds(picture, loaded, moving.PlacesOf(vehicle)));
             moving = MovingVehicles.Choose(
                 scene, mesh, frame, geometry, exposure, inside[true], MovingVehicles.Most, share, ct);
 
@@ -528,6 +529,13 @@ public sealed class SarImager
             notices.Add(new Notice("sar.vehicles-left-out", string.Create(
                 CultureInfo.InvariantCulture,
                 $"{missed} moving vehicles are missing or too faint: there are more than {MovingVehicles.Most}, or more than {OutsideVehicles.Most} outside the area; or too little memory is left, their surroundings have no data, or they are too fast for this aircraft, at least for a part of the exposure.")));
+        }
+
+        if (moving?.MissesClimb == true || outside?.MissesClimb == true)
+        {
+            notices.Add(new Notice(
+                "sar.climb-unknown",
+                "The echoes of vehicles on slopes are misplaced: the ground heights come from a surface model, which gives no usable slopes."));
         }
 
         if (shadows?.LeftOut is int unshaded and > 0)
