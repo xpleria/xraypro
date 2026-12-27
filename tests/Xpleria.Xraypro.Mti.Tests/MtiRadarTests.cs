@@ -305,6 +305,39 @@ public sealed class MtiRadarTests
 
     private static Target Vehicle() => Target(1, 0, 40_000, 30, 180) with { StandsOnGround = true };
 
+    // The climb reads the heights of the ground itself. They must be those on which this module puts the vehicle.
+    [Fact]
+    public void TheClimbIsTakenFromTheSameHeightsAsThePlaceOfTheVehicle()
+    {
+        var layout = new TerrainLayout(-300, -300, 10, 61, 61);
+        var builder = new TerrainGridBuilder(layout, new VerticalDatum("test"));
+        var random = new Random(5);
+        for (int i = 0; i < layout.Columns * layout.Rows; i++)
+        {
+            builder.Set(i % layout.Columns, i / layout.Columns, random.NextSingle() * 3);
+        }
+
+        var frame = new LocalFrame(new GeoPosition(47, 9, 0, VerticalReference.MeanSeaLevel));
+        var terrain = new TerrainResult(frame, builder.ToGround(), new TerrainOrigin("test", "1", null), CreditSet.None, []);
+        var mask = new TerrainMask(terrain);
+        for (int i = 0; i < 200; i++)
+        {
+            (double east, double north) = ((random.NextDouble() * 500) - 250, (random.NextDouble() * 500) - 250);
+            double heading = random.NextDouble() * 2 * Math.PI;
+            (double toEast, double toNorth) = (Math.Sin(heading), Math.Cos(heading));
+            var target = new Target(1, TargetType.Ground, new TargetSize(4, 2, 1.5),
+                [new TargetState(At(0), new Velocity(10 * toEast, 10 * toNorth, 0), default, 0)]) { StandsOnGround = true };
+
+            double climb = GroundMotion.VelocityOn(terrain, target, target.States[0]).UpMetresPerSecond;
+
+            Assert.Equal(10 * (Height(GroundMotion.ReachMetres) - Height(-GroundMotion.ReachMetres)) / 30, climb, 1e-4);
+
+            double Height(double ahead) => mask.HeightAt(At(ahead));
+
+            GeoPosition At(double ahead) => frame.ToGeographic(new LocalPoint(east + (ahead * toEast), north + (ahead * toNorth), 0));
+        }
+    }
+
     private static MtiOptions Exact() => Certain() with { Ground = new MtiProfile(1, 0, 0, 2) };
 
     [Fact]
@@ -370,11 +403,14 @@ public sealed class MtiRadarTests
         Assert.False(area.Contains(Geodesy.From(north, 270, 2 * GroundMotion.ReachMetres).Point));
         Assert.True(area.Contains(Geodesy.From(Below, 180, GroundMotion.ReachMetres).Point));
 
-        // Nothing in the air takes its climb from the ground.
+        // Nothing in the air or at sea takes its climb from the ground.
         MtiRequest other = Request(scan: Scan(maximum: 50_000, centre: 45, opening: 90));
-        await new MtiRadar(new Source([]), terrain: terrain).ScanAsync(
-            new MtiRequest { Radar = other.Radar, Scan = other.Scan, Type = TargetType.Air }, TestContext.Current.CancellationToken);
-        Assert.False(terrain.Asked!.LoadedArea.Contains(Geodesy.From(Below, 270, 1).Point));
+        foreach (TargetType type in new[] { TargetType.Air, TargetType.Maritime })
+        {
+            await new MtiRadar(new Source([]), terrain: terrain).ScanAsync(
+                new MtiRequest { Radar = other.Radar, Scan = other.Scan, Type = type }, TestContext.Current.CancellationToken);
+            Assert.False(terrain.Asked!.LoadedArea.Contains(Geodesy.From(Below, 270, 1).Point));
+        }
     }
 
     [Fact]

@@ -487,12 +487,41 @@ public sealed class OutsideVehicleTests
         }
     }
 
-    // The place reaches 5 m beyond the point below the radar.
+    // The image is 13 km from the middle of the series and the radar 10 km on the other side. The Earth has curved away by 13 m
+    // and 8 m there, so ground up to 5 m higher above the sea than the radar still lies below it in the frame.
+    [Theory]
+    [InlineData(3)]
+    [InlineData(-3)]
+    public async Task FarAwayGroundHigherAboveTheSeaThanTheRadarCanStillBeBelowIt(double climb)
+    {
+        SarArea area = Request(13_000, 0, 1000, flight: 20).Area;
+        Exposure exposure = Exposure.Of(0.2);
+        MovingVehicles expected = await Expected(area, ImagePlacement.Create(area, 1, RangeProjection.Ground), exposure);
+        int inImage = 0;
+        for (double north = -700; north <= 700; north += 0.125)
+        {
+            Target vehicle = During(Vehicle(1, new TargetSize(1, 1, 0.1), 13_000, north, 0, 0.01), exposure);
+            Target climbing = vehicle with
+            {
+                States = [.. vehicle.States.Select(state => state with { Velocity = state.Velocity with { UpMetresPerSecond = climb } })],
+            };
+            if (expected.Expect(climbing, 3004.5, 3004.5).CanAppear)
+            {
+                inImage++;
+                Assert.True(expected.Expect(climbing, 0, 9000).CanAppear, $"{north} m north");
+            }
+        }
+
+        Assert.InRange(inImage, 7900, 8200);
+    }
+
+    // The radar flies 10,000 m west of the middle. The place reaches 5 m beyond the point below it.
     [Fact]
     public void AVehicleAlmostBelowTheRadarKeepsTheGroundAroundIt()
     {
         ImagePlacement placement = ImagePlacement.Create(Request(-8900, 0, 1000).Area, 1, RangeProjection.Ground);
         GroundPart inFront = placement.WithFront(new GroundPart(0, 1, 0, 1), 0, 4000);
+        Assert.InRange(inFront.Near, -10_010, -9_990);
         var place = new GroundPart(inFront.Near - 5, inFront.Near + 25, -15, 15);
 
         Assert.Equal(place, placement.WithFront(place, 0, 20));

@@ -26,6 +26,10 @@ internal sealed class MovingVehicles
     /// </summary>
     public const double GreatestDisplacement = 0.5;
 
+    // Metres on every side when it is asked whether a vehicle can appear. Its corners and the ends of its heights hold it
+    // but for less than that.
+    private const double Spare = 1;
+
     /// <summary>
     /// Greatest distance from the middle of a vehicle to a corner for which the search area has room (start value). For a
     /// lorry of 16.5 m it is 8.4 m.
@@ -197,28 +201,34 @@ internal sealed class MovingVehicles
     /// <returns>Whether it can, and whether it could in a step in which it is displaced too far to be drawn.</returns>
     public (bool CanAppear, bool IsBeyondBeam) Expect(Target vehicle, double lowest, double highest)
     {
-        // Above the radar no ground is possible that it could see.
-        double top = Math.Max(lowest, Math.Min(highest, _frame.RadarHeightMetres)) - lowest;
         const double Climb = GroundMotion.GreatestClimbMetresPerSecond;
         (Track track, Track rising) = (With(-Climb, lowest), With(Climb, lowest));
 
+        // Above the radar no ground is possible that it could see. Because the Earth curves, ground far from the origin of
+        // the frame can have a greater height above sea level than the radar and still lie below it.
+        double away = track.Moments.Max(moment =>
+            (moment.Foot.EastMetres * moment.Foot.EastMetres) + (moment.Foot.NorthMetres * moment.Foot.NorthMetres));
+        double visible = _frame.RadarHeightMetres + (away / (2 * _frame.EarthRadiusMetres)) + Spare;
+        double top = Math.Max(lowest, Math.Min(highest, visible)) - lowest;
+
         // How far the echo of a climbing vehicle is displaced depends on its height too.
         Track[] ends = [track, rising, With(-Climb, lowest + top), With(Climb, lowest + top)];
-        float around = (float)HalfDiagonal(track.Size);
+        double around = HalfDiagonal(track.Size) + Spare;
         var extent = new EchoExtent(_frame.Rows, _frame.Columns);
         var beyond = new EchoExtent(_frame.Rows, _frame.Columns);
         var corners = new Vector3[8];
         for (int step = 0; step < _exposure.Steps; step++)
         {
-            // On the curved Earth the highest ground is not exactly above the lowest one.
+            // On the curved Earth the highest ground is not exactly above the lowest one. The upright box holds both.
             (LocalPoint foot, LocalPoint upper) = (Middle(track, step), Middle(ends[2], step));
             for (int i = 0; i < corners.Length; i++)
             {
-                (LocalPoint place, double more) = (i & 4) == 0 ? (foot, 0) : (upper, track.Size.HeightMetres);
                 corners[i] = new Vector3(
-                    (float)place.EastMetres + ((i & 1) == 0 ? -around : around),
-                    (float)place.NorthMetres + ((i & 2) == 0 ? -around : around),
-                    (float)(place.UpMetres + more));
+                    (float)((i & 1) == 0
+                        ? Math.Min(foot.EastMetres, upper.EastMetres) - around : Math.Max(foot.EastMetres, upper.EastMetres) + around),
+                    (float)((i & 2) == 0
+                        ? Math.Min(foot.NorthMetres, upper.NorthMetres) - around : Math.Max(foot.NorthMetres, upper.NorthMetres) + around),
+                    (float)((i & 4) == 0 ? foot.UpMetres : upper.UpMetres + track.Size.HeightMetres));
             }
 
             // The radar looks to one side only. A place on the other side has the same distance, but no ray goes there.
@@ -488,9 +498,9 @@ internal sealed class MovingVehicles
                 Cover(moment, offset, velocity);
                 if (rising is not null && i < 4)
                 {
-                    LocalPoint above = Offset(corners[i + 4]);
-                    CoverNearest(moment, offset, above, velocity);
-                    CoverNearest(moment, offset, above, rising.Moments[moment].Velocity);
+                    double high = corners[i + 4].Z - corners[i].Z;
+                    CoverNearest(moment, offset, high, velocity);
+                    CoverNearest(moment, offset, high, rising.Moments[moment].Velocity);
                 }
 
                 if (rising is not null && rising.Moments[moment].Velocity is var other && other != velocity)
@@ -525,18 +535,14 @@ internal sealed class MovingVehicles
 
         // With a climb, the distance is smallest at some height below the radar, and that can lie between the corners. For
         // the climbs between two others it is never smaller than for both of them.
-        void CoverNearest(int moment, in LocalPoint offset, in LocalPoint above, in PathVector velocity)
+        void CoverNearest(int moment, in LocalPoint offset, double high, in PathVector velocity)
         {
             double climb = velocity.Up / _speed;
             double from = track.Moments[moment].Foot.UpMetres + offset.UpMetres - track.Abeam.RadarUp;
             double nearest = -climb * (Seen(moment, offset, velocity) + (climb * from)) / (1 - (climb * climb));
-            double share = (nearest - from) / (above.UpMetres - offset.UpMetres);
-            if (share > 0 && share < 1)
+            if (nearest > from && nearest < from + high)
             {
-                Cover(moment, new LocalPoint(
-                    offset.EastMetres + (share * (above.EastMetres - offset.EastMetres)),
-                    offset.NorthMetres + (share * (above.NorthMetres - offset.NorthMetres)),
-                    offset.UpMetres + nearest - from), velocity);
+                Cover(moment, offset with { UpMetres = offset.UpMetres + nearest - from }, velocity);
             }
         }
 
@@ -714,6 +720,7 @@ internal sealed class MovingVehicles
         public static bool CanBeDrawn(Track[] ends, int step) => CanBeWithin(ends, step) && CanBeWithin(ends, step + 1);
 
         // The displacement changes evenly with the climb and with the height, so it is least at an end, or 0 between them.
+        // The ground at the centre time, which places the radar, can have another height; that makes centimetres.
         private static bool CanBeWithin(Track[] ends, int moment)
         {
             (double least, double greatest, double limit) = (double.PositiveInfinity, double.NegativeInfinity, 0);
@@ -724,7 +731,7 @@ internal sealed class MovingVehicles
                 limit = Math.Max(limit, end.Limits[moment]);
             }
 
-            return least <= limit && greatest >= -limit;
+            return least <= limit + Spare && greatest >= -limit - Spare;
         }
 
         private bool IsWithin(int moment) => Math.Abs(Displaced[moment]) <= Limits[moment];

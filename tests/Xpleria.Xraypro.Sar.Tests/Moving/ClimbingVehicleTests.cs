@@ -1,4 +1,5 @@
 using Xpleria.Xraypro.Core;
+using Xpleria.Xraypro.Sar.Imaging;
 using Xpleria.Xraypro.Sar.Moving;
 using Xunit;
 using static Xpleria.Xraypro.Sar.Tests.Moving.MovingVehicleTests;
@@ -111,6 +112,41 @@ public sealed class ClimbingVehicleTests
         }
 
         Assert.True(inside > 3 && outside > 3, $"inside {inside}, outside {outside}");
+    }
+
+    // The climb reads the heights of the ground itself. They must be those on which this module puts the vehicle. A cell is
+    // two triangles here, but one bent surface for the climb; the cells of this terrain are plane, so that both are the same.
+    [Fact]
+    public void TheClimbIsTakenFromTheSameHeightsAsThePlaceOfTheVehicle()
+    {
+        var layout = new TerrainLayout(-300, -300, 10, 61, 61);
+        var builder = new TerrainGridBuilder(layout, new VerticalDatum("test"));
+        var random = new Random(5);
+        float[] eastwards = [.. Enumerable.Range(0, layout.Columns).Select(_ => random.NextSingle() * 2)];
+        float[] northwards = [.. Enumerable.Range(0, layout.Rows).Select(_ => random.NextSingle() * 2)];
+        for (int i = 0; i < layout.Columns * layout.Rows; i++)
+        {
+            builder.Set(i % layout.Columns, i / layout.Columns, eastwards[i % layout.Columns] + northwards[i / layout.Columns]);
+        }
+
+        var frame = new LocalFrame(new GeoPosition(47, 9, 0, VerticalReference.MeanSeaLevel));
+        var terrain = new TerrainResult(frame, builder.ToGround(), new TerrainOrigin("test", "1", null), CreditSet.None, []);
+        for (int i = 0; i < 200; i++)
+        {
+            (double east, double north) = ((random.NextDouble() * 500) - 250, (random.NextDouble() * 500) - 250);
+            double heading = random.NextDouble() * 2 * Math.PI;
+            (double toEast, double toNorth) = (Math.Sin(heading), Math.Cos(heading));
+            var target = new Target(1, TargetType.Ground, new TargetSize(4, 2, 1.5),
+                [new TargetState(At(0), new Velocity(10 * toEast, 10 * toNorth, 0), default, 0)]) { StandsOnGround = true };
+
+            double climb = GroundMotion.VelocityOn(terrain, target, target.States[0]).UpMetresPerSecond;
+
+            Assert.Equal(10 * (Height(GroundMotion.ReachMetres) - Height(-GroundMotion.ReachMetres)) / 30, climb, 1e-4);
+
+            double Height(double ahead) => GroundSearch.HeightAt(terrain, At(ahead).Point);
+
+            GeoPosition At(double ahead) => frame.ToGeographic(new LocalPoint(east + (ahead * toEast), north + (ahead * toNorth), 0));
+        }
     }
 
     private static Func<double, double, double> Eastwards(double rise) => (east, _) => Math.Clamp(east, -100, 100) * rise;

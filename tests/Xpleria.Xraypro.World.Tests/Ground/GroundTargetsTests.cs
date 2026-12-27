@@ -276,8 +276,8 @@ public sealed class GroundTargetsTests
         Assert.Equal(whole.Answered, map.Answered);
     }
 
-    // The street at the north 0 is one bridge or one tunnel, and faster than the others, so that vehicles use it. A vehicle that turns into it or out of it is marked for 20 m
-    // around the corner, one that only crosses it is not.
+    // The street at the north 0 is one bridge or one tunnel, and faster than the others, so that vehicles use it. A vehicle
+    // that turns into it or out of it is marked for 20 m around the corner, one that only crosses it is not.
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

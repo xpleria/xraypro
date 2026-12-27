@@ -113,7 +113,7 @@ The rule reads heights 15 m ahead of the vehicle and 15 m behind it. If one of t
 
 The place along the path changes evenly with the climb, so the two ends hold everything between them. The distance does not: it is greatest where the echo is not displaced, and that can lie between the ends. That climb is tried as well.
 
-**Every height of the ground between the lowest and the highest is held too.** Without a climb the distance grows steadily with the depth below the radar. With one it is smallest at some depth *-(c/V) · s / (1 - (c/V)²)*, where *s* is how far ahead the echo would seem to be at the radar's own height. That matters only for ground a few hundred metres below the radar, and by a few metres. Whether the echo is displaced too far for this aircraft is asked for the least and the greatest climb on the lowest and the highest ground.
+**Every height of the ground between the lowest and the highest is held too.** Without a climb the distance grows steadily with the depth below the radar. With one it is smallest at some depth *-(c/V) · s / (1 - (c/V)²)*, where *s* is how far ahead the echo would seem to be at the radar's own height. That matters only for ground a few hundred metres below the radar, and by a few metres. Whether the echo is displaced too far for this aircraft is asked for the least and the greatest climb on the lowest and the highest ground. The vehicle gets 1 m of room on every side for what its corners do not hold exactly. Whether the terrain gives a climb at all is taken from the main scene. A scene source of the user's own that answers with a surface model for the image and with a ground model for a small scene, both with the same origin, can therefore lose a vehicle from outside; the library's own source does not do that.
 
 **On a surface model no climb is allowed for,** because none can come: otherwise vehicles that never appear could take the 50 places for vehicles from outside. The small scenes stand on the same terrain as the image, so the image's terrain decides.
 
@@ -170,6 +170,15 @@ Radar 3,000 m above the vehicle, 10,000 m away on the ground, *V* = 100 m/s, veh
 8. **A vehicle that appears only because of its climb,** from outside the scene.
 9. **Real data, once, not in the repository:** one image and one MTI scan before and after. Vehicles on level roads stay within a pixel, the others move by the calculated distance. The time of the usual 2 s image is measured again.
 
+### Result with real data
+
+Measured on 2026-12-27 at the test place, before and with this slice. The roads there are flat: the climbs lie between -0.30 and 0.25 m/s.
+
+- **Image,** 1 x 1 km at 1 m, 2 s, radar 3,000 m up at 100 m/s and 10 km away, ground model of 1 m, without grain. The same 20 vehicles have an echo in both. 16 have no climb, and their echoes did not move. The other four moved by 0.0 to 2.6 m, and each is within 0.2 m of the calculated distance.
+- **Usual MTI scan,** 20 km all around: the surface model is used. All 1,840 plots and 6,980 tracks are the same as before.
+- **MTI scan on the ground model,** 1.35 km all around from 1,000 m up: 165 plots and tracks. Of the tracks only the climb changed, for 31 of them. The speed of the plots changed by up to 0.17 m/s, as calculated from the climb.
+- **Time of the usual 2 s image with vehicles:** 3.15 s before, 3.17 s now, averages of 20 images each beside other light work. No difference can be seen.
+
 ## Rejected alternatives
 
 | Alternative | Reason |
@@ -185,7 +194,7 @@ Radar 3,000 m above the vehicle, 10,000 m away on the ground, *V* = 100 m/s, veh
 
 ## Not in this slice
 
-`Sar` and `Mti` each have their own function for the height at a place. The new function reads its heights itself and does not replace them, because that could change the last digits of existing results. A test compares all three.
+`Sar` and `Mti` each have their own function for the height at a place. The new function reads its heights itself and does not replace them, because that could change the last digits of existing results. A test in each of the two modules compares its heights with those of the climb. `Sar` divides a cell of the terrain into two triangles, while `Mti` and the climb take one bent surface through its four corners. Within a bent cell the heights therefore differ, by at most a quarter of its twist; the climb is still the same in both products.
 
 ## Order of work
 
