@@ -4,8 +4,8 @@ classification: [ATTN-PUBLIC]
 
 - **Scope:** How much faster can a graphics card make a SAR image, what does the traffic to the card cost, which technology fits, and which small trial decides before `Sar.Gpu` is built?
 - **Keywords:** graphics card, GPU, ray tracing, Vulkan, Silk.NET, batches, transfer, LineTracer, M7, P-41, trial
-- **Status:** forge: active. Stage A of the trial passed its limits on 2026-12-27. The images of stage B are inside the tolerance, its final times are missing. Whether `Sar.Gpu` is built is not decided; the proposal is on [page 66](66-radar-products-sar-gpu-proposal.md)
-- **Updated:** 2026-12-27
+- **Status:** forge: active. Stage A of the trial passed its limits on 2026-12-27. Stage B passed its limits on 2026-12-28, and its images are inside the tolerance. Whether `Sar.Gpu` is built is not decided; the proposal is on [page 66](66-radar-products-sar-gpu-proposal.md)
+- **Updated:** 2026-12-28
 - **Sources:** own measurements of 2026-12-23 on the code of `8a253a5` and of 2026-12-27 on `v0.2.0`, described below; [note 44](44-radar-products-graphics-card.md); [page 50](50-radar-products-design/50-sar-pipeline.md); published measurements linked in the text, read 2026-12-23
 
 ## Answer in short
@@ -16,7 +16,7 @@ classification: [ATTN-PUBLIC]
 - **Small batches must stay on the processor.** They are 86 % of the calls and 6 % of the rays. If all go to the card, the image can become slower than today.
 - **Decided on 2026-12-23:** `Sar.Gpu` is not built yet. After `0.1.0` is tagged comes a trial in two stages, then a new decision.
 - **Stage A, the traffic alone, passed its limits on 2026-12-27:** 1.36 times for the test block (limit 1.25) and 1.56 times for 2 x 2 km (limit 1.5). The hits came from memory and the search tree on the card was missing, so this is not the gain of a finished version. See [section 5](#5-results-of-stage-a).
-- **Stage B, real hits from the card:** the images agree with the processor version far inside the tolerance of M7, see [section 6](#6-stage-b-real-hits-from-the-card). Its final times are still missing.
+- **Stage B, real hits from the card, passed its limits on 2026-12-28:** 1.41 times for the test block (limit 1.15) and 1.64 times for 2 x 2 km (limit 1.3), and 1.56 and 1.74 times as many images per minute. The images agree with the processor version far inside the tolerance of M7. Only the first image of a new process is slower, by about 0.5 s. See [section 6](#6-stage-b-real-hits-from-the-card).
 - **Adding up on the card as well** would make single images another 1.2 to 1.5 times as fast by [an estimate](#7-adding-up-on-the-card-an-estimate), but needs most of the image rules a second time.
 - **The figures in sections 1 and 2 are from before `0.1.0`** (`8a253a5`). Section 5 measures "today" again on `v0.2.0`, without moving vehicles, and compares the limits with that.
 
@@ -203,7 +203,7 @@ Three areas, two rounds of 25 s, mean of the rounds. In brackets the processor t
 | 2 | 30.0 (23.7 s) | 41.9 (13.9 s) |
 | 4 | **32.4** (25.8 s) | **48.6** (14.4 s) |
 
-Best against best: **1.50 times**. The empty step gives 1.51 times, 1 billion rays per second 1.50 times. **2 x 2 km is not measured yet.**
+Best against best: **1.50 times**. The empty step gives 1.51 times, 1 billion rays per second 1.50 times. 2 x 2 km was measured in stage B only.
 
 ### Price of one call
 
@@ -225,7 +225,60 @@ Microseconds per call with waiting, empty step, staging memory:
 
 ## 6. Stage B: real hits from the card
 
-Triangles and terrain lie in one search tree on the card, and ray queries in a compute step answer the batches above 1,024 rays. Smaller ones stay with `ProcessorRayTracer`. Same PC, card, place and version as in section 5. **The final times are still missing.** What follows does not depend on a quiet machine, except for the times of the scene.
+Triangles and terrain lie in one search tree on the card, and ray queries in a compute step answer the batches above 1,024 rays. Smaller ones stay with `ProcessorRayTracer`. Same PC, card, place and version as in section 5.
+
+### Final times
+
+Measured on 2026-12-28 from 00:02 to 00:29, alone on the machine. The simpler search tree counts, as fixed beforehand. Sending the scene and building the tree are included.
+
+| Single images, 10 pairs, medians | Today | With the card | Gain | Limit |
+| --- | --- | --- | --- | --- |
+| Test block, 1 x 1 km | 1.914 s | 1.356 s | **1.41 times** | 1.15 |
+| Real, 2 x 2 km | 5.894 s | 3.593 s | **1.64 times** | 1.3 |
+
+All values in seconds, in the order of the pairs:
+
+| Image | Version | Values |
+| --- | --- | --- |
+| 1 x 1 km | Today | 1.923, 1.972, 1.910, 1.918, 1.935, 1.893, 1.964, 1.872, 1.843, 1.851 |
+| | Card | 1.363, 1.360, 1.374, 1.352, 1.363, 1.361, 1.331, 1.342, 1.298, 1.338 |
+| | Gain | 1.411, 1.450, 1.390, 1.419, 1.420, 1.391, 1.476, 1.395, 1.420, 1.384 |
+| 2 x 2 km | Today | 5.814, 5.920, 5.752, 5.868, 6.010, 5.843, 5.832, 5.964, 5.976, 6.095 |
+| | Card | 3.632, 3.568, 3.521, 3.670, 3.661, 3.578, 3.581, 3.605, 3.555, 3.686 |
+| | Gain | 1.601, 1.659, 1.634, 1.599, 1.642, 1.633, 1.629, 1.654, 1.681, 1.654 |
+
+- **Not a narrow result.** The fastest image of today against the slowest with the card still gives 1.34 and 1.56 times.
+- **Processor time per image** falls from 21.2 to 11.7 s and from 78.8 to 39.8 s.
+- The tree for fast tracing gives 1.42 and 1.64 times, so practically the same.
+
+**Images per minute,** two rounds, mean of the rounds. In brackets the processor time per image:
+
+| At once | 1 x 1 km, today | 1 x 1 km, card | 2 x 2 km, today | 2 x 2 km, card |
+| --- | --- | --- | --- | --- |
+| 1 | 23.2 (25.6 s) | 30.3 (14.9 s) | 10.4 (78.7 s) | 17.0 (41.0 s) |
+| 2 | 29.2 (24.6 s) | 41.3 (14.1 s) | **11.6** (80.9 s) | **20.2** (40.6 s) |
+| 4 | **30.8** (23.4 s) | **48.0** (14.6 s) | 8.7 (63.2 s) | 15.6 (34.9 s) |
+
+- **Best against best: 1.56 and 1.74 times.**
+- At 2 x 2 km, four at once make fewer images than two, with and without the card. The cause was not examined.
+
+**First image of a new process,** 1 x 1 km, three times each, opening the map files not included:
+
+| | Today | With the card |
+| --- | --- | --- |
+| First image | 5.269, 4.988, 5.129 s | 5.557, 5.643, 5.895 s |
+| Second image | 2.710, 2.837, 2.853 s | 1.957, 1.813, 1.945 s |
+
+- **With the card the first image is about 0.5 s slower,** of which 0.43 s is starting the card. After the second image the card is ahead in total.
+- The shader was compiled beforehand, as in a finished package.
+
+**Conditions of this measurement:**
+
+- **The limit for the card's memory was raised before the start,** from 2,000 to 2,600 MiB in use. The check at 00:00 found 2,344 MiB and stopped the run before any value was measured. The load was idle, at most 2 %, and about 7.9 GB were free. Open desktop programs used the memory, among them an image editor, a browser and a chat program; how much each took is not known. Nothing was closed. The run started at 00:01:49, and all other limits stayed.
+- **Another program ran beside it:** a background download used 0.4 to 0.8 of a processor core from about 00:04 to 00:06, during most of the single images at 2 x 2 km and the start of the next step. The gains of the pairs before it are about the same. Today's version was 6 % slower than in stage A; against that faster value the gain would be 1.55 times.
+- **Not recorded:** the greatest memory of the card in use, because its recording was not started, and the card's load during the steps. The load was only read when each step began.
+
+What follows was compared on 2026-12-27 and does not depend on a quiet machine, except for the times of the scene.
 
 ### Scene and search tree
 

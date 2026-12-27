@@ -4,17 +4,17 @@ classification: [ATTN-PUBLIC]
 
 - **Scope:** What `Sar.Gpu` would contain in slices C1 and C2, what it costs, how it behaves without a suitable card or when the card fails, how it is tested, and what the trial leaves open.
 - **Keywords:** graphics card, GPU, Sar.Gpu, C1, C2, M7, P-41, fall back, device lost, lavapipe, proposal
-- **Status:** forge: proposed on 2026-12-27, extended the same day, not decided. The final timing of stage B is still missing
-- **Updated:** 2026-12-27
+- **Status:** forge: proposed on 2026-12-27, extended the same day, not decided. The final timing of 2026-12-28 confirms both limits
+- **Updated:** 2026-12-28
 - **Sources:** the trial on [page 65](65-radar-products-graphics-card-gain.md); [page 50](50-radar-products-design/50-sar-pipeline.md), failure and fall back; [page 85](50-radar-products-design/85-build-order.md), step 6; code of `v0.2.0`
 
 ## Recommendation
 
-**Build C1 and C2 if the final timing confirms the limits of M7** (1.15 times for 1 x 1 km, 1.3 times for 2 x 2 km). Leave adding up on the card out.
+**Build C1 and C2.** The condition was that the final timing confirms the limits of M7, and [it does](65-radar-products-graphics-card-gain.md#final-times): 1.41 times for 1 x 1 km (limit 1.15) and 1.64 times for 2 x 2 km (limit 1.3). Leave adding up on the card out.
 
 - **For it:** the images already agree with the processor version far inside the tolerance, and the scene costs little on the card. For a server that makes several images at once, the free processor counts as well.
 - **Against it:** a second tracer has to be maintained, with a native interface where faults end the process instead of throwing an exception. It can be tested on real hardware of one maker only.
-- **If the timing misses a limit:** don't build it. The trial stays outside the repository, and its results stay on page 65.
+- **The first image after a start is slower with the card,** by about 0.5 s at 1 x 1 km. The tracer should therefore be made when the application starts, not with the first request; the guide would say so.
 
 Three things would differ from the design. **Accepted on 2026-12-27, valid only if the decision is to build.** Pages 50, 57 and 85 then change before any code:
 
@@ -124,6 +124,7 @@ A check of the free memory alone is not enough: four images that look at the sam
 
 ## What the trial does not cover
 
+- **The greatest memory of the card with several images at once.** It was not recorded; the figures above for four images are calculated.
 - **Moving vehicles.** All images were made without them.
 - **Turned pictures, slant range and several layers of rays.** They use the same tracer, but were neither compared nor timed with the card.
 - **5 x 5 km,** and any other place than the one with real data.
