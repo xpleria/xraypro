@@ -31,7 +31,7 @@ This file is the single source of status for the topic.
 
 - The approved design, on paper only: [50-radar-products-design/](50-radar-products-design/00-radar-products-design-index.md). The Orchestrator accepted the structure of its first part and asked for corrections, which are included. The independent review of the whole design asked for changes. They are written, and so are the ten corrections from the second check, which the Orchestrator compared with the pages; findings, rulings and answers: [60-radar-products-design-review.md](60-radar-products-design-review.md).
 
-**The independent review of the code is done, 2026-12-26.** Other AI models than the ones that wrote the code read all modules; no person reviewed it. 18 faults are fixed (`966e2b6`, `3d0b08a`, `195f7f1`, merged as `476e51e`). 8 findings are documented: seven are listed under [For 0.2.0](#for-020), and for `MaximumRangeMetres` the description in the code was corrected.
+**The independent review of the code is done, 2026-12-26.** Other AI models than the ones that wrote the code read all modules; no person reviewed it. 18 faults are fixed (`966e2b6`, `3d0b08a`, `195f7f1`, merged as `476e51e`). 8 findings are documented: seven are listed under [For later versions](#for-later-versions), and for `MaximumRangeMetres` the description in the code was corrected.
 
 - **S4, image geometry** (`e98348b`): both reviewers read `dab97f1` and asked for changes ([page 61](61-radar-products-s4-code-review.md)). The changes are made and were checked by reviewers of the implementer's own model family. The review of 2026-12-26 read them with the rest of `Sar`. The Orchestrator counted the dark strip behind the box in the first picture (`9fd6a67`): 145 fully dark pixels of 0.5 m and two partly dark ones, which fits the calculated 73.10 m.
 - **Read in the review of 2026-12-26,** each named with its merge into `main`:
@@ -67,14 +67,14 @@ This file is the single source of status for the topic.
 - **Accepted:** the design, 2026-12-22, with conditions on [the build order page](50-radar-products-design/85-build-order.md); slice S1 (skeleton), checked and merged by the Orchestrator on 2026-12-22: seven empty modules with test projects, the build workflow, the module rule and the public API files (`bbf8def`); the first real image (milestone M2), 2026-12-23; the demo page at `fcdb150`, 2026-12-23
 - **Merged into `main`:** S1 to S8, S7b, W0 to W3, M1, E1, C1, L1, G1, P1, D1, the documents of R1, the setting `Objects` of a scene request and the modules on .NET 8 beside .NET 10 (`6274ed2`, [page 10](50-radar-products-design/10-modules-and-packages.md#target-framework)); commits under "Built but unverified"
 - **Moving vehicles (V1 and V2, milestone M6), merged on 2026-12-27 at `025ea01`,** with the guide and the demo, for .NET 8 and .NET 10: echoes, vehicles from outside the scene (`OutsideVehicles`) and the shadow (`VehicleShadows`). The independent review is done, and its findings are fixed or named as known limits. At `1e2713c` all tests passed on Windows, and four images with real data were compared with those from before the merges
-- **Built, not merged:** the climb of roads for SAR and MTI, [page 58](50-radar-products-design/58-climb-of-roads.md), on `forge/climb-of-roads`
+- **The climb of roads for SAR and MTI, merged on 2026-12-27 at `de2ad01`,** [page 58](50-radar-products-design/58-climb-of-roads.md)
 - **Real data on both systems:** the workflow `Real data` is merged (`ed953b6`). The demo answered every product with real data on Windows and Linux on 2026-12-23, and again on 2026-12-26 with version `0.1.0`, with almost no difference ([page 80](50-radar-products-design/80-testing.md#real-data))
 - **Accepted, not merged:** none
 - **Implemented, awaiting owner check:** none yet
 - **Blocked on an owner answer:** none yet
 - **Milestone M3:** met. The first ground scan is measured at 10, 25 and 50 km from two radar places ([page 90](50-radar-products-design/90-choices-and-risks.md)).
 - **Milestone M5:** met on 2026-12-26 with R1, the release: [version `0.1.0`](https://github.com/xpleria/xraypro/releases/tag/v0.1.0), tag `v0.1.0` on `7908e1f`. Of the nine criteria on [the build order page](50-radar-products-design/85-build-order.md), these were met after the dry run: 1, every product for the test place on Windows and Linux; 6, the times and memory of images, target requests, weather scans and ground pictures are in the guide with their machine; and 8, the first image and the demo are accepted
-- **In work:** none
+- **In work:** the release of `0.2.0`. The release commit is made; the run of `Real data` on the merge commit, the tag and the release on GitHub follow
 - **Queued:** step 6
 
 ## Notes for S5
@@ -118,9 +118,9 @@ Two tests of [page 53](50-radar-products-design/53-sar-area-and-neighbours.md) n
 - **No exchange format in the first version is proposed.** The products stay neutral, and format writers are optional later additions. The ASTERIX CAT048 and CAT062 documents may not be used for commercial purposes; what that means for a writer in a freely licensed library is to be settled before one is built.
 - **OSM has almost no building heights at the test place.** In the box 47.645 to 47.665 north, 9.460 to 9.500 east, 4942 buildings are mapped: 2 have `height`, 769 have only `building:levels`, 4171 have neither. Source: Overpass API, data of 2026-12-22 03:47 UTC, ways and relations tagged `building`. So most heights there will be estimates. The first version accepts this and marks them.
 
-## For 0.2.0
+## For later versions
 
-Found by the independent review, documented as known limits in `0.1.0`:
+Found by the independent review, documented as known limits in `0.1.0`, and not changed in `0.2.0`:
 
 - **Bridges at a flat angle:** `BridgeRule` limits the sine of the crossing angle to 0.2, so below about 11.5 degrees the clearance holds only for a part of the crossing. A correction changes heights and needs a new rule name, because `bridge/1` is published.
 - **A building part that sticks out of a concave outline:** `ContainsPolygon` in `OsmFeatures.cs` tests corners only, so such a part can replace the whole building.
@@ -141,7 +141,7 @@ Found by the independent review, documented as known limits in `0.1.0`:
 ## Next actions
 
 1. Research (step 1) is complete.
-2. Before the tag `v0.2.0`: review and merge of the climb of roads, [page 58](50-radar-products-design/58-climb-of-roads.md).
+2. The release of `0.2.0`: steps 5 and 6 on [the build order page](50-radar-products-design/85-build-order.md#steps-of-the-release).
 3. Test block, approved 2026-12-22: the lakefront block around the town hall and the K42 media centre, near 47.651 north, 9.481 east. Report the share of tagged, level-based and otherwise estimated building heights with the first image.
 
 ## Slice S7, map data

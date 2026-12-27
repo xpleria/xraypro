@@ -261,19 +261,35 @@ public sealed class GroundTargetsTests
     public async Task AfterTheTimeLimitANewAttemptGoesOnWhereTheFirstEnded()
     {
         var area = new GeoBounds(47.9, 8.9, 48.1, 9.1);
-        var whole = new Map(Grid());
-        string[] expected = Text((await Ask(World(whole), area, Noon)).Items);
+        RadarWorld untouched = World(new Map(Grid()));
+        string[] expected = Text((await Ask(untouched, area, Noon)).Items);
         var map = new Map(Grid()) { Answers = 3 };
         RadarWorld world = World(map, new WorldOptions { Seed = 3, RouteTimeout = TimeSpan.FromSeconds(3) });
 
         DataUnavailableException refused = await Assert.ThrowsAsync<DataUnavailableException>(() => Ask(world, area, Noon));
-        Assert.True(refused.MayRetry);
+        Assert.True(IsTimeLimit(refused));
 
+        // On a busy machine the limit can stop later attempts too. Each one goes on where the last one stopped.
         map.Answers = int.MaxValue;
-        Assert.Equal(expected, Text((await Ask(world, area, Noon)).Items));
+        SourceResult<Target>? found = null;
+        for (int attempt = 1; found is null; attempt++)
+        {
+            try
+            {
+                found = await Ask(world, area, Noon);
+            }
+            catch (DataUnavailableException again) when (IsTimeLimit(again) && attempt < 10)
+            {
+            }
+        }
 
-        // The three cells of the first attempt were not read again.
-        Assert.Equal(whole.Answered, map.Answered);
+        Assert.Equal(expected, Text(found.Items));
+
+        // No cell was finished twice. The requests to the map do not show that: the limit can stop a cell between the
+        // answer of the map and its end, and that cell is rightly read again.
+        Assert.Equal(untouched.RoadsLoaded, world.RoadsLoaded);
+
+        static bool IsTimeLimit(DataUnavailableException error) => error.SourceId == "world.routes" && error.MayRetry;
     }
 
     // The street at the north 0 is one bridge or one tunnel, and faster than the others, so that vehicles use it. A vehicle

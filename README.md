@@ -10,7 +10,7 @@ It is meant for programs that need believable radar products without a radar, su
 
 ## State
 
-**The first version is `0.1.0`.** It comes as source code, with the tag `v0.1.0` on GitHub; there is no NuGet package. `main` can be ahead of the tag, and the public interface can still change in later versions.
+**The current version is `0.2.0`** ([what is new](CHANGELOG.md)). It comes as source code, with the tag `v0.2.0` on GitHub; there is no NuGet package. `main` can be ahead of the tag, and the public interface can still change in later versions.
 
 Other AI models than the ones that wrote the code have read all modules; the faults they found are fixed or listed as [known limits](docs/06-user-guide/90-known-limits.md). The build and the tests run on Windows and Linux for every change.
 

@@ -129,6 +129,8 @@ Proposed on 2026-12-23. Everything but the tag is one commit, merged like any ot
 5. When the build is green on both systems: start the workflow `Real data` once by hand on the merge commit; it must succeed on both, with no more than slight differences ([80-testing.md](80-testing.md#real-data)). Then the tag `v0.1.0` on the merge commit, and a release on GitHub with the change list and a link to the third-party notices.
 6. The next commit sets `0.2.0-dev`.
 
+`0.2.0` follows the same steps with its own numbers.
+
 ## The project is finished when
 
 **Decided,** in this order:

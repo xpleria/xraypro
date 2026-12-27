@@ -115,6 +115,11 @@ The place along the path changes evenly with the climb, so the two ends hold eve
 
 **Every height of the ground between the lowest and the highest is held too.** Without a climb the distance grows steadily with the depth below the radar. With one it is smallest at some depth *-(c/V) · s / (1 - (c/V)²)*, where *s* is how far ahead the echo would seem to be at the radar's own height. That matters only for ground a few hundred metres below the radar, and by a few metres. Whether the echo is displaced too far for this aircraft is asked for the least and the greatest climb on the lowest and the highest ground. The vehicle gets 1 m of room on every side for what its corners do not hold exactly. Whether the terrain gives a climb at all is taken from the main scene. A scene source of the user's own that answers with a surface model for the image and with a ground model for a small scene, both with the same origin, can therefore lose a vehicle from outside; the library's own source does not do that.
 
+**Two rare gaps stay in that choice,** found by a review of the calculation and not seen in an image:
+
+- It takes the point of the path abeam of the vehicle for the lowest ground. On higher ground the vehicle stands farther along the path by its distance along the path x the height above the lowest ground / the Earth's radius: 6 m for 12.7 km and 3,000 m. The expected echo is then off by that x the vehicle's speed along the path / the aircraft's speed: below 1 m for 14 m/s and 100 m/s, about 2 m for 36 m/s and 100 m/s, but 6 m or more if the vehicle is as fast as the aircraft. The choice has 1 m and one pixel of room.
+- With the radar only some metres above a vehicle, the greatest distance of an echo can lie between the corners of the box that is calculated.
+
 **On a surface model no climb is allowed for,** because none can come: otherwise vehicles that never appear could take the 50 places for vehicles from outside. The small scenes stand on the same terrain as the image, so the image's terrain decides.
 
 ## What changes in SAR
