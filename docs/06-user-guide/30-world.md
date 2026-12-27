@@ -5,7 +5,7 @@ classification: [ATTN-PUBLIC]
 - **Scope:** How do I simulate radar aircraft, targets and parked cars?
 - **Keywords:** World, RadarWorld, simulation, seed, racetrack, waypoints, air targets, ground targets, maritime targets, trees, parked cars
 - **Status:** current
-- **Updated:** 2026-12-23
+- **Updated:** 2026-12-27
 - **Sources:** `src/Xpleria.Xraypro.World/RadarWorld.cs`, `src/Xpleria.Xraypro.World/WorldOptions.cs`, `src/Xpleria.Xraypro.World/Trajectories.cs`
 
 `World` simulates what moves and what the map leaves out: radar aircraft, air, ground and maritime targets, trees and parked cars.
@@ -53,6 +53,16 @@ The aircraft starts in the middle of its leg. After 90 km it has flown the half 
 - **`RouteTimeout`:** how long a request may work on routes, 30 s by default.
 
 A radar aircraft flies a `RacetrackTrajectory` or a `WaypointTrajectory`, or your own `ITrajectory`. If your program knows where its aircraft are, you do not need `RadarWorld` for them: pass a `PlatformState` with each request.
+
+## Heights and climb
+
+The world knows no terrain. Its ground targets have the height 0, a level velocity and `StandsOnGround`; `Sar` and `Mti` put them on the terrain and take their climb from it. **For targets of your own** there are three ways:
+
+- `StandsOnGround` and a vertical speed of 0: the same treatment. Set `TargetState.RoadLeavesTerrain` where the road is on a bridge or in a tunnel, or within 20 m of one; the target then counts as driving level.
+- `StandsOnGround` and a vertical speed of your own: the target is put on the terrain and keeps your speed.
+- Without `StandsOnGround`: height and speed stay as you give them.
+
+`GroundMotion.VelocityOn` gives you the velocity that the products use.
 
 ## Known limits
 

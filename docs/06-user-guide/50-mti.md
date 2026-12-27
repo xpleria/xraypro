@@ -5,7 +5,7 @@ classification: [ATTN-PUBLIC]
 - **Scope:** How do I get plots and tracks of moving targets?
 - **Keywords:** Mti, MTI, GMTI, plots, tracks, air, ground, maritime, visibility, terrain, tracker, false alarms
 - **Status:** current
-- **Updated:** 2026-12-26
+- **Updated:** 2026-12-27
 - **Sources:** `src/Xpleria.Xraypro.Mti/MtiRadar.cs`, `src/Xpleria.Xraypro.Mti/MtiTypes.cs`
 
 `Mti` reports moving targets of one kind: air, ground or maritime.
@@ -80,7 +80,7 @@ The defaults:
 - **A target can have a track and no plot,** for example if it crosses the line of sight and so does not come closer or move away.
 - A scan is one moment. The turning of the antenna is not simulated.
 - The speed and the elevation angle of a plot have no error.
-- **The speed of a ground target leaves out the climb of its road,** because the simulated world gives ground targets no climb rate. At 14 m/s on a slope of 5 percent the climb is 0.7 m/s; the part of it along the line of sight is missing, the more the steeper the radar looks down. Version `0.1.0` has this fault too. In a [radar image](70-sar.md#limits-of-moving-vehicles) it moves the echo of the same vehicle by about 21 m, from a radar 3,000 m up at 100 m/s.
+- **The climb of a ground target is known only on a ground model.** There the library takes it from the terrain 15 m ahead of the target and 15 m behind it, at most 3 m/s. `MtiRadar` uses one source for its whole sector, and for a wide sector that is usually a surface model. Then every ground target counts as driving level, unless its source gives a climb of its own, and the notice is `mti.climb-unknown`. At 14 m/s on a slope of 5 percent the climb is 0.7 m/s; the part of it along the line of sight is then missing, the more the steeper the radar looks down. Without terrain, close to bridges and tunnels, and beside gaps in the terrain it is missing too. Version `0.1.0` has no climb at all. A [radar image](70-sar.md#limits-of-moving-vehicles) follows the same rule, but can have a ground model where the scan has none.
 - With `GeoSceneSource`, one elevation source must cover the whole sector out to its range. If none does, the scan is refused.
 - The first scan for ground or maritime targets in a wide area can be refused once. See [Ask again](80-web-backend.md#ask-again).
 - The module contains no tracker.

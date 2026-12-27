@@ -263,14 +263,17 @@ public sealed class OutsideVehicleTests
     // Calculated on the design page for a near edge 9,000 m and a far edge 10,000 m away, without the smear of
     // 2 * 36 m/s for each second.
     [Theory]
-    [InlineData(100, 2, 1, 775, 3879)]
-    [InlineData(20, 2, 0, 1715, 6046)]
-    [InlineData(100, 32, 267, 1706, 4286)]
-    public void TheSearchAreaIsAsCalculated(double speed, double seconds, double before, double behind, double beside)
+    [InlineData(0, 100, 2, 1, 775, 3879)]
+    [InlineData(0, 20, 2, 0, 1715, 6046)]
+    [InlineData(0, 100, 32, 267, 1706, 4286)]
+    [InlineData(3, 100, 2, 1, 814, 3984)]
+    [InlineData(3, 20, 2, 0, 1715, 6046)]
+    [InlineData(3, 100, 32, 267, 1768, 4398)]
+    public void TheSearchAreaIsAsCalculated(double climb, double speed, double seconds, double before, double behind, double beside)
     {
         ImagePlacement placement = ImagePlacement.Create(Request(-500, 0, 1000, flight: speed).Area, 1, RangeProjection.Ground);
 
-        GeoBounds search = placement.Search(0, 0, 0, 0, 36, speed, seconds, 0.5, 0);
+        GeoBounds search = placement.Search(0, 0, 0, 0, 36, climb, speed, seconds, 0.5, 0);
 
         LocalPoint corner = Local(new GeoPoint(search.NorthDegrees, search.EastDegrees));
         LocalPoint other = Local(new GeoPoint(search.SouthDegrees, search.WestDegrees));
@@ -288,12 +291,12 @@ public sealed class OutsideVehicleTests
     {
         ImagePlacement placement = ImagePlacement.Create(Request(-8500, 0, 1000).Area, 1, RangeProjection.Ground);
 
-        GeoBounds search = placement.Search(0, 0, 0, 0, 36, 100, 32, 0.5, 10);
+        GeoBounds search = placement.Search(0, 0, 0, 0, 36, 3, 100, 32, 0.5, 10);
 
         Assert.Equal(-10_000, Local(new GeoPoint(search.NorthDegrees, search.WestDegrees)).EastMetres, 5.0);
     }
 
-    // Tries places, headings and speeds one by one with the two rules of the design page: an echo keeps the distance from
+    // Tries places, headings, speeds and climbs one by one with the two rules of the design page: an echo keeps the distance from
     // the radar and the change of that distance. It uses neither the formula of the search area nor the library's rule.
     // The last number is a distance behind the far edge at which a vehicle must be found, so that the trial proves something.
     [Theory]
@@ -311,7 +314,7 @@ public sealed class OutsideVehicleTests
         const double Half = 500;
         (double near, double far) = (10_000 + atEast - Half, 10_000 + atEast + Half);
         ImagePlacement placement = ImagePlacement.Create(Request(atEast, 0, 2 * Half, flight: flight).Area, 1, RangeProjection.Ground);
-        GeoBounds search = placement.Search(0, 0, 0, 0, 36, flight, seconds, 0.5, 0);
+        GeoBounds search = placement.Search(0, 0, 0, 0, 36, 3, flight, seconds, 0.5, 0);
         LocalPoint low = Local(new GeoPoint(search.SouthDegrees, search.WestDegrees));
         LocalPoint high = Local(new GeoPoint(search.NorthDegrees, search.EastDegrees));
 
@@ -325,8 +328,9 @@ public sealed class OutsideVehicleTests
             for (int turn = 0; turn < 720; turn++)
             {
                 (double sine, double cosine) = Math.SinCos(turn * Math.PI / 360);
-                for (int speed = 12; speed <= 36; speed += 12)
+                for (int trial = 0; trial < 9; trial++)
                 {
+                    (int speed, int climb) = (((trial / 3) + 1) * 12, ((trial % 3) - 1) * 3);
                     (double away, double along) = (speed * sine, speed * cosine);
 
                     // From the radar to the vehicle, along the path. They are abeam at the time 0.
@@ -334,7 +338,7 @@ public sealed class OutsideVehicleTests
                     for (double across = 10; across < 2 * far; across += 10)
                     {
                         // A standing point this far ahead comes closer at the same rate.
-                        double seen = -((ahead * (along - flight)) + (across * away)) / flight;
+                        double seen = -((ahead * (along - flight)) + (across * away) - (Height * climb)) / flight;
                         double shift = seen - ahead;
                         double ground = (across * across) + (ahead * ahead) - (seen * seen);
                         if (Math.Abs(shift) <= 0.5 * Math.Sqrt((across * across) + (Height * Height))
@@ -383,7 +387,7 @@ public sealed class OutsideVehicleTests
         Exposure exposure = Exposure.Of(seconds);
         MovingVehicles expected = await Expected(area, placement, exposure);
         GeoBounds search = placement.Search(
-            0, 1.5, 0, 3, 36, flight, seconds, MovingVehicles.GreatestDisplacement, MovingVehicles.GreatestHalfDiagonal);
+            0, 1.5, 0, 3, 36, 3, flight, seconds, MovingVehicles.GreatestDisplacement, MovingVehicles.GreatestHalfDiagonal);
         var random = new Random(3);
         int inImage = 0;
         for (int i = 0; i < count; i++)
@@ -394,14 +398,133 @@ public sealed class OutsideVehicleTests
                 1, new TargetSize(1, 1, 1.5), atEast + (random.NextDouble() * 6000) - 2000, (random.NextDouble() * 20_000) - 10_000,
                 speed * Math.Sin(heading), speed * Math.Cos(heading));
             vehicle = During(vehicle, exposure);
-            if (expected.Expect(vehicle, 0, 0).CanAppear)
+
+            // With a climb of its own the source says exactly where the echo lies.
+            double climb = (random.NextDouble() * 6) - 3;
+            Target climbing = vehicle with
+            {
+                States = [.. vehicle.States.Select(state => state with { Velocity = state.Velocity with { UpMetresPerSecond = climb } })],
+            };
+            if (expected.Expect(climbing, 0, 0).CanAppear)
             {
                 inImage++;
+                Assert.True(expected.Expect(vehicle, 0, 0).CanAppear);
                 Assert.Contains(vehicle.States, state => search.Contains(state.Position.Point));
             }
         }
 
         Assert.True(inImage > 100);
+    }
+
+    // The distance to a climbing vehicle is smallest at some height between the lowest and the highest ground.
+    [Fact]
+    public async Task AVehicleIsExpectedForEveryHeightOfTheGroundBetweenTheEnds()
+    {
+        SarArea area = Request(0, 0, 1000, flight: 20).Area;
+        Exposure exposure = Exposure.Of(2);
+        MovingVehicles expected = await Expected(area, ImagePlacement.Create(area, 1, RangeProjection.Ground), exposure);
+        var random = new Random(3);
+        int inImage = 0;
+        for (int i = 0; i < 100_000; i++)
+        {
+            double heading = random.NextDouble() * 2 * Math.PI;
+            double speed = random.NextDouble() * 36;
+            Target vehicle = During(
+                Vehicle(
+                    1, new TargetSize(1, 1, 1.5), (random.NextDouble() * 4000) - 500, (random.NextDouble() * 14_000) - 7000,
+                    speed * Math.Sin(heading), speed * Math.Cos(heading)),
+                exposure);
+            double climb = random.Next(2) == 0 ? -3 : 3;
+            Target climbing = vehicle with
+            {
+                States = [.. vehicle.States.Select(state => state with { Velocity = state.Velocity with { UpMetresPerSecond = climb } })],
+            };
+            double height = 2000 + (random.NextDouble() * 990);
+            if (expected.Expect(climbing, height, height).CanAppear)
+            {
+                inImage++;
+                Assert.True(expected.Expect(climbing, 0, 9000).CanAppear, $"own climb {climb}, height {height}, {vehicle.States[0]}");
+                Assert.True(expected.Expect(vehicle, 0, 9000).CanAppear, $"climb {climb}, height {height}, {vehicle.States[0]}");
+            }
+        }
+
+        Assert.True(inImage > 100, $"only {inImage}");
+    }
+
+    // On the curved Earth, ground 2,900 m higher lies up to 2 m farther from the middle of the frame. The test looks for the
+    // last place from which a level vehicle still appears, and asks there again without knowing the height.
+    [Theory]
+    [InlineData(8)]
+    [InlineData(-8)]
+    public async Task AtTheEdgeOfTheImageTheHighestGroundCountsWhereItReallyLies(double east)
+    {
+        const double Height = 2900;
+        SarArea area = Request(0, 0, 1000, flight: 20).Area;
+        Exposure exposure = Exposure.Of(2);
+        MovingVehicles expected = await Expected(area, ImagePlacement.Create(area, 1, RangeProjection.Ground), exposure);
+        double middle = Enumerable.Range(-700, 1401).Select(i => i * 10.0).Where(north => Appears(north, Height)).Average();
+        Assert.True(Math.Abs(middle) > 3000, $"middle {middle}");
+
+        foreach (int side in new[] { -1, 1 })
+        {
+            (double inside, double outside) = (middle, middle + (side * 3000));
+            Assert.True(Appears(inside, Height) && !Appears(outside, Height));
+            while (Math.Abs(outside - inside) > 0.01)
+            {
+                double between = (inside + outside) / 2;
+                (inside, outside) = Appears(between, Height) ? (between, outside) : (inside, between);
+            }
+
+            Assert.True(Appears(inside, 0, 9000), $"side {side}, {inside} m north");
+        }
+
+        bool Appears(double north, double lowest, double? highest = null)
+        {
+            Target vehicle = During(Vehicle(1, new TargetSize(1, 1, 1.5), 1400, north, east, 0), exposure);
+            return expected.Expect(
+                vehicle with { States = [.. vehicle.States.Select(state => state with { RoadLeavesTerrain = true })] },
+                lowest, highest ?? lowest).CanAppear;
+        }
+    }
+
+    // The image is 13 km from the middle of the series and the radar 10 km on the other side. The Earth has curved away by 13 m
+    // and 8 m there, so ground up to 5 m higher above the sea than the radar still lies below it in the frame.
+    [Theory]
+    [InlineData(3)]
+    [InlineData(-3)]
+    public async Task FarAwayGroundHigherAboveTheSeaThanTheRadarCanStillBeBelowIt(double climb)
+    {
+        SarArea area = Request(13_000, 0, 1000, flight: 20).Area;
+        Exposure exposure = Exposure.Of(0.2);
+        MovingVehicles expected = await Expected(area, ImagePlacement.Create(area, 1, RangeProjection.Ground), exposure);
+        int inImage = 0;
+        for (double north = -700; north <= 700; north += 0.125)
+        {
+            Target vehicle = During(Vehicle(1, new TargetSize(1, 1, 0.1), 13_000, north, 0, 0.01), exposure);
+            Target climbing = vehicle with
+            {
+                States = [.. vehicle.States.Select(state => state with { Velocity = state.Velocity with { UpMetresPerSecond = climb } })],
+            };
+            if (expected.Expect(climbing, 3004.5, 3004.5).CanAppear)
+            {
+                inImage++;
+                Assert.True(expected.Expect(climbing, 0, 9000).CanAppear, $"{north} m north");
+            }
+        }
+
+        Assert.InRange(inImage, 7900, 8200);
+    }
+
+    // The radar flies 10,000 m west of the middle. The place reaches 5 m beyond the point below it.
+    [Fact]
+    public void AVehicleAlmostBelowTheRadarKeepsTheGroundAroundIt()
+    {
+        ImagePlacement placement = ImagePlacement.Create(Request(-8900, 0, 1000).Area, 1, RangeProjection.Ground);
+        GroundPart inFront = placement.WithFront(new GroundPart(0, 1, 0, 1), 0, 4000);
+        Assert.InRange(inFront.Near, -10_010, -9_990);
+        var place = new GroundPart(inFront.Near - 5, inFront.Near + 25, -15, 15);
+
+        Assert.Equal(place, placement.WithFront(place, 0, 20));
     }
 
     // The near edge is 600 m from the path. The middle of the lorry is 594 m from it, but its front reaches into the image.
@@ -414,7 +537,7 @@ public sealed class OutsideVehicleTests
         Target lorry = During(Vehicle(1, new TargetSize(16.5, 2.55, 4), -9406, 0, 0.01, 0), exposure);
 
         GeoBounds search = placement.Search(
-            0, 10, 0, 0, 36, 100, 0.2, MovingVehicles.GreatestDisplacement, MovingVehicles.GreatestHalfDiagonal);
+            0, 10, 0, 0, 36, 3, 100, 0.2, MovingVehicles.GreatestDisplacement, MovingVehicles.GreatestHalfDiagonal);
 
         Assert.Equal((true, false), (await Expected(area, placement, exposure)).Expect(lorry, 0, 0));
         Assert.True(search.Contains(lorry.States[0].Position.Point));

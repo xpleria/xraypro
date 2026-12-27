@@ -5,7 +5,7 @@ classification: [ATTN-PUBLIC]
 - **Scope:** How is the library built, module by module, and which page answers which question?
 - **Keywords:** design, index, modules, principles, decided choices, reading guide
 - **Status:** forge: active
-- **Updated:** 2026-12-22
+- **Updated:** 2026-12-27
 - **Sources:** [requirements](../../../../docs/02-requirements.md); [plan, step 2](../20-radar-products-plan.md); the pages in this folder
 - **Sign-off:** approved on 2026-12-22 by the owner's representative at commit `c6cd2fc`; conditions on [85-build-order.md](85-build-order.md)
 
@@ -47,6 +47,7 @@ The C# in these pages sketches the shape of the API; names may still change. Per
 | [53-sar-area-and-neighbours.md](53-sar-area-and-neighbours.md) | How is a SAR area placed and turned, and what makes neighbouring images match? |
 | [55-sar-image-formation.md](55-sar-image-formation.md) | Where does a hit land in the image, how bright is it, and how do speckle and display work? |
 | [57-sar-moving-vehicles.md](57-sar-moving-vehicles.md) | Where does a moving vehicle appear, and what must the first image prepare for it? |
+| [58-climb-of-roads.md](58-climb-of-roads.md) | How does a vehicle on a sloping road get its climb rate, in SAR and MTI? Approved 2026-12-27 |
 | [60-weather-mti-ppi.md](60-weather-mti-ppi.md) | How do the other three products sample a sector, and what do they return? |
 | [70-backend-use.md](70-backend-use.md) | How does a C# backend register, limit, cancel and stream the library's work? |
 | [80-testing.md](80-testing.md) | How is correctness shown, with which known answers? |

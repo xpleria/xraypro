@@ -305,6 +305,39 @@ public sealed class MtiRadarTests
 
     private static Target Vehicle() => Target(1, 0, 40_000, 30, 180) with { StandsOnGround = true };
 
+    // The climb reads the heights of the ground itself. They must be those on which this module puts the vehicle.
+    [Fact]
+    public void TheClimbIsTakenFromTheSameHeightsAsThePlaceOfTheVehicle()
+    {
+        var layout = new TerrainLayout(-300, -300, 10, 61, 61);
+        var builder = new TerrainGridBuilder(layout, new VerticalDatum("test"));
+        var random = new Random(5);
+        for (int i = 0; i < layout.Columns * layout.Rows; i++)
+        {
+            builder.Set(i % layout.Columns, i / layout.Columns, random.NextSingle() * 3);
+        }
+
+        var frame = new LocalFrame(new GeoPosition(47, 9, 0, VerticalReference.MeanSeaLevel));
+        var terrain = new TerrainResult(frame, builder.ToGround(), new TerrainOrigin("test", "1", null), CreditSet.None, []);
+        var mask = new TerrainMask(terrain);
+        for (int i = 0; i < 200; i++)
+        {
+            (double east, double north) = ((random.NextDouble() * 500) - 250, (random.NextDouble() * 500) - 250);
+            double heading = random.NextDouble() * 2 * Math.PI;
+            (double toEast, double toNorth) = (Math.Sin(heading), Math.Cos(heading));
+            var target = new Target(1, TargetType.Ground, new TargetSize(4, 2, 1.5),
+                [new TargetState(At(0), new Velocity(10 * toEast, 10 * toNorth, 0), default, 0)]) { StandsOnGround = true };
+
+            double climb = GroundMotion.VelocityOn(terrain, target, target.States[0]).UpMetresPerSecond;
+
+            Assert.Equal(10 * (Height(GroundMotion.ReachMetres) - Height(-GroundMotion.ReachMetres)) / 30, climb, 1e-4);
+
+            double Height(double ahead) => mask.HeightAt(At(ahead));
+
+            GeoPosition At(double ahead) => frame.ToGeographic(new LocalPoint(east + (ahead * toEast), north + (ahead * toNorth), 0));
+        }
+    }
+
     private static MtiOptions Exact() => Certain() with { Ground = new MtiProfile(1, 0, 0, 2) };
 
     [Fact]
@@ -324,6 +357,60 @@ public sealed class MtiRadarTests
         // range^2 = 4,200^2 + 40,000^2 x (1 + 5,000 / R) x (1 + 800 / R), so 40,238 m.
         Assert.Equal(40_238, Assert.Single(scan.Plots).SlantRangeMetres, 3.0);
         Assert.DoesNotContain(scan.Info.Notices, n => n.Code == "mti.ground-height-assumed");
+    }
+
+    // Ground that rises northwards by 8 percent, 800 m high at 40 km. The vehicle comes down towards the radar at 30 m/s and
+    // 2.4 m/s. The radar is 4,074 m above the plane through the vehicle and 40,238 m away, so the descent takes
+    // 2.4 * 4,074 / 40,238 = 0.243 m/s from the speed at which it approaches.
+    [Fact]
+    public async Task OnASlopeTheClimbIsPartOfTheSpeed()
+    {
+        static double Steep(double east, double north) => 800 + ((north - 40_000) * 0.08);
+        var ground = new Terrain(Steep);
+        var surface = new Terrain(Steep) { IsSurface = true };
+        Target level = Vehicle() with { States = [Vehicle().States[0] with { RoadLeavesTerrain = true }] };
+
+        MtiScan climbing = await Exactly(ground, Vehicle());
+        MtiScan bridge = await Exactly(ground, level);
+        MtiScan unknown = await Exactly(surface, Vehicle());
+        MtiScan none = await Exactly(surface, level);
+
+        double speed = Assert.Single(bridge.Plots).LineOfSightSpeedMetresPerSecond;
+        Assert.Equal(-0.243, Assert.Single(climbing.Plots).LineOfSightSpeedMetresPerSecond - speed, 0.003);
+        Assert.Equal(speed, Assert.Single(unknown.Plots).LineOfSightSpeedMetresPerSecond);
+        Assert.Equal(-2.4, Assert.Single(climbing.Tracks).ClimbMetresPerSecond, 1e-2);
+        Assert.Equal(0, Assert.Single(unknown.Tracks).ClimbMetresPerSecond);
+        Assert.Contains(unknown.Info.Notices, n => n.Code == "mti.climb-unknown");
+        Assert.All([climbing, bridge, none], scan => Assert.DoesNotContain(scan.Info.Notices, n => n.Code == "mti.climb-unknown"));
+
+        static async Task<MtiScan> Exactly(Terrain terrain, Target vehicle) =>
+            await new MtiRadar(new Source([vehicle]), terrain: terrain, options: Exact())
+                .ScanAsync(Request(), TestContext.Current.CancellationToken);
+    }
+
+    // The sector begins exactly north of the radar. The slope of a vehicle there is read on both sides of it.
+    [Fact]
+    public async Task TheTerrainReachesFartherThanTheSector()
+    {
+        var terrain = new Terrain((_, _) => 0);
+
+        await new MtiRadar(new Source([]), terrain: terrain).ScanAsync(
+            Request(scan: Scan(maximum: 50_000, centre: 45, opening: 90)), TestContext.Current.CancellationToken);
+
+        GeoBounds area = terrain.Asked!.LoadedArea;
+        GeoPoint north = Geodesy.From(Below, 0, 20_000).Point;
+        Assert.True(area.Contains(Geodesy.From(north, 270, GroundMotion.ReachMetres).Point));
+        Assert.False(area.Contains(Geodesy.From(north, 270, 2 * GroundMotion.ReachMetres).Point));
+        Assert.True(area.Contains(Geodesy.From(Below, 180, GroundMotion.ReachMetres).Point));
+
+        // Nothing in the air or at sea takes its climb from the ground.
+        MtiRequest other = Request(scan: Scan(maximum: 50_000, centre: 45, opening: 90));
+        foreach (TargetType type in new[] { TargetType.Air, TargetType.Maritime })
+        {
+            await new MtiRadar(new Source([]), terrain: terrain).ScanAsync(
+                new MtiRequest { Radar = other.Radar, Scan = other.Scan, Type = type }, TestContext.Current.CancellationToken);
+            Assert.False(terrain.Asked!.LoadedArea.Contains(Geodesy.From(Below, 270, 1).Point));
+        }
     }
 
     [Fact]
@@ -436,6 +523,8 @@ public sealed class MtiRadarTests
     {
         public SceneRequest? Asked { get; private set; }
 
+        public bool IsSurface { get; init; }
+
         public ValueTask<TerrainResult> GetTerrainAsync(SceneRequest request, CancellationToken ct)
         {
             Asked = request;
@@ -453,7 +542,7 @@ public sealed class MtiRadarTests
             }
 
             return ValueTask.FromResult(new TerrainResult(
-                request.Frame, builder.ToGround(), new TerrainOrigin("hills", "1", null),
+                request.Frame, IsSurface ? builder.ToSurface() : builder.ToGround(), new TerrainOrigin("hills", "1", null),
                 new CreditSet([new DataCredit { SourceId = "hills", AttributionText = "made up", LicenceName = "none", LicenceUrl = new Uri("https://example.org/"), DatasetVersion = "1", Duties = default }]),
                 [new Notice("hills.coarse", "made up")]));
         }

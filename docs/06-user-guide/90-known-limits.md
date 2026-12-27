@@ -5,7 +5,7 @@ classification: [ATTN-PUBLIC]
 - **Scope:** What can the library not do, or only roughly?
 - **Keywords:** limits, accuracy, missing, not supported
 - **Status:** current
-- **Updated:** 2026-12-26
+- **Updated:** 2026-12-27
 - **Sources:** `src/`, the module pages of this folder
 
 **Do not use the results for navigation, safety or the design of a radar.**
@@ -57,7 +57,7 @@ Other AI models than the ones that wrote the code have read all modules; the fau
 - A wide ground picture leaves out the roads, railways, bridges, trees and cars of the map. On a ground model it has towns as areas of one height, 5 m; buildings outside mapped built-up land are missing, and woods hide nothing. A surface model is taken as it is, roofs and trees included.
 - Mountains do not block the weather beam, and rain does not weaken it.
 - Tracks come from the simulation and are exact. There is no tracker.
-- **The climb of a road is missing from the speed of ground targets,** in MTI plots (also in `0.1.0`) and in the place of a moving vehicle's echo in a SAR image: about 21 m for a vehicle at 14 m/s on a slope of 5 percent, from a radar 3,000 m up at 100 m/s ([MTI](50-mti.md#known-limits), [SAR](70-sar.md#limits-of-moving-vehicles)).
+- **The climb of a road is known only on a ground model.** On a surface model the ground targets of the simulated world count as driving level, in MTI plots and in the place of a moving vehicle's echo in a SAR image. The echo is then about 21 m from its right place for a vehicle at 14 m/s on a slope of 5 percent, from a radar 3,000 m up at 100 m/s. Close to bridges and tunnels the climb is missing on every terrain, so the echo can jump there ([MTI](50-mti.md#known-limits), [SAR](70-sar.md#limits-of-moving-vehicles)).
 - Very far away, a ridge can fail to hide an MTI target: the line of sight is up to 16 m too high at 400 km and 75 m at 1,000 km.
 - A wide ground picture takes long: first picture 26 s, the same again 16 s, at most 2.2 GB of memory (full circle to 50 km, blocks of 50 m, real data, Intel Core i7-12700K, Windows 11, shared with other work, measured 2026-12-23). Sorting the map comes once on top. A radar that has moved needs the time of a repeat or more, because the scene is built anew for each place.
 - **First and repeated requests for targets,** as the [demo](../../samples/Xpleria.Xraypro.Demo) asks them: full circle from an aircraft at 8 km, beam 2°, air targets to 100 km (13 plots, 16 tracks), ground targets and ships to 25 km (22 and 86, 2 and 5). Intel Core i7-12700K, Windows 11, a quiet machine, commit `c36bba6`, middle of three runs; memory is the greatest of the three, for the whole program.

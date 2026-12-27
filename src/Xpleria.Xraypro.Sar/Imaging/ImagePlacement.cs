@@ -213,13 +213,14 @@ internal sealed class ImagePlacement
     /// <param name="reflection">Greatest distance over which a reflection is followed.</param>
     /// <param name="border">Border that finished pixels need.</param>
     /// <param name="speed">Greatest speed of a vehicle over ground.</param>
+    /// <param name="climb">Greatest speed of a vehicle up or down.</param>
     /// <param name="pathSpeed">Speed of the radar along its path.</param>
     /// <param name="seconds">Duration of the exposure.</param>
     /// <param name="mostDisplacement">Greatest displacement that is drawn, as a share of the distance from the path.</param>
     /// <param name="room">Room for the size of a vehicle: a part of it can be in the picture when its middle is not.</param>
     public GeoBounds Search(
-        double lowest, double highest, double reflection, double border, double speed, double pathSpeed, double seconds,
-        double mostDisplacement, double room)
+        double lowest, double highest, double reflection, double border, double speed, double climb, double pathSpeed,
+        double seconds, double mostDisplacement, double room)
     {
         GroundPart loaded = Needed(lowest, highest, reflection, border);
         double far = loaded.Far - _view.RadarAcrossMetres;
@@ -227,14 +228,17 @@ internal sealed class ImagePlacement
         double height = _view.RadarHeightMetres - lowest;
         double share = speed / pathSpeed;
 
+        // What the climb adds to the displacement, seen from the greatest height above the ground.
+        double steep = height * climb / pathSpeed;
+
         // How far the radar can be from a vehicle along the path, at the ends of the exposure.
         double late = (pathSpeed + speed) * seconds / 2;
 
         // Two bounds, one from the speed and one from the greatest displacement. The smaller one counts.
-        double reach = Behind(mostDisplacement, height);
+        double reach = Behind(mostDisplacement, height, 0);
         if (share < 1)
         {
-            reach = Math.Min(reach, Behind(share, late));
+            reach = Math.Min(reach, Behind(share, late, steep));
         }
 
         // An echo appears farther away the more its displacement makes up for the radar's own way along the path.
@@ -247,16 +251,16 @@ internal sealed class ImagePlacement
 
         // Greatest displacement of the echo of a vehicle this far from the path on the ground.
         double Displacement(double across) => Math.Min(
-            share * Math.Sqrt((across * across) + (late * late)),
+            (share * Math.Sqrt((across * across) + (late * late))) + steep,
             mostDisplacement * Math.Sqrt((across * across) + (height * height)));
 
         // Farthest place y on the ground whose echo can reach the far edge, if the displacement is at most
-        // d = part * sqrt(y^2 + beside^2): the greatest solution of y^2 - d^2 - 2 * late * d = far^2.
-        double Behind(double part, double beside)
+        // d = part * sqrt(y^2 + beside^2) + more: the greatest solution of y^2 - d^2 - 2 * late * d = far^2.
+        double Behind(double part, double beside, double more)
         {
             double rest = 1 - (part * part);
-            double slope = late * part;
-            double root = (slope + Math.Sqrt((slope * slope) + (rest * ((far * far) + (beside * beside))))) / rest;
+            double slope = (late + more) * part;
+            double root = (slope + Math.Sqrt((slope * slope) + (rest * ((far * far) + (beside * beside) + (more * ((2 * late) + more)))))) / rest;
             return Math.Sqrt((root * root) - (beside * beside));
         }
     }
@@ -268,7 +272,12 @@ internal sealed class ImagePlacement
     public GroundPart WithFront(in GroundPart place, double lowest, double highest)
     {
         LinePlane plane = _view.Plane((place.From + place.To) / 2);
-        return place with { Near = highest > lowest ? plane.AcrossBefore(place.Near, lowest, highest) : place.Near };
+
+        // Nothing beyond the point below the radar hides anything, but the place itself can reach beyond it.
+        return place with
+        {
+            Near = highest > lowest ? Math.Min(place.Near, plane.AcrossBefore(place.Near, lowest, highest)) : place.Near,
+        };
     }
 
     /// <summary>The corners of a part of the ground.</summary>

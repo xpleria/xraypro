@@ -162,10 +162,10 @@ The margins of page 50 do not cover displaced vehicles. The search area for vehi
 
 1. At a moment the vehicle is *x* ahead of the radar. Its echo lies *x + d* ahead, where *d* is the displacement, and keeps the distance from the radar. So it appears at the distance *Y* from the path with *Y² = y² + x² − (x + d)²*.
 2. The radar and the vehicle are abeam in the middle of the exposure, so *|x|* is at most *L = (V + v_max) · T / 2*.
-3. The displacement is the vehicle's speed along the line of sight times the distance, divided by *V*. So *|d|* is at most *D(y)*, the smaller of *k · √(y² + L²)* and, by the limit for slow aircraft, *½ · √(y² + H²)*.
-4. **Far edge:** from 1, *y² = Y² + 2xd + d²*, which is at most *Y² + 2 · L · D(y) + D(y)²*. The search ends at the greatest *y* that fulfils this. With *D(y) = p · √(y² + b²)* and *r = √(y² + b²)* it is a quadratic equation:
-   *r = (L·p + √(L²·p² + (1 − p²) · (Y² + b²))) / (1 − p²)*, and *y = √(r² − b²)*.
-   It is solved for *p = k, b = L* and for *p = ½, b = H*, and **the smaller result counts**. From *k* = 1 on, for example at the permitted 20 m/s, where *k* is 1.8, only the second one has a solution.
+3. The displacement is the vehicle's speed along the line of sight times the distance, divided by *V*. So *|d|* is at most *D(y)*, the smaller of *k · √(y² + L²) + e* and, by the limit for slow aircraft, *½ · √(y² + H²)*. Here *e = H · c / V* is the part of a climb of *c* = 3 m/s ([page 58](58-climb-of-roads.md#what-changes-in-sar)).
+4. **Far edge:** from 1, *y² = Y² + 2xd + d²*, which is at most *Y² + 2 · L · D(y) + D(y)²*. The search ends at the greatest *y* that fulfils this. With *D(y) = p · √(y² + b²) + e*, *r = √(y² + b²)* and *a = p · (L + e)* it is a quadratic equation:
+   *r = (a + √(a² + (1 − p²) · (Y² + b² + 2·L·e + e²))) / (1 − p²)*, and *y = √(r² − b²)*.
+   It is solved for *p = k, b = L* and for *p = ½, b = H, e = 0*, and **the smaller result counts**. From *k* = 1 on, for example at the permitted 20 m/s, where *k* is 1.8, only the second one has a solution.
 5. **Near edge,** at the distance *N*: from 1, *y² = N² − x² + (x + d)²*, which is at least *N² − L² + max(0, L − D(N))²*. The search begins at the root of that.
 6. **Along the path:** the echo lies *d* beside its vehicle, so *D(y)* at the far end of the search is enough. The smear is added because the source is asked for whole tracks.
 7. **Size of the vehicle:** steps 1 to 6 hold for its middle, but a lorry can reach into the image with its front only. So 10 m are added on every side (start value, `MovingVehicles.GreatestHalfDiagonal`); a lorry of 16.5 m needs 8.4 m. The figures below are without them.
@@ -174,11 +174,11 @@ For a height *H* = 3,000 m, a vehicle at 36 m/s, a near edge at 9 km and a far e
 
 | Aircraft, exposure | Before the near edge | Behind the far edge | Along the path, each side |
 | --- | --- | --- | --- |
-| 100 m/s, 2 s | 1 m | 775 m | 3,879 m |
+| 100 m/s, 2 s | 1 m | 814 m | 3,984 m |
 | 20 m/s, 2 s | 0 m | 1,715 m | 6,046 m |
-| 100 m/s, 32 s | 267 m | 1,706 m | 4,286 m |
+| 100 m/s, 32 s | 267 m | 1,768 m | 4,398 m |
 
-**The area is wider than needed, on purpose.** Steps 2 and 3 take the greatest *x* and the greatest *d* together, but a vehicle has them in different directions: driving along the path makes *x* long, driving across it makes *d* long. So the worst real vehicle needs less, above all with long exposures:
+**The area is wider than needed, on purpose.** Steps 2 and 3 take the greatest *x* and the greatest *d* together, but a vehicle has them in different directions: driving along the path makes *x* long, driving across it makes *d* long. So the worst real vehicle needs less, above all with long exposures. This table is without a climb; [page 58](58-climb-of-roads.md#what-changes-in-sar) has the figures with one:
 
 | Edge, aircraft at 100 m/s | Needed | Formula | Before the change |
 | --- | --- | --- | --- |
@@ -188,7 +188,7 @@ For a height *H* = 3,000 m, a vehicle at 36 m/s, a near edge at 9 km and a far e
 
 **How "needed" was found:** a vehicle at 36 m/s, abeam of the radar in the middle of the exposure. All headings in steps of 1 degree, at the start, the middle and the end of the exposure, with the place that this heading gives at that time, and distances from the path in steps of 5 m. For each, step 1 gives the place of the echo; displacements above the limit for slow aircraft do not count. The farthest and the nearest distance whose echo lies between the two edges are the values in the table, exact to 5 m. For the first two rows the edges are 9 and 10 km away, for the last one 3 and 4 km.
 
-An area that is somewhat too wide costs a few vehicles more; one that is too narrow loses an echo. A test tries places, headings and speeds one by one without this formula, at both edges and along the path.
+An area that is somewhat too wide costs a few vehicles more; one that is too narrow loses an echo. A test tries places, headings, speeds and climbs one by one without this formula, at both edges and along the path.
 
 **Where the margin reaches the point below the radar** (the value under the root in step 5 is 0 or less), the search begins there and not beyond it, unless the loaded area itself reaches farther. The radar looks to one side only: a vehicle on the other side has the same distance, but no ray goes there and it has no echo. If a vehicle crosses the path, only the steps on the radar's side count. That is no missing echo, so there is no notice.
 
@@ -205,7 +205,7 @@ Only vehicles are queried there, not buildings. At the start density of 0.05 per
 
 Built in `OutsideVehicles`. In the example of this page with vehicles at 14 m/s, 71 percent of the echoes in the image come from vehicles that the loaded scene does not contain.
 
-1. **Which ones:** all whose places during the exposure, or anything in front that can hide them, reach beyond the loaded scene. So a vehicle in the margin of the scene counts as one from outside if the wall that hides it could be missing.
+1. **Which ones:** all whose places during the exposure, or anything in front that can hide them, reach beyond the loaded scene. The places include 15 m of ground on every side, from which the climb is taken ([page 58](58-climb-of-roads.md#the-edge-of-the-loaded-terrain)). So a vehicle in the margin of the scene counts as one from outside if the wall that hides it could be missing.
 2. **Choose before loading.** First the echo is calculated for every height that ground can have (-500 to 9,000 m); that needs no data and drops nearly all others. Then the source is asked for the heights at the vehicle, and the echo is calculated for the lowest and the highest ground there. Both steps keep too many rather than too few.
 3. **Load one small scene for each,** around its places during the exposure, reaching towards the radar as far as something can hide it. The area is found like that of the image: from the widest one inwards. It must stand on the terrain of the image.
 4. **Decide with the real ground** whether the echo touches the image. Then trace the vehicle against its small scene, keep its sums and let the scene go.
@@ -330,7 +330,7 @@ One image of 1 x 1 km at the test place on 2026-12-23, with V1 on its branch:
 - **A shadow on a slope can be slightly too large,** because there the vehicle counts as an upright box up to its highest corner.
 - **A moving vehicle has no double reflections,** see "Drawing".
 - **A vehicle on a bridge stands on the terrain below it,** as in MTI, because its source says only that it stands on the ground. The deck can hide it.
-- **The climb of a road is missing from the speed.** A vehicle takes its height from the terrain, but its velocity from the source, and the simulated world gives ground vehicles no climb rate. Its echo is therefore displaced wrongly by about *radar height · slope · speed / V*: 21 m for a radar 3,000 m up at 100 m/s and a vehicle at 14 m/s on a slope of 5 percent. `Mti` calculates the speed along the line of sight in the same way, so the two agree. To be corrected in both before `0.2.0`.
+- **The climb of a road** comes from the terrain where that is a ground model, for `Sar` and `Mti` by one rule: [page 58](58-climb-of-roads.md). On a surface model a vehicle counts as driving level, and its echo is displaced wrongly by about *radar height · slope · speed / V*: 21 m for a radar 3,000 m up at 100 m/s and a vehicle at 14 m/s on a slope of 5 percent.
 - **A vehicle longer than about 20 m** from an application's own source can be missed by the search if only its end reaches into the image: the search has room for 10 m from the middle to a corner. The limit is like that for vehicles higher than 10 m, whose shadow can be missing.
 - **Three rare cases at the edge of what is possible:**
   - In slant range, an echo almost directly below the aircraft can be too faint, if a step of the exposure begins nearer to the radar than the ground is.

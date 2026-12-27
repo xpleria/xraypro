@@ -276,6 +276,79 @@ public sealed class GroundTargetsTests
         Assert.Equal(whole.Answered, map.Answered);
     }
 
+    // The street at the north 0 is one bridge or one tunnel, and faster than the others, so that vehicles use it. A vehicle
+    // that turns into it or out of it is marked for 20 m around the corner, one that only crosses it is not.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task OnABridgeOrInATunnelAndCloseToItTheRoadIsNotOnTheTerrain(bool tunnel)
+    {
+        var options = new WorldOptions
+        {
+            Seed = 3, GroundPeriod = TimeSpan.FromMinutes(10), GroundTargetsPerSquareKilometre = 1, RouteTimeout = Patient,
+        };
+
+        SourceResult<Target> found = await Ask(World(new Map(Streets(!tunnel, tunnel)), options), Everywhere, Seconds(200));
+
+        (int on, int near, int crossing) = (0, 0, 0);
+        foreach (Target target in found.Items)
+        {
+            for (int i = 0; i < target.States.Count; i++)
+            {
+                TargetState state = target.States[i];
+                double distance = Math.Abs(Metres(state).North);
+                if (state.RoadLeavesTerrain)
+                {
+                    Assert.InRange(distance, 0, 20.1);
+                }
+
+                if (IsOnTheStreet(state))
+                {
+                    on++;
+                    Assert.True(state.RoadLeavesTerrain);
+                }
+                else if (distance < 19.9 && Speed(state) > 3)
+                {
+                    // Within 3 s, on the same trip.
+                    TargetState[] around = [.. target.States.Skip(i - 3).Take(Math.Min(i, 3) + 4)];
+                    bool turns = around.All(s => Speed(s) > 3) && around.Any(IsOnTheStreet);
+                    near += turns ? 1 : 0;
+                    crossing += state.RoadLeavesTerrain ? 0 : 1;
+                    Assert.True(state.RoadLeavesTerrain || !turns);
+                }
+            }
+        }
+
+        Assert.Equal(tunnel, on == 0);
+        Assert.True((tunnel || near > 0) && crossing > 0, $"on {on}, near {near}, crossing {crossing}");
+        Assert.Contains(found.Items, target => target.States.Any(state => state.RoadLeavesTerrain));
+        if (!tunnel)
+        {
+            // A bridge changes nothing else.
+            SourceResult<Target> plain = await Ask(World(new Map(Streets(false, false)), options), Everywhere, Seconds(200));
+            Assert.All(plain.Items, target => Assert.All(target.States, state => Assert.False(state.RoadLeavesTerrain)));
+            Assert.Equal(Text(plain.Items), Text(found.Items.Select(target => target with
+            {
+                States = [.. target.States.Select(state => state with { RoadLeavesTerrain = false })],
+            })));
+        }
+
+        static MapWay[] Streets(bool bridge, bool tunnel)
+        {
+            MapWay[] ways = Grid();
+            MapWay street = ways[16];
+            ways[16] = new MapWay
+            {
+                Id = street.Id, Kind = street.Kind, Class = "primary", Line = street.Line, Direction = street.Direction,
+                Bridge = bridge, Tunnel = tunnel,
+            };
+            return ways;
+        }
+
+        static bool IsOnTheStreet(TargetState state) => Math.Abs(Metres(state).North) < 0.1
+            && Math.Abs(state.Velocity.EastMetresPerSecond) > 0.1 && Math.Abs(state.Velocity.NorthMetresPerSecond) < 0.01;
+    }
+
     [Fact]
     public async Task WhatCannotBeIsSaidOrRefused()
     {
