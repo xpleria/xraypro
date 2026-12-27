@@ -48,7 +48,7 @@ internal sealed class MapFiles(string? folder, string cache, ILogger logger)
             RadarWorld world = createWorld(data.Map);
             var terrain = new GeoSceneSource(data.Map, data.Elevation, cacheFolder: cache);
             var scenes = new GeoSceneSource(data.Map, data.Elevation, props: world, cacheFolder: cache);
-            _loaded = new Loaded(data.Map, world, new MtiRadar(world, world, terrain), new SarImager(scenes), new PpiRadar(scenes, world), data.Elevation);
+            _loaded = new Loaded(data.Map, world, new MtiRadar(world, world, terrain), new SarImager(scenes, targets: world), new PpiRadar(scenes, world), data.Elevation);
             (State, Message) = (DataState.Ready, "Map data are ready.");
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)

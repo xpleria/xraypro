@@ -36,7 +36,7 @@ internal static class PropShapes
                 AddTree(body);
                 break;
             case PropKind.Car:
-                body.Box(SurfaceClass.Metal, 1, -body.Sink, body.Height);
+                AddVehicle(body);
                 break;
             case PropKind.WindTurbine:
                 AddTurbine(body);
@@ -48,6 +48,28 @@ internal static class PropShapes
                 throw new ArgumentOutOfRangeException(nameof(prop), prop.Kind, "An unknown kind of object.");
         }
     }
+
+    /// <summary>Adds a vehicle in the shape of a parked car.</summary>
+    /// <param name="builder">Takes the surfaces.</param>
+    /// <param name="ground">The terrain it stands on.</param>
+    /// <param name="foot">Middle of its underside in the scene's frame.</param>
+    /// <param name="ahead">Its direction in the scene's frame, east and north, length 1.</param>
+    /// <param name="size">Its size.</param>
+    /// <returns>A height below which the ground hides it from every side. Its shape reaches farther down.</returns>
+    /// <exception cref="InvalidRequestException">It lies beyond any scene, or is larger.</exception>
+    public static double AddVehicle(
+        MeshBuilder builder, TerrainGrid ground, LocalPoint foot, (double East, double North) ahead, TargetSize size)
+    {
+        Triangulation.CheckNear(
+            nameof(Target.States), "a moving vehicle", foot.EastMetres, foot.NorthMetres, foot.UpMetres,
+            size.LengthMetres, size.WidthMetres, size.HeightMetres);
+        var body = new Body(
+            builder, ground, foot, ahead.East, ahead.North, size.LengthMetres, size.WidthMetres, size.HeightMetres);
+        AddVehicle(body);
+        return Math.Min(foot.UpMetres, body.LowestGround());
+    }
+
+    private static void AddVehicle(in Body body) => body.Box(SurfaceClass.Metal, 1, -body.Sink, body.Height);
 
     // A trunk, and a crown of two pyramids with six sides, widest a little below the middle.
     private static void AddTree(in Body body)
@@ -136,7 +158,8 @@ internal static class PropShapes
             }
         }
 
-        private double LowestGround()
+        /// <summary>Lowest corner of the terrain cells it stands on; infinite if none has a height.</summary>
+        public double LowestGround()
         {
             TerrainLayout layout = Ground.Layout;
             double reach = Math.Sqrt((Length * Length) + (Width * Width)) / 2;

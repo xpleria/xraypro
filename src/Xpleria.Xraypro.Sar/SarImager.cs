@@ -4,6 +4,7 @@ using System.Text.Json.Serialization;
 using Xpleria.Xraypro.Core;
 using Xpleria.Xraypro.Sar.Appearance;
 using Xpleria.Xraypro.Sar.Imaging;
+using Xpleria.Xraypro.Sar.Moving;
 using Xpleria.Xraypro.Sar.Tracing;
 
 namespace Xpleria.Xraypro.Sar;
@@ -25,6 +26,12 @@ public sealed record SarRequest
     /// speckle 0 is possible as well and leaves the pixels as sharp as they are.
     /// </summary>
     public double? ResolutionMetres { get; init; }
+
+    /// <summary>
+    /// Time over which the echoes of moving vehicles are collected, around the time of the area. Null means the time that
+    /// the resolution needs. More than 32 s count as 32 s (start value).
+    /// </summary>
+    public double? ExposureSeconds { get; init; }
 
     /// <summary>Independent speckle patterns that are averaged, from 1 to 64. More of them make the image smoother.</summary>
     public int Looks { get; init; } = 4;
@@ -114,6 +121,12 @@ public sealed record SarOptions
     /// </summary>
     public double? NoiseFloorDecibels { get; init; } = -25;
 
+    /// <summary>
+    /// The radar's wavelength (start value). It decides how long the echoes of moving vehicles are collected, and nothing
+    /// else.
+    /// </summary>
+    public double WavelengthMetres { get; init; } = 0.031;
+
     /// <summary>Whether images have speckle, the grain of a real radar image. Without it they show its mean.</summary>
     public bool Speckle { get; init; } = true;
 
@@ -133,6 +146,9 @@ public sealed class SarImager
     // Rays an image may use for each one estimated, unless the settings give a number.
     private const long RaysPerEstimated = 4;
 
+    // Share of the free memory that moving vehicles may take (start value).
+    private const double MovingShare = 0.5;
+
     private const int MostLooks = 64;
     private const double MostResolutionPixels = 16;
 
@@ -142,6 +158,7 @@ public sealed class SarImager
     private readonly ISceneSource _scenes;
     private readonly AreaResolver _resolver;
     private readonly IPlatformSource? _platforms;
+    private readonly ITargetSource? _targets;
     private readonly TimeProvider _clock;
     private readonly IRayTracer _tracer;
     private readonly int _threads;
@@ -153,6 +170,7 @@ public sealed class SarImager
     private readonly SurfaceBrightness _brightness;
     private readonly double _noise;
     private readonly bool _speckle;
+    private readonly double _wavelength;
 
     // Free places for images. It needs no release, because nobody asks it for a handle of the system.
     private readonly SemaphoreSlim _places;
@@ -162,14 +180,17 @@ public sealed class SarImager
     /// <param name="platforms">Gives the state of an aircraft by its name; null if no request names one.</param>
     /// <param name="options">Settings.</param>
     /// <param name="tracer">Finds what the rays hit; null means the processor.</param>
+    /// <param name="targets">Gives the ground vehicles; null means that images show none but parked cars.</param>
     /// <exception cref="InvalidRequestException">A setting is out of range.</exception>
     public SarImager(
-        ISceneSource scenes, IPlatformSource? platforms = null, SarOptions? options = null, IRayTracer? tracer = null)
+        ISceneSource scenes, IPlatformSource? platforms = null, SarOptions? options = null, IRayTracer? tracer = null,
+        ITargetSource? targets = null)
     {
         ArgumentNullException.ThrowIfNull(scenes);
         _scenes = scenes;
         _resolver = new AreaResolver(scenes);
         _platforms = platforms;
+        _targets = targets;
         _clock = options?.Clock ?? TimeProvider.System;
         _tracer = tracer ?? new ProcessorRayTracer();
         _threads = options?.MaxDegreeOfParallelism ?? Math.Max(1, Environment.ProcessorCount - 1);
@@ -213,6 +234,12 @@ public sealed class SarImager
         _brightness = new SurfaceBrightness(profile);
         _profile = profile.Name;
         _speckle = options.Speckle;
+        _wavelength = options.WavelengthMetres;
+        if (!(_wavelength > 0 && double.IsFinite(_wavelength)))
+        {
+            throw new InvalidRequestException(nameof(SarOptions.WavelengthMetres), "a number above 0 is expected.");
+        }
+
         if (options.NoiseFloorDecibels is double decibels)
         {
             _noise = decibels is >= -100 and <= 0
@@ -269,7 +296,10 @@ public sealed class SarImager
         return collector.Image!;
     }
 
-    /// <summary>Makes an image and hands it over row by row, so it is never in memory as a whole.</summary>
+    /// <summary>
+    /// Makes an image and hands it over row by row, so it is never in memory as a whole, unless it is turned against the
+    /// flight path.
+    /// </summary>
     /// <remarks>
     /// The image keeps its place among <see cref="SarOptions.MaxConcurrentImages"/> until the sink is done. So a sink must
     /// not wait for another image of the same <see cref="SarImager"/>.
@@ -292,15 +322,26 @@ public sealed class SarImager
             limits.Check(0, rays: RaysOnLevelGround(picture));
         }
 
+        PlatformState radar = area.Series.Geometry.Radar;
+        Exposure exposure = Exposure.For(
+            area.Series.Geometry, request.ExposureSeconds, _wavelength,
+            Math.Max(1, resolution) * request.PixelSpacingMetres);
+        Func<GeoBounds, Task<FoundVehicles>>? find = _targets is null
+            ? null
+            : bounds => FoundVehicles.FindAsync(_targets, bounds, radar, exposure, ct);
         await _places.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            Scene scene = await SceneLoader.LoadAsync(
-                _scenes, picture, area, _reflection, picture.BorderMetres, ct).ConfigureAwait(false);
+            LoadedScene loaded = await SceneLoader.LoadAsync(
+                _scenes, picture, area, _reflection, picture.BorderMetres, find, ct).ConfigureAwait(false);
+            FoundVehicles? around = find is not null && ShowsMoving(area.Series.Geometry)
+                ? await AroundAsync(picture, loaded, area.Series.Geometry, exposure, find).ConfigureAwait(false)
+                : null;
 
             // The rest is calculation, so it leaves the caller's thread.
             return await Task.Run(
-                () => TraceAsync(request, placement, picture, resolution, limits, scene, sink, ct), ct).ConfigureAwait(false);
+                () => TraceAsync(request, placement, picture, resolution, limits, loaded, around, exposure, sink, ct),
+                ct).ConfigureAwait(false);
         }
         finally
         {
@@ -338,6 +379,11 @@ public sealed class SarImager
         SarArea area = request.Area ?? throw new InvalidRequestException(nameof(request.Area), "a value is expected.");
         ImagePlacement placement = ImagePlacement.Create(area, request.PixelSpacingMetres, request.Projection);
         double resolution = ResolutionPixels(request);
+        if (request.ExposureSeconds is double seconds && !(seconds > 0 && double.IsFinite(seconds)))
+        {
+            throw new InvalidRequestException(nameof(request.ExposureSeconds), "a number above 0 is expected.");
+        }
+
         return (placement, placement.Widened(ImageFinish.Border(resolution)), resolution);
     }
 
@@ -374,14 +420,38 @@ public sealed class SarImager
                 $"a value from {request.PixelSpacingMetres} to {MostResolutionPixels * request.PixelSpacingMetres} m is expected, that is 1 to {MostResolutionPixels} pixels."));
     }
 
+    private static bool ShowsMoving(SarGeometry geometry) =>
+        geometry.PathSpeedMetresPerSecond >= Exposure.SlowestMetresPerSecond;
+
+    // All vehicles whose echo can appear in the image. The area can be hundreds of times as large as the image. If the source
+    // cannot serve it, the image is made with the vehicles of its own scene.
+    private async Task<FoundVehicles?> AroundAsync(
+        ImagePlacement picture, LoadedScene loaded, SarGeometry geometry, Exposure exposure,
+        Func<GeoBounds, Task<FoundVehicles>> find)
+    {
+        try
+        {
+            return await find(picture.Search(
+                loaded.LowestMetres, loaded.HighestMetres, _reflection, picture.BorderMetres,
+                MovingVehicles.GreatestSpeed, geometry.PathSpeedMetresPerSecond!.Value, exposure.Seconds,
+                MovingVehicles.GreatestDisplacement, MovingVehicles.GreatestHalfDiagonal)).ConfigureAwait(false);
+        }
+        catch (Exception e) when (e is DataUnavailableException or RequestTooLargeException)
+        {
+            return null;
+        }
+    }
+
     // The picture is what is traced: the image with the border that its filter needs.
     private async Task<ProductInfo> TraceAsync(
-        SarRequest request, ImagePlacement placement, ImagePlacement picture, double resolution, SizeLimits limits, Scene scene,
-        ISarImageSink sink, CancellationToken ct)
+        SarRequest request, ImagePlacement placement, ImagePlacement picture, double resolution, SizeLimits limits,
+        LoadedScene loaded, FoundVehicles? around, Exposure exposure, ISarImageSink sink, CancellationToken ct)
     {
+        (Scene scene, FoundVehicles? vehicles) = (loaded.Scene, loaded.Vehicles);
         SarArea area = request.Area;
         SarGeometry geometry = area.Series.Geometry;
-        SceneMesh mesh = SceneMesh.Create(scene, request.PixelSpacingMetres, ct);
+        SceneMesh mesh = SceneMesh.Create(
+            scene, request.PixelSpacingMetres, ct, WaitingVehicles.On(scene, vehicles?.Waiting ?? []));
 
         // For another tracer this is only an estimate; its real size is checked as well.
         limits.Check(mesh.SizeBytes, ProcessorRayScene.GreatestBytes(mesh.Geometry));
@@ -389,14 +459,91 @@ public sealed class SarImager
             mesh.LowestMetres, mesh.HighestMetres, _reflection, aimed => LineTops.Of(mesh, aimed, ct), ct);
 
         (long expected, long coarser) = RayEstimate.On(mesh.Geometry.Terrain!, frame, ct);
-        limits.Check(mesh.SizeBytes, ProcessorRayScene.GreatestBytes(mesh.Geometry), expected, coarser);
+        long prepares = ProcessorRayScene.GreatestBytes(mesh.Geometry);
+        limits.Check(mesh.SizeBytes, prepares, expected, coarser);
+        double? collected = vehicles is not null && ShowsMoving(geometry) ? exposure.Seconds : null;
+
+        // The threads get what the vehicles do not need. The other way round the image would depend on their number.
+        MovingVehicles? moving = null;
+        OutsideVehicles? outside = null;
+        VehicleShadows? shadows = null;
+        long more = 0;
+        if (collected is not null && !(around ?? vehicles!).Moving.IsEmpty)
+        {
+            long share = (long)(MovingShare * limits.Left(mesh.SizeBytes + prepares));
+            moving = MovingVehicles.Choose(scene, mesh, frame, geometry, exposure, [], MovingVehicles.Most, share, ct);
+            ILookup<bool, Target> inside = (around ?? vehicles!).Moving.ToLookup(
+                vehicle => around is null || Holds(picture, loaded, moving.PlacesOf(vehicle)));
+            moving = MovingVehicles.Choose(
+                scene, mesh, frame, geometry, exposure, inside[true], MovingVehicles.Most, share, ct);
+
+            long own = moving.Rays;
+
+            // Nothing else is in memory yet, so the small scenes may take as much again as the echoes.
+            outside = await OutsideVehicles.DrawAsync(
+                new OutsideView
+                {
+                    Source = _scenes, Tracer = _tracer, Brightness = _brightness, Picture = picture, Frame = frame,
+                    Series = area.Series, Exposure = exposure, Terrain = scene.Report.Terrain,
+                    Most = MovingVehicles.Most - moving.Count, MostBytes = share - moving.SizeBytes,
+                    MostSceneBytes = share / OutsideVehicles.AtOnce,
+                    CheckRays = rays => limits.Check(mesh.SizeBytes, prepares, expected + own + rays, coarser + own + rays),
+                },
+                around ?? vehicles!, inside[false], moving, ct).ConfigureAwait(false);
+
+            // They get the memory that all echoes leave, so they never cost a vehicle its echo.
+            moving.KeepOthers(share - outside.SizeBytes);
+
+            // A vehicle whose echo is not in the image can still throw its shadow into it. For that it must stand in the
+            // loaded scene, which reaches towards the radar as far as anything can hide the image.
+            shadows = VehicleShadows.Create(
+                frame, exposure.Steps, (around ?? vehicles!).Moving.Select(moving.BoxesOf), MovingVehicles.Most,
+                share - moving.SizeBytes - outside.SizeBytes, ct);
+            more = moving.Rays + outside.Rays;
+            limits.Check(mesh.SizeBytes, prepares, expected + more, coarser + more);
+        }
 
         // The estimate counts a ray once. How many layers it really passes is not known before it is traced, so only the
-        // usual limit allows for them, and no image is refused because of them.
-        double usual = RaysPerEstimated * expected * RayEstimate.MostLayers(frame, mesh.HighestMetres);
-        var budget = new RayBudget(_mostRays ?? (long)Math.Ceiling(usual), frame.Rows);
+        // usual limit allows for them, and no image is refused because of them. A ray to a vehicle has no layers.
+        double usual = RaysPerEstimated * ((expected * RayEstimate.MostLayers(frame, mesh.HighestMetres)) + more);
+        var budget = new RayBudget(_mostRays ?? (long)Math.Ceiling(usual), frame.Rows, outside?.Rays ?? 0);
 
         var notices = new List<Notice>(scene.Report.Notices);
+        notices.AddRange(((around ?? vehicles)?.Notices ?? []).Except(notices));
+        notices.AddRange((outside?.Notices ?? []).ExceptBy(notices.Select(known => known.Code), notice => notice.Code));
+        if (MovingNotDrawn(request, vehicles, collected) is Notice missing)
+        {
+            notices.Add(missing);
+        }
+
+        if (collected is not null && around is null)
+        {
+            notices.Add(new Notice(
+                "sar.outside-vehicles-missing",
+                "Moving vehicles from outside the area are missing: their source has no data or took too long, or the area is too large for it. A new attempt may help."));
+        }
+
+        if ((moving?.LeftOut ?? 0) + (outside?.LeftOut ?? 0) is int missed and > 0)
+        {
+            notices.Add(new Notice("sar.vehicles-left-out", string.Create(
+                CultureInfo.InvariantCulture,
+                $"{missed} moving vehicles are missing or too faint: there are more than {MovingVehicles.Most}, or more than {OutsideVehicles.Most} outside the area; or too little memory is left, their surroundings have no data, or they are too fast for this aircraft, at least for a part of the exposure.")));
+        }
+
+        if (shadows?.LeftOut is int unshaded and > 0)
+        {
+            notices.Add(new Notice("sar.shadows-left-out", string.Create(
+                CultureInfo.InvariantCulture,
+                $"The shadows of {unshaded} moving vehicles are missing: there are more than {MovingVehicles.Most}, or too little memory is left.")));
+        }
+
+        if ((moving?.Count ?? 0) + (outside?.Count ?? 0) + (shadows?.Count ?? 0) > 0 && exposure.IsShortened)
+        {
+            notices.Add(new Notice("sar.exposure-shortened", string.Create(
+                CultureInfo.InvariantCulture,
+                $"Moving vehicles are drawn with an exposure of {exposure.Seconds} s instead of a longer one, so they are smeared too little.")));
+        }
+
         if (VirtualPath(geometry, scene.Frame) is Notice notice)
         {
             notices.Add(notice);
@@ -411,23 +558,30 @@ public sealed class SarImager
 
         // The sink and the caller share this list, so neither may change it.
         IReadOnlyList<Notice> known = notices.AsReadOnly();
+        CreditSet credits = vehicles is null
+            ? scene.Credits
+            : scene.Credits.Union((around ?? vehicles).Credits).Union(outside?.Credits ?? CreditSet.None);
+        IReadOnlyList<SeedUse> seeds = vehicles is null
+            ? scene.Report.Seeds
+            : [.. scene.Report.Seeds.Union(_targets!.Seeds).Union(outside?.Seeds ?? [])];
         var info = new ProductInfo
         {
             Time = geometry.Radar.Time,
-            Seeds = _speckle ? [.. scene.Report.Seeds, new SeedUse(Speckle, request.MeasurementSeed)] : scene.Report.Seeds,
+            Seeds = _speckle ? [.. seeds, new SeedUse(Speckle, request.MeasurementSeed)] : seeds,
             LibraryVersion = Version,
             Radar = geometry.Radar,
             VerticalDatum = scene.Terrain.Datum.Name,
             BuildingHeights = scene.Report.BuildingHeights,
-            Credits = scene.Credits,
+            Credits = credits,
             Profiles = [.. area.Series.Scene.Profiles, _profile, _tracer.Name],
             Notices = known,
         };
         var header = new SarImageHeader
         {
-            Placement = placement.Describe(area), Grid = placement.Grid, Credits = scene.Credits, Notices = known,
+            Placement = placement.Describe(area), Grid = placement.Grid, Credits = credits, Notices = known,
+            ExposureSeconds = collected,
         };
-        Action<int, Memory<byte>>? outside = area.Polygon is GeoQuad polygon
+        Action<int, Memory<byte>>? beyond = area.Polygon is GeoQuad polygon
             ? (row, mask) => placement.MarkOutside(polygon, row, mask.Span, (byte)SarPixelState.Outside)
             : null;
         PhiloxKey? key = _speckle
@@ -440,7 +594,7 @@ public sealed class SarImager
         // Filled when the number of threads is known. A turned picture is filtered after the tracing has ended.
         using var cores = new SemaphoreSlim(0);
         finish?.Share(cores);
-        var delivery = new SinkDelivery(sink, header, outside, finish);
+        var delivery = new SinkDelivery(sink, header, beyond, finish);
         return placement.IsTurned
             ? await delivery.RunWholeAsync(TurnAsync, () => info, ct).ConfigureAwait(false)
             : await delivery.RunAsync(RenderAsync, () => info, ct).ConfigureAwait(false);
@@ -454,15 +608,29 @@ public sealed class SarImager
             {
                 long size = mesh.SizeBytes + prepared.SizeBytes;
                 limits.Check(size);
+                if (moving is not null)
+                {
+                    // Only a tracer that keeps more than the processor's can fail here.
+                    size += moving.SizeBytes + outside!.SizeBytes + (shadows?.SizeBytes ?? 0);
+                    limits.Check(size);
+                }
+
                 (int threads, long left) = limits.Share(size, _threads);
                 cores.Release(threads);
+                if (moving is not null)
+                {
+                    await moving.TraceAsync(_tracer, prepared, _brightness, budget, threads, stop).ConfigureAwait(false);
+                }
+
                 var renderer = new BlockRenderer(
-                    () => new LineTracer(mesh, prepared, frame, _brightness, Batch, budget: budget), threads, reach: frame.BorderRows,
-                    mostDistantBytes: left, cores: cores);
+                    () => new LineTracer(mesh, prepared, frame, _brightness, Batch, budget: budget, shadows: shadows),
+                    threads, reach: frame.BorderRows, mostDistantBytes: left, cores: cores);
                 await renderer.RenderAsync(
                     frame.Rows, frame.Columns,
                     async (sums, first, rows, token) =>
                     {
+                        moving?.AddTo(sums, first, rows);
+                        outside?.AddTo(sums, first, rows);
                         await deliver(sums, first, rows, token).ConfigureAwait(false);
                         budget.Finish(rows);
                     },
@@ -500,6 +668,19 @@ public sealed class SarImager
             (sink as ImageCollector)?.Reuse(image.Arrays);
             return image;
         }
+    }
+
+    // Whether the loaded scene holds a place and everything that can hide it from the radar.
+    private static bool Holds(ImagePlacement picture, LoadedScene loaded, GroundPart place) => picture
+        .Corners(picture.WithFront(place, loaded.LowestMetres, loaded.HighestMetres)).Corners.All(loaded.Area.Contains);
+
+    // Whoever gives no source of vehicles misses nothing, unless the request has an exposure for them.
+    private static Notice? MovingNotDrawn(SarRequest request, FoundVehicles? vehicles, double? exposureSeconds)
+    {
+        string? reason = vehicles is null ? (request.ExposureSeconds is null ? null : "there is no source of vehicles")
+            : exposureSeconds is null ? "the aircraft is too slow, or its speed is not known"
+            : null;
+        return reason is null ? null : new Notice("sar.moving-not-drawn", $"Moving vehicles are missing: {reason}.");
     }
 
     // The image is made from a path at right angles to the view, whatever the real course is.

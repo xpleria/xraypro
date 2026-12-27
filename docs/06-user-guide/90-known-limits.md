@@ -23,7 +23,7 @@ Other AI models than the ones that wrote the code have read all modules; the fau
 
 - .NET 8 gets no more updates from Microsoft since 10 November 2026, security fixes included. The library supports it, but cannot replace those updates.
 - **Times in this guide are from .NET 10 unless a table names .NET 8.** Only SAR images were timed on both, and took about as long ([SAR](70-sar.md#time)). Targets, weather and the ground picture were not timed on .NET 8.
-- In a comparison on one PC, on Windows only (December 2026), nine SAR images, targets, weather and the ground picture were equal in every value on .NET 8 and .NET 10. Only the size of PNG files differs; their pixels are equal.
+- In a comparison on one PC, on Windows only (December 2026), nine SAR images, four more with moving vehicles, targets, weather and the ground picture were equal in every value on .NET 8 and .NET 10. Only the size of PNG files differs; their pixels are equal.
 
 ## Real places
 
@@ -40,7 +40,7 @@ Other AI models than the ones that wrote the code have read all modules; the fau
 
 ## SAR
 
-- Moving vehicles are missing; parked cars are there.
+- Moving vehicles are ground vehicles only, and their picture has [limits of its own](70-sar.md#moving-vehicles).
 - Things narrower than half a pixel along the flight path can be missed.
 - No partly transparent trees, no more than two reflections.
 - The image is made from a straight, level path at right angles to the view.
@@ -57,6 +57,7 @@ Other AI models than the ones that wrote the code have read all modules; the fau
 - A wide ground picture leaves out the roads, railways, bridges, trees and cars of the map. On a ground model it has towns as areas of one height, 5 m; buildings outside mapped built-up land are missing, and woods hide nothing. A surface model is taken as it is, roofs and trees included.
 - Mountains do not block the weather beam, and rain does not weaken it.
 - Tracks come from the simulation and are exact. There is no tracker.
+- **The climb of a road is missing from the speed of ground targets,** in MTI plots (also in `0.1.0`) and in the place of a moving vehicle's echo in a SAR image: about 21 m for a vehicle at 14 m/s on a slope of 5 percent, from a radar 3,000 m up at 100 m/s ([MTI](50-mti.md#known-limits), [SAR](70-sar.md#limits-of-moving-vehicles)).
 - Very far away, a ridge can fail to hide an MTI target: the line of sight is up to 16 m too high at 400 km and 75 m at 1,000 km.
 - A wide ground picture takes long: first picture 26 s, the same again 16 s, at most 2.2 GB of memory (full circle to 50 km, blocks of 50 m, real data, Intel Core i7-12700K, Windows 11, shared with other work, measured 2026-12-23). Sorting the map comes once on top. A radar that has moved needs the time of a repeat or more, because the scene is built anew for each place.
 - **First and repeated requests for targets,** as the [demo](../../samples/Xpleria.Xraypro.Demo) asks them: full circle from an aircraft at 8 km, beam 2°, air targets to 100 km (13 plots, 16 tracks), ground targets and ships to 25 km (22 and 86, 2 and 5). Intel Core i7-12700K, Windows 11, a quiet machine, commit `c36bba6`, middle of three runs; memory is the greatest of the three, for the whole program.

@@ -25,13 +25,12 @@ You need `Core` and the modules you want. No module depends on any other except 
 | `Xpleria.Xraypro.World` | Simulates radar aircraft, air, ground and maritime targets, trees and parked cars | works |
 | `Xpleria.Xraypro.Weather` | Rain as the radar sees it, in spokes and blocks | works |
 | `Xpleria.Xraypro.Mti` | Plots and tracks of moving targets: air, ground or maritime | works |
-| `Xpleria.Xraypro.Sar` | Synthetic aperture radar images with shadows, and a PNG writer | works |
+| `Xpleria.Xraypro.Sar` | Synthetic aperture radar images with shadows and moving vehicles, and a PNG writer | works |
 | `Xpleria.Xraypro.Ppi` | Ground picture of a rotating radar, in spokes and blocks | works |
 
 ## What it does not do
 
 - **It is not a measuring instrument.** Echo strengths come from simple invented tables, not from measured materials. Do not use the results for navigation, safety or the design of a radar.
-- **No moving vehicles in SAR images yet.** Parked cars are there.
 - **No graphics card.** Everything runs on the processor.
 - **No downloads.** You bring the map and elevation files.
 - **No exchange formats and no GeoTIFF.** Results are C# objects; SAR images can also be written as PNG.
@@ -48,6 +47,8 @@ cd xraypro
 dotnet build Xpleria.Xraypro.slnx -c Release
 dotnet test --solution Xpleria.Xraypro.slnx -c Release --no-build
 ```
+
+The modules and their tests are built for two .NET versions, so a full build or test run can need more than 4 GB of memory. With less to spare, let fewer programs run at once: add `-m:3` to the build and `--max-parallel-test-modules 4` to the test run.
 
 ## A first image
 

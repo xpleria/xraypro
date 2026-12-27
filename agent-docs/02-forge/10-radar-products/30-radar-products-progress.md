@@ -5,7 +5,7 @@ classification: [ATTN-PUBLIC]
 - **Scope:** What is the current state of this workstream, and what are the next actions?
 - **Keywords:** radar products, progress, status, verified, blockers, next actions, awaiting owner check
 - **Status:** forge: active
-- **Updated:** 2026-12-26
+- **Updated:** 2026-12-27
 - **Sources:** [plan](20-radar-products-plan.md)
 
 This file is the single source of status for the topic.
@@ -66,7 +66,7 @@ This file is the single source of status for the topic.
 
 - **Accepted:** the design, 2026-12-22, with conditions on [the build order page](50-radar-products-design/85-build-order.md); slice S1 (skeleton), checked and merged by the Orchestrator on 2026-12-22: seven empty modules with test projects, the build workflow, the module rule and the public API files (`bbf8def`); the first real image (milestone M2), 2026-12-23; the demo page at `fcdb150`, 2026-12-23
 - **Merged into `main`:** S1 to S8, S7b, W0 to W3, M1, E1, C1, L1, G1, P1, D1, the documents of R1, the setting `Objects` of a scene request and the modules on .NET 8 beside .NET 10 (`6274ed2`, [page 10](50-radar-products-design/10-modules-and-packages.md#target-framework)); commits under "Built but unverified"
-- **Built, not merged:** none for `0.1.0`. Moving vehicles (V1) are on `slice/v1-moving`, which is brought up to date with `main` next
+- **Built, not merged:** moving vehicles (V1 and V2) on `slice/v1-moving`, with the guide and the demo, for .NET 8 and .NET 10: echoes, vehicles from outside the scene (`OutsideVehicles`), the shadow (`VehicleShadows`) and the test for milestone M6. The Orchestrator accepted both. The independent review is done, and its findings are fixed or named as known limits (2026-12-27). At `1e2713c` all tests passed on Windows, and four images with real data were compared with those from before the merges. The branch contains `0.1.0` and the library's own map reader
 - **Real data on both systems:** the workflow `Real data` is merged (`ed953b6`). The demo answered every product with real data on Windows and Linux on 2026-12-23, and again on 2026-12-26 with version `0.1.0`, with almost no difference ([page 80](50-radar-products-design/80-testing.md#real-data))
 - **Accepted, not merged:** none
 - **Implemented, awaiting owner check:** none yet
@@ -140,7 +140,7 @@ Found by the independent review, documented as known limits in `0.1.0`:
 ## Next actions
 
 1. Research (step 1) is complete.
-2. Moving vehicles in SAR images: merge `main` into `slice/v1-moving`, then check milestone M6 against [page 80](50-radar-products-design/80-testing.md). The rest is in the standing list.
+2. Moving vehicles in SAR images: the merge of `slice/v1-moving` and milestone M6 against [page 80](50-radar-products-design/80-testing.md). The rest is in the standing list. After the merge and before the tag `v0.2.0`: vehicles on slopes get a climb rate, in SAR and MTI together, with a design page first ([known limits](50-radar-products-design/57-sar-moving-vehicles.md)).
 3. Test block, approved 2026-12-22: the lakefront block around the town hall and the K42 media centre, near 47.651 north, 9.481 east. Report the share of tagged, level-based and otherwise estimated building heights with the first image.
 
 ## Slice S7, map data

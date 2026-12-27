@@ -2,6 +2,7 @@ using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Xpleria.Xraypro.Core;
+using Xpleria.Xraypro.Sar.Moving;
 using Xpleria.Xraypro.Sar.Tracing;
 
 namespace Xpleria.Xraypro.Sar.Imaging;
@@ -50,6 +51,7 @@ internal sealed class LineTracer : IBlockTracer
     private readonly double _floor;
     private readonly int _mostHalvings;
     private readonly RayBudget? _budget;
+    private readonly VehicleShadows? _shadows;
 
     private readonly Ray[] _rays;
     private readonly RayHit[] _hits;
@@ -78,10 +80,12 @@ internal sealed class LineTracer : IBlockTracer
     /// <param name="batch">Most rays of one call; at least 2.</param>
     /// <param name="mostHalvings">Fewer than <see cref="MostHalvings"/> only for tests that must fail then.</param>
     /// <param name="budget">Rays that all tracers of the image may use together; null means any number.</param>
+    /// <param name="shadows">What moving vehicles hide; null means nothing.</param>
     public LineTracer(
         SceneMesh mesh, IRayScene scene, ImageFrame frame, SurfaceBrightness brightness, int batch,
-        int mostHalvings = MostHalvings, RayBudget? budget = null)
+        int mostHalvings = MostHalvings, RayBudget? budget = null, VehicleShadows? shadows = null)
     {
+        _shadows = shadows;
         _budget = budget;
         ArgumentOutOfRangeException.ThrowIfGreaterThan((uint)mostHalvings, (uint)MostHalvings, nameof(mostHalvings));
         _mostHalvings = mostHalvings;
@@ -344,6 +348,16 @@ internal sealed class LineTracer : IBlockTracer
         {
             double range = (a.Range + b.Range) / 2;
             double area = _frame.LineSpacingMetres * range * Math.Abs(b.Angle - a.Angle);
+            if (_shadows is not null)
+            {
+                int line = (_firstRow * ImageFrame.Density) + pair.Line;
+                area *= (_shadows.SeenShare(line, a.Angle, a.Range) + _shadows.SeenShare(line, b.Angle, b.Range)) / 2;
+                if (area == 0)
+                {
+                    return;
+                }
+            }
+
             Spread(sums, plane, pair, (a.Echo + b.Echo) / 2 * area);
             if (_mirrors.Length > 0)
             {

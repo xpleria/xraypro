@@ -5,7 +5,7 @@ classification: [ATTN-PUBLIC]
 - **Scope:** What is this workstream's goal and scope, and which file answers which question?
 - **Keywords:** radar products, SAR, MTI, weather, PPI, forge, index, goal, scope, reading guide, map
 - **Status:** forge: active
-- **Updated:** 2026-12-22
+- **Updated:** 2026-12-23
 - **Sources:** the plan and progress files in this folder
 - **Sign-off:** commenced by the owner on 2026-12-22; reference: owner decision of that date; design approved on 2026-12-22 by the owner's representative
 
@@ -43,3 +43,5 @@ Research is complete and the design is written and independently reviewed. It wa
 | [61-radar-products-s4-code-review.md](61-radar-products-s4-code-review.md) | What did the independent review of the image geometry (S4) find, which findings hold, and what is proposed for each? |
 | [62-radar-products-first-image.md](62-radar-products-first-image.md) | Does the first image of a real place show things where the map has them, how long does it take, and which brightness values change after it? |
 | [63-radar-products-first-ground-request.md](63-radar-products-first-ground-request.md) | Why does the first request for ground targets take so long, and what could shorten it? |
+| [64-radar-products-moving-vehicles-v2.md](64-radar-products-moving-vehicles-v2.md) | What do shadow, double reflection and vehicles from outside the scene add to a SAR image, at what cost, and in which order? |
+| [65-radar-products-graphics-card-gain.md](65-radar-products-graphics-card-gain.md) | How much faster can a graphics card make a SAR image, what does the traffic cost, and which small trial decides? |

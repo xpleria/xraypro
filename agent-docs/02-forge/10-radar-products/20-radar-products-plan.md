@@ -5,7 +5,7 @@ classification: [ATTN-PUBLIC]
 - **Scope:** Which steps lead to the first working modules, and when is each one done?
 - **Keywords:** plan, steps, research, design, first SAR image, modules, acceptance checks, deliverables
 - **Status:** forge: active
-- **Updated:** 2026-12-22
+- **Updated:** 2026-12-23
 - **Sources:** [requirements](../../../docs/02-requirements.md); owner decision of 2026-12-22 on the four steps
 
 ## Order
@@ -86,4 +86,4 @@ Required before the project counts as finished. It follows version `0.1.0` (step
 
 Its research is done early, in parallel with step 2, so that the interface is checked before it is frozen: **`44-radar-products-graphics-card.md`: which technology can run the ray tracing on a graphics card from C#, and does the designed interface fit it?**
 
-**Done when** its image of the test block matches the processor version within a stated tolerance, and it is measurably faster on a named configuration.
+**Done when** its image of the test block matches the processor version within a stated tolerance, and it is faster on a named configuration by the numbers of milestone M7 ([page 85](50-radar-products-design/85-build-order.md#milestones)).

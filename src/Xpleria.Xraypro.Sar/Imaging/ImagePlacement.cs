@@ -3,6 +3,13 @@ using Xpleria.Xraypro.Core;
 
 namespace Xpleria.Xraypro.Sar.Imaging;
 
+/// <summary>A rectangle on the ground in the radar's directions, in metres from the frame's origin.</summary>
+/// <param name="Near">Across of its edge towards the radar.</param>
+/// <param name="Far">Across of the edge away from it.</param>
+/// <param name="From">Along where it starts.</param>
+/// <param name="To">Along where it ends.</param>
+internal readonly record struct GroundPart(double Near, double Far, double From, double To);
+
 /// <summary>
 /// Lays the pixels of an image on a resolved area. The pixels lie at whole multiples of their size from the anchor
 /// (in slant range from the radar), so all images of a series share one grid. The image is the smallest part of that
@@ -193,24 +200,85 @@ internal sealed class ImagePlacement
     /// <param name="highest">Highest top in and around it.</param>
     /// <param name="reflection">Greatest distance over which a reflection is followed.</param>
     /// <param name="border">Border that finished pixels need.</param>
-    public GeoBounds Loaded(double lowest, double highest, double reflection, double border)
+    public GeoBounds Loaded(double lowest, double highest, double reflection, double border) =>
+        Bounds(Needed(lowest, highest, reflection, border));
+
+    /// <summary>
+    /// Where a moving vehicle can be whose echo appears in the picture. The echo is displaced along the path. In the middle
+    /// of the exposure it appears nearer to the radar than its vehicle, or as far away; before and after that it can also
+    /// appear farther away. It holds what must be loaded.
+    /// </summary>
+    /// <param name="lowest">Lowest ground, as for <see cref="Loaded"/>.</param>
+    /// <param name="highest">Highest top.</param>
+    /// <param name="reflection">Greatest distance over which a reflection is followed.</param>
+    /// <param name="border">Border that finished pixels need.</param>
+    /// <param name="speed">Greatest speed of a vehicle over ground.</param>
+    /// <param name="pathSpeed">Speed of the radar along its path.</param>
+    /// <param name="seconds">Duration of the exposure.</param>
+    /// <param name="mostDisplacement">Greatest displacement that is drawn, as a share of the distance from the path.</param>
+    /// <param name="room">Room for the size of a vehicle: a part of it can be in the picture when its middle is not.</param>
+    public GeoBounds Search(
+        double lowest, double highest, double reflection, double border, double speed, double pathSpeed, double seconds,
+        double mostDisplacement, double room)
     {
-        (double nearEdge, double farEdge, double from, double to) = Seen(border);
-        (double near, double far) = (0, 0);
-        foreach (double edge in new[] { from, to })
+        GroundPart loaded = Needed(lowest, highest, reflection, border);
+        double far = loaded.Far - _view.RadarAcrossMetres;
+        double near = Math.Max(0, loaded.Near - _view.RadarAcrossMetres);
+        double height = _view.RadarHeightMetres - lowest;
+        double share = speed / pathSpeed;
+
+        // How far the radar can be from a vehicle along the path, at the ends of the exposure.
+        double late = (pathSpeed + speed) * seconds / 2;
+
+        // Two bounds, one from the speed and one from the greatest displacement. The smaller one counts.
+        double reach = Behind(mostDisplacement, height);
+        if (share < 1)
         {
-            (double before, double behind) = SceneMargins.Around(
-                _view.Plane(edge), nearEdge, farEdge, _view.ReferenceHeightMetres, lowest, highest);
-            (near, far) = (Math.Max(near, before), Math.Max(far, behind));
+            reach = Math.Min(reach, Behind(share, late));
         }
 
-        (double sine, double cosine) = Trigonometry.SinCos((_view.LookDirectionDegrees - Grid.OrientationDegrees) * Math.PI / 180);
+        // An echo appears farther away the more its displacement makes up for the radar's own way along the path.
+        double left = Math.Max(0, late - Displacement(near));
+        double before = Math.Sqrt(Math.Max(0, (near * near) - (late * late) + (left * left)));
+        double beside = (2 * speed * seconds) + Displacement(reach) + room;
+        return Bounds(new GroundPart(
+            Math.Min(loaded.Near, _view.RadarAcrossMetres + Math.Max(0, before - room)), _view.RadarAcrossMetres + reach + room,
+            loaded.From - beside, loaded.To + beside));
 
-        // The second surface of a double reflection can lie in front of the first, and what hides it still further.
-        double first = nearEdge - near - reflection;
-        double last = farEdge + far;
-        double start = from - reflection;
-        double end = to + reflection;
+        // Greatest displacement of the echo of a vehicle this far from the path on the ground.
+        double Displacement(double across) => Math.Min(
+            share * Math.Sqrt((across * across) + (late * late)),
+            mostDisplacement * Math.Sqrt((across * across) + (height * height)));
+
+        // Farthest place y on the ground whose echo can reach the far edge, if the displacement is at most
+        // d = part * sqrt(y^2 + beside^2): the greatest solution of y^2 - d^2 - 2 * late * d = far^2.
+        double Behind(double part, double beside)
+        {
+            double rest = 1 - (part * part);
+            double slope = late * part;
+            double root = (slope + Math.Sqrt((slope * slope) + (rest * ((far * far) + (beside * beside))))) / rest;
+            return Math.Sqrt((root * root) - (beside * beside));
+        }
+    }
+
+    /// <summary>A place on the ground with everything in front of it that can hide it from the radar.</summary>
+    /// <param name="place">The place.</param>
+    /// <param name="lowest">Lowest ground there, above mean sea level.</param>
+    /// <param name="highest">Highest top between it and the radar.</param>
+    public GroundPart WithFront(in GroundPart place, double lowest, double highest)
+    {
+        LinePlane plane = _view.Plane((place.From + place.To) / 2);
+        return place with { Near = highest > lowest ? plane.AcrossBefore(place.Near, lowest, highest) : place.Near };
+    }
+
+    /// <summary>The corners of a part of the ground.</summary>
+    public GeoQuad Corners(in GroundPart part) => new(
+        At(part.Near, part.From), At(part.Far, part.From), At(part.Far, part.To), At(part.Near, part.To));
+
+    /// <summary>The bounds of a part of the ground.</summary>
+    public GeoBounds Bounds(GroundPart part)
+    {
+        (double first, double last, double start, double end) = (part.Near, part.Far, part.From, part.To);
         var points = new List<GeoPoint>();
         for (int i = 0; i <= 4; i++)
         {
@@ -235,9 +303,6 @@ internal sealed class ImagePlacement
         }
 
         return GeoBounds.From(points);
-
-        GeoPoint At(double across, double along) =>
-            Grid.ToGeographic((across * sine) + (along * cosine), -(across * cosine) + (along * sine));
 
         // Halves in on the greatest value along a side, which has at most one between its ends.
         static GeoPoint Greatest(Func<double, GeoPoint> side, Func<GeoPoint, double> value)
@@ -501,6 +566,28 @@ internal sealed class ImagePlacement
                 from down in new[] { _top - border, _bottom + border }
                 select ((right * sine) - (down * cosine), (right * cosine) + (down * sine))];
         return (corners.Min(c => c.Across), corners.Max(c => c.Across), corners.Min(c => c.Along), corners.Max(c => c.Along));
+    }
+
+    // The ground that affects the picture. The second surface of a double reflection can lie in front of the first, and
+    // what hides it still further.
+    private GroundPart Needed(double lowest, double highest, double reflection, double border)
+    {
+        (double nearEdge, double farEdge, double from, double to) = Seen(border);
+        (double near, double far) = (0, 0);
+        foreach (double edge in new[] { from, to })
+        {
+            (double before, double behind) = SceneMargins.Around(
+                _view.Plane(edge), nearEdge, farEdge, _view.ReferenceHeightMetres, lowest, highest);
+            (near, far) = (Math.Max(near, before), Math.Max(far, behind));
+        }
+
+        return new GroundPart(nearEdge - near - reflection, farEdge + far, from - reflection, to + reflection);
+    }
+
+    private GeoPoint At(double across, double along)
+    {
+        (double sine, double cosine) = Trigonometry.SinCos((_view.LookDirectionDegrees - Grid.OrientationDegrees) * Math.PI / 180);
+        return Grid.ToGeographic((across * sine) + (along * cosine), -(across * cosine) + (along * sine));
     }
 
     private void CheckAngles()
