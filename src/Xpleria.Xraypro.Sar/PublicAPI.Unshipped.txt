@@ -1,10 +1,1 @@
 #nullable enable
-*REMOVED*Xpleria.Xraypro.Sar.SarImager.SarImager(Xpleria.Xraypro.Core.ISceneSource! scenes, Xpleria.Xraypro.Core.IPlatformSource? platforms = null, Xpleria.Xraypro.Sar.SarOptions? options = null, Xpleria.Xraypro.Sar.Tracing.IRayTracer? tracer = null) -> void
-Xpleria.Xraypro.Sar.SarImage.ExposureSeconds.get -> double?
-Xpleria.Xraypro.Sar.SarImageHeader.ExposureSeconds.get -> double?
-Xpleria.Xraypro.Sar.SarImageHeader.ExposureSeconds.init -> void
-Xpleria.Xraypro.Sar.SarImager.SarImager(Xpleria.Xraypro.Core.ISceneSource! scenes, Xpleria.Xraypro.Core.IPlatformSource? platforms = null, Xpleria.Xraypro.Sar.SarOptions? options = null, Xpleria.Xraypro.Sar.Tracing.IRayTracer? tracer = null, Xpleria.Xraypro.Core.ITargetSource? targets = null) -> void
-Xpleria.Xraypro.Sar.SarOptions.WavelengthMetres.get -> double
-Xpleria.Xraypro.Sar.SarOptions.WavelengthMetres.init -> void
-Xpleria.Xraypro.Sar.SarRequest.ExposureSeconds.get -> double?
-Xpleria.Xraypro.Sar.SarRequest.ExposureSeconds.init -> void

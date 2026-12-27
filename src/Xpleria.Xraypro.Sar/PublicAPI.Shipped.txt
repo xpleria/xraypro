@@ -116,7 +116,6 @@ Xpleria.Xraypro.Sar.SarImager.RenderAsync(Xpleria.Xraypro.Sar.SarRequest! reques
 Xpleria.Xraypro.Sar.SarImager.ResolveAsync(Xpleria.Xraypro.Core.SarInputs! inputs, string! platformId, System.DateTimeOffset? time = null, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Xpleria.Xraypro.Core.Resolved<Xpleria.Xraypro.Core.SarArea!>!>!
 Xpleria.Xraypro.Sar.SarImager.ResolveAsync(Xpleria.Xraypro.Core.SarInputs! inputs, Xpleria.Xraypro.Core.PlatformState! radar, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Xpleria.Xraypro.Core.Resolved<Xpleria.Xraypro.Core.SarArea!>!>!
 Xpleria.Xraypro.Sar.SarImager.ResolveAsync(Xpleria.Xraypro.Core.SarInputs! inputs, Xpleria.Xraypro.Core.SarSeries! series, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Xpleria.Xraypro.Core.Resolved<Xpleria.Xraypro.Core.SarArea!>!>!
-Xpleria.Xraypro.Sar.SarImager.SarImager(Xpleria.Xraypro.Core.ISceneSource! scenes, Xpleria.Xraypro.Core.IPlatformSource? platforms = null, Xpleria.Xraypro.Sar.SarOptions? options = null, Xpleria.Xraypro.Sar.Tracing.IRayTracer? tracer = null) -> void
 Xpleria.Xraypro.Sar.SarOptions
 Xpleria.Xraypro.Sar.SarOptions.<Clone>$() -> Xpleria.Xraypro.Sar.SarOptions!
 Xpleria.Xraypro.Sar.SarOptions.Brightness.get -> Xpleria.Xraypro.Sar.Appearance.IBrightnessProfile!
@@ -265,3 +264,11 @@ Xpleria.Xraypro.Sar.SarEstimate.FittingPixelSpacingMetres.init -> void
 Xpleria.Xraypro.Sar.SarImager.Estimate(Xpleria.Xraypro.Sar.SarRequest! request) -> Xpleria.Xraypro.Sar.SarEstimate!
 Xpleria.Xraypro.Sar.SarOptions.MaxRays.get -> long?
 Xpleria.Xraypro.Sar.SarOptions.MaxRays.init -> void
+Xpleria.Xraypro.Sar.SarImage.ExposureSeconds.get -> double?
+Xpleria.Xraypro.Sar.SarImageHeader.ExposureSeconds.get -> double?
+Xpleria.Xraypro.Sar.SarImageHeader.ExposureSeconds.init -> void
+Xpleria.Xraypro.Sar.SarImager.SarImager(Xpleria.Xraypro.Core.ISceneSource! scenes, Xpleria.Xraypro.Core.IPlatformSource? platforms = null, Xpleria.Xraypro.Sar.SarOptions? options = null, Xpleria.Xraypro.Sar.Tracing.IRayTracer? tracer = null, Xpleria.Xraypro.Core.ITargetSource? targets = null) -> void
+Xpleria.Xraypro.Sar.SarOptions.WavelengthMetres.get -> double
+Xpleria.Xraypro.Sar.SarOptions.WavelengthMetres.init -> void
+Xpleria.Xraypro.Sar.SarRequest.ExposureSeconds.get -> double?
+Xpleria.Xraypro.Sar.SarRequest.ExposureSeconds.init -> void

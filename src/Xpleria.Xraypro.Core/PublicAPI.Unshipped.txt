@@ -1,9 +1,1 @@
 #nullable enable
-const Xpleria.Xraypro.Core.GroundMotion.GreatestClimbMetresPerSecond = 3 -> double
-const Xpleria.Xraypro.Core.GroundMotion.ReachMetres = 15 -> double
-static Xpleria.Xraypro.Core.GroundMotion.ClimbsWithTerrain(Xpleria.Xraypro.Core.Target! target, Xpleria.Xraypro.Core.TargetState! state) -> bool
-static Xpleria.Xraypro.Core.GroundMotion.KnowsSlopes(Xpleria.Xraypro.Core.TerrainResult! terrain) -> bool
-static Xpleria.Xraypro.Core.GroundMotion.VelocityOn(Xpleria.Xraypro.Core.TerrainResult! terrain, Xpleria.Xraypro.Core.Target! target, Xpleria.Xraypro.Core.TargetState! state) -> Xpleria.Xraypro.Core.Velocity
-Xpleria.Xraypro.Core.GroundMotion
-Xpleria.Xraypro.Core.TargetState.RoadLeavesTerrain.get -> bool
-Xpleria.Xraypro.Core.TargetState.RoadLeavesTerrain.init -> void
