@@ -68,14 +68,15 @@ This file is the single source of status for the topic.
 - **Merged into `main`:** S1 to S8, S7b, W0 to W3, M1, E1, C1, L1, G1, P1, D1, the documents of R1, the setting `Objects` of a scene request and the modules on .NET 8 beside .NET 10 (`6274ed2`, [page 10](50-radar-products-design/10-modules-and-packages.md#target-framework)); commits under "Built but unverified"
 - **Moving vehicles (V1 and V2, milestone M6), merged on 2026-12-27 at `025ea01`,** with the guide and the demo, for .NET 8 and .NET 10: echoes, vehicles from outside the scene (`OutsideVehicles`) and the shadow (`VehicleShadows`). The independent review is done, and its findings are fixed or named as known limits. At `1e2713c` all tests passed on Windows, and four images with real data were compared with those from before the merges
 - **The climb of roads for SAR and MTI, merged on 2026-12-27 at `de2ad01`,** [page 58](50-radar-products-design/58-climb-of-roads.md)
-- **Real data on both systems:** the workflow `Real data` is merged (`ed953b6`). The demo answered every product with real data on Windows and Linux on 2026-12-23, and again on 2026-12-26 with version `0.1.0`, with almost no difference ([page 80](50-radar-products-design/80-testing.md#real-data))
+- **Real data on both systems:** the workflow `Real data` is merged (`ed953b6`). The demo answered every product with real data on Windows and Linux on 2026-12-23, on 2026-12-26 with version `0.1.0` and on 2026-12-27 with version `0.2.0`, each time with almost no difference ([page 80](50-radar-products-design/80-testing.md#real-data))
 - **Accepted, not merged:** none
 - **Implemented, awaiting owner check:** none yet
 - **Blocked on an owner answer:** none yet
 - **Milestone M3:** met. The first ground scan is measured at 10, 25 and 50 km from two radar places ([page 90](50-radar-products-design/90-choices-and-risks.md)).
 - **Milestone M5:** met on 2026-12-26 with R1, the release: [version `0.1.0`](https://github.com/xpleria/xraypro/releases/tag/v0.1.0), tag `v0.1.0` on `7908e1f`. Of the nine criteria on [the build order page](50-radar-products-design/85-build-order.md), these were met after the dry run: 1, every product for the test place on Windows and Linux; 6, the times and memory of images, target requests, weather scans and ground pictures are in the guide with their machine; and 8, the first image and the demo are accepted
-- **In work:** the release of `0.2.0`. The release commit is made; the run of `Real data` on the merge commit, the tag and the release on GitHub follow
-- **Queued:** step 6
+- **Version `0.2.0`:** [released](https://github.com/xpleria/xraypro/releases/tag/v0.2.0) on 2026-12-27, tag `v0.2.0` on `36b6fc3`
+- **In work:** step 6, the graphics card: stage A of the trial on [page 65](65-radar-products-graphics-card-gain.md#4-the-smallest-trial), outside the repository. After stage A it stops for a decision
+- **Queued:** none
 
 ## Notes for S5
 
@@ -130,6 +131,10 @@ Found by the independent review, documented as known limits in `0.1.0`, and not 
 - **Very fine pixels and a very distant radar:** a ray of `LineTracer.RayIn` can lie 8 mm beside its line at 120 km, more than the 5 mm between lines at 1 cm pixels.
 - **Two separate surfaces in one plane, seen almost along it:** `OnOneSurface` in `LineTracer.cs` joins them after the last halving if the plane passes the radar within about its height / (128 x gap in pixels). Leaving such pairs dark would open seams between surfaces that do meet. Idea, not tested: for these few pairs, one short ray straight onto the plane between the two hits; if it meets nothing, there is a gap.
 
+Found while `0.2.0` was prepared, and documented as a known limit in it:
+
+- **Vehicles from outside the loaded area that are left out by mistake:** `MovingVehicles.Expect` can estimate the echo some metres off in two rare cases: on ground far above the lowest ground of the area, with a vehicle about as fast as the aircraft, and with a slow aircraft only some metres above the vehicle. Calculated, not seen in an image. The first case is on [page 58](50-radar-products-design/58-climb-of-roads.md).
+
 ## Pending docs update
 
 - `docs/04-development`: how to build and test (`dotnet build`, `dotnet test --solution Xpleria.Xraypro.slnx`), the module rule `XRP0001` and the public API files. The settled place for the target framework is `Directory.Build.props`.
@@ -141,7 +146,7 @@ Found by the independent review, documented as known limits in `0.1.0`, and not 
 ## Next actions
 
 1. Research (step 1) is complete.
-2. The release of `0.2.0`: steps 5 and 6 on [the build order page](50-radar-products-design/85-build-order.md#steps-of-the-release).
+2. Stage A of the graphics-card trial, [page 65](65-radar-products-graphics-card-gain.md#4-the-smallest-trial). Stage B starts only after a new decision.
 3. Test block, approved 2026-12-22: the lakefront block around the town hall and the K42 media centre, near 47.651 north, 9.481 east. Report the share of tagged, level-based and otherwise estimated building heights with the first image.
 
 ## Slice S7, map data

@@ -4,8 +4,8 @@ classification: [ATTN-PUBLIC]
 
 - **Scope:** How much faster can a graphics card make a SAR image, what does the traffic to the card cost, which technology fits, and which small trial decides before `Sar.Gpu` is built?
 - **Keywords:** graphics card, GPU, ray tracing, Vulkan, Silk.NET, batches, transfer, LineTracer, M7, P-41, trial
-- **Status:** forge: active. The trial is approved and waits for the tag of `0.1.0`; whether `Sar.Gpu` is built is not decided. No code written, no package installed
-- **Updated:** 2026-12-23
+- **Status:** forge: active. Stage A of the trial is in work since 2026-12-27, outside the repository; whether `Sar.Gpu` is built is not decided
+- **Updated:** 2026-12-27
 - **Sources:** own measurements of 2026-12-23 on the code of `8a253a5`, described below; [note 44](44-radar-products-graphics-card.md); [page 50](50-radar-products-design/50-sar-pipeline.md); published measurements linked in the text, read 2026-12-23
 
 ## Answer in short
@@ -15,6 +15,7 @@ classification: [ATTN-PUBLIC]
 - **The goal of M7** is now 1.15 times for the test block and 1.3 times for 2 x 2 km with real data. The expected range starts at about these numbers, so meeting it is not certain.
 - **Small batches must stay on the processor.** They are 86 % of the calls and 6 % of the rays. If all go to the card, the image can become slower than today.
 - **Decided on 2026-12-23:** `Sar.Gpu` is not built yet. After `0.1.0` is tagged comes a trial in two stages, then a new decision.
+- **The figures on this page are from before `0.1.0`** (`8a253a5`). Stage A measures "today" again on `v0.2.0`, without moving vehicles, and its stop limits are compared with the new figures.
 
 ## 1. What can be gained at most
 
