@@ -75,7 +75,7 @@ This file is the single source of status for the topic.
 - **Milestone M3:** met. The first ground scan is measured at 10, 25 and 50 km from two radar places ([page 90](50-radar-products-design/90-choices-and-risks.md)).
 - **Milestone M5:** met on 2026-12-26 with R1, the release: [version `0.1.0`](https://github.com/xpleria/xraypro/releases/tag/v0.1.0), tag `v0.1.0` on `7908e1f`. Of the nine criteria on [the build order page](50-radar-products-design/85-build-order.md), these were met after the dry run: 1, every product for the test place on Windows and Linux; 6, the times and memory of images, target requests, weather scans and ground pictures are in the guide with their machine; and 8, the first image and the demo are accepted
 - **Version `0.2.0`:** [released](https://github.com/xpleria/xraypro/releases/tag/v0.2.0) on 2026-12-27, tag `v0.2.0` on `36b6fc3`
-- **In work:** step 6, the graphics card: stage A of the trial on [page 65](65-radar-products-graphics-card-gain.md#4-the-smallest-trial), outside the repository. After stage A it stops for a decision
+- **In work:** step 6, the graphics card: stage A of the trial [passed its limits](65-radar-products-graphics-card-gain.md#5-results-of-stage-a) on 2026-12-27, images per minute at 2 x 2 km still to be measured. Stage B is in work, outside the repository. After stage B it stops for a decision
 - **Queued:** none
 
 ## Notes for S5
@@ -146,7 +146,7 @@ Found while `0.2.0` was prepared, and documented as a known limit in it:
 ## Next actions
 
 1. Research (step 1) is complete.
-2. Stage A of the graphics-card trial, [page 65](65-radar-products-graphics-card-gain.md#4-the-smallest-trial). Stage B starts only after a new decision.
+2. Stage B of the graphics-card trial, [page 65](65-radar-products-graphics-card-gain.md#4-the-smallest-trial). First only the scene and its search tree on the card: if that uses up the room left by stage A, the trial stops there. Whether `Sar.Gpu` is built is decided after stage B.
 3. Test block, approved 2026-12-22: the lakefront block around the town hall and the K42 media centre, near 47.651 north, 9.481 east. Report the share of tagged, level-based and otherwise estimated building heights with the first image.
 
 ## Slice S7, map data
