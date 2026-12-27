@@ -66,14 +66,15 @@ This file is the single source of status for the topic.
 
 - **Accepted:** the design, 2026-12-22, with conditions on [the build order page](50-radar-products-design/85-build-order.md); slice S1 (skeleton), checked and merged by the Orchestrator on 2026-12-22: seven empty modules with test projects, the build workflow, the module rule and the public API files (`bbf8def`); the first real image (milestone M2), 2026-12-23; the demo page at `fcdb150`, 2026-12-23
 - **Merged into `main`:** S1 to S8, S7b, W0 to W3, M1, E1, C1, L1, G1, P1, D1, the documents of R1, the setting `Objects` of a scene request and the modules on .NET 8 beside .NET 10 (`6274ed2`, [page 10](50-radar-products-design/10-modules-and-packages.md#target-framework)); commits under "Built but unverified"
-- **Built, not merged:** moving vehicles (V1 and V2) on `slice/v1-moving`, with the guide and the demo, for .NET 8 and .NET 10: echoes, vehicles from outside the scene (`OutsideVehicles`), the shadow (`VehicleShadows`) and the test for milestone M6. The Orchestrator accepted both. The independent review is done, and its findings are fixed or named as known limits (2026-12-27). At `1e2713c` all tests passed on Windows, and four images with real data were compared with those from before the merges. The branch contains `0.1.0` and the library's own map reader
+- **Moving vehicles (V1 and V2, milestone M6), merged on 2026-12-27 at `025ea01`,** with the guide and the demo, for .NET 8 and .NET 10: echoes, vehicles from outside the scene (`OutsideVehicles`) and the shadow (`VehicleShadows`). The independent review is done, and its findings are fixed or named as known limits. At `1e2713c` all tests passed on Windows, and four images with real data were compared with those from before the merges
+- **Built, not merged:** none
 - **Real data on both systems:** the workflow `Real data` is merged (`ed953b6`). The demo answered every product with real data on Windows and Linux on 2026-12-23, and again on 2026-12-26 with version `0.1.0`, with almost no difference ([page 80](50-radar-products-design/80-testing.md#real-data))
 - **Accepted, not merged:** none
 - **Implemented, awaiting owner check:** none yet
 - **Blocked on an owner answer:** none yet
 - **Milestone M3:** met. The first ground scan is measured at 10, 25 and 50 km from two radar places ([page 90](50-radar-products-design/90-choices-and-risks.md)).
 - **Milestone M5:** met on 2026-12-26 with R1, the release: [version `0.1.0`](https://github.com/xpleria/xraypro/releases/tag/v0.1.0), tag `v0.1.0` on `7908e1f`. Of the nine criteria on [the build order page](50-radar-products-design/85-build-order.md), these were met after the dry run: 1, every product for the test place on Windows and Linux; 6, the times and memory of images, target requests, weather scans and ground pictures are in the guide with their machine; and 8, the first image and the demo are accepted
-- **In work:** V1 and V2 (step 5) for milestone M6
+- **In work:** the climb of roads for SAR and MTI, [page 58](50-radar-products-design/58-climb-of-roads.md), proposed and waiting for approval
 - **Queued:** step 6
 
 ## Notes for S5
@@ -140,7 +141,7 @@ Found by the independent review, documented as known limits in `0.1.0`:
 ## Next actions
 
 1. Research (step 1) is complete.
-2. Moving vehicles in SAR images: the merge of `slice/v1-moving` and milestone M6 against [page 80](50-radar-products-design/80-testing.md). The rest is in the standing list. After the merge and before the tag `v0.2.0`: vehicles on slopes get a climb rate, in SAR and MTI together, with a design page first ([known limits](50-radar-products-design/57-sar-moving-vehicles.md)).
+2. Before the tag `v0.2.0`: vehicles on slopes get a climb rate, in SAR and MTI together, after the approval of [page 58](50-radar-products-design/58-climb-of-roads.md); a test of cancelling that does not depend on the clock (`CheckingALongOutlineCanBeCancelled`); two figures for many vehicles in the guide measured again.
 3. Test block, approved 2026-12-22: the lakefront block around the town hall and the K42 media centre, near 47.651 north, 9.481 east. Report the share of tagged, level-based and otherwise estimated building heights with the first image.
 
 ## Slice S7, map data

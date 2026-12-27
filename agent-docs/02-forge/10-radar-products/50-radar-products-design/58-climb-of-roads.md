@@ -1,0 +1,166 @@
+# The climb of roads
+
+classification: [ATTN-PUBLIC]
+
+- **Scope:** How does a vehicle on a sloping road get its climb rate, the same in SAR and in MTI?
+- **Keywords:** climb rate, slope, road, bridge, tunnel, terrain, ground model, surface model, MTI, SAR, displacement, search area
+- **Status:** forge: active
+- **Updated:** 2026-12-27
+- **Sources:** [moving vehicles in SAR images](57-sar-moving-vehicles.md); [weather, MTI and PPI](60-weather-mti-ppi.md); measurements with the real map and terrain of the test place, 2026-12-27, described on this page
+
+**Proposed, not approved.** No code before the approval. The slice comes before the tag `v0.2.0`.
+
+## The fault
+
+`World` has no terrain, so its ground vehicles have the climb rate 0. `Sar` and `Mti` put the vehicle on the terrain but keep that velocity. A radar that looks down sees a part of the climb, *climb · height of the radar / distance*, and this part is missing. In SAR the echo then lands beside its right place by *height of the radar · climb / V*.
+
+## The rule
+
+One function in `Core` gives the velocity of a target on a terrain. `Sar` calls it for every moment of the exposure, `Mti` for the time of the scan. Neither calculates a climb itself.
+
+> climb = speed over ground · (height 15 m ahead − height 15 m behind) / 30 m
+
+1. **Direction:** that of the horizontal velocity, not of the front. A vehicle that reverses uphill climbs.
+2. **Heights are above sea level,** not above the plane of the terrain's frame. 100 km from the origin of a frame, level ground slopes by 1.6 percent against its plane.
+3. **Limit:** at most 3 m/s up or down (start value). That is 8 percent at 36 m/s and 27 percent at 11 m/s. The search area of SAR needs a greatest value. At the test place 11 of 74,917 places away from bridges were above it.
+4. **Only the vertical part changes.** Place, height, horizontal velocity and acceleration stay as they are.
+
+### When the climb stays as the source gave it
+
+| Case | Climb rate | Reason |
+| --- | --- | --- |
+| Target without `StandsOnGround` | The source's | It has its own height and its own velocity |
+| `StandsOnGround`, and the source gives a climb rate other than 0 | The source's, without the limit | Whoever gives one knows the road better than the terrain does |
+| `StandsOnGround`, and the climb rate is 0 | From the rule | 0 means "not given". A source cannot say "level road on sloping terrain" in this way; for that it gives its own heights |
+| Standing vehicle | 0 | The speed over ground is 0. Waiting vehicles in SAR stay waiting |
+| Ship | 0 | Water is level; differences in the terrain there are errors |
+| On a bridge, in a tunnel, or within 20 m of one along the route | 0 | The terrain is not the road there, see below |
+| No height at one of the two places (edge of the terrain, gap) | 0 | As today. Half the distance would be a second rule for a few vehicles |
+| Terrain from a surface model, as it is or with estimated ground | 0, with a notice | It makes the result worse, see below |
+| `Mti` without terrain | 0 | As today, with the notice `mti.no-terrain` |
+
+### New in the public API
+
+- `Core`: the function, for example `GroundMotion.VelocityOn(TerrainResult, Target, TargetState)`. It is public because the modules share nothing but the public part of `Core`, and a source or product of an application can use it too.
+- `Core`: `TargetState.RoadLeavesTerrain`, false by default. `World` sets it on bridges and up to 20 m before and behind them along the route, and in the same way at tunnels. The 20 m are the 15 m of the rule and some room. The road graph must keep the map's bridge mark for this, as it already does for tunnels. **Routes, places and times must not change.**
+- Notices `sar.climb-unknown` and `mti.climb-unknown`: climb is left out because the ground heights come from a surface model. Only if at least one vehicle would have got one.
+
+A ground model is recognised by `GroundGrid` together with an empty `TerrainOrigin.Method`.
+
+## Why 30 m
+
+Measured at the test place, 4.6 x 2.4 km, on all mapped roads for cars, every 2 m, away from bridges and with 25 m of the same road on both sides: 36,630 places. **Reference:** the slope at the middle of a parabola fitted to the 1 m ground model along the road, over 20 m to each side. It comes from the same terrain, so it shows the effect of the distance and not the error of the terrain, and it favours distances near its own length. The last column is the error of the echo along the path for a radar 3,000 m up at 100 m/s, with the usual speed of each kind of road.
+
+| Distance, 1 m ground model | Error of the slope (rms) | Largest slope | Error of the echo (rms) |
+| --- | --- | --- | --- |
+| No climb, as today | 0.0152 | 0 | 5.2 m |
+| 2 m | 0.0127 | 0.584 | 4.3 m |
+| 10 m | 0.0072 | 0.303 | 2.6 m |
+| 20 m | 0.0047 | 0.160 | 1.3 m |
+| **30 m** | 0.0050 | 0.111 | **1.0 m** |
+| 40 m | 0.0060 | 0.138 | 1.3 m |
+| 60 m | 0.0075 | 0.118 | 1.7 m |
+| 100 m | 0.0096 | 0.102 | 2.7 m |
+
+- **Shorter:** kerbs, ditches and walls beside the road count as slope. **Longer:** tops and dips are flattened, and in bends both places lie beside the road.
+- A line fitted through 21 heights over 30 m gives 0.9 m. That is not worth 21 heights instead of 2.
+- **Coarser ground model:** with a grid of 90 m, the default of `Mti`, distances from 20 to 180 m all give 3.3 to 3.4 m. So 30 m holds for every grid.
+
+## Why not from a surface model
+
+The same 36,630 places, error of the echo (rms):
+
+| Terrain | Distance | All | Slope below 1 % | 1 to 3 % | 3 to 5 % | Above 5 % |
+| --- | --- | --- | --- | --- | --- | --- |
+| No climb, as today | none | 5.2 m | 1.7 m | 6.4 m | 13.4 m | 19.4 m |
+| Ground model, 1 m | 30 m | 1.0 m | 0.9 m | 1.2 m | 1.4 m | 3.0 m |
+| Ground model, 90 m | 90 m | 3.3 m | 1.8 m | 4.0 m | 7.1 m | 11.8 m |
+| Surface model, 90 m, as it is | 180 m | 4.8 m | 4.1 m | 5.0 m | 7.6 m | 11.8 m |
+| Ground estimated from it, 30 m | 30 m | 9.9 m | 8.6 m | 11.0 m | 16.1 m | 15.2 m |
+| Ground estimated from it, 30 m | 180 m | 5.2 m | 3.9 m | 6.3 m | 9.7 m | 12.8 m |
+
+Houses and trees look like slopes. With 30 m the estimated ground makes the image worse than no climb on all but the steepest roads. With 180 m the mean gains little or nothing, and level roads, 70 percent of the places, get two to three times the error.
+
+**What this costs:** in mountains without a ground model, a climb over 180 m would probably be better than none; above 5 percent it was here too. The test place has only 540 such places, too few for a rule of its own. It stays a named limit.
+
+## Bridges and tunnels
+
+Below a deck the terrain falls to the road or river underneath. The test place has 11 bridges with 373 places. Taken as truth: a straight line between the ground 10 m before and 10 m behind the deck.
+
+| Climb on the bridge | Error of the slope (rms) |
+| --- | --- |
+| **0** | 0.023 |
+| Terrain, over 30 m | 0.120 |
+| Terrain, over 100 m | 0.035 |
+| Terrain, over 180 m | 0.022 |
+
+So 0 is five times better than the rule. The 180 m are no better than 0 and worse everywhere else. Near a bridge the 30 m still reach under the deck, hence the 20 m. A vehicle still stands on the terrain below the bridge, as today.
+
+`World` leaves out vehicles in tunnels. The mark matters there for the 20 m outside, where the terrain rises over the portal.
+
+## What changes in SAR
+
+- **The echo** of a vehicle on a slope moves along the path, by 21 m in the example below. Its shadow and its true place stay.
+- **Smear:** the slope changes while the vehicle drives. Over 28 m of road (2 s at 14 m/s) it changes by 0.005 at half of the places and by more than 0.022 at one in ten: 2 m and 9 m of echo.
+- **The search area** gets the climb *c* = 3 m/s. In step 3 of [page 57](57-sar-moving-vehicles.md#search-area), *D(y)* becomes the smaller of *k · √(y² + L²) + e* and *½ · √(y² + H²)*, with *e = H · c / V*. The far edge then has *a = p · (L + e)* and
+
+  *r = (a + √(a² + (1 − p²) · (Y² + b² + 2·L·e + e²))) / (1 − p²)*,
+
+  with *e* = 0 for the second case (*p* = ½). The near edge keeps its formula with the new *D*.
+
+| Aircraft, exposure, *H* = 3,000 m, edges at 9 and 10 km | Before the near edge | Behind the far edge | Along the path, each side |
+| --- | --- | --- | --- |
+| 100 m/s, 2 s | 1 m, as today | 814 m (today 775 m) | 3,984 m (3,879 m) |
+| 20 m/s, 2 s | 0 m, as today | 1,715 m, as today | 6,046 m, as today |
+| 100 m/s, 32 s | 267 m, as today | 1,768 m (1,706 m) | 4,398 m (4,286 m) |
+
+The new formula was compared with single vehicles at 36 m/s: headings in steps of 2 degrees, five climb rates from −3 to 3 m/s, three moments, distances in steps of 5 m. For the first and last row they needed at most 795 and 1,535 m behind the far edge, 0 and 220 m before the near edge, and 3,976 and 4,282 m along the path. All are within the formula.
+
+A vehicle whose own source gives more than 3 m/s can be missed at the edge of the search, like one faster than 36 m/s.
+
+## What changes in MTI
+
+- **The speed along the line of sight** of ground targets, by *climb · height of the radar / distance*. For 14 m/s on 5 percent: 0.20 m/s from 3,000 m up at 10.4 km, 0.23 m/s from 10,000 m at 30 km, 0.07 m/s at 100 km.
+- **A plot can appear or vanish** if its target is close to the smallest speed that the radar detects. Random draws depend on the identity of the target, so no other plot changes.
+- **Tracks** of ground targets give a climb rate (`Track.ClimbMetresPerSecond`), until now always 0. Speed over ground and course stay.
+- **Air and ship targets** do not change.
+- **SAR and MTI agree exactly on the same terrain.** With their usual grids, 1 m and 90 m, the same vehicle can get two different slopes; the first table and the text below it give the size.
+- **The demo and the real-data check:** `Mti` takes the first source that covers its whole sector. The ground model covers only the test place, so the expected answer comes from the surface model: the same ground plots and tracks as before, with the new notice. If numbers change there, something is wrong. The SAR images of the check use the ground model, so their moving vehicles may move; both systems must still agree.
+
+## Known answers and tests
+
+Radar 3,000 m above the vehicle, 10,000 m away on the ground, *V* = 100 m/s, vehicle at 14 m/s, terrain an even slope of 5 percent that rises away from the radar. Climb 0.70 m/s.
+
+| Vehicle | Along the line of sight | Displacement along the path | Today |
+| --- | --- | --- | --- |
+| Uphill, away from the radar | 13.21 m/s away | −1,379.0 m | 13.41 m/s, −1,400.0 m |
+| Downhill, towards the radar | 13.21 m/s nearer | +1,379.0 m | 13.41 m/s, +1,400.0 m |
+| Across the slope | 0 | 0 | the same |
+
+1. **The table,** in `Sar` as the place of the echo in the image and in `Mti` as the speed of the plot. The first two rows must fail on today's code.
+2. **The same terrain and vehicle in both modules:** the displacement in SAR and the speed in MTI fit together, *s = −R · R′ / V*.
+3. **Level ground 100 km from the origin of the frame:** climb 0. Fails if heights are taken from the plane.
+4. **Every row of the table of cases** has a test: own climb rate, reversing, standing, ship, mark, edge, gap, both kinds of surface model with the notice, limit.
+5. **`World`:** the mark on a bridge, 19 m before it and not 21 m before it, along a route with a bend; the same at a tunnel. Routes, places and times are the same as before for a fixed seed.
+6. **Search area:** the test that tries vehicles one by one also tries climb rates of −3 and 3 m/s, at both edges and along the path.
+7. **Real data, once, not in the repository:** one image and one MTI scan before and after. Vehicles on level roads stay within a pixel, the others move by the calculated distance. The time of the usual 2 s image is measured again.
+
+## Rejected alternatives
+
+| Alternative | Reason |
+| --- | --- |
+| `World` gives the climb rate | It has no terrain. It would need one for every request, and its heights could differ from those of the product |
+| Each module calculates it | The two would drift apart |
+| Slope of the grid cell under the vehicle | With 1 m cells this is the row for 2 m |
+| Distance that depends on the grid | No gain on a ground model |
+| Follow the bent road instead of a straight line | The source gives no road, and 30 m are short enough: 2.2 m beside the road in a bend of 50 m radius |
+| Recognise bridges by a steep slope | More than half of the places on bridges are below 10 percent |
+| Give the climb of the deck from its two ends | Better than 0, but the source would have to give both ends, for a few metres of echo |
+
+## Not in this slice
+
+`Sar` and `Mti` each have their own function for the height at a place. The new function reads its heights itself and does not replace them, because that could change the last digits of existing results. A test compares all three.
+
+## Order of work
+
+1. `Core`: the function and the mark. 2. `World`: the mark. 3. `Sar`: velocity, search area, notice. 4. `Mti`: velocity, notice. 5. Guide, change list, known limits and page 57. One commit each, with its tests. The slice is merged as a whole, so that no version on `main` has the climb in one module only.
