@@ -246,7 +246,9 @@ Built in `OutsideVehicles`. In the example of this page with vehicles at 14 m/s,
 | 0.05 (usual) | 2 s | 2.01 s | 2.06 s | +2.7 % |
 | 0.05 (usual) | 32 s | 2.03 s | 2.05 s | +0.9 % |
 | 8 | 2 s | 3.14 s | 3.21 s | +2.2 % |
-| 8 | 32 s | 6.12 s | 6.07 s | −0.7 % |
+| 8 | 32 s | 5.96 s | 5.99 s | +0.6 % |
+
+The last row has 10 images from one program: other work started on the computer during the second round of "before", which made it slower, so that round is left out for both.
 
 With 8 vehicles and 32 s the first image takes 49 to 54 s instead of 38 to 39 s, and the second one 25 s instead of 6 s: the wider area needs more routes than `WorldOptions.MaxCachedRouteBytes` keeps (128 MB). With 1 GB the first takes 36 to 40 s and the second 6 s.
 
