@@ -8,6 +8,10 @@ classification: [ATTN-PUBLIC]
 - **Updated:** 2026-12-27
 - **Sources:** the merges into `main`
 
+## 0.3.0 (not released yet)
+
+No changes yet.
+
 ## 0.2.0 (2026-12-27)
 
 New: moving vehicles in radar images, vehicles that climb with the terrain, and a map reader of the library's own.
