@@ -191,6 +191,16 @@ Decided on 2026-12-28 for slices C1 and C2; not built yet. What is tested is on 
 - **Pinned:** Ubuntu 24.04 and Mesa 25.2.8 with the packages from Ubuntu's [archive of a fixed day](https://snapshot.ubuntu.com/), 2026-12-20. If the archive cannot be reached, the job fails and says that this is the reason.
 - **The compiled shader is checked in the same job,** because the pinned packages include the compiler. If the shader's source was changed without compiling it again, the job fails and prints the right file.
 - **Vulkan's rule checker** (the validation layer) runs with all tests once more. The job fails if it reports anything, and also if it was not loaded. One part is off: the comparison of memory accesses between two submissions. The pinned version (1.3.275) reports false hazards there when several threads hand work over ([known fault](https://github.com/KhronosGroup/Vulkan-ValidationLayers/issues/7250), corrected in March 2024). Missing barriers within a submission are still found. The tests with the simulated driver check that nothing is used again before its fence was raised, and that a batch waits for its tree.
+- **That part was tried once with a newer checker,** on 2026-12-28 on GitHub's machines, with the comparison between submissions on. The same 92 tests ran six times on each; all passed. This fits the known fault, and nothing points to our code:
+
+  | | Checker 1.3.275, Mesa 25.2.8 (Ubuntu 24.04) | Checker 1.4.341, Mesa 26.2.4 (Ubuntu 26.04) |
+  | --- | --- | --- |
+  | Runs with a report | 5 of 6, only hazards between submissions | **0 of 6** |
+  | Deliberate fault: not waiting for the fence | found | found |
+  | Deliberate fault: no barrier between shader and copy | found | found |
+  | The same missing barrier, comparison between submissions off | found | found |
+
+  The newer checker compares what shaders read and write between submissions only on request (`syncval_shader_accesses_heuristic`); it was switched on here.
 - **The tests fail, not skip, if the device is missing.** The job sets a variable that says a device must be there.
 - The library refuses software devices. An internal switch, open to the tests only, allows them.
 - It shows that the code follows the rules of Vulkan, not that the drivers of real cards work. Times on it mean nothing.
@@ -199,6 +209,11 @@ Decided on 2026-12-28 for slices C1 and C2; not built yet. What is tested is on 
 
 - **The card,** a second implementation of a small internal interface below the tracer: send a scene, trace, release; from C2 also read the free memory. The account, the turns, the waiting and the way back after a loss are above it, so they are tested without a card.
 - **The driver** below the real implementation: Vulkan's functions, written for the tests. It computes nothing, but keeps account of what is created and released, and lets each call fail in turn. So starting, sending, building and tracing are tested at every step without a card.
+
+**Two places have no test of their own,** because neither simulation can reach them:
+
+- **The check for a lost card after the hits were copied.** Nothing can be made to happen between the end of the wait and the copy. A loss that the wait itself reports is tested.
+- **The exact position of the instance in the memory for sending.** The simulated driver gives all buffers the same address, so a wrong offset would not show there. The tests on the software device and on a real card trace through this instance, but only with the alignment of that device.
 
 ### Checks by hand for C2
 
