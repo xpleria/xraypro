@@ -9,7 +9,7 @@ found=$(grep -A 14 -E '^ *failed [A-Za-z_]+\.' <<<"$clean" | grep -vE '^ *at (Xu
 title="Failed tests"
 if [ -z "$found" ]; then
   # Each error once, without the folder of the machine and the project at the end.
-  found=$(grep -E '(: | )error [A-Z]+[0-9]+: ' <<<"$clean" | sed -E -e 's/ \[[^]]*\]$//' -e 's#^.*/(src|tests|benchmarks)/#\1/#' | sort -u)
+  found=$(grep -E '(: | )error [A-Z]+[0-9]+: ' <<<"$clean" | sed -E -e 's/ \[[^]]*\]$//' -e 's#^[^ ]*[/\\](src|tests|benchmarks)[/\\]#\1/#' | sort -u)
   [ -z "$found" ] || title="Build errors"
 fi
 [ -n "$found" ] || found=$(tail -n 30 <<<"$clean")

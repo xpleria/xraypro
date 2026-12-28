@@ -175,13 +175,14 @@ internal sealed unsafe partial class VulkanCard
         // Only the pipeline needs the module.
         using var passing = new Owned(this);
         byte[] shader = ReadShader();
+        ShaderModule module;
         fixed (byte* code = shader)
         {
             var moduleInfo = new ShaderModuleCreateInfo
             {
                 SType = StructureType.ShaderModuleCreateInfo, CodeSize = (nuint)shader.Length, PCode = (uint*)code,
             };
-            Check(_vk.CreateShaderModule(_device, &moduleInfo, null, out ShaderModule module));
+            Check(_vk.CreateShaderModule(_device, &moduleInfo, null, out module));
         }
 
         passing.Add(() => _vk.DestroyShaderModule(_device, module, null));
