@@ -28,3 +28,28 @@ jobs:
       - run: bash tools/ci/annotate_failures.sh test.log
         if: failure()
         shell: bash
+
+  # Times on a card emulated in software mean nothing; the job shows that the code keeps to Vulkan and finds the right hits.
+  software-card:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      DOTNET_NOLOGO: true
+      DOTNET_CLI_TELEMETRY_OPTOUT: true
+      # With this the tests fail, and do not skip, if the card is missing.
+      XRAYPRO_TEST_CARD: software
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+          dotnet-version: 8.0.x
+      - run: bash tools/ci/install_software_card.sh
+      - run: bash tools/shaders/compile.sh --check
+      - run: dotnet build tests/Xpleria.Xraypro.Sar.Gpu.Tests -c Release
+      - run: dotnet test --project tests/Xpleria.Xraypro.Sar.Gpu.Tests -c Release --no-build 2>&1 | tee test.log
+        shell: bash
+      - run: bash tools/ci/annotate_failures.sh test.log
+        if: failure()
+        shell: bash
+      - run: bash tools/ci/check_vulkan_rules.sh tests/Xpleria.Xraypro.Sar.Gpu.Tests/bin/Release/net10.0/Xpleria.Xraypro.Sar.Gpu.Tests

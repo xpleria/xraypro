@@ -1,0 +1,65 @@
+#version 460
+#extension GL_EXT_ray_query : require
+
+// Answers a batch of rays from the search tree of a scene. After a change run tools/shaders/compile.sh.
+
+layout(local_size_x = 64) in;
+
+// The memory layout of Ray and RayHit in the library.
+struct Ray
+{
+    vec3 origin;
+    float minimum;
+    vec3 direction;
+    float maximum;
+};
+
+layout(std430, binding = 0) readonly buffer Rays { Ray rays[]; };
+layout(std430, binding = 1) writeonly buffer Hits { uvec4 hits[]; };
+
+layout(push_constant) uniform Batch
+{
+    uvec2 tree;       // address of the search tree
+    uint count;       // rays in this batch
+    uint any;         // 1: whether anything is hit is enough
+    uint triangles;   // the terrain, the second part of the tree, is numbered from here on
+};
+
+const uvec4 Miss = uvec4(0x7F800000u, 0xFFFFFFFFu, 0u, 0u);
+
+void main()
+{
+    uint i = gl_GlobalInvocationID.x;
+    if (i >= count)
+    {
+        return;
+    }
+
+    Ray ray = rays[i];
+    uvec4 hit = Miss;
+
+    // Vulkan forbids a ray that ends before it starts.
+    if (ray.maximum > ray.minimum)
+    {
+        rayQueryEXT query;
+        uint flags = gl_RayFlagsOpaqueEXT | (any != 0u ? gl_RayFlagsTerminateOnFirstHitEXT : 0u);
+        rayQueryInitializeEXT(
+            query, accelerationStructureEXT(tree), flags, 0xFF, ray.origin, ray.minimum, ray.direction, ray.maximum);
+        while (rayQueryProceedEXT(query))
+        {
+        }
+
+        if (rayQueryGetIntersectionTypeEXT(query, true) == gl_RayQueryCommittedIntersectionTriangleEXT)
+        {
+            uint first = rayQueryGetIntersectionGeometryIndexEXT(query, true) == 0 ? 0u : triangles;
+            vec2 weights = rayQueryGetIntersectionBarycentricsEXT(query, true);
+            hit = uvec4(
+                floatBitsToUint(rayQueryGetIntersectionTEXT(query, true)),
+                first + uint(rayQueryGetIntersectionPrimitiveIndexEXT(query, true)),
+                floatBitsToUint(weights.x),
+                floatBitsToUint(weights.y));
+        }
+    }
+
+    hits[i] = hit;
+}
