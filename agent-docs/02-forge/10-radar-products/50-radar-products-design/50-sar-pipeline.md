@@ -252,7 +252,7 @@ Device handles, buffer types and a fixed memory layout are deliberately not part
 **Decided on 2026-12-28,** after the trial on [page 65](../65-radar-products-graphics-card-gain.md) and the proposal on [page 66](../66-radar-products-sar-gpu-proposal.md): Vulkan through Silk.NET, in the package `Sar.Gpu`. `Sar` gets no new dependency. The interface above does not change. Not built yet; the names below may still change.
 
 ```csharp
-public sealed class VulkanRayTracer : IRayTracer, IAsyncDisposable {
+public sealed class VulkanRayTracer : IRayTracer, IAsyncDisposable, IDisposable {
     public VulkanRayTracer(VulkanRayTracerOptions? options = null);  // starts the card; does not throw without one
     public string Name { get; }                                      // "vulkan/1"
     public string? DeviceName { get; }                               // model and driver, for the application's log
@@ -265,7 +265,10 @@ public sealed record VulkanRayTracerOptions {
 }
 ```
 
-- **The application makes the tracer and gives it to `SarImager`.** Without it nothing changes. It keeps one for as long as it runs, for all imagers, and disposes it after them. `SarImager` does not dispose it. Disposing refuses new scenes and waits until the scenes in use are released.
+- **The application makes the tracer and gives it to `SarImager`.** Without it nothing changes. It keeps one for as long as it runs, for all imagers, and disposes it after them. `SarImager` does not dispose it.
+- **Disposing** refuses new scenes and waits until the scenes in use are released, so an image that is still being made is finished first. A second call waits for the same end.
+  - It also ends when a card does not answer: every waiting call gives up after the time limit, and a scene then counts as released, although its memory is kept (see "A card that fails"). Disposing never waits for the card itself without a limit.
+  - `Dispose` does the same as `DisposeAsync` and blocks its thread meanwhile. It exists because the service container of .NET [throws](https://github.com/dotnet/runtime/issues/43970) when it is disposed synchronously and holds a service that is only `IAsyncDisposable`.
 - **Make it when the application starts.** Starting the card took about 0.4 s in the trial.
 - **Without a suitable card the constructor does not throw,** so the same program runs on a server without one. Preparing a scene then fails at once with `RayTracerException`, before any work, and the rules above lead to the processor. The application sees the reason in `UnavailableReason`.
 
@@ -308,8 +311,17 @@ Images cannot wait for each other in a circle: each reserves once, before its fi
 
 - **Lost:** the driver reports it, or the card has not answered for 10 s (start value). Every call on every scene of that card then throws `RayTracerException`, and each image follows the rules under "Failure and fall back".
 - **What belongs to a lost card is still released.** Vulkan [requires and allows it](https://docs.vulkan.org/spec/latest/chapters/devsandqueues.html#devsandqueues-lost-device). It happens when the last scene on it is released.
-- **A card that does not answer and is not reported as lost** may still write to its staging memory. That memory and the card's objects are then never released, because releasing them could end the process. This can happen at most twice per tracer.
-- **The next image** makes one new attempt with a new device. If that is lost too, the tracer stays on the processor until the application makes a new one. `UnavailableReason` says so.
+- **A card that does not answer and is not reported as lost** may still write to its staging memory. That memory and the card's objects are then never released, because releasing them could end the process. This can happen at most twice in the whole life of a tracer.
+- **The next image makes a new attempt** with a new device. When the tracer stops trying:
+
+  | Loss | The tracer stays on the processor |
+  | --- | --- |
+  | Reported by the driver | After two losses without a finished image between them. A finished image clears the count, because a backend runs for months and a driver update can count as a loss |
+  | The card does not answer | After two in total. A finished image does not clear this count, because the memory is never released |
+
+  - The tracer knows scenes, not images. "Finished" means: a scene on the new device was released, the card had answered at least one batch for it, and none of its calls failed or was cancelled.
+  - Several images that lose the same device count as one loss.
+  - Once it stays on the processor, `UnavailableReason` says so, until the application makes a new tracer.
 - **Cancelling** takes effect before a batch, between the parts of a scene that is sent, and while waiting for memory or for a turn. What the card has already begun is waited for: a batch takes milliseconds, a tree 0.1 s at 2 x 2 km. For a much larger tree the 250 ms may not hold; not measured.
 
 ### Neighbouring images
