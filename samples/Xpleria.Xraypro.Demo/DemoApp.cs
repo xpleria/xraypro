@@ -4,6 +4,8 @@ using Xpleria.Xraypro.Core;
 using Xpleria.Xraypro.Geo.Elevation;
 using Xpleria.Xraypro.Mti;
 using Xpleria.Xraypro.Ppi;
+using Xpleria.Xraypro.Sar.Gpu;
+using Xpleria.Xraypro.Sar.Tracing;
 using Xpleria.Xraypro.Weather;
 using Xpleria.Xraypro.World;
 
@@ -30,14 +32,28 @@ public static class DemoApp
         // Enumerations go to the page by name. 64-bit numbers go as text, as the library's types say themselves.
         builder.Services.ConfigureHttpJsonOptions(
             json => json.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
+        if (WantsCard(builder.Configuration["graphics-card"]))
+        {
+            // The card starts here and not with the first image. The container disposes it, because a factory hands it over.
+            var card = new VulkanRayTracer();
+            builder.Services.AddSingleton<IRayTracer>(_ => card);
+        }
+
         WebApplication app = builder.Build();
+        IRayTracer? tracer = app.Services.GetService<IRayTracer>();
+        if (tracer is VulkanRayTracer started)
+        {
+            app.Logger.LogInformation(
+                "Graphics card: {Card}", started.UnavailableReason ?? started.DeviceName);
+        }
+
         var scene = new Example(
             builder.Configuration["place"] is { Length: > 0 } chosen ? ParsePlace(chosen) : new GeoPoint(47.65, 9.48),
             WorldSettings(builder.Configuration["traffic"]));
         string cache = builder.Configuration["cache"] is { Length: > 0 } named
             ? named
             : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "xraypro-demo");
-        var data = new MapFiles(builder.Configuration["data"], cache, app.Logger);
+        var data = new MapFiles(builder.Configuration["data"], cache, app.Logger, tracer);
         app.Lifetime.ApplicationStarted.Register(
             () => _ = Task.Run(() => PrepareAsync(data, scene, app.Logger, app.Lifetime.ApplicationStopping)));
         (IReadOnlyList<object> Outlines, string Credits)? water = null;
@@ -273,6 +289,13 @@ public static class DemoApp
     }
 
     private const int MostTraffic = 5;
+
+    // Whether a graphics card is to trace the rays of radar images.
+    private static bool WantsCard(string? text) => string.IsNullOrEmpty(text)
+        ? false
+        : bool.TryParse(text, out bool wanted)
+            ? wanted
+            : throw new InvalidRequestException("graphics-card", "--graphics-card takes true or false.");
 
     private static DateTimeOffset Time(string? text)
     {

@@ -16,7 +16,7 @@ Other AI models than the ones that wrote the code have read all modules; the fau
 
 ## Modules
 
-You need `Core` and the modules you want. No module depends on any other except `Core`; the one exception will be `Sar.Gpu`, which adds to `Sar`.
+You need `Core` and the modules you want. No module depends on any other except `Core`; the one exception is `Sar.Gpu`, which adds to `Sar`.
 
 | Module | What it does | State |
 | --- | --- | --- |
@@ -27,12 +27,12 @@ You need `Core` and the modules you want. No module depends on any other except 
 | `Xpleria.Xraypro.Mti` | Plots and tracks of moving targets: air, ground or maritime | works |
 | `Xpleria.Xraypro.Sar` | Synthetic aperture radar images with shadows and moving vehicles, and a PNG writer | works |
 | `Xpleria.Xraypro.Ppi` | Ground picture of a rotating radar, in spokes and blocks | works |
-| `Xpleria.Xraypro.Sar.Gpu` | Traces the rays of radar images on a graphics card | being built, do not use it yet |
+| `Xpleria.Xraypro.Sar.Gpu` | Traces the rays of radar images on a graphics card | works; tested on one NVIDIA card on Windows |
 
 ## What it does not do
 
 - **It is not a measuring instrument.** Echo strengths come from simple invented tables, not from measured materials. Do not use the results for navigation, safety or the design of a radar.
-- **No graphics card yet.** Everything runs on the processor. `Sar.Gpu` is being built.
+- **A graphics card is optional and only for radar images,** through `Sar.Gpu`. Everything else runs on the processor.
 - **No downloads.** You bring the map and elevation files.
 - **No exchange formats and no GeoTIFF.** Results are C# objects; SAR images can also be written as PNG.
 

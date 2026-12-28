@@ -10,7 +10,21 @@ classification: [ATTN-PUBLIC]
 
 ## 0.3.0 (not released yet)
 
-- `Sar.Gpu`, a package that traces the rays of radar images on a graphics card, is being built. Do not use it yet: a card that fails or has too little memory still ends the image with an exception.
+New: radar images with the help of a graphics card.
+
+### If you use 0.2.0
+
+- **Without a tracer of your own nothing changes:** the pixels of radar images stay as they are.
+- **If you give `SarImager` an `IRayTracer` of your own,** two things change:
+  - Scenes of moving vehicles no longer go to it. The processor always traces them.
+  - If it fails with a `RayTracerException`, the processor now makes the image, with the notice `sar.tracer-fallback`. Before, the image ended with the exception. `SarOptions.FallBackToProcessor = false` brings that back.
+- **JSON has one more field:** `Tracer`, in an image and its header. That matters if you check the JSON against a fixed schema.
+
+### New
+
+- `Sar.Gpu`: `VulkanRayTracer` traces the rays of radar images on a graphics card, on Windows and Linux. Without a suitable card, or if it fails, the processor makes the image. Tested on one NVIDIA card on Windows. [How to use it](docs/06-user-guide/70-sar.md#with-a-graphics-card)
+- `Sar`: `SarOptions.FallBackToProcessor`, and `Tracer` in `SarImage` and `SarImageHeader`, which names what made the image.
+- Demo: `--graphics-card true` makes the radar images with the card.
 
 ## 0.2.0 (2026-12-27)
 

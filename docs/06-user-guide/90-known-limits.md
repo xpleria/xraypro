@@ -5,7 +5,7 @@ classification: [ATTN-PUBLIC]
 - **Scope:** What can the library not do, or only roughly?
 - **Keywords:** limits, accuracy, missing, not supported
 - **Status:** current
-- **Updated:** 2026-12-27
+- **Updated:** 2026-12-28
 - **Sources:** `src/`, the module pages of this folder
 
 **Do not use the results for navigation, safety or the design of a radar.**
@@ -17,7 +17,7 @@ Other AI models than the ones that wrote the code have read all modules; the fau
 - Echo strengths and rain are invented, not measured.
 - The same inputs give the same result with the same library version and data. Between Windows and Linux results can differ slightly. In one comparison with real data (December 2026) all targets were practically the same, weather and PPI were the same, and 138 of 4 million SAR pixels differed, by 0.0005 dB.
 - The height bounds of a scene made by hand (`FixedSceneSource`) hold up to 600 km from the origin of its frame. Farther out the upper bound can be too low, 22 m at 700 km.
-- No downloads, no radar exchange formats, no GeoTIFF output, no graphics card.
+- No downloads, no radar exchange formats, no GeoTIFF output.
 
 ## .NET 8
 
@@ -47,6 +47,7 @@ Other AI models than the ones that wrote the code have read all modules; the fau
 - **An image placed by direction and distance:** a place where the distance only touches the terrain, without crossing it, can be missed; the request is then refused. Very far away the place can be some metres off: 3.6 m at 909 km from a radar 140 km up.
 - **Very fine pixels and a very distant radar:** at 120 km a ray can lie 8 mm beside its line. With pixels of 1 cm the lines are only 5 mm apart.
 - **Two separate surfaces in exactly one plane, seen almost along that plane,** can appear joined although there is a gap between them. For a radar 6,000 m up and 10 km away and a gap of 3 pixels, the plane must pass the radar within about 16 m, which is 0.08 degrees.
+- **On a graphics card** single pixels can differ from the processor's image, and neighbouring images of a series are not equal in every pixel. Tested on one NVIDIA card on Windows only ([SAR](70-sar.md#with-a-graphics-card)).
 - One image reaches at most 14 km from its anchor to each corner; in a series, every image from the point of the first.
 
 ## Ppi, weather and MTI
