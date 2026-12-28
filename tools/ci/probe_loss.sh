@@ -1,16 +1,36 @@
 #!/usr/bin/env bash
-# Throwaway: runs all tests several times as the build does, and shows what the failed wait saw as a notice of the run.
+# Throwaway: repeats one test among all others, as the build runs it, for so many minutes, and shows every result at once.
 set -u
-export XRAYPRO_PROBE="$PWD/probe-out"
-mkdir -p "$XRAYPRO_PROBE"
-bad=0
-for i in $(seq 1 "$1"); do
-  dotnet test --solution Xpleria.Xraypro.slnx -c Release --no-build > "run$i.log" 2>&1 && continue
-  bad=$((bad + 1))
-  names=$(grep -E '^ *failed [A-Za-z_]+\.' "run$i.log" | sed -E 's/^ *failed ([A-Za-z_]+\.)*([A-Za-z_]+\.[A-Za-z_]+)/\2/' | tr -d '\r' | tr '\n' ';')
-  echo "::warning title=Run $i::${names:0:1500}"
+shopt -s nullglob
+stop=$((SECONDS + 60 * $1))
+rounds=0; good=0; bad=0; missing=0
+while [ "$SECONDS" -lt "$stop" ]; do
+  rounds=$((rounds + 1))
+  folder="$PWD/probe-out/$rounds"
+  mkdir -p "$folder"
+  start=$SECONDS
+  XRAYPRO_PROBE="$folder" dotnet test --solution Xpleria.Xraypro.slnx -c Release --no-build > "run$rounds.log" 2>&1 &
+  while true; do
+    sleep 2
+    ends=("$folder"/end-*.txt)
+    [ "${#ends[@]}" -ge 2 ] && break
+    [ $((SECONDS - start)) -gt 600 ] && break
+    kill -0 $! 2> /dev/null || break
+  done
+  ends=("$folder"/end-*.txt)
+  missing=$((missing + 2 - ${#ends[@]}))
+  for file in "${ends[@]}"; do
+    if [ "$(cat "$file")" = ok ]; then
+      good=$((good + 1))
+    else
+      bad=$((bad + 1))
+      echo "::error title=Round $rounds, $(basename "$file" | cut -c1-6), after $((SECONDS - start)) s::$(tr -d '\r' < "$file" | tr '\n' ' ' | cut -c1-3500)"
+    fi
+  done
+  echo "round $rounds: ${#ends[@]} ends after $((SECONDS - start)) s"
+  taskkill //F //FI "IMAGENAME eq Xpleria.Xraypro*" > /dev/null 2>&1
+  taskkill //F //IM dotnet.exe > /dev/null 2>&1
+  wait
 done
-for file in "$XRAYPRO_PROBE"/*.txt; do
-  [ -f "$file" ] && echo "::error title=Failed wait::$(tr -d '\r' < "$file" | tr '\n' ' ' | cut -c1-3500)"
-done
-echo "::notice title=Runs::$1 runs, $bad with a failure"
+echo "::notice title=Repeats::$rounds rounds: $good good, $bad failed, $missing without a result"
+exit 0

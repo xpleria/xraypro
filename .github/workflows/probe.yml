@@ -9,7 +9,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3, 4]
+        part: [1, 2, 3, 4, 5, 6, 7, 8]
     runs-on: windows-latest
     timeout-minutes: 50
     env:
@@ -22,5 +22,5 @@ jobs:
           global-json-file: global.json
           dotnet-version: 8.0.x
       - run: dotnet build Xpleria.Xraypro.slnx -c Release
-      - run: bash tools/ci/probe_loss.sh 8
+      - run: bash tools/ci/probe_loss.sh 35
         shell: bash

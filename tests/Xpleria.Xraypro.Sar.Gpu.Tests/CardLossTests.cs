@@ -282,6 +282,29 @@ public sealed class CardLossTests : IAsyncDisposable
     [Fact]
     public async Task Lost_cards_that_hang_when_they_are_closed_count_as_cards_that_do_not_answer()
     {
+        string result = "ok";
+        try
+        {
+            await LoseTwoCardsAsync();
+        }
+        catch (Exception exception)
+        {
+            result = exception.ToString();
+            throw;
+        }
+        finally
+        {
+            if (Environment.GetEnvironmentVariable("XRAYPRO_PROBE") is { } folder)
+            {
+                string name = Path.Combine(folder, $"end-{Environment.Version.Major}-{Guid.NewGuid():N}");
+                await File.WriteAllTextAsync(name + ".tmp", result, CancellationToken.None);
+                File.Move(name + ".tmp", name + ".txt");
+            }
+        }
+    }
+
+    private static async Task LoseTwoCardsAsync()
+    {
         using var goOn = new ManualResetEventSlim();
         var cards = new List<SimulatedCard>();
         var tracer = new VulkanRayTracer(new CardSettings { ProcessorBatch = 0, TimeLimit = TimeSpan.FromSeconds(1) }, _ =>
