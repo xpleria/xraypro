@@ -17,8 +17,14 @@ internal sealed unsafe partial class VulkanCard
     // And the entries of an upper tree at a multiple of this.
     private const ulong InstanceAlignment = 16;
 
-    // The driver may round each block of memory up to a multiple of its own. 64 kB is usual.
-    private const ulong BlockAlignment = 64 << 10;
+    private const BufferUsageFlags TreeUse =
+        BufferUsageFlags.AccelerationStructureStorageBitKhr | BufferUsageFlags.ShaderDeviceAddressBit;
+
+    private const BufferUsageFlags ScratchUse = BufferUsageFlags.StorageBufferBit | BufferUsageFlags.ShaderDeviceAddressBit;
+
+    private const BufferUsageFlags InputUse =
+        BufferUsageFlags.TransferDstBit | BufferUsageFlags.ShaderDeviceAddressBit
+        | BufferUsageFlags.AccelerationStructureBuildInputReadOnlyBitKhr;
 
     private readonly (Recorder Recorder, Block Memory) _sender;
 
@@ -58,13 +64,12 @@ internal sealed unsafe partial class VulkanCard
         AccelerationStructureBuildGeometryInfoKHR lower = Tree(AccelerationStructureTypeKHR.BottomLevelKhr, partCount, parts);
         AccelerationStructureBuildGeometryInfoKHR upper = Tree(AccelerationStructureTypeKHR.TopLevelKhr, 1, &instances);
         TreeSizes sizes = Sizes(&lower, &upper, counts);
-        ulong all = 0;
-        foreach (ulong block in (ReadOnlySpan<ulong>)[sizes.Trees, sizes.Scratch, (ulong)geometry.Bytes])
-        {
-            RequireSize(block);
-            all += Align(block, BlockAlignment);
-        }
 
+        // The same buffers as below, but without memory.
+        using var passing = new Owned(this);
+        ulong all = CreateBuffer(passing, sizes.Trees, TreeUse).Requirements.Size
+            + CreateBuffer(passing, sizes.Scratch, ScratchUse).Requirements.Size
+            + CreateBuffer(passing, (ulong)geometry.Bytes, InputUse).Requirements.Size;
         return new CardNeed((long)all);
     }
 
@@ -102,18 +107,9 @@ internal sealed unsafe partial class VulkanCard
         AccelerationStructureBuildGeometryInfoKHR lower = Tree(AccelerationStructureTypeKHR.BottomLevelKhr, partCount, parts);
         AccelerationStructureBuildGeometryInfoKHR upper = Tree(AccelerationStructureTypeKHR.TopLevelKhr, 1, &instances);
         TreeSizes sizes = Sizes(&lower, &upper, counts);
-        Block trees = Allocate(
-            kept, sizes.Trees,
-            BufferUsageFlags.AccelerationStructureStorageBitKhr | BufferUsageFlags.ShaderDeviceAddressBit,
-            MemoryPropertyFlags.DeviceLocalBit);
-        Block scratch = Allocate(
-            passing, sizes.Scratch,
-            BufferUsageFlags.StorageBufferBit | BufferUsageFlags.ShaderDeviceAddressBit, MemoryPropertyFlags.DeviceLocalBit);
-        Block input = Allocate(
-            passing, (ulong)geometry.Bytes,
-            BufferUsageFlags.TransferDstBit | BufferUsageFlags.ShaderDeviceAddressBit
-                | BufferUsageFlags.AccelerationStructureBuildInputReadOnlyBitKhr,
-            MemoryPropertyFlags.DeviceLocalBit);
+        Block trees = Allocate(kept, sizes.Trees, TreeUse, MemoryPropertyFlags.DeviceLocalBit);
+        Block scratch = Allocate(passing, sizes.Scratch, ScratchUse, MemoryPropertyFlags.DeviceLocalBit);
+        Block input = Allocate(passing, (ulong)geometry.Bytes, InputUse, MemoryPropertyFlags.DeviceLocalBit);
 
         long start = Stopwatch.GetTimestamp();
         Copy(geometry, input, ct);

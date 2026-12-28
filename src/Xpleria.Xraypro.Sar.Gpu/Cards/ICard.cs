@@ -19,10 +19,17 @@ internal interface ICard : IDisposable
     long OwnBytes { get; }
 
     /// <summary>
+    /// Memory of the card that is taken now, <see cref="OwnBytes"/> included. After a failure this is what has not been
+    /// released yet; of a card that does not answer it stays for ever.
+    /// </summary>
+    long TakenBytes { get; }
+
+    /// <summary>
     /// Reads how much memory of the card this one may use at this moment, together with <see cref="OwnBytes"/>. What others
     /// use is taken off already.
     /// </summary>
-    long ReadLimit();
+    /// <param name="earlier">What cards of the same tracer that failed still hold.</param>
+    long ReadLimit(long earlier);
 
     /// <summary>Asks how much memory a scene needs, before anything is sent.</summary>
     /// <exception cref="RayTracerException">The scene is above a limit of the driver.</exception>

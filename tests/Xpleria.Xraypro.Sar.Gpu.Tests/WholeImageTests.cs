@@ -126,7 +126,7 @@ public sealed class WholeImageTests
         var sink = new Rows();
         _card.WhenTracing = () =>
         {
-            if (sink.Seen.Count > 0)
+            if (sink.HasRows)
             {
                 _card.Fail(CardFailure.Lost);
             }
@@ -144,9 +144,14 @@ public sealed class WholeImageTests
 
     private sealed class Rows : ISarImageSink
     {
+        private volatile bool _hasRows;
+
         public SarImageHeader? Header { get; private set; }
 
         public List<int> Seen { get; } = [];
+
+        // Read by the threads that trace.
+        public bool HasRows => _hasRows;
 
         public int Begun { get; private set; }
 
@@ -164,6 +169,7 @@ public sealed class WholeImageTests
         public ValueTask WriteRowsAsync(int firstRow, ReadOnlyMemory<float> intensity, ReadOnlyMemory<byte> mask, CancellationToken ct)
         {
             Seen.AddRange(Enumerable.Range(firstRow, intensity.Length / Header!.Columns));
+            _hasRows = true;
             return default;
         }
 

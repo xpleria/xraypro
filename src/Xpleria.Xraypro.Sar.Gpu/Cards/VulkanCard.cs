@@ -121,12 +121,14 @@ internal sealed unsafe partial class VulkanCard : ICard
 
     public long OwnBytes { get; }
 
-    public long ReadLimit()
+    public long TakenBytes => Volatile.Read(ref _taken);
+
+    public long ReadLimit(long earlier)
     {
         ulong size = _memory.MemoryHeaps[_heap].Size;
         if (!_knowsBudget)
         {
-            return (long)(size / 2);
+            return (long)(size / 2) - earlier;
         }
 
         var budget = new PhysicalDeviceMemoryBudgetPropertiesEXT { SType = StructureType.PhysicalDeviceMemoryBudgetPropertiesExt };
@@ -134,8 +136,8 @@ internal sealed unsafe partial class VulkanCard : ICard
         long before = Volatile.Read(ref _taken);
         _vk.GetPhysicalDeviceMemoryProperties2(_physical, &memory);
 
-        // The driver speaks of the whole process. What others in it use, such as a second tracer, is not for this one. The
-        // greater of two readings, because a scene may be sent or released meanwhile.
+        // The driver speaks of the whole process. What others in it use, such as a second tracer or a card that failed, is
+        // not for this one. The greater of two readings, because a scene may be sent or released meanwhile.
         long others = (long)budget.HeapUsage[_heap] - Math.Max(before, Volatile.Read(ref _taken));
         return (long)(budget.HeapBudget[_heap] * UsableShare) - Math.Max(0, others);
     }
@@ -314,8 +316,8 @@ internal sealed unsafe partial class VulkanCard : ICard
     /// <param name="Bytes">Its size.</param>
     private readonly record struct Block(Buffer Buffer, nint Host, ulong Address, long Bytes);
 
-    private Block Allocate(
-        Owned owner, ulong bytes, BufferUsageFlags usage, MemoryPropertyFlags needed, MemoryPropertyFlags better = 0)
+    // Only the driver knows how much memory a buffer needs, and it says so once there is one.
+    private (Buffer Buffer, MemoryRequirements Requirements) CreateBuffer(Owned owner, ulong bytes, BufferUsageFlags usage)
     {
         RequireSize(bytes);
         var info = new BufferCreateInfo
@@ -327,6 +329,13 @@ internal sealed unsafe partial class VulkanCard : ICard
 
         MemoryRequirements requirements = _vk.GetBufferMemoryRequirements(_device, buffer);
         RequireSize(requirements.Size);
+        return (buffer, requirements);
+    }
+
+    private Block Allocate(
+        Owned owner, ulong bytes, BufferUsageFlags usage, MemoryPropertyFlags needed, MemoryPropertyFlags better = 0)
+    {
+        (Buffer buffer, MemoryRequirements requirements) = CreateBuffer(owner, bytes, usage);
         bool addressed = (usage & BufferUsageFlags.ShaderDeviceAddressBit) != 0;
         var flags = new MemoryAllocateFlagsInfo
         {
@@ -395,11 +404,17 @@ internal sealed unsafe partial class VulkanCard : ICard
         }
     }
 
+    // Memory for the card itself comes only from the heap whose limit is checked. Some cards have a second, small one.
     private uint? MemoryType(MemoryRequirements requirements, MemoryPropertyFlags wanted)
     {
         for (int i = 0; i < _memory.MemoryTypeCount; i++)
         {
             MemoryType type = _memory.MemoryTypes[i];
+            if ((wanted & MemoryPropertyFlags.DeviceLocalBit) != 0 && type.HeapIndex != _heap)
+            {
+                continue;
+            }
+
             if ((requirements.MemoryTypeBits & (1u << i)) != 0 && (type.PropertyFlags & wanted) == wanted
                 && _memory.MemoryHeaps[(int)type.HeapIndex].Size >= requirements.Size)
             {

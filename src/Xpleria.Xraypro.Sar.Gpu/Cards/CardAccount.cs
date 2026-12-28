@@ -10,7 +10,10 @@ namespace Xpleria.Xraypro.Sar.Gpu.Cards;
 /// </summary>
 /// <param name="card">The card.</param>
 /// <param name="settings">The settings of the tracer.</param>
-internal sealed class CardAccount(ICard card, CardSettings settings)
+/// <param name="earlier">
+/// Reads what cards of the same tracer that failed still hold. Called inside the lock of the account, so it must not wait.
+/// </param>
+internal sealed class CardAccount(ICard card, CardSettings settings, Func<long>? earlier = null)
 {
     // Another program may give memory back without a word, so whoever waits looks again this often.
     private static readonly TimeSpan Interval = TimeSpan.FromMilliseconds(100);
@@ -89,8 +92,9 @@ internal sealed class CardAccount(ICard card, CardSettings settings)
         }
 
         CardFailure failure = card.Failure;
+        long gone = earlier?.Invoke() ?? 0;
         long limit = failure == CardFailure.None
-            ? Math.Min(card.ReadLimit(), settings.MaxMemoryBytes ?? long.MaxValue) - card.OwnBytes
+            ? Math.Min(card.ReadLimit(gone), (settings.MaxMemoryBytes ?? long.MaxValue) - gone) - card.OwnBytes
             : 0;
 
         // Nobody is overtaken, or a large scene would wait as long as small ones keep coming. But one that can never fit is

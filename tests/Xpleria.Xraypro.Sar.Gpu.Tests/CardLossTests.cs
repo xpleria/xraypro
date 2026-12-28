@@ -173,6 +173,114 @@ public sealed class CardLossTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_lost_card_that_does_not_answer_either_is_one_failure_and_is_settled_before_the_next_start()
+    {
+        using var goOn = new ManualResetEventSlim();
+        using var started = new SemaphoreSlim(0);
+        SimulatedCard card = _cards[0];
+        IRayScene first = await PrepareAsync(), second = await PrepareAsync();
+        card.WhenTracing = () =>
+        {
+            started.Release();
+            Assert.True(goOn.Wait(Long));
+            card.Fail(CardFailure.Silent);
+        };
+        Task stalled = Task.Run(() => TraceAsync(first), Token);
+        Assert.True(await started.WaitAsync(Long, Token));
+        card.WhenTracing = () => card.Fail(CardFailure.Lost);
+        await Assert.ThrowsAsync<RayTracerException>(() => TraceAsync(second));
+
+        Task<IRayScene> next = PrepareAsync();
+        await Task.Delay(100, Token);
+        Assert.Equal((false, 1), (next.IsCompleted, _starts));
+
+        goOn.Set();
+        await Assert.ThrowsAsync<RayTracerException>(() => stalled.WaitAsync(Long, Token));
+        await (await next).DisposeAsync();
+        await first.DisposeAsync();
+        await second.DisposeAsync();
+
+        // It counts as a card that did not answer, no longer as a loss: two losses are needed from here.
+        await FailAsync(CardFailure.Lost);
+        Assert.Null(_tracer.UnavailableReason);
+        await FailAsync(CardFailure.Lost);
+        await AssertGivenUpAsync(CardFailure.Lost, 3);
+    }
+
+    [Fact]
+    public async Task Cancelling_an_image_that_waits_for_calls_on_the_old_card_starts_no_card_and_changes_no_count()
+    {
+        using var goOn = new ManualResetEventSlim();
+        using var started = new SemaphoreSlim(0);
+        SimulatedCard card = _cards[0];
+        IRayScene first = await PrepareAsync(), second = await PrepareAsync();
+        card.WhenTracing = () =>
+        {
+            started.Release();
+            Assert.True(goOn.Wait(Long));
+        };
+        Task stalled = Task.Run(() => TraceAsync(first), Token);
+        Assert.True(await started.WaitAsync(Long, Token));
+        card.WhenTracing = () => card.Fail(CardFailure.Lost);
+        await Assert.ThrowsAsync<RayTracerException>(() => TraceAsync(second));
+
+        using var stop = new CancellationTokenSource();
+        Task waiting = _tracer.PrepareAsync(Square, stop.Token).AsTask();
+        await Task.Delay(50, Token);
+        Assert.False(waiting.IsCompleted);
+        await stop.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => waiting.WaitAsync(Long, Token));
+
+        // It has ended although the old call is still running.
+        Assert.False(stalled.IsCompleted);
+        Assert.Equal((null, 1), (_tracer.UnavailableReason, _starts));
+
+        // The old call may still get its answer. That is not what is tested here.
+        goOn.Set();
+        await Record.ExceptionAsync(() => stalled.WaitAsync(Long, Token));
+        Assert.True(stalled.IsCompleted);
+        await first.DisposeAsync();
+        await second.DisposeAsync();
+        await Task.Delay(50, Token);
+        Assert.Equal((null, 1), (_tracer.UnavailableReason, _starts));
+
+        // Exactly one loss is counted: the next one is the second in a row.
+        await FailAsync(CardFailure.Lost);
+        await AssertGivenUpAsync(CardFailure.Lost, 2);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task What_a_failed_card_still_holds_counts_against_the_limit(bool silent)
+    {
+        await using var tracer = new VulkanRayTracer(new CardSettings { ProcessorBatch = 0, MaxMemoryBytes = 2000 }, _ => Start());
+        SimulatedCard card = _cards[^1];
+        IRayScene old = await tracer.PrepareAsync(Square, Token);
+        card.WhenTracing = () => card.Fail(silent ? CardFailure.Silent : CardFailure.Lost);
+        await Assert.ThrowsAsync<RayTracerException>(() => TraceAsync(old));
+
+        // The new card starts with the first scene. The old one keeps 400 of the 2000.
+        await (await tracer.PrepareAsync(Square, Token)).DisposeAsync();
+        _cards[^1].Need = (1601, 400);
+        await Assert.ThrowsAsync<RayTracerException>(async () => await tracer.PrepareAsync(Square, Token));
+        _cards[^1].Need = (1600, 400);
+        await (await tracer.PrepareAsync(Square, Token)).DisposeAsync();
+
+        // A card that does not answer never gives its memory back.
+        await old.DisposeAsync();
+        _cards[^1].Need = (2000, 400);
+        if (silent)
+        {
+            await Assert.ThrowsAsync<RayTracerException>(async () => await tracer.PrepareAsync(Square, Token));
+        }
+        else
+        {
+            await (await tracer.PrepareAsync(Square, Token)).DisposeAsync();
+        }
+    }
+
+    [Fact]
     public async Task Memory_is_given_back_after_every_end()
     {
         SimulatedCard card = _cards[0];

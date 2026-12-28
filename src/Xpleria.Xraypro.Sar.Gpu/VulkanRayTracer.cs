@@ -31,6 +31,12 @@ public sealed class VulkanRayTracer : IRayTracer, IAsyncDisposable, IDisposable
     private int _cards;
     private Task? _starting;
 
+    // Ends when no call uses the last card that failed any more.
+    private Task _quiet = Task.CompletedTask;
+
+    // Cards that failed and still hold memory. Replaced as a whole, because accounts read it without the tracer's lock.
+    private volatile ICard[] _failed = [];
+
     // Losses since the last finished image, and cards that did not answer.
     private int _losses;
     private int _silences;
@@ -155,7 +161,9 @@ public sealed class VulkanRayTracer : IRayTracer, IAsyncDisposable, IDisposable
         ? bytes
         : throw new InvalidRequestException(nameof(VulkanRayTracerOptions.MaxCardMemoryBytes), "at least 1 is expected.");
 
-    // Counts a new scene and a call on the present card. After a failure the first one to come starts the card again.
+    // Counts a new scene and a call on the present card. After a failure the first one to come starts the card again, but
+    // only when all calls on the old one have ended: until then a card that was reported as lost may turn out not to answer.
+    // Those calls end within the time limit for an answer, or when the processor has finished a tree that it is building.
     private async Task<CardInUse> EnterAsync(CancellationToken ct)
     {
         while (true)
@@ -181,7 +189,7 @@ public sealed class VulkanRayTracer : IRayTracer, IAsyncDisposable, IDisposable
                     return card;
                 }
 
-                starting = _starting ??= Task.Run(StartAgain, CancellationToken.None);
+                starting = _quiet.IsCompleted ? _starting ??= Task.Run(StartAgain, CancellationToken.None) : _quiet;
             }
 
             await starting.WaitAsync(ct).ConfigureAwait(false);
@@ -222,7 +230,7 @@ public sealed class VulkanRayTracer : IRayTracer, IAsyncDisposable, IDisposable
 
     private CardInUse Use(ICard card)
     {
-        _current = new CardInUse(card, _settings);
+        _current = new CardInUse(card, _settings, () => _failed.Sum(old => old.TakenBytes));
         _cards++;
         _deviceName = card.Name;
         return _current;
@@ -272,10 +280,16 @@ public sealed class VulkanRayTracer : IRayTracer, IAsyncDisposable, IDisposable
         CardFailure failure = card.Card.Failure;
         if (failure != card.Counted)
         {
-            // A card that was reported as lost may turn out not to answer either. That is still one failure.
+            // A card that was reported as lost may turn out not to answer either. That is still one failure. No other card
+            // has been started meanwhile, so the loss that is taken back is its own.
             if (card.Counted == CardFailure.Lost)
             {
-                _losses = Math.Max(0, _losses - 1);
+                _losses--;
+            }
+            else
+            {
+                _failed = [.. _failed, card.Card];
+                _quiet = card.Quiet.Task;
             }
 
             card.Counted = failure;
@@ -286,6 +300,11 @@ public sealed class VulkanRayTracer : IRayTracer, IAsyncDisposable, IDisposable
             }
 
             StopIfHopeless();
+        }
+
+        if (failure != CardFailure.None && card.Calls == 0)
+        {
+            card.Quiet.TrySetResult();
         }
 
         // Of a card that does not answer nothing is released, so nobody has to wait for its scenes either, only for calls
@@ -300,6 +319,11 @@ public sealed class VulkanRayTracer : IRayTracer, IAsyncDisposable, IDisposable
             }
 
             card.Card.Dispose();
+            if (failure != CardFailure.Silent)
+            {
+                _failed = [.. _failed.Where(old => old != card.Card)];
+            }
+
             _cards--;
             EndIfUnused();
         }
@@ -417,11 +441,11 @@ public sealed class VulkanRayTracer : IRayTracer, IAsyncDisposable, IDisposable
     }
 
     /// <summary>A started card and who uses it. The counts belong to the tracer's lock.</summary>
-    private sealed class CardInUse(ICard card, CardSettings settings)
+    private sealed class CardInUse(ICard card, CardSettings settings, Func<long> earlier)
     {
         public ICard Card => card;
 
-        public CardAccount Account { get; } = new(card, settings);
+        public CardAccount Account { get; } = new(card, settings, earlier);
 
         /// <summary>One turn for each batch that may be on the way. The card has memory for no more.</summary>
         public SemaphoreSlim Turns { get; } = new(settings.BatchesAtOnce);
@@ -430,6 +454,9 @@ public sealed class VulkanRayTracer : IRayTracer, IAsyncDisposable, IDisposable
 
         /// <summary>Calls of the tracer and of scenes on this card that are running.</summary>
         public int Calls { get; set; }
+
+        /// <summary>Set when the card has failed and no call uses it any more, so that its failure is final.</summary>
+        public TaskCompletionSource Quiet { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         /// <summary>The failure that has been counted.</summary>
         public CardFailure Counted { get; set; }

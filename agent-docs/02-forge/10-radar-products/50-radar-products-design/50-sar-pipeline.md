@@ -292,9 +292,11 @@ public sealed record VulkanRayTracerOptions {
 One tracer keeps **one account** for all its images. Without it, four images that look at the same moment would see the same free memory and together take too much.
 
 - **The limit** is 80 % (start value) of what the driver reports as [usable by this process](https://docs.vulkan.org/refpages/latest/refpages/source/VkPhysicalDeviceMemoryBudgetPropertiesEXT.html), or `MaxCardMemoryBytes` if that is less. It is read again at every check. Without the Vulkan extension for it: half of the card's memory (start value).
-- **Reserve, then send.** The driver names the size of a tree before it is built. Checking and reserving are one step under a lock, and the reservation is for the greatest need, which is while the tree is built. The processor's tree is built only after that, so a refusal costs almost nothing.
+- **Reserve, then send.** The driver names the size of a tree before it is built, and for each buffer how much memory it really needs. Checking and reserving are one step under a lock, and the reservation is for the greatest need, which is while the tree is built. The processor's tree is built only after that, so a refusal costs almost nothing.
 - **One scene at a time is sent and built.** Afterwards the reservation shrinks to what stays. The sent triangles are released then too: Vulkan allows it, because a finished tree is complete in itself. The trial kept them.
 - **It is given back when the scene is released,** in every case: finished, failed or cancelled.
+- **What a failed card still holds counts against the limit of the next one.** For a card that does not answer that is for ever.
+- **What the tracer needs for itself is taken off the limit,** about 1.5 MB for each batch that can travel at once. It is taken at the start, so a `MaxCardMemoryBytes` below it does not prevent it; then no scene has room, and the processor makes every image.
 - A tree above the driver's limits for one block of memory or for the number of triangles counts as too large.
 
 | Case | What happens |
@@ -312,7 +314,7 @@ Images cannot wait for each other in a circle: each reserves once, before its fi
 - **Lost:** the driver reports it, or the card has not answered for 10 s (start value). Every call on every scene of that card then throws `RayTracerException`, and each image follows the rules under "Failure and fall back".
 - **What belongs to a lost card is still released.** Vulkan [requires and allows it](https://docs.vulkan.org/spec/latest/chapters/devsandqueues.html#devsandqueues-lost-device). It happens when the last scene on it is released.
 - **A card that does not answer and is not reported as lost** may still write to its staging memory. That memory and the card's objects are then never released, because releasing them could end the process. This can happen at most twice in the whole life of a tracer.
-- **The next image makes a new attempt** with a new device. When the tracer stops trying:
+- **The next image makes a new attempt** with a new device, but only when every call on the old one has ended. Until then a card that was reported as lost can still turn out not to answer, and the two are counted differently. Those calls end within the 10 s, or when the processor has finished a tree that it is building; an image that waits for this can be cancelled. Scenes of the old card that are merely not released yet hold up nobody. When the tracer stops trying:
 
   | Loss | The tracer stays on the processor |
   | --- | --- |

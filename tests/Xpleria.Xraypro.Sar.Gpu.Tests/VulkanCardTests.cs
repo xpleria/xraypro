@@ -277,10 +277,13 @@ public sealed class VulkanCardTests : IDisposable
     }
 
     [Theory]
-    [InlineData(4)]
-    [InlineData(1000)]
-    public void Scene_takes_no_more_than_was_measured_and_keeps_what_it_says(int cells)
+    [InlineData(4, 0, false)]
+    [InlineData(1000, 0, false)]
+    [InlineData(4, 1_000_000, false)]
+    [InlineData(4, 0, true)]
+    public void Scene_takes_no_more_than_was_measured_and_keeps_what_it_says(int cells, int more, bool hasSmallHeap)
     {
+        (_driver.MorePerBuffer, _driver.HasSmallHeap) = ((ulong)more, hasSmallHeap);
         using VulkanCard card = Start();
         ulong before = _driver.Taken;
         Assert.Equal((long)before, card.OwnBytes);
@@ -304,22 +307,23 @@ public sealed class VulkanCardTests : IDisposable
         _driver.Budget = (5_000_000_000, 0);
         using (VulkanCard card = Start())
         {
-            Assert.Equal(4_000_000_000, card.ReadLimit());
+            Assert.Equal(4_000_000_000, card.ReadLimit(0));
 
             // What the card itself uses is not taken off, what a second one in the process uses is.
             using ICardScene scene = card.Send(Geometry(), CancellationToken.None);
-            Assert.Equal(4_000_000_000, card.ReadLimit());
+            Assert.Equal(4_000_000_000, card.ReadLimit(0));
             _driver.Budget = (5_000_000_000, 300_000_000);
-            Assert.Equal(3_700_000_000, card.ReadLimit());
+            Assert.Equal(3_700_000_000, card.ReadLimit(0));
 
             // Another program is seen in the budget.
             _driver.Budget = (1_000_000_000, 0);
-            Assert.Equal(800_000_000, card.ReadLimit());
+            Assert.Equal(800_000_000, card.ReadLimit(0));
         }
 
         _driver.Budget = null;
         using VulkanCard silent = Start();
-        Assert.Equal(4_000_000_000, silent.ReadLimit());
+        Assert.Equal(4_000_000_000, silent.ReadLimit(0));
+        Assert.Equal(3_000_000_000, silent.ReadLimit(1_000_000_000));
         Assert.Empty(_driver.Faults);
     }
 

@@ -55,7 +55,18 @@ internal sealed class SimulatedCard : ICard
         throw new RayTracerException(failure.Message());
     }
 
-    public long ReadLimit() => Limit;
+    public long TakenBytes
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _taken + (IsDisposed && Failure != CardFailure.Silent ? 0 : OwnBytes);
+            }
+        }
+    }
+
+    public long ReadLimit(long earlier) => Limit;
 
     public CardNeed Measure(CardGeometry geometry)
     {
@@ -185,7 +196,7 @@ internal sealed class SimulatedCard : ICard
                 card.Note(card.IsDisposed && card.Failure != CardFailure.Silent, "scene released after the card");
                 _released = true;
                 card.LiveScenes--;
-                card._taken -= bytes;
+                card._taken -= card.Failure == CardFailure.Silent ? 0 : bytes;
             }
         }
     }

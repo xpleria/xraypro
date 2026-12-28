@@ -147,6 +147,12 @@ internal sealed unsafe class SimulatedDriver : IDisposable
     /// <summary>The size of the card's heap, and of the one that the processor sees.</summary>
     public ulong HeapBytes { get; set; } = 1UL << 33;
 
+    /// <summary>What each buffer needs beyond its own size.</summary>
+    public ulong MorePerBuffer { get; set; }
+
+    /// <summary>Whether the card has a second, small heap, and names its memory first.</summary>
+    public bool HasSmallHeap { get; set; }
+
     /// <summary>The largest block of memory that the driver gives.</summary>
     public ulong GreatestBlock { get; set; } = 1UL << 32;
 
@@ -315,6 +321,14 @@ internal sealed unsafe class SimulatedDriver : IDisposable
         memory->MemoryTypes[0].PropertyFlags = MemoryPropertyFlags.DeviceLocalBit;
         memory->MemoryTypes[1] = new MemoryType { PropertyFlags = Host, HeapIndex = 1 };
         memory->MemoryTypes[2] = new MemoryType { PropertyFlags = Host | MemoryPropertyFlags.HostCachedBit, HeapIndex = 1 };
+        if (_current.HasSmallHeap)
+        {
+            memory->MemoryHeapCount = 3;
+            memory->MemoryHeaps[2] = new MemoryHeap { Size = 256 << 20, Flags = MemoryHeapFlags.DeviceLocalBit };
+            memory->MemoryTypeCount = 4;
+            memory->MemoryTypes[3] = memory->MemoryTypes[0];
+            memory->MemoryTypes[0].HeapIndex = 2;
+        }
     }
 
     [UnmanagedCallersOnly]
@@ -374,13 +388,13 @@ internal sealed unsafe class SimulatedDriver : IDisposable
     private static Result AllocateMemory(nint device, MemoryAllocateInfo* info, nint allocator, ulong* made)
     {
         // Memory of the card is only accounted for; what the processor sees is real.
-        nint memory = info->MemoryTypeIndex == 0 ? 0 : (nint)NativeMemory.Alloc((nuint)info->AllocationSize);
+        nint memory = info->MemoryTypeIndex is 0 or 3 ? 0 : (nint)NativeMemory.Alloc((nuint)info->AllocationSize);
         Result result = _current!.Make(made, memory);
         if (result != Result.Success)
         {
             NativeMemory.Free((void*)memory);
         }
-        else if (info->MemoryTypeIndex == 0)
+        else if (info->MemoryTypeIndex == (_current.HasSmallHeap ? 3 : 0))
         {
             _current._blocks.Add(*made, info->AllocationSize);
             _current.Taken += info->AllocationSize;
@@ -397,7 +411,7 @@ internal sealed unsafe class SimulatedDriver : IDisposable
     private static void GetRequirements(nint device, ulong buffer, MemoryRequirements* requirements) =>
         *requirements = new MemoryRequirements
         {
-            Size = (_current!._buffers[buffer] + 0xFFFF) & ~0xFFFFUL, Alignment = 16, MemoryTypeBits = 7,
+            Size = (_current!._buffers[buffer] + _current.MorePerBuffer + 0xFFFF) & ~0xFFFFUL, Alignment = 16, MemoryTypeBits = 15,
         };
 
     [UnmanagedCallersOnly]
