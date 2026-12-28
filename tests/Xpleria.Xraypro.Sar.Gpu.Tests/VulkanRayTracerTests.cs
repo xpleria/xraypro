@@ -313,7 +313,7 @@ public sealed class VulkanRayTracerTests
     {
         using var started = new SemaphoreSlim(0);
         using var goOn = new ManualResetEventSlim();
-        VulkanRayTracer tracer = Start();
+        VulkanRayTracer tracer = Start(new CardSettings { ProcessorBatch = 0, BatchesAtOnce = 2 });
         IRayScene scene = await tracer.PrepareAsync(Square, Token);
         void Stall()
         {
@@ -327,18 +327,61 @@ public sealed class VulkanRayTracerTests
         Assert.True(await started.WaitAsync(Long, Token));
 
         _card.WhenTracing = () => _card.Fail(CardFailure.Silent);
-        await Assert.ThrowsAsync<RayTracerException>(() => TraceAsync(scene));
+        await Assert.ThrowsAsync<RayTracerException>(() => TraceAsync(scene).WaitAsync(Long, Token));
         Task end = tracer.DisposeAsync().AsTask();
+
+        // Calls that come now are refused and change nothing.
+        await Assert.ThrowsAsync<RayTracerException>(() => TraceAsync(scene).WaitAsync(Long, Token));
         await Task.Delay(50, Token);
         Assert.False(end.IsCompleted);
 
         // The scene is still held.
         goOn.Set();
         await end.WaitAsync(Long, Token);
-        await Task.WhenAny(stalled);
-        Assert.Equal(sending, stalled.IsFaulted);
+        if (sending)
+        {
+            await Assert.ThrowsAsync<RayTracerException>(() => stalled.WaitAsync(Long, Token));
+        }
+        else
+        {
+            await stalled.WaitAsync(Long, Token);
+        }
+
+        await Assert.ThrowsAsync<RayTracerException>(() => TraceAsync(scene).WaitAsync(Long, Token));
         await scene.DisposeAsync();
         Assert.Empty(_card.Faults);
+    }
+
+    [Fact]
+    public async Task Only_calls_that_the_tracer_has_let_in_are_reported_as_ended()
+    {
+        int running = 0, started = 0, released = 0;
+        IRayScene own = await new ProcessorRayTracer().PrepareAsync(Square, Token);
+        using var turns = new SemaphoreSlim(1);
+        bool Admit()
+        {
+            started++;
+            if (_card.Failure != CardFailure.None)
+            {
+                return false;
+            }
+
+            running++;
+            return true;
+        }
+
+        var scene = new VulkanRayScene(_card, null, own, turns, new CardSettings(), Admit, () => running--, () => released++);
+        await TraceAsync(scene);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => TraceAsync(scene, ct: new CancellationToken(true)));
+        Assert.Equal((2, 0), (started, running));
+
+        Assert.Throws<RayTracerException>(() => _card.Fail(CardFailure.Silent));
+        await Assert.ThrowsAsync<RayTracerException>(() => TraceAsync(scene));
+        Assert.Equal((3, 0), (started, running));
+
+        // A refused call does not keep the scene from being released either.
+        await scene.DisposeAsync().AsTask().WaitAsync(Long, Token);
+        Assert.Equal(1, released);
     }
 
     [Fact]

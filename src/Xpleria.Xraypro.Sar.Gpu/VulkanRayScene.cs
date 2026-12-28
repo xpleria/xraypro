@@ -9,12 +9,12 @@ namespace Xpleria.Xraypro.Sar.Gpu;
 /// <param name="processor">The same scene for the processor.</param>
 /// <param name="turns">One turn per batch that may be on the way.</param>
 /// <param name="settings">The settings of the tracer.</param>
-/// <param name="started">Called when a call begins.</param>
-/// <param name="ended">Called when a call no longer uses the card or the caller's memory.</param>
+/// <param name="started">Called when a call begins. False if the card has failed; the call then does not count.</param>
+/// <param name="ended">Called when a call that counts no longer uses the card or the caller's memory.</param>
 /// <param name="released">Called once, when everything has been released.</param>
 internal sealed class VulkanRayScene(
     ICard card, ICardScene? sent, IRayScene processor, SemaphoreSlim turns, CardSettings settings,
-    Action started, Action ended, Action released) : IRayScene
+    Func<bool> started, Action ended, Action released) : IRayScene
 {
     private readonly Lock _gate = new();
     private readonly TaskCompletionSource _unused = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -33,15 +33,17 @@ internal sealed class VulkanRayScene(
             throw new ArgumentException("There must be room for one hit per ray.", nameof(hits));
         }
 
+        bool counts;
         lock (_gate)
         {
             ObjectDisposedException.ThrowIf(_disposal is not null, this);
+
+            // One step, so that the tracer never ends between the two.
+            counts = started();
             _running++;
         }
 
-        started();
-
-        return RunAsync(rays, hits, query, ct);
+        return RunAsync(rays, hits, query, counts, ct);
     }
 
     public ValueTask DisposeAsync()
@@ -62,14 +64,18 @@ internal sealed class VulkanRayScene(
         }
     }
 
-    private async ValueTask RunAsync(ReadOnlyMemory<Ray> rays, Memory<RayHit> hits, RayQuery query, CancellationToken ct)
+    private async ValueTask RunAsync(
+        ReadOnlyMemory<Ray> rays, Memory<RayHit> hits, RayQuery query, bool counts, CancellationToken ct)
     {
         try
         {
             ct.ThrowIfCancellationRequested();
+
+            // Always throws if the call does not count, because a card stays failed.
             card.Failure.ThrowIfFailed();
             if (sent is null || rays.Length <= settings.ProcessorBatch)
             {
+                // Right even if the card fails meanwhile.
                 await processor.TraceAsync(rays, hits, query, ct).ConfigureAwait(false);
                 return;
             }
@@ -92,7 +98,11 @@ internal sealed class VulkanRayScene(
         }
         finally
         {
-            ended();
+            if (counts)
+            {
+                ended();
+            }
+
             lock (_gate)
             {
                 if (--_running == 0 && _disposal is not null)

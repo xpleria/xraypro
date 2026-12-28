@@ -105,7 +105,7 @@ public sealed class VulkanCardTests : IDisposable
     {
         // A wait that fails ends the card, so here the waits do not; the test of all steps covers them.
         _driver.WaitsCanFail = false;
-        using VulkanCard card = Start();
+        using var card = new VulkanCard(_driver.Load, null, Settings with { BatchesAtOnce = 1 });
         int live = _driver.Live, before = _driver.Calls;
         SendAndTrace();
         int steps = _driver.Calls - before;
@@ -117,7 +117,7 @@ public sealed class VulkanCardTests : IDisposable
             Assert.Throws<RayTracerException>(SendAndTrace);
             Assert.Equal((_driver.FailAt, live, CardFailure.None), (_driver.Calls, _driver.Live, card.Failure));
 
-            // The same recorders again.
+            // The same recorders again: there is one for sending and one for batches.
             SendAndTrace();
             Assert.True(_driver.Faults.Count == 0, $"step {step}: {string.Join("; ", _driver.Faults)}");
         }
@@ -184,6 +184,15 @@ public sealed class VulkanCardTests : IDisposable
             Assert.All(hits, hit => Assert.Equal(42, hit.Distance));
             Assert.Empty(_driver.Faults);
         }
+    }
+
+    [Fact]
+    public void Block_that_only_the_driver_makes_too_large_is_refused()
+    {
+        // The block for sending is a little smaller than 16 MiB, and the driver rounds it up to that.
+        _driver.GreatestBlock = (16 << 20) - 1;
+        Assert.Contains("too large", Assert.Throws<RayTracerException>(() => Start()).Message, StringComparison.Ordinal);
+        Assert.Equal(0, _driver.Live);
     }
 
     [Fact]

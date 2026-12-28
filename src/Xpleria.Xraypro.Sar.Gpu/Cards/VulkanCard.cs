@@ -434,14 +434,16 @@ internal sealed unsafe partial class VulkanCard : ICard
         {
             _failure.ThrowIfFailed();
             submitted = _vk.QueueSubmit(queue, 1, &info, fence);
+            if (submitted == Result.ErrorDeviceLost)
+            {
+                // Noted before the next one gets the queue. Another queue may still be given work at this moment, which
+                // Vulkan allows: it answers that the card is lost.
+                Fail(CardFailure.Lost);
+            }
         }
 
-        if (submitted == Result.ErrorDeviceLost)
-        {
-            // The card may have begun nevertheless, so this is waited for like any other.
-            Fail(CardFailure.Lost);
-        }
-        else
+        // After a loss the card may have begun nevertheless, so that is waited for like any other work.
+        if (submitted != Result.ErrorDeviceLost)
         {
             Check(submitted);
         }

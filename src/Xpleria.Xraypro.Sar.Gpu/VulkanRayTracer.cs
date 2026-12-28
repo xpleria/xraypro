@@ -137,11 +137,18 @@ public sealed class VulkanRayTracer : IRayTracer, IAsyncDisposable, IDisposable
         }
     }
 
-    private void StartCall()
+    private bool StartCall()
     {
         lock (_gate)
         {
+            // While a scene is in use, the card is gone only if it did not answer.
+            if (_card is not { Failure: CardFailure.None })
+            {
+                return false;
+            }
+
             _calls++;
+            return true;
         }
     }
 

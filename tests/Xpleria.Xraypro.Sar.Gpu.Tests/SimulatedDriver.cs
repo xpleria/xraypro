@@ -88,6 +88,10 @@ internal sealed unsafe class SimulatedDriver : IDisposable
 
     // Semaphores that have been raised.
     private readonly HashSet<ulong> _raised = [];
+
+    // Fences that have been raised and not reset, and commands that are complete and not handed over.
+    private readonly HashSet<ulong> _signalled = [];
+    private readonly HashSet<nint> _complete = [];
     private ulong _last = 0x1000;
     private ulong _instance;
 
@@ -127,6 +131,9 @@ internal sealed unsafe class SimulatedDriver : IDisposable
 
     /// <summary>The size of the card's only heap.</summary>
     public ulong HeapBytes { get; set; } = 1UL << 33;
+
+    /// <summary>The largest block of memory that the driver gives.</summary>
+    public ulong GreatestBlock { get; set; } = 1UL << 32;
 
     public Vk Load() => new(new LamdaNativeContext(name => Functions.GetValueOrDefault(name)));
 
@@ -228,7 +235,7 @@ internal sealed unsafe class SimulatedDriver : IDisposable
         {
             if (next->SType == StructureType.PhysicalDeviceVulkan11Properties)
             {
-                ((PhysicalDeviceVulkan11Properties*)next)->MaxMemoryAllocationSize = 1UL << 32;
+                ((PhysicalDeviceVulkan11Properties*)next)->MaxMemoryAllocationSize = _current!.GreatestBlock;
             }
             else if (next->SType == StructureType.PhysicalDeviceAccelerationStructurePropertiesKhr)
             {
@@ -367,11 +374,21 @@ internal sealed unsafe class SimulatedDriver : IDisposable
             _current.Faults.Add("commands recorded again while the card may still work on them");
         }
 
+        _current._complete.Remove(commands);
         return _current.Step();
     }
 
     [UnmanagedCallersOnly]
-    private static Result EndCommands(nint commands) => _current!.Step();
+    private static Result EndCommands(nint commands)
+    {
+        Result result = _current!.Step();
+        if (result == Result.Success)
+        {
+            _current._complete.Add(commands);
+        }
+
+        return result;
+    }
 
     [UnmanagedCallersOnly]
     private static Result ResetFences(nint device, uint count, ulong* fence)
@@ -381,7 +398,13 @@ internal sealed unsafe class SimulatedDriver : IDisposable
             _current.Faults.Add("fence reset while the card may still raise it");
         }
 
-        return _current.Step();
+        Result result = _current.Step();
+        if (result == Result.Success)
+        {
+            _current._signalled.Remove(*fence);
+        }
+
+        return result;
     }
 
     [UnmanagedCallersOnly]
@@ -400,6 +423,16 @@ internal sealed unsafe class SimulatedDriver : IDisposable
             ulong after = submit->WaitSemaphoreCount == 0 ? 0 : submit->PWaitSemaphores->Handle;
             ulong builds = submit->SignalSemaphoreCount == 0 ? 0 : submit->PSignalSemaphores->Handle;
             _current.Work.Add((queue, after, builds));
+            if (_current._signalled.Contains(fence) || !_current._complete.Remove(submit->PCommandBuffers->Handle))
+            {
+                _current.Faults.Add("handed over with a fence that is still raised, or with incomplete commands");
+            }
+
+            if ((after != 0 && !_current._live.ContainsKey(after)) || (builds != 0 && !_current._live.ContainsKey(builds)))
+            {
+                _current.Faults.Add("uses a semaphore that has been released");
+            }
+
             if (after != 0 && (!_current._raised.Contains(after) || *trees->PWaitSemaphoreValues != 1
                 || *submit->PWaitDstStageMask != PipelineStageFlags.ComputeShaderBit))
             {
@@ -444,6 +477,7 @@ internal sealed unsafe class SimulatedDriver : IDisposable
         if (result is Result.Success or Result.ErrorDeviceLost)
         {
             _current._working.Remove(*fence);
+            _current._signalled.Add(*fence);
         }
 
         return result;
