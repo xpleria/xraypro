@@ -374,7 +374,6 @@ public sealed class VulkanRayTracerTests
     {
         int running = 0, started = 0, released = 0;
         IRayScene own = await new ProcessorRayTracer().PrepareAsync(Square, Token);
-        using var turns = new SemaphoreSlim(1);
         bool Admit()
         {
             started++;
@@ -387,7 +386,10 @@ public sealed class VulkanRayTracerTests
             return true;
         }
 
-        var scene = new VulkanRayScene(_card, null, own, turns, new CardSettings(), Admit, () => running--, _ => released++);
+        var settings = new CardSettings();
+        var card = new WatchedCard(settings, _ => _card);
+        var scene = new VulkanRayScene(
+            card, null, own, settings, Admit, () => running--, () => Assert.Fail("The card has not answered."), () => released++);
         await TraceAsync(scene);
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => TraceAsync(scene, ct: new CancellationToken(true)));
         Assert.Equal((2, 0), (started, running));

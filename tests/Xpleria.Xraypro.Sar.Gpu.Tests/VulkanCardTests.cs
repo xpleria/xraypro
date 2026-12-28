@@ -20,7 +20,7 @@ public sealed class VulkanCardTests : IDisposable
         TestScenes.Square(10, 7), new uint[] { 0, 1, 2 }, TestScenes.Terrain(cells, cells, 1, (_, _) => 0)));
 
     private static void Trace(VulkanCard card, ICardScene scene) =>
-        card.Trace(scene, new Ray[100], new RayHit[100], any: false);
+        card.Trace(scene, new RayBatch(new Ray[100], new RayHit[100]), any: false);
 
     private void WholeLife()
     {
@@ -177,7 +177,7 @@ public sealed class VulkanCardTests : IDisposable
                 }
                 else
                 {
-                    card.Trace(scene, new Ray[100], hits, any: false);
+                    card.Trace(scene, new RayBatch(new Ray[100], hits), any: false);
                 }
             });
             Assert.Equal(2, _driver.Work.Count);
@@ -229,7 +229,7 @@ public sealed class VulkanCardTests : IDisposable
         _driver.WhenWaiting = () => Result.ErrorDeviceLost;
         var hits = new RayHit[100];
         Array.Fill(hits, new RayHit(42, 42, 42, 42));
-        Assert.Throws<RayTracerException>(() => card.Trace(scene, new Ray[100], hits, any: false));
+        Assert.Throws<RayTracerException>(() => card.Trace(scene, new RayBatch(new Ray[100], hits), any: false));
         Assert.All(hits, hit => Assert.Equal(42, hit.Distance));
     }
 

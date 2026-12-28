@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
 using Silk.NET.Core.Contexts;
@@ -7,7 +8,8 @@ namespace Xpleria.Xraypro.Sar.Gpu.Tests;
 
 /// <summary>
 /// A Vulkan driver that computes nothing. It keeps account of what is created and released, and lets one chosen call fail.
-/// It belongs to the thread that made it, because Vulkan's functions have no room for an object of ours.
+/// It belongs to the test that made it and to the threads started from there, because Vulkan's functions have no room for
+/// an object of ours.
 /// </summary>
 internal sealed unsafe class SimulatedDriver : IDisposable
 {
@@ -36,7 +38,7 @@ internal sealed unsafe class SimulatedDriver : IDisposable
         ["vkCreatePipelineLayout"] = (nint)(delegate* unmanaged<nint, nint, nint, ulong*, Result>)&Create,
         ["vkCreateShaderModule"] = (nint)(delegate* unmanaged<nint, nint, nint, ulong*, Result>)&Create,
         ["vkCreateDescriptorPool"] = (nint)(delegate* unmanaged<nint, nint, nint, ulong*, Result>)&Create,
-        ["vkCreateAccelerationStructureKHR"] = (nint)(delegate* unmanaged<nint, nint, nint, ulong*, Result>)&Create,
+        ["vkCreateAccelerationStructureKHR"] = (nint)(delegate* unmanaged<nint, AccelerationStructureCreateInfoKHR*, nint, ulong*, Result>)&CreateTree,
         ["vkCreateComputePipelines"] = (nint)(delegate* unmanaged<nint, ulong, uint, nint, nint, ulong*, Result>)&CreatePipelines,
         ["vkAllocateMemory"] = (nint)(delegate* unmanaged<nint, MemoryAllocateInfo*, nint, ulong*, Result>)&AllocateMemory,
         ["vkDestroyBuffer"] = (nint)(delegate* unmanaged<nint, ulong, nint, void>)&Destroy,
@@ -57,7 +59,7 @@ internal sealed unsafe class SimulatedDriver : IDisposable
         ["vkGetAccelerationStructureDeviceAddressKHR"] = (nint)(delegate* unmanaged<nint, nint, ulong>)&GetAddress,
         ["vkAllocateCommandBuffers"] = (nint)(delegate* unmanaged<nint, nint, ulong*, Result>)&AllocateFromPool,
         ["vkAllocateDescriptorSets"] = (nint)(delegate* unmanaged<nint, nint, ulong*, Result>)&AllocateFromPool,
-        ["vkUpdateDescriptorSets"] = (nint)(delegate* unmanaged<nint, uint, nint, uint, nint, void>)&UpdateSets,
+        ["vkUpdateDescriptorSets"] = (nint)(delegate* unmanaged<nint, uint, WriteDescriptorSet*, uint, nint, void>)&UpdateSets,
         ["vkBeginCommandBuffer"] = (nint)(delegate* unmanaged<nint, nint, Result>)&BeginCommands,
         ["vkEndCommandBuffer"] = (nint)(delegate* unmanaged<nint, Result>)&EndCommands,
         ["vkResetFences"] = (nint)(delegate* unmanaged<nint, uint, ulong*, Result>)&ResetFences,
@@ -66,20 +68,27 @@ internal sealed unsafe class SimulatedDriver : IDisposable
         ["vkGetAccelerationStructureBuildSizesKHR"] = (nint)(delegate* unmanaged<nint, uint, AccelerationStructureBuildGeometryInfoKHR*, nint, AccelerationStructureBuildSizesInfoKHR*, void>)&GetSizes,
         ["vkGetQueryPoolResults"] = (nint)(delegate* unmanaged<nint, ulong, uint, uint, nuint, ulong*, ulong, uint, Result>)&GetTimes,
         ["vkCmdPipelineBarrier"] = (nint)(delegate* unmanaged<void>)&Record,
-        ["vkCmdCopyBuffer"] = (nint)(delegate* unmanaged<void>)&Record,
+        ["vkCmdCopyBuffer"] = (nint)(delegate* unmanaged<nint, ulong, ulong, void>)&CopyBuffer,
         ["vkCmdBindPipeline"] = (nint)(delegate* unmanaged<void>)&Record,
-        ["vkCmdBindDescriptorSets"] = (nint)(delegate* unmanaged<void>)&Record,
-        ["vkCmdPushConstants"] = (nint)(delegate* unmanaged<void>)&Record,
+        ["vkCmdBindDescriptorSets"] = (nint)(delegate* unmanaged<nint, int, ulong, uint, uint, ulong*, void>)&BindSets,
+        ["vkCmdPushConstants"] = (nint)(delegate* unmanaged<nint, ulong, uint, uint, uint, ulong*, void>)&PushValues,
         ["vkCmdDispatch"] = (nint)(delegate* unmanaged<void>)&Record,
         ["vkCmdResetQueryPool"] = (nint)(delegate* unmanaged<void>)&Record,
         ["vkCmdWriteTimestamp"] = (nint)(delegate* unmanaged<void>)&Record,
         ["vkCmdBuildAccelerationStructuresKHR"] = (nint)(delegate* unmanaged<nint, uint, AccelerationStructureBuildGeometryInfoKHR*, nint, void>)&BuildTrees,
-        ["vkCreateSemaphore"] = (nint)(delegate* unmanaged<nint, nint, nint, ulong*, Result>)&Create,
+        ["vkCreateSemaphore"] = (nint)(delegate* unmanaged<nint, nint, nint, ulong*, Result>)&CreateSemaphore,
         ["vkDestroySemaphore"] = (nint)(delegate* unmanaged<nint, ulong, nint, void>)&Destroy,
     };
 
+    private static readonly AsyncLocal<SimulatedDriver?> Flowing = new();
+
     [ThreadStatic]
-    private static SimulatedDriver? _current;
+    private static SimulatedDriver? _ofThread;
+
+    // Held by every function, because a card may be used by several threads. Not a Lock, because it is left and entered
+    // again within a function.
+    private readonly object _gate = new();
+    private int _met;
 
     // Everything alive, with the memory that the processor sees.
     private readonly Dictionary<ulong, nint> _live = [];
@@ -90,6 +99,15 @@ internal sealed unsafe class SimulatedDriver : IDisposable
 
     // Fences and commands of the work that the card may not have finished.
     private readonly Dictionary<ulong, nint> _working = [];
+
+    // What an object cannot do without: a buffer its memory, a tree its buffer and the trees in it, a set its buffers.
+    private readonly Dictionary<ulong, HashSet<ulong>> _needs = [];
+
+    // Objects for which it is known what uses them, what the commands being recorded or complete use, and what the work
+    // behind each fence uses.
+    private readonly HashSet<ulong> _tracked = [];
+    private readonly Dictionary<nint, HashSet<ulong>> _uses = [];
+    private readonly Dictionary<ulong, HashSet<ulong>> _inUse = [];
 
     // Semaphores that have been raised.
     private readonly HashSet<ulong> _raised = [];
@@ -102,7 +120,23 @@ internal sealed unsafe class SimulatedDriver : IDisposable
     private ulong _last = 0x1000;
     private ulong _instance;
 
-    public SimulatedDriver() => _current = this;
+    public SimulatedDriver() => Flowing.Value = _ofThread = this;
+
+    private static SimulatedDriver Current => Flowing.Value ?? _ofThread!;
+
+    /// <summary>The number of the call that does not come back, counted from 1 over all calls; 0 for none.</summary>
+    public int HangAt { get; set; }
+
+    /// <summary>Set when that call has begun, and when it has come back after all.</summary>
+    public ManualResetEventSlim Hangs { get; } = new();
+
+    public ManualResetEventSlim HasReturned { get; } = new();
+
+    /// <summary>Lets that call come back.</summary>
+    public ManualResetEventSlim GoOn { get; } = new();
+
+    /// <summary>All calls so far.</summary>
+    public int Met => Volatile.Read(ref _met);
 
     /// <summary>The cards of the machine.</summary>
     public List<(string Name, PhysicalDeviceType Type, bool HasRayQueries)> Cards { get; } =
@@ -156,6 +190,9 @@ internal sealed unsafe class SimulatedDriver : IDisposable
     /// <summary>The largest block of memory that the driver gives.</summary>
     public ulong GreatestBlock { get; set; } = 1UL << 32;
 
+    /// <summary>A wait for the card that may take longer is a fault.</summary>
+    public TimeSpan LongestWait { get; init; } = TimeSpan.FromSeconds(10);
+
     public Vk Load() => new(new LamdaNativeContext(name => Functions.GetValueOrDefault(name)));
 
     public void Dispose()
@@ -166,7 +203,48 @@ internal sealed unsafe class SimulatedDriver : IDisposable
         }
 
         _live.Clear();
-        _current = null;
+        Flowing.Value = _ofThread = null;
+    }
+
+    // Holds the driver until the end of a function.
+    private readonly ref struct Inside(SimulatedDriver driver)
+    {
+        public void Dispose() => Monitor.Exit(driver._gate);
+    }
+
+    // Lets others in while a test decides about the answer, which may take long.
+    private Result Ask(Func<Result> test)
+    {
+        Monitor.Exit(_gate);
+        try
+        {
+            return test();
+        }
+        finally
+        {
+            Monitor.Enter(_gate);
+        }
+    }
+
+    // The first thing that every function does.
+    private static Inside Meet()
+    {
+        SimulatedDriver driver = Current;
+        bool hangs;
+        lock (driver._gate)
+        {
+            hangs = ++driver._met == driver.HangAt;
+        }
+
+        if (hangs)
+        {
+            driver.Hangs.Set();
+            driver.GoOn.Wait();
+            driver.HasReturned.Set();
+        }
+
+        Monitor.Enter(driver._gate);
+        return new Inside(driver);
     }
 
     private Result Step()
@@ -187,9 +265,56 @@ internal sealed unsafe class SimulatedDriver : IDisposable
         return result;
     }
 
+    private void Need(ulong handle, ulong needed)
+    {
+        if (!_needs.TryGetValue(handle, out HashSet<ulong>? all))
+        {
+            _needs.Add(handle, all = []);
+        }
+
+        all.Add(needed);
+    }
+
+    private void Use(nint commands, ulong handle)
+    {
+        if (!_live.ContainsKey(handle) && !_needs.ContainsKey(handle))
+        {
+            Faults.Add($"{handle:X} used after its release");
+        }
+
+        _uses[commands].Add(handle);
+    }
+
+    // With everything that is needed in between.
+    private HashSet<ulong> All(IEnumerable<ulong> handles)
+    {
+        var all = new HashSet<ulong>();
+        var open = new Stack<ulong>(handles);
+        while (open.TryPop(out ulong handle))
+        {
+            if (all.Add(handle) && _needs.TryGetValue(handle, out HashSet<ulong>? needed))
+            {
+                foreach (ulong one in needed)
+                {
+                    open.Push(one);
+                }
+            }
+        }
+
+        return all;
+    }
+
+    // Every buffer and every tree has addresses of its own, from which it can be told. The driver promises no more than a
+    // multiple of 4, so whoever needs a multiple of 16 or 128 has to see to it.
+    private const int AddressShift = 32;
+    private const ulong AddressOffset = 0x10044;
+
+    private static ulong At(ulong address) => address >> AddressShift;
+
     private void Release(ulong handle, int mayRemain)
     {
-        if (_working.Count > 0)
+        // Of what is not tracked, such as a pool or a pipeline, any work may make use.
+        if (_tracked.Contains(handle) ? _inUse.Values.Any(used => used.Contains(handle)) : _working.Count > 0)
         {
             Faults.Add($"{handle:X} released while the card may still use it");
         }
@@ -201,6 +326,8 @@ internal sealed unsafe class SimulatedDriver : IDisposable
 
         NativeMemory.Free((void*)memory);
         _buffers.Remove(handle);
+        _tracked.Remove(handle);
+        _needs.Remove(handle);
         if (_blocks.Remove(handle, out ulong size))
         {
             Taken -= size;
@@ -215,21 +342,26 @@ internal sealed unsafe class SimulatedDriver : IDisposable
     [UnmanagedCallersOnly]
     private static Result CreateInstance(nint info, nint allocator, ulong* made)
     {
-        Result result = _current!.Make(made);
-        _current._instance = *made;
+        using Inside inside = Meet();
+        Result result = Current.Make(made);
+        Current._instance = *made;
         return result;
     }
 
     // The instance goes last, the device last but one.
     [UnmanagedCallersOnly]
-    private static void DestroyParent(ulong handle, nint allocator) =>
-        _current!.Release(handle, handle == _current._instance ? 0 : 1);
+    private static void DestroyParent(ulong handle, nint allocator)
+    {
+        using Inside inside = Meet();
+        Current.Release(handle, handle == Current._instance ? 0 : 1);
+    }
 
     [UnmanagedCallersOnly]
     private static Result EnumeratePhysicalDevices(nint instance, uint* count, nint* devices)
     {
-        Result result = _current!.Step();
-        *count = (uint)_current.Cards.Count;
+        using Inside inside = Meet();
+        Result result = Current.Step();
+        *count = (uint)Current.Cards.Count;
         for (int i = 0; devices != null && i < *count; i++)
         {
             devices[i] = i + 1;
@@ -240,11 +372,11 @@ internal sealed unsafe class SimulatedDriver : IDisposable
 
     private static void Fill(nint device, ref PhysicalDeviceProperties properties)
     {
-        (string name, PhysicalDeviceType type, _) = _current!.Cards[(int)device - 1];
+        (string name, PhysicalDeviceType type, _) = Current.Cards[(int)device - 1];
         properties.ApiVersion = Vk.Version12;
         properties.DeviceType = type;
         properties.Limits.TimestampPeriod = 1;
-        properties.Limits.MaxMemoryAllocationCount = _current.MostBlocks;
+        properties.Limits.MaxMemoryAllocationCount = Current.MostBlocks;
         fixed (byte* text = properties.DeviceName)
         {
             Encoding.UTF8.GetBytes(name + "\0", new Span<byte>(text, 256));
@@ -252,17 +384,22 @@ internal sealed unsafe class SimulatedDriver : IDisposable
     }
 
     [UnmanagedCallersOnly]
-    private static void GetProperties(nint device, PhysicalDeviceProperties* properties) => Fill(device, ref *properties);
+    private static void GetProperties(nint device, PhysicalDeviceProperties* properties)
+    {
+        using Inside inside = Meet();
+        Fill(device, ref *properties);
+    }
 
     [UnmanagedCallersOnly]
     private static void GetProperties2(nint device, PhysicalDeviceProperties2* properties)
     {
+        using Inside inside = Meet();
         Fill(device, ref properties->Properties);
         for (var next = (BaseOutStructure*)properties->PNext; next != null; next = next->PNext)
         {
             if (next->SType == StructureType.PhysicalDeviceVulkan11Properties)
             {
-                ((PhysicalDeviceVulkan11Properties*)next)->MaxMemoryAllocationSize = _current!.GreatestBlock;
+                ((PhysicalDeviceVulkan11Properties*)next)->MaxMemoryAllocationSize = Current.GreatestBlock;
             }
             else if (next->SType == StructureType.PhysicalDeviceAccelerationStructurePropertiesKhr)
             {
@@ -275,6 +412,7 @@ internal sealed unsafe class SimulatedDriver : IDisposable
     [UnmanagedCallersOnly]
     private static void GetFeatures2(nint device, PhysicalDeviceFeatures2* features)
     {
+        using Inside inside = Meet();
         for (var next = (BaseOutStructure*)features->PNext; next != null; next = next->PNext)
         {
             if (next->SType == StructureType.PhysicalDeviceVulkan12Features)
@@ -288,40 +426,45 @@ internal sealed unsafe class SimulatedDriver : IDisposable
             }
             else if (next->SType == StructureType.PhysicalDeviceRayQueryFeaturesKhr)
             {
-                ((PhysicalDeviceRayQueryFeaturesKHR*)next)->RayQuery = _current!.Cards[(int)device - 1].HasRayQueries;
+                ((PhysicalDeviceRayQueryFeaturesKHR*)next)->RayQuery = Current.Cards[(int)device - 1].HasRayQueries;
             }
         }
     }
 
     [UnmanagedCallersOnly]
-    private static void GetMemory(nint device, PhysicalDeviceMemoryProperties* memory) => Fill(memory);
+    private static void GetMemory(nint device, PhysicalDeviceMemoryProperties* memory)
+    {
+        using Inside inside = Meet();
+        Fill(memory);
+    }
 
     [UnmanagedCallersOnly]
     private static void GetMemory2(nint device, PhysicalDeviceMemoryProperties2* memory)
     {
+        using Inside inside = Meet();
         Fill(&memory->MemoryProperties);
         var budget = (PhysicalDeviceMemoryBudgetPropertiesEXT*)memory->PNext;
-        if (_current!.Budget is not var (usable, others) || budget->SType != StructureType.PhysicalDeviceMemoryBudgetPropertiesExt)
+        if (Current.Budget is not var (usable, others) || budget->SType != StructureType.PhysicalDeviceMemoryBudgetPropertiesExt)
         {
-            _current.Faults.Add("asked for a budget that the driver does not know");
+            Current.Faults.Add("asked for a budget that the driver does not know");
             return;
         }
 
         budget->HeapBudget[0] = usable;
-        budget->HeapUsage[0] = _current.Taken + others;
+        budget->HeapUsage[0] = Current.Taken + others;
     }
 
     private static void Fill(PhysicalDeviceMemoryProperties* memory)
     {
         const MemoryPropertyFlags Host = MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit;
         memory->MemoryHeapCount = 2;
-        memory->MemoryHeaps[0] = new MemoryHeap { Size = _current!.HeapBytes, Flags = MemoryHeapFlags.DeviceLocalBit };
-        memory->MemoryHeaps[1].Size = _current.HeapBytes;
+        memory->MemoryHeaps[0] = new MemoryHeap { Size = Current.HeapBytes, Flags = MemoryHeapFlags.DeviceLocalBit };
+        memory->MemoryHeaps[1].Size = Current.HeapBytes;
         memory->MemoryTypeCount = 3;
         memory->MemoryTypes[0].PropertyFlags = MemoryPropertyFlags.DeviceLocalBit;
         memory->MemoryTypes[1] = new MemoryType { PropertyFlags = Host, HeapIndex = 1 };
         memory->MemoryTypes[2] = new MemoryType { PropertyFlags = Host | MemoryPropertyFlags.HostCachedBit, HeapIndex = 1 };
-        if (_current.HasSmallHeap)
+        if (Current.HasSmallHeap)
         {
             memory->MemoryHeapCount = 3;
             memory->MemoryHeaps[2] = new MemoryHeap { Size = 256 << 20, Flags = MemoryHeapFlags.DeviceLocalBit };
@@ -334,6 +477,7 @@ internal sealed unsafe class SimulatedDriver : IDisposable
     [UnmanagedCallersOnly]
     private static void GetFamilies(nint device, uint* count, QueueFamilyProperties* families)
     {
+        using Inside inside = Meet();
         *count = 1;
         if (families != null)
         {
@@ -347,8 +491,9 @@ internal sealed unsafe class SimulatedDriver : IDisposable
     [UnmanagedCallersOnly]
     private static Result GetExtensions(nint device, nint layer, uint* count, ExtensionProperties* extensions)
     {
+        using Inside inside = Meet();
         string[] names = ["VK_KHR_acceleration_structure", "VK_KHR_ray_query", "VK_KHR_deferred_host_operations", "VK_EXT_memory_budget"];
-        names = _current!.Budget is null ? names[..^1] : names;
+        names = Current.Budget is null ? names[..^1] : names;
         *count = (uint)names.Length;
         for (int i = 0; extensions != null && i < names.Length; i++)
         {
@@ -359,102 +504,174 @@ internal sealed unsafe class SimulatedDriver : IDisposable
     }
 
     [UnmanagedCallersOnly]
-    private static void GetQueue(nint device, uint family, uint index, nint* queue) => *queue = (nint)index + 1;
+    private static void GetQueue(nint device, uint family, uint index, nint* queue)
+    {
+        using Inside inside = Meet();
+        *queue = (nint)index + 1;
+    }
 
     [UnmanagedCallersOnly]
-    private static nint GetDeviceProcAddr(nint device, byte* name) =>
-        Functions.GetValueOrDefault(Marshal.PtrToStringUTF8((nint)name)!);
+    private static nint GetDeviceProcAddr(nint device, byte* name)
+    {
+        using Inside inside = Meet();
+        return Functions.GetValueOrDefault(Marshal.PtrToStringUTF8((nint)name)!);
+    }
 
     [UnmanagedCallersOnly]
-    private static Result Create(nint parent, nint info, nint allocator, ulong* made) => _current!.Make(made);
+    private static Result Create(nint parent, nint info, nint allocator, ulong* made)
+    {
+        using Inside inside = Meet();
+        return Current.Make(made);
+    }
 
     [UnmanagedCallersOnly]
     private static Result CreateBuffer(nint device, BufferCreateInfo* info, nint allocator, ulong* made)
     {
-        Result result = _current!.Make(made);
+        using Inside inside = Meet();
+        Result result = Current.Make(made);
         if (result == Result.Success)
         {
-            _current._buffers.Add(*made, info->Size);
+            Current._buffers.Add(*made, info->Size);
+            Current._tracked.Add(*made);
         }
 
         return result;
     }
 
     [UnmanagedCallersOnly]
-    private static Result CreatePipelines(nint device, ulong cache, uint count, nint infos, nint allocator, ulong* made) =>
-        _current!.Make(made);
+    private static Result CreateTree(nint device, AccelerationStructureCreateInfoKHR* info, nint allocator, ulong* made)
+    {
+        using Inside inside = Meet();
+        Result result = Current.Make(made);
+        if (result == Result.Success)
+        {
+            Current._tracked.Add(*made);
+            Current.Need(*made, info->Buffer.Handle);
+        }
+
+        return result;
+    }
+
+    [UnmanagedCallersOnly]
+    private static Result CreateSemaphore(nint device, nint info, nint allocator, ulong* made)
+    {
+        using Inside inside = Meet();
+        Result result = Current.Make(made);
+        if (result == Result.Success)
+        {
+            Current._tracked.Add(*made);
+        }
+
+        return result;
+    }
+
+    [UnmanagedCallersOnly]
+    private static Result CreatePipelines(nint device, ulong cache, uint count, nint infos, nint allocator, ulong* made)
+    {
+        using Inside inside = Meet();
+        return Current.Make(made);
+    }
 
     [UnmanagedCallersOnly]
     private static Result AllocateMemory(nint device, MemoryAllocateInfo* info, nint allocator, ulong* made)
     {
+        using Inside inside = Meet();
         // Memory of the card is only accounted for; what the processor sees is real.
         nint memory = info->MemoryTypeIndex is 0 or 3 ? 0 : (nint)NativeMemory.Alloc((nuint)info->AllocationSize);
-        Result result = _current!.Make(made, memory);
+        Result result = Current.Make(made, memory);
         if (result != Result.Success)
         {
             NativeMemory.Free((void*)memory);
+            return result;
         }
-        else if (info->MemoryTypeIndex == (_current.HasSmallHeap ? 3 : 0))
+
+        Current._tracked.Add(*made);
+        if (info->MemoryTypeIndex == (Current.HasSmallHeap ? 3 : 0))
         {
-            _current._blocks.Add(*made, info->AllocationSize);
-            _current.Taken += info->AllocationSize;
-            _current.MostTaken = Math.Max(_current.MostTaken, _current.Taken);
+            Current._blocks.Add(*made, info->AllocationSize);
+            Current.Taken += info->AllocationSize;
+            Current.MostTaken = Math.Max(Current.MostTaken, Current.Taken);
         }
 
         return result;
     }
 
     [UnmanagedCallersOnly]
-    private static void Destroy(nint device, ulong handle, nint allocator) => _current!.Release(handle, int.MaxValue);
+    private static void Destroy(nint device, ulong handle, nint allocator)
+    {
+        using Inside inside = Meet();
+        Current.Release(handle, int.MaxValue);
+    }
 
     [UnmanagedCallersOnly]
-    private static void GetRequirements(nint device, ulong buffer, MemoryRequirements* requirements) =>
+    private static void GetRequirements(nint device, ulong buffer, MemoryRequirements* requirements)
+    {
+        using Inside inside = Meet();
         *requirements = new MemoryRequirements
         {
-            Size = (_current!._buffers[buffer] + _current.MorePerBuffer + 0xFFFF) & ~0xFFFFUL, Alignment = 16, MemoryTypeBits = 15,
+            Size = (Current._buffers[buffer] + Current.MorePerBuffer + 0xFFFF) & ~0xFFFFUL, Alignment = 16, MemoryTypeBits = 15,
         };
+    }
 
     [UnmanagedCallersOnly]
-    private static Result BindMemory(nint device, ulong buffer, ulong memory, ulong offset) => _current!.Step();
+    private static Result BindMemory(nint device, ulong buffer, ulong memory, ulong offset)
+    {
+        using Inside inside = Meet();
+        Current.Need(buffer, memory);
+        return Current.Step();
+    }
 
     [UnmanagedCallersOnly]
     private static Result MapMemory(nint device, ulong memory, ulong offset, ulong size, uint flags, nint* host)
     {
-        *host = _current!._live[memory];
-        return _current.Step();
+        using Inside inside = Meet();
+        *host = Current._live[memory];
+        return Current.Step();
     }
 
-    // The driver promises no more than this, so whoever needs a multiple of 16 or 128 has to see to it.
     [UnmanagedCallersOnly]
-    private static ulong GetAddress(nint device, nint info) => 0x10044;
+    private static ulong GetAddress(nint device, nint info)
+    {
+        using Inside inside = Meet();
+        // The handle comes after the type and the pointer to more, for a buffer and for a tree.
+        return (((ulong*)info)[2] << AddressShift) + AddressOffset;
+    }
 
     // These go with their pool.
     [UnmanagedCallersOnly]
     private static Result AllocateFromPool(nint device, nint info, ulong* made)
     {
-        *made = ++_current!._last;
-        return _current.Step();
+        using Inside inside = Meet();
+        *made = ++Current._last;
+        return Current.Step();
     }
 
     [UnmanagedCallersOnly]
-    private static void UpdateSets(nint device, uint writeCount, nint writes, uint copyCount, nint copies)
+    private static void UpdateSets(nint device, uint writeCount, WriteDescriptorSet* writes, uint copyCount, nint copies)
     {
+        using Inside inside = Meet();
+        for (uint i = 0; i < writeCount; i++)
+        {
+            Current.Need(writes[i].DstSet.Handle, writes[i].PBufferInfo->Buffer.Handle);
+        }
     }
 
     [UnmanagedCallersOnly]
     private static Result BeginCommands(nint commands, nint info)
     {
-        if (_current!._working.ContainsValue(commands))
+        using Inside inside = Meet();
+        if (Current._working.ContainsValue(commands))
         {
-            _current.Faults.Add("commands recorded again while the card may still work on them");
+            Current.Faults.Add("commands recorded again while the card may still work on them");
         }
 
-        _current._complete.Remove(commands);
-        _current._recording.Remove(commands);
-        Result result = _current.Step();
+        Current._complete.Remove(commands);
+        Current._recording.Remove(commands);
+        Result result = Current.Step();
         if (result == Result.Success)
         {
-            _current._recording.Add(commands);
+            Current._recording.Add(commands);
+            Current._uses[commands] = [];
         }
 
         return result;
@@ -463,15 +680,16 @@ internal sealed unsafe class SimulatedDriver : IDisposable
     [UnmanagedCallersOnly]
     private static Result EndCommands(nint commands)
     {
-        if (!_current!._recording.Remove(commands))
+        using Inside inside = Meet();
+        if (!Current._recording.Remove(commands))
         {
-            _current.Faults.Add("commands ended that were not begun");
+            Current.Faults.Add("commands ended that were not begun");
         }
 
-        Result result = _current.Step();
+        Result result = Current.Step();
         if (result == Result.Success)
         {
-            _current._complete.Add(commands);
+            Current._complete.Add(commands);
         }
 
         return result;
@@ -480,15 +698,16 @@ internal sealed unsafe class SimulatedDriver : IDisposable
     [UnmanagedCallersOnly]
     private static Result ResetFences(nint device, uint count, ulong* fence)
     {
-        if (_current!._working.ContainsKey(*fence))
+        using Inside inside = Meet();
+        if (Current._working.ContainsKey(*fence))
         {
-            _current.Faults.Add("fence reset while the card may still raise it");
+            Current.Faults.Add("fence reset while the card may still raise it");
         }
 
-        Result result = _current.Step();
+        Result result = Current.Step();
         if (result == Result.Success)
         {
-            _current._signalled.Remove(*fence);
+            Current._signalled.Remove(*fence);
         }
 
         return result;
@@ -497,10 +716,11 @@ internal sealed unsafe class SimulatedDriver : IDisposable
     [UnmanagedCallersOnly]
     private static Result Submit(nint queue, uint count, SubmitInfo* submit, ulong fence)
     {
-        Result result = _current!.Step();
+        using Inside inside = Meet();
+        Result result = Current.Step();
         if (result == Result.Success)
         {
-            result = _current.WhenSubmitting();
+            result = Current.Ask(Current.WhenSubmitting);
         }
 
         // A loss leaves open whether the card has begun.
@@ -509,29 +729,35 @@ internal sealed unsafe class SimulatedDriver : IDisposable
             var trees = (TimelineSemaphoreSubmitInfo*)submit->PNext;
             ulong after = submit->WaitSemaphoreCount == 0 ? 0 : submit->PWaitSemaphores->Handle;
             ulong builds = submit->SignalSemaphoreCount == 0 ? 0 : submit->PSignalSemaphores->Handle;
-            _current.Work.Add((queue, after, builds));
-            if (_current._signalled.Contains(fence) || !_current._complete.Remove(submit->PCommandBuffers->Handle))
+            Current.Work.Add((queue, after, builds));
+            if (Current._signalled.Contains(fence) || !Current._complete.Remove(submit->PCommandBuffers->Handle))
             {
-                _current.Faults.Add("handed over with a fence that is still raised, or with incomplete commands");
+                Current.Faults.Add("handed over with a fence that is still raised, or with incomplete commands");
             }
 
-            if ((after != 0 && !_current._live.ContainsKey(after)) || (builds != 0 && !_current._live.ContainsKey(builds)))
+            if ((after != 0 && !Current._live.ContainsKey(after)) || (builds != 0 && !Current._live.ContainsKey(builds)))
             {
-                _current.Faults.Add("uses a semaphore that has been released");
+                Current.Faults.Add("uses a semaphore that has been released");
             }
 
-            if (after != 0 && (!_current._raised.Contains(after) || *trees->PWaitSemaphoreValues != 1
+            if (after != 0 && (!Current._raised.Contains(after) || *trees->PWaitSemaphoreValues != 1
                 || *submit->PWaitDstStageMask != PipelineStageFlags.ComputeShaderBit))
             {
-                _current.Faults.Add("waits for a tree that nobody builds, or in the wrong stage");
+                Current.Faults.Add("waits for a tree that nobody builds, or in the wrong stage");
             }
 
-            if (builds != 0 && (!_current._raised.Add(builds) || *trees->PSignalSemaphoreValues != 1))
+            if (builds != 0 && (!Current._raised.Add(builds) || *trees->PSignalSemaphoreValues != 1))
             {
-                _current.Faults.Add("a semaphore is raised twice or to the wrong value");
+                Current.Faults.Add("a semaphore is raised twice or to the wrong value");
             }
 
-            _current._working.Add(fence, submit->PCommandBuffers->Handle);
+            nint commands = submit->PCommandBuffers->Handle;
+            Current._working.Add(fence, commands);
+            Current._inUse.Add(fence, Current.All([.. Current._uses[commands], after, builds]));
+            if (Current._uses[commands].Count == 0 || Current._uses[commands].Any(used => !Current._live.ContainsKey(used) && !Current._needs.ContainsKey(used)))
+            {
+                Current.Faults.Add("handed over with nothing to work on, or with something that has been released");
+            }
         }
 
         return result;
@@ -540,31 +766,57 @@ internal sealed unsafe class SimulatedDriver : IDisposable
     [UnmanagedCallersOnly]
     private static void BuildTrees(nint commands, uint count, AccelerationStructureBuildGeometryInfoKHR* tree, nint ranges)
     {
+        using Inside inside = Meet();
         if (tree->ScratchData.DeviceAddress % 128 != 0
             || (tree->Type == AccelerationStructureTypeKHR.TopLevelKhr && tree->PGeometries->Geometry.Instances.Data.DeviceAddress % 16 != 0))
         {
-            _current!.Faults.Add("the tree is built from or in memory at the wrong place");
+            Current.Faults.Add("the tree is built from or in memory at the wrong place");
+        }
+
+        ulong made = tree->DstAccelerationStructure.Handle;
+        Current.Use(commands, made);
+        Current.Use(commands, At(tree->ScratchData.DeviceAddress));
+        for (uint i = 0; i < tree->GeometryCount; i++)
+        {
+            AccelerationStructureGeometryDataKHR* part = &tree->PGeometries[i].Geometry;
+            if (tree->Type == AccelerationStructureTypeKHR.BottomLevelKhr)
+            {
+                Current.Use(commands, At(part->Triangles.VertexData.DeviceAddress));
+                Current.Use(commands, At(part->Triangles.IndexData.DeviceAddress));
+                continue;
+            }
+
+            // The upper tree names the lower one in memory that the processor has written.
+            ulong address = part->Instances.Data.DeviceAddress, buffer = At(address);
+            Current.Use(commands, buffer);
+            nint host = Current._needs[buffer].Select(memory => Current._live[memory]).Single();
+            var instance = Unsafe.ReadUnaligned<AccelerationStructureInstanceKHR>(
+                (void*)(host + (nint)(address - (buffer << AddressShift) - AddressOffset)));
+            Current.Use(commands, At(instance.AccelerationStructureReference));
+            Current.Need(made, At(instance.AccelerationStructureReference));
         }
     }
 
     [UnmanagedCallersOnly]
     private static Result Wait(nint device, uint count, ulong* fence, uint all, ulong nanoseconds)
     {
-        if (nanoseconds > 10_000_000_000)
+        using Inside inside = Meet();
+        if (nanoseconds > Current.LongestWait.TotalNanoseconds)
         {
-            _current!.Faults.Add("waits for longer than the time limit");
+            Current.Faults.Add("waits for longer than the time limit");
         }
 
-        Result result = _current!.WaitsCanFail ? _current.Step() : Result.Success;
+        Result result = Current.WaitsCanFail ? Current.Step() : Result.Success;
         if (result == Result.Success)
         {
-            result = _current.WhenWaiting();
+            result = Current.Ask(Current.WhenWaiting);
         }
 
         if (result is Result.Success or Result.ErrorDeviceLost)
         {
-            _current._working.Remove(*fence);
-            _current._signalled.Add(*fence);
+            Current._working.Remove(*fence);
+            Current._inUse.Remove(*fence);
+            Current._signalled.Add(*fence);
         }
 
         return result;
@@ -574,6 +826,7 @@ internal sealed unsafe class SimulatedDriver : IDisposable
     private static void GetSizes(
         nint device, uint type, AccelerationStructureBuildGeometryInfoKHR* info, nint counts, AccelerationStructureBuildSizesInfoKHR* sizes)
     {
+        using Inside inside = Meet();
         sizes->AccelerationStructureSize = 1000;
         sizes->BuildScratchSize = 1000;
     }
@@ -582,12 +835,40 @@ internal sealed unsafe class SimulatedDriver : IDisposable
     private static Result GetTimes(
         nint device, ulong pool, uint first, uint count, nuint size, ulong* times, ulong stride, uint flags)
     {
+        using Inside inside = Meet();
         (times[0], times[1]) = (100, 200);
-        return _current!.Step();
+        return Current.Step();
+    }
+
+    [UnmanagedCallersOnly]
+    private static void CopyBuffer(nint commands, ulong from, ulong to)
+    {
+        using Inside inside = Meet();
+        Current.Use(commands, from);
+        Current.Use(commands, to);
+    }
+
+    [UnmanagedCallersOnly]
+    private static void BindSets(nint commands, int point, ulong layout, uint first, uint count, ulong* sets)
+    {
+        using Inside inside = Meet();
+        for (uint i = 0; i < count; i++)
+        {
+            Current.Use(commands, sets[i]);
+        }
+    }
+
+    // The first value of the shader is the address of the tree.
+    [UnmanagedCallersOnly]
+    private static void PushValues(nint commands, ulong layout, uint stages, uint offset, uint size, ulong* values)
+    {
+        using Inside inside = Meet();
+        Current.Use(commands, At(*values));
     }
 
     [UnmanagedCallersOnly]
     private static void Record()
     {
+        using Inside inside = Meet();
     }
 }

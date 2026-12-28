@@ -1,0 +1,125 @@
+using System.Diagnostics;
+using System.Runtime.CompilerServices;
+using Xpleria.Xraypro.Sar.Tracing;
+
+namespace Xpleria.Xraypro.Sar.Gpu.Cards;
+
+/// <summary>
+/// A piece of work on a card, done by one thread. It notes each call of the driver before it is made, so that one that never
+/// comes back can be noticed and named.
+/// </summary>
+/// <remarks>
+/// It ends once: either its thread ends it, or whoever watches gives it up. After that the thread gets into no further call
+/// of the driver, and what it still brings is dropped.
+/// </remarks>
+/// <param name="scene">The scene that it needs, if any.</param>
+/// <param name="hasTurn">Whether it has one of the turns for batches.</param>
+/// <param name="giveUp">Tells whoever waits that no answer will come.</param>
+internal sealed class CardCall(WatchedScene? scene, bool hasTurn, Action<Exception> giveUp)
+{
+    private const long GivenUp = -1;
+    private const long Ended = -2;
+
+    [ThreadStatic]
+    private static CardCall? _current;
+
+    // When the last call of the driver began, or one of the two values above. Every change is a comparison and an exchange in
+    // one step, so that the thread and the watch can never both go on.
+    private long _since = Stopwatch.GetTimestamp();
+    private volatile string _where = "waiting for a thread";
+    private volatile int _line;
+    private volatile ICard? _starting;
+    private TimeSpan _waited;
+
+    public WatchedScene? Scene => scene;
+
+    public bool HasTurn => hasTurn;
+
+    /// <summary>The card that this call is starting, known before its first call of the driver.</summary>
+    public ICard? Starting => _starting;
+
+    /// <summary>Time since the last call of the driver began. After giving up it stands still.</summary>
+    public TimeSpan Silence => Volatile.Read(ref _since) is var since and >= 0 ? Stopwatch.GetElapsedTime(since) : _waited;
+
+    /// <summary>Notes that the calling thread is about to call the driver, or to wait for something else that may hang.</summary>
+    /// <exception cref="RayTracerException">The work has been given up.</exception>
+    public static void Note([CallerMemberName] string where = "", [CallerLineNumber] int line = 0)
+    {
+        if (_current is { } call)
+        {
+            call.Go(Stopwatch.GetTimestamp());
+
+            // After the exchange, so that a thread that comes back too late does not cover up where it was.
+            (call._where, call._line) = (where, line);
+        }
+    }
+
+    /// <summary>Notes the card that the calling thread is starting.</summary>
+    public static void NoteStart(ICard card)
+    {
+        if (_current is { } call)
+        {
+            call._starting = card;
+        }
+    }
+
+    /// <summary>What the thread is in, and for how long.</summary>
+    public override string ToString() =>
+        FormattableString.Invariant($"{_where}, line {_line}, for {Silence.TotalSeconds:F1} s");
+
+    /// <summary>Does the work, unless it has been given up already.</summary>
+    public T Do<T>(Func<T> work)
+    {
+        _current = this;
+        try
+        {
+            Note("beginning", 0);
+            return work();
+        }
+        finally
+        {
+            _current = null;
+        }
+    }
+
+    /// <summary>Called by the thread when it has finished. False if the work has been given up.</summary>
+    public bool TryEnd()
+    {
+        try
+        {
+            Go(Ended);
+            return true;
+        }
+        catch (RayTracerException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>Gives the work up if its thread has been silent for that long. False if it has ended, or is not late.</summary>
+    public bool TryGiveUp(TimeSpan limit)
+    {
+        long since = Volatile.Read(ref _since);
+        if (since < 0)
+        {
+            return false;
+        }
+
+        _waited = Stopwatch.GetElapsedTime(since);
+        return _waited >= limit && Interlocked.CompareExchange(ref _since, GivenUp, since) == since;
+    }
+
+    /// <summary>Tells whoever waits, after <see cref="TryGiveUp"/>.</summary>
+    public void Tell() => giveUp(new RayTracerException(
+        CardFailure.Silent.Message(), new TimeoutException($"The driver has not come back from {this}.")));
+
+    private void Go(long next)
+    {
+        // Only the thread itself writes times, so a difference means that the work has been given up.
+        long since = Volatile.Read(ref _since);
+        if (since < 0 || Interlocked.CompareExchange(ref _since, next, since) != since)
+        {
+            throw new RayTracerException(CardFailure.Silent.Message());
+        }
+    }
+}

@@ -11,9 +11,9 @@ namespace Xpleria.Xraypro.Sar.Gpu.Cards;
 /// <param name="card">The card.</param>
 /// <param name="settings">The settings of the tracer.</param>
 /// <param name="earlier">
-/// Reads what cards of the same tracer that failed still hold. Called inside the lock of the account, so it must not wait.
+/// Reads what cards of the same tracer that failed still hold. It must not wait.
 /// </param>
-internal sealed class CardAccount(ICard card, CardSettings settings, Func<long>? earlier = null)
+internal sealed class CardAccount(WatchedCard card, CardSettings settings, Func<long>? earlier = null)
 {
     // Another program may give memory back without a word, so whoever waits looks again this often.
     private static readonly TimeSpan Interval = TimeSpan.FromMilliseconds(100);
@@ -22,6 +22,10 @@ internal sealed class CardAccount(ICard card, CardSettings settings, Func<long>?
     private readonly LinkedList<Waiting> _queue = [];
     private long _held;
     private bool _isBuilding;
+
+    // Whether the limit is being read, and whether something has changed since that began.
+    private bool _isReading;
+    private bool _hasChanged;
 
     private sealed record Waiting(CardNeed Need)
     {
@@ -53,8 +57,9 @@ internal sealed class CardAccount(ICard card, CardSettings settings, Func<long>?
         lock (_gate)
         {
             _queue.AddLast(own);
-            Serve();
         }
+
+        Look();
 
         while (!answer.IsCompleted)
         {
@@ -74,28 +79,79 @@ internal sealed class CardAccount(ICard card, CardSettings settings, Func<long>?
                         ? new OperationCanceledException(ct)
                         : new RayTracerException("The graphics card had no room for the scene in time."));
                 }
-
-                Serve();
             }
+
+            Look();
         }
 
         return await answer.ConfigureAwait(false);
     }
 
-    // Called inside the lock, whenever something may have changed. The limit is read again every time, because other programs
-    // use the card as well.
-    private void Serve()
+    // Called outside the lock, whenever something may have changed.
+    private void Look()
     {
-        if (_queue.Count == 0)
+        lock (_gate)
         {
-            return;
+            _hasChanged = true;
+            if (_isReading || _queue.Count == 0)
+            {
+                return;
+            }
+
+            _isReading = true;
         }
 
+        _ = ServeAsync();
+    }
+
+    // The limit is read again every time, because other programs use the card as well. Nobody holds the lock meanwhile: the
+    // driver may hang.
+    private async Task ServeAsync()
+    {
+        int stale = 0;
+        while (true)
+        {
+            lock (_gate)
+            {
+                if (!_hasChanged || _queue.Count == 0)
+                {
+                    _isReading = false;
+                    return;
+                }
+
+                _hasChanged = false;
+            }
+
+            long limit = 0;
+            if (card.Failure == CardFailure.None)
+            {
+                long gone = earlier?.Invoke() ?? 0;
+                try
+                {
+                    long free = await card.ReadLimitAsync(gone).ConfigureAwait(false);
+                    limit = Math.Min(free, (settings.MaxMemoryBytes ?? long.MaxValue) - gone) - card.OwnBytes;
+                }
+                catch (Exception)
+                {
+                    // Without a limit there is no room. If the card failed, everybody is told so.
+                }
+            }
+
+            lock (_gate)
+            {
+                // The figure may be from before a change. That one is waiting to be looked at, so read it again.
+                if (!_hasChanged || card.Failure != CardFailure.None || ++stale >= 3)
+                {
+                    stale = 0;
+                    Serve(limit);
+                }
+            }
+        }
+    }
+
+    private void Serve(long limit)
+    {
         CardFailure failure = card.Failure;
-        long gone = earlier?.Invoke() ?? 0;
-        long limit = failure == CardFailure.None
-            ? Math.Min(card.ReadLimit(gone), (settings.MaxMemoryBytes ?? long.MaxValue) - gone) - card.OwnBytes
-            : 0;
 
         // Nobody is overtaken, or a large scene would wait as long as small ones keep coming. But one that can never fit is
         // told so at once, wherever it stands.
@@ -145,9 +201,9 @@ internal sealed class CardAccount(ICard card, CardSettings settings, Func<long>?
                 {
                     _isBuilding = account._isBuilding = false;
                 }
-
-                account.Serve();
             }
+
+            account.Look();
         }
     }
 }

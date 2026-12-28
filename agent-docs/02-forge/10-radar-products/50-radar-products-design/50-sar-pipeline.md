@@ -267,7 +267,7 @@ public sealed record VulkanRayTracerOptions {
 
 - **The application makes the tracer and gives it to `SarImager`.** Without it nothing changes. It keeps one for as long as it runs, for all imagers, and disposes it after them. `SarImager` does not dispose it.
 - **Disposing** refuses new scenes and waits until the scenes in use are released, so an image that is still being made is finished first. A second call waits for the same end.
-  - It also ends when a card does not answer: every waiting call gives up after the time limit, and once the running calls have ended, all scenes of that card count as released, although their memory is kept (see "A card that fails"). Disposing never waits for the card itself without a limit. Only a driver that never comes back from a call can hold it up for ever.
+  - It also ends when a card does not answer: every waiting call gives up after the time limit, and once the running calls have ended, all scenes of that card count as released, although their memory is kept (see "A card that fails"). Disposing never waits for the card or its driver without a limit.
   - `Dispose` does the same as `DisposeAsync` and blocks its thread meanwhile. It exists because the service container of .NET [throws](https://github.com/dotnet/runtime/issues/43970) when it is disposed synchronously and holds a service that is only `IAsyncDisposable`.
 - **Make it when the application starts.** Starting the card took about 0.4 s in the trial.
 - **Without a suitable card the constructor does not throw,** so the same program runs on a server without one. Preparing a scene then fails at once with `RayTracerException`, before any work, and the rules above lead to the processor. The application sees the reason in `UnavailableReason`.
@@ -311,10 +311,16 @@ Images cannot wait for each other in a circle: each reserves once, before its fi
 
 ### A card that fails
 
-- **Failed:** the driver reports the card as lost, or the card has not answered for 10 s (start value). Every call on every scene of that card then throws `RayTracerException`, and each image follows the rules under "Failure and fall back".
-- **What belongs to a lost card is still released.** Vulkan [requires and allows it](https://docs.vulkan.org/spec/latest/chapters/devsandqueues.html#devsandqueues-lost-device). It happens when the last scene on it is released, on a thread of its own and outside the tracer's lock: a driver that hangs there holds up the end of the tracer, but no image.
+- **Failed:** the driver reports the card as lost, or the card or its driver has not answered for 10 s (start value). Every call on every scene of that card then throws `RayTracerException`, and each image follows the rules under "Failure and fall back".
+- **The 10 s hold for every call of the driver, not only for the wait for an answer.** Nothing can interrupt a thread that is inside the driver, so no image waits on such a thread:
+  - Every call of the driver is made by threads that belong to the card. The image waits for their answer, up to the limit.
+  - Each thread notes its next call and the time before it makes it. A watch looks at these notes and gives the card up when one is older than the limit. The notes also name the call that hangs.
+  - A card that was given up is not used, released or closed by anybody else. If the call does come back, its thread makes no further one.
+  - The caller's rays and hits are lent for the length of the wait. After that no thread of the card touches them.
+  - Rejected: calling the driver on the image's thread, as before. The limit then held only for the wait for an answer, and an image hung for 300 s in a trial. Rejected as well: threads of the pool, because each hang would take one from the application for ever.
+- **What belongs to a lost card is still released.** Vulkan [requires and allows it](https://docs.vulkan.org/spec/latest/chapters/devsandqueues.html#devsandqueues-lost-device). It happens when the last scene on it is released, on a thread of its own and outside the tracer's lock: a driver that hangs there holds up the end of the tracer up to the limit, but no image.
 - **A card that does not answer and is not reported as lost** may still write to its staging memory. That memory and the card's objects are then never released, because releasing them could end the process. This can happen at most twice in the whole life of a tracer.
-- **The next image makes a new attempt** with a new device, but only when every call on the old one has ended. Until then a card that was reported as lost can still turn out not to answer, and the two are counted differently; so a failure is counted, and the end of all attempts decided, only then. Those calls end within the 10 s, or when the processor has finished a tree that it is building; an image that waits for this can be cancelled. Only a driver that never comes back from a call has no such end; nothing in the process can interrupt it. Scenes of the old card that are merely not released yet hold up nobody. When the tracer stops trying:
+- **The next image makes a new attempt** with a new device, but only when every call on the old one has ended. Until then a card that was reported as lost can still turn out not to answer, and the two are counted differently; so a failure is counted, and the end of all attempts decided, only then. Those calls end within the 10 s, or when the processor has finished a tree that it is building; an image that waits for this can be cancelled. Scenes of the old card that are merely not released yet hold up nobody. When the tracer stops trying:
 
   | Loss | The tracer stays on the processor |
   | --- | --- |
@@ -324,7 +330,7 @@ Images cannot wait for each other in a circle: each reserves once, before its fi
   - The tracer knows scenes, not images. "Finished" means: a scene on the new device was released, the card had answered at least one batch for it, and none of its calls failed or was cancelled.
   - Several images that lose the same device count as one loss.
   - Once it stays on the processor, `UnavailableReason` says so, until the application makes a new tracer.
-- **Cancelling** takes effect before a batch, between the parts of a scene that is sent, and while waiting for memory or for a turn. What the card has already begun is waited for: a batch takes milliseconds, a tree 0.1 s at 2 x 2 km. For a much larger tree the 250 ms may not hold; not measured.
+- **Cancelling** takes effect before a batch, between the parts of a scene that is sent, and while waiting for memory or for a turn. What the card has already begun goes on without the image, and its memory stays reserved until it has ended. At its end an image waits 100 ms (start value) at most for its scene to be released.
 
 ### Neighbouring images
 

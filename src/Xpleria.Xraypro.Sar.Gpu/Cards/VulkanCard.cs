@@ -35,7 +35,8 @@ internal sealed unsafe partial class VulkanCard : ICard
     private readonly KhrAccelerationStructure _trees;
     private readonly Device _device;
     private readonly uint _family;
-    private readonly (Queue Queue, Lock Gate)[] _queues;
+    // The gates are plain objects, because waiting for a limited time is written differently for a Lock on .NET 8.
+    private readonly (Queue Queue, object Gate)[] _queues;
     private readonly PhysicalDevice _physical;
     private readonly PhysicalDeviceMemoryProperties _memory;
     private readonly int _heap;
@@ -59,6 +60,7 @@ internal sealed unsafe partial class VulkanCard : ICard
     {
         _settings = settings;
         _owned = new Owned(this);
+        CardCall.NoteStart(this);
         try
         {
             _vk = Load(load);
@@ -67,9 +69,9 @@ internal sealed unsafe partial class VulkanCard : ICard
             PhysicalDevice physical = Choose(instance, wanted);
 
             _physical = physical;
-            _memory = _vk.GetPhysicalDeviceMemoryProperties(physical);
+            _memory = Driver().GetPhysicalDeviceMemoryProperties(physical);
             _heap = LargestHeap(_memory);
-            _knowsBudget = _vk.IsDeviceExtensionPresent(physical, Budget);
+            _knowsBudget = Driver().IsDeviceExtensionPresent(physical, Budget);
             var trees = new PhysicalDeviceAccelerationStructurePropertiesKHR
             {
                 SType = StructureType.PhysicalDeviceAccelerationStructurePropertiesKhr,
@@ -77,7 +79,7 @@ internal sealed unsafe partial class VulkanCard : ICard
             var blocks = new PhysicalDeviceVulkan11Properties { SType = StructureType.PhysicalDeviceVulkan11Properties, PNext = &trees };
             var driver = new PhysicalDeviceDriverProperties { SType = StructureType.PhysicalDeviceDriverProperties, PNext = &blocks };
             var properties = new PhysicalDeviceProperties2 { SType = StructureType.PhysicalDeviceProperties2, PNext = &driver };
-            _vk.GetPhysicalDeviceProperties2(physical, &properties);
+            Driver().GetPhysicalDeviceProperties2(physical, &properties);
             _greatestBlock = blocks.MaxMemoryAllocationSize;
             _greatestTree = trees.MaxPrimitiveCount;
             _scratchAlignment = Math.Max(1, trees.MinAccelerationStructureScratchOffsetAlignment);
@@ -87,13 +89,13 @@ internal sealed unsafe partial class VulkanCard : ICard
 
             (_family, uint queues, _tickBits) = ComputeFamily(physical) ?? default;
             _device = CreateDevice(physical, queues);
-            _queues = new (Queue, Lock)[queues];
+            _queues = new (Queue, object)[queues];
             for (uint i = 0; i < queues; i++)
             {
-                _queues[i] = (_vk.GetDeviceQueue(_device, _family, i), new Lock());
+                _queues[i] = (Driver().GetDeviceQueue(_device, _family, i), new object());
             }
 
-            _trees = new KhrAccelerationStructure(new LamdaNativeContext(name => _vk.GetDeviceProcAddr(_device, name)));
+            _trees = new KhrAccelerationStructure(new LamdaNativeContext(name => Driver().GetDeviceProcAddr(_device, name)));
             _owned.Add(_trees.Dispose);
             _sender = CreateSender();
             (_layout, _pipeline) = CreatePipeline(out DescriptorSetLayout set);
@@ -134,7 +136,7 @@ internal sealed unsafe partial class VulkanCard : ICard
         var budget = new PhysicalDeviceMemoryBudgetPropertiesEXT { SType = StructureType.PhysicalDeviceMemoryBudgetPropertiesExt };
         var memory = new PhysicalDeviceMemoryProperties2 { SType = StructureType.PhysicalDeviceMemoryProperties2, PNext = &budget };
         long before = Volatile.Read(ref _taken);
-        _vk.GetPhysicalDeviceMemoryProperties2(_physical, &memory);
+        Driver().GetPhysicalDeviceMemoryProperties2(_physical, &memory);
 
         // The driver speaks of the whole process. What others in it use, such as a second tracer or a card that failed, is
         // not for this one. The greater of two readings, because a scene may be sent or released meanwhile.
@@ -160,7 +162,33 @@ internal sealed unsafe partial class VulkanCard : ICard
         return largest;
     }
 
+    public void GiveUp() => Fail(CardFailure.Silent);
+
     public void Dispose() => _owned.Dispose();
+
+    // Every call of the driver goes through one of these two, which note it first. A thread that comes back after the card
+    // has been given up gets no further.
+    private Vk Driver([CallerMemberName] string where = "", [CallerLineNumber] int line = 0)
+    {
+        Enter(where, line);
+        return _vk;
+    }
+
+    private KhrAccelerationStructure Trees([CallerMemberName] string where = "", [CallerLineNumber] int line = 0)
+    {
+        Enter(where, line);
+        return _trees;
+    }
+
+    private void Enter(string where, int line)
+    {
+        if (_failure == CardFailure.Silent)
+        {
+            _failure.ThrowIfFailed();
+        }
+
+        CardCall.Note(where, line);
+    }
 
     private static string Text(byte* text) => SilkMarshal.PtrToString((nint)text) ?? "";
 
@@ -168,6 +196,7 @@ internal sealed unsafe partial class VulkanCard : ICard
     {
         try
         {
+            CardCall.Note();
             return load();
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
@@ -180,33 +209,33 @@ internal sealed unsafe partial class VulkanCard : ICard
     {
         var application = new ApplicationInfo { SType = StructureType.ApplicationInfo, ApiVersion = Vk.Version12 };
         var info = new InstanceCreateInfo { SType = StructureType.InstanceCreateInfo, PApplicationInfo = &application };
-        Result result = _vk.CreateInstance(&info, null, out Instance instance);
+        Result result = Driver().CreateInstance(&info, null, out Instance instance);
         if (result == Result.ErrorIncompatibleDriver)
         {
             throw new RayTracerException("There is no graphics card with a suitable driver.");
         }
 
         Check(result);
-        _owned.Add(() => _vk.DestroyInstance(instance, null));
+        _owned.Add(() => Driver().DestroyInstance(instance, null));
         return instance;
     }
 
     private PhysicalDevice Choose(Instance instance, string? wanted)
     {
         uint count = 0;
-        Check(_vk.EnumeratePhysicalDevices(instance, &count, null));
+        Check(Driver().EnumeratePhysicalDevices(instance, &count, null));
         var all = new PhysicalDevice[count];
         fixed (PhysicalDevice* first = all)
         {
             if (count > 0)
             {
-                Check(_vk.EnumeratePhysicalDevices(instance, &count, first));
+                Check(Driver().EnumeratePhysicalDevices(instance, &count, first));
             }
         }
 
         List<(PhysicalDevice Device, PhysicalDeviceType Type, string Name)> cards = [.. all.Take((int)count).Select(device =>
         {
-            PhysicalDeviceProperties properties = _vk.GetPhysicalDeviceProperties(device);
+            PhysicalDeviceProperties properties = Driver().GetPhysicalDeviceProperties(device);
             return (device, properties.DeviceType, Text(properties.DeviceName));
         })];
         Require(cards, "There is no graphics card with a suitable driver.");
@@ -234,8 +263,8 @@ internal sealed unsafe partial class VulkanCard : ICard
 
     private bool IsSuitable(PhysicalDevice device)
     {
-        if (_vk.GetPhysicalDeviceProperties(device).ApiVersion < Vk.Version12
-            || !Extensions.All(name => _vk.IsDeviceExtensionPresent(device, name)))
+        if (Driver().GetPhysicalDeviceProperties(device).ApiVersion < Vk.Version12
+            || !Extensions.All(name => Driver().IsDeviceExtensionPresent(device, name)))
         {
             return false;
         }
@@ -247,7 +276,7 @@ internal sealed unsafe partial class VulkanCard : ICard
         };
         var twelve = new PhysicalDeviceVulkan12Features { SType = StructureType.PhysicalDeviceVulkan12Features, PNext = &trees };
         var features = new PhysicalDeviceFeatures2 { SType = StructureType.PhysicalDeviceFeatures2, PNext = &twelve };
-        _vk.GetPhysicalDeviceFeatures2(device, &features);
+        Driver().GetPhysicalDeviceFeatures2(device, &features);
         return queries.RayQuery && trees.AccelerationStructure && twelve.BufferDeviceAddress && twelve.TimelineSemaphore
             && ComputeFamily(device) is not null;
     }
@@ -256,11 +285,11 @@ internal sealed unsafe partial class VulkanCard : ICard
     private (uint Family, uint Queues, uint ClockBits)? ComputeFamily(PhysicalDevice device)
     {
         uint count = 0;
-        _vk.GetPhysicalDeviceQueueFamilyProperties(device, &count, null);
+        Driver().GetPhysicalDeviceQueueFamilyProperties(device, &count, null);
         var families = new QueueFamilyProperties[count];
         fixed (QueueFamilyProperties* first = families)
         {
-            _vk.GetPhysicalDeviceQueueFamilyProperties(device, &count, first);
+            Driver().GetPhysicalDeviceQueueFamilyProperties(device, &count, first);
         }
 
         int chosen = Array.FindIndex(families, family =>
@@ -301,8 +330,8 @@ internal sealed unsafe partial class VulkanCard : ICard
                 SType = StructureType.DeviceCreateInfo, PNext = &twelve, QueueCreateInfoCount = 1, PQueueCreateInfos = &queue,
                 EnabledExtensionCount = (uint)extensions.Length, PpEnabledExtensionNames = (byte**)names,
             };
-            Check(_vk.CreateDevice(physical, &info, null, out Device device));
-            _owned.Add(() => _vk.DestroyDevice(device, null));
+            Check(Driver().CreateDevice(physical, &info, null, out Device device));
+            _owned.Add(() => Driver().DestroyDevice(device, null));
             return device;
         }
         finally
@@ -326,10 +355,10 @@ internal sealed unsafe partial class VulkanCard : ICard
         {
             SType = StructureType.BufferCreateInfo, Size = bytes, Usage = usage, SharingMode = SharingMode.Exclusive,
         };
-        Check(_vk.CreateBuffer(_device, &info, null, out Buffer buffer));
-        owner.Add(() => _vk.DestroyBuffer(_device, buffer, null));
+        Check(Driver().CreateBuffer(_device, &info, null, out Buffer buffer));
+        owner.Add(() => Driver().DestroyBuffer(_device, buffer, null));
 
-        MemoryRequirements requirements = _vk.GetBufferMemoryRequirements(_device, buffer);
+        MemoryRequirements requirements = Driver().GetBufferMemoryRequirements(_device, buffer);
         RequireSize(requirements.Size);
         return (buffer, requirements);
     }
@@ -361,7 +390,7 @@ internal sealed unsafe partial class VulkanCard : ICard
         long size = (long)requirements.Size;
         long taken = _memory.MemoryTypes[(int)request.MemoryTypeIndex].HeapIndex == _heap ? size : 0;
         Interlocked.Add(ref _taken, taken);
-        Result result = _vk.AllocateMemory(_device, &request, null, out DeviceMemory memory);
+        Result result = Driver().AllocateMemory(_device, &request, null, out DeviceMemory memory);
         if (result != Result.Success)
         {
             GiveBack();
@@ -370,23 +399,23 @@ internal sealed unsafe partial class VulkanCard : ICard
         Check(result);
         owner.Add(() =>
         {
-            _vk.FreeMemory(_device, memory, null);
+            Driver().FreeMemory(_device, memory, null);
             GiveBack();
         });
-        Check(_vk.BindBufferMemory(_device, buffer, memory, 0));
+        Check(Driver().BindBufferMemory(_device, buffer, memory, 0));
 
         void* host = null;
         if ((needed & MemoryPropertyFlags.HostVisibleBit) != 0)
         {
             // Freeing the memory ends this as well.
-            Check(_vk.MapMemory(_device, memory, 0, Vk.WholeSize, 0, &host));
+            Check(Driver().MapMemory(_device, memory, 0, Vk.WholeSize, 0, &host));
         }
 
         ulong address = 0;
         if (addressed)
         {
             var place = new BufferDeviceAddressInfo { SType = StructureType.BufferDeviceAddressInfo, Buffer = buffer };
-            address = _vk.GetBufferDeviceAddress(_device, &place);
+            address = Driver().GetBufferDeviceAddress(_device, &place);
         }
 
         return new Block(buffer, (nint)host, address, size);
@@ -446,19 +475,19 @@ internal sealed unsafe partial class VulkanCard : ICard
         {
             SType = StructureType.CommandPoolCreateInfo, QueueFamilyIndex = _family, Flags = CommandPoolCreateFlags.ResetCommandBufferBit,
         };
-        Check(_vk.CreateCommandPool(_device, &poolInfo, null, out CommandPool pool));
-        _owned.Add(() => _vk.DestroyCommandPool(_device, pool, null));
+        Check(Driver().CreateCommandPool(_device, &poolInfo, null, out CommandPool pool));
+        _owned.Add(() => Driver().DestroyCommandPool(_device, pool, null));
 
         var commandsInfo = new CommandBufferAllocateInfo
         {
             SType = StructureType.CommandBufferAllocateInfo, CommandPool = pool, Level = CommandBufferLevel.Primary, CommandBufferCount = 1,
         };
         CommandBuffer commands;
-        Check(_vk.AllocateCommandBuffers(_device, &commandsInfo, &commands));
+        Check(Driver().AllocateCommandBuffers(_device, &commandsInfo, &commands));
 
         var fenceInfo = new FenceCreateInfo { SType = StructureType.FenceCreateInfo };
-        Check(_vk.CreateFence(_device, &fenceInfo, null, out Fence fence));
-        _owned.Add(() => _vk.DestroyFence(_device, fence, null));
+        Check(Driver().CreateFence(_device, &fenceInfo, null, out Fence fence));
+        _owned.Add(() => Driver().DestroyFence(_device, fence, null));
         return new Recorder { Commands = commands, Fence = fence, Queue = queue % _queues.Length };
     }
 
@@ -467,8 +496,8 @@ internal sealed unsafe partial class VulkanCard : ICard
     {
         var type = new SemaphoreTypeCreateInfo { SType = StructureType.SemaphoreTypeCreateInfo, SemaphoreType = SemaphoreType.Timeline };
         var info = new SemaphoreCreateInfo { SType = StructureType.SemaphoreCreateInfo, PNext = &type };
-        Check(_vk.CreateSemaphore(_device, &info, null, out Semaphore semaphore));
-        owner.Add(() => _vk.DestroySemaphore(_device, semaphore, null));
+        Check(Driver().CreateSemaphore(_device, &info, null, out Semaphore semaphore));
+        owner.Add(() => Driver().DestroySemaphore(_device, semaphore, null));
         return semaphore;
     }
 
@@ -480,7 +509,7 @@ internal sealed unsafe partial class VulkanCard : ICard
         {
             SType = StructureType.CommandBufferBeginInfo, Flags = CommandBufferUsageFlags.OneTimeSubmitBit,
         };
-        Check(_vk.BeginCommandBuffer(recorder.Commands, &info));
+        Check(Driver().BeginCommandBuffer(recorder.Commands, &info));
     }
 
     /// <summary>Hands the commands to the card and sleeps until it has finished them.</summary>
@@ -491,8 +520,8 @@ internal sealed unsafe partial class VulkanCard : ICard
     {
         CommandBuffer commands = recorder.Commands;
         Fence fence = recorder.Fence;
-        Check(_vk.EndCommandBuffer(commands));
-        Check(_vk.ResetFences(_device, 1, &fence));
+        Check(Driver().EndCommandBuffer(commands));
+        Check(Driver().ResetFences(_device, 1, &fence));
 
         // Tree and batch may use different queues. Only a semaphore makes what one queue wrote visible to another; that the
         // processor has waited for the first is not enough.
@@ -509,18 +538,33 @@ internal sealed unsafe partial class VulkanCard : ICard
             WaitSemaphoreCount = trees.WaitSemaphoreValueCount, PWaitSemaphores = &after, PWaitDstStageMask = &reader,
             SignalSemaphoreCount = trees.SignalSemaphoreValueCount, PSignalSemaphores = &builds,
         };
-        (Queue queue, Lock gate) = _queues[recorder.Queue];
+        (Queue queue, object gate) = _queues[recorder.Queue];
         Result submitted;
-        lock (gate)
+        CardCall.Note();
+
+        // Not for ever: the one inside may hang in the driver, and then this thread must not stay with it.
+        while (!Monitor.TryEnter(gate, TimeSpan.FromMilliseconds(100)))
+        {
+            if (_failure == CardFailure.Silent)
+            {
+                _failure.ThrowIfFailed();
+            }
+        }
+
+        try
         {
             _failure.ThrowIfFailed();
-            submitted = _vk.QueueSubmit(queue, 1, &info, fence);
+            submitted = Driver().QueueSubmit(queue, 1, &info, fence);
             if (submitted == Result.ErrorDeviceLost)
             {
                 // Noted before the next one gets the queue. Another queue may still be given work at this moment, which
                 // Vulkan allows: it answers that the card is lost.
                 Fail(CardFailure.Lost);
             }
+        }
+        finally
+        {
+            Monitor.Exit(gate);
         }
 
         // After a loss the card may have begun nevertheless, so that is waited for like any other work.
@@ -530,7 +574,7 @@ internal sealed unsafe partial class VulkanCard : ICard
         }
 
         recorder.IsBusy = true;
-        Result result = _vk.WaitForFences(_device, 1, &fence, true, (ulong)_settings.TimeLimit.TotalNanoseconds);
+        Result result = Driver().WaitForFences(_device, 1, &fence, true, (ulong)_settings.TimeLimit.TotalNanoseconds);
         if (result is not (Result.Success or Result.ErrorDeviceLost))
         {
             // Too late, or the wait itself failed. Either way nobody knows whether the card still works on it.
@@ -549,7 +593,7 @@ internal sealed unsafe partial class VulkanCard : ICard
         Recorder recorder, PipelineStageFlags from, AccessFlags written, PipelineStageFlags to, AccessFlags used)
     {
         var barrier = new MemoryBarrier { SType = StructureType.MemoryBarrier, SrcAccessMask = written, DstAccessMask = used };
-        _vk.CmdPipelineBarrier(recorder.Commands, from, to, 0, 1, &barrier, 0, null, 0, null);
+        Driver().CmdPipelineBarrier(recorder.Commands, from, to, 0, 1, &barrier, 0, null, 0, null);
     }
 
     private void Fail(CardFailure failure)

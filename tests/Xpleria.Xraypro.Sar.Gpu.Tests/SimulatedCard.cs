@@ -20,6 +20,9 @@ internal sealed class SimulatedCard : ICard
 
     public CardFailure Failure { get; private set; }
 
+    /// <summary>Scenes that were there when the card first did not answer.</summary>
+    public int ScenesAtFailure { get; private set; }
+
     /// <summary>Called while a scene is being sent.</summary>
     public Action<CancellationToken> WhenSending { get; set; } = _ => { };
 
@@ -59,7 +62,7 @@ internal sealed class SimulatedCard : ICard
     /// <summary>Lets the running call fail, and every one after it.</summary>
     public void Fail(CardFailure failure)
     {
-        Failure = failure;
+        Set(failure);
         throw new RayTracerException(failure.Message());
     }
 
@@ -110,14 +113,29 @@ internal sealed class SimulatedCard : ICard
         }
     }
 
-    public void Trace(ICardScene scene, ReadOnlySpan<Ray> rays, Span<RayHit> hits, bool any)
+    public void GiveUp() => Set(CardFailure.Silent);
+
+    private void Set(CardFailure failure)
+    {
+        lock (_gate)
+        {
+            if (failure == CardFailure.Silent && Failure != CardFailure.Silent)
+            {
+                ScenesAtFailure = LiveScenes;
+            }
+
+            Failure = failure;
+        }
+    }
+
+    public void Trace(ICardScene scene, RayBatch batch, bool any)
     {
         int now = Enter(ref _tracing, int.MaxValue, "batches");
         var used = (Scene)scene;
         used.Enter();
         lock (_gate)
         {
-            Batches.Add(rays.Length);
+            Batches.Add(batch.Count);
             MostBatchesAtOnce = Math.Max(MostBatchesAtOnce, now);
         }
 
@@ -125,10 +143,12 @@ internal sealed class SimulatedCard : ICard
         {
             Failure.ThrowIfFailed();
             WhenTracing();
-            var answer = new RayHit[rays.Length];
-            used.Inner.TraceAsync(rays.ToArray(), answer, any ? RayQuery.AnyHit : RayQuery.Nearest, CancellationToken.None)
+            var rays = new Ray[batch.Count];
+            var answer = new RayHit[batch.Count];
+            batch.CopyRaysTo(rays);
+            used.Inner.TraceAsync(rays, answer, any ? RayQuery.AnyHit : RayQuery.Nearest, CancellationToken.None)
                 .AsTask().GetAwaiter().GetResult();
-            answer.CopyTo(hits);
+            batch.CopyHitsFrom(answer);
         }
         finally
         {

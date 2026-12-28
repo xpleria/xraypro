@@ -3,7 +3,8 @@ using Xpleria.Xraypro.Sar.Tracing;
 namespace Xpleria.Xraypro.Sar.Gpu.Cards;
 
 /// <summary>
-/// A card that has been started. Its methods work on the calling thread and have finished when they return. Whoever uses
+/// A card that has been started. Its methods work on the calling thread and have finished when they return; if the driver
+/// hangs, they never do. So only <see cref="WatchedCard"/> calls them, on threads that nobody has to wait for. Whoever uses
 /// it sends one scene at a time, into memory that <see cref="CardAccount"/> has reserved, and no more batches at once than
 /// the settings say.
 /// </summary>
@@ -39,7 +40,12 @@ internal interface ICard : IDisposable
     ICardScene Send(CardGeometry geometry, CancellationToken ct);
 
     /// <summary>Answers a batch. The hits are written only after the card has finished.</summary>
-    void Trace(ICardScene scene, ReadOnlySpan<Ray> rays, Span<RayHit> hits, bool any);
+    void Trace(ICardScene scene, RayBatch batch, bool any);
+
+    /// <summary>
+    /// Makes the card one that does not answer, from another thread than the one that hangs in it. Does not call the driver.
+    /// </summary>
+    void GiveUp();
 }
 
 /// <summary>A scene on a card. No batch may be on the way when it is disposed.</summary>
@@ -61,7 +67,7 @@ internal enum CardFailure
     Lost,
 
     /// <summary>
-    /// The card did not answer in time. It may still use its memory, so nothing of it is ever released.
+    /// The card or its driver did not answer in time. It may still use its memory, so nothing of it is ever released.
     /// </summary>
     Silent,
 }
@@ -94,7 +100,10 @@ internal sealed record CardSettings
     /// <summary>Batches that are on the way at once.</summary>
     public int BatchesAtOnce { get; init; } = Environment.ProcessorCount;
 
-    /// <summary>A card that needs longer for one piece of work counts as one that does not answer.</summary>
+    /// <summary>
+    /// A card that needs longer for one piece of work, or whose driver needs longer for one call, counts as one that does not
+    /// answer.
+    /// </summary>
     public TimeSpan TimeLimit { get; init; } = TimeSpan.FromSeconds(10);
 
     /// <summary>
@@ -102,6 +111,12 @@ internal sealed record CardSettings
     /// image could hold up all others.
     /// </summary>
     public TimeSpan Patience { get; init; } = TimeSpan.FromSeconds(10);
+
+    /// <summary>
+    /// How long an image waits at its end until its scene is released. After that this goes on without it: a driver that hangs
+    /// there must not hold up an image that is finished or cancelled.
+    /// </summary>
+    public TimeSpan Courtesy { get; init; } = TimeSpan.FromMilliseconds(100);
 
     /// <summary>Greatest memory of the card that the tracer may use; null for the share of what the driver reports.</summary>
     public long? MaxMemoryBytes { get; init; }

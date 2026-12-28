@@ -48,7 +48,7 @@ Other AI models than the ones that wrote the code have read all modules; the fau
 - **Very fine pixels and a very distant radar:** at 120 km a ray can lie 8 mm beside its line. With pixels of 1 cm the lines are only 5 mm apart.
 - **Two separate surfaces in exactly one plane, seen almost along that plane,** can appear joined although there is a gap between them. For a radar 6,000 m up and 10 km away and a gap of 3 pixels, the plane must pass the radar within about 16 m, which is 0.08 degrees.
 - **On a graphics card** single pixels can differ from the processor's image, and neighbouring images of a series need not be equal in every pixel. Tested on one NVIDIA card on Windows only ([SAR](70-sar.md#with-a-graphics-card)).
-- **A graphics card that stops answering** can hold up the images that need it for 10 s or a little longer, before the processor makes them. On a machine with one processor core these are all images that use the card. They can be cancelled meanwhile. If the card's driver itself never comes back from a call, the library cannot interrupt it.
+- **A graphics card that stops answering** can hold up the images that need it for 10 s or a little longer, before the processor makes them. On a machine with one processor core these are all images that use the card. They can be cancelled meanwhile. If the card's driver itself never comes back from a call, the library goes on without it, but the thread and the card's memory stay taken until the program ends.
 - One image reaches at most 14 km from its anchor to each corner; in a series, every image from the point of the first.
 
 ## Ppi, weather and MTI

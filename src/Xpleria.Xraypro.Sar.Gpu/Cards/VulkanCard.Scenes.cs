@@ -155,7 +155,7 @@ internal sealed unsafe partial class VulkanCard
             int bytes = geometry.Write(at, new Span<byte>((void*)memory.Host, PieceBytes));
             Begin(recorder);
             var piece = new BufferCopy { DstOffset = (ulong)at, Size = (ulong)bytes };
-            _vk.CmdCopyBuffer(recorder.Commands, memory.Buffer, target.Buffer, 1, &piece);
+            Driver().CmdCopyBuffer(recorder.Commands, memory.Buffer, target.Buffer, 1, &piece);
             Barrier(
                 recorder, PipelineStageFlags.TransferBit, AccessFlags.TransferWriteBit,
                 PipelineStageFlags.AccelerationStructureBuildBitKhr, AccessFlags.ShaderReadBit);
@@ -171,13 +171,13 @@ internal sealed unsafe partial class VulkanCard
         Recorder recorder = _sender.Recorder;
         const AccessFlags Both = AccessFlags.AccelerationStructureReadBitKhr | AccessFlags.AccelerationStructureWriteBitKhr;
         Begin(recorder);
-        _trees.CmdBuildAccelerationStructures(recorder.Commands, 1, lower, &ranges);
+        Trees().CmdBuildAccelerationStructures(recorder.Commands, 1, lower, &ranges);
         Barrier(
             recorder, PipelineStageFlags.AccelerationStructureBuildBitKhr, Both,
             PipelineStageFlags.AccelerationStructureBuildBitKhr, Both);
         var range = new AccelerationStructureBuildRangeInfoKHR { PrimitiveCount = 1 };
         AccelerationStructureBuildRangeInfoKHR* single = &range;
-        _trees.CmdBuildAccelerationStructures(recorder.Commands, 1, upper, &single);
+        Trees().CmdBuildAccelerationStructures(recorder.Commands, 1, upper, &single);
         Barrier(
             recorder, PipelineStageFlags.AccelerationStructureBuildBitKhr, AccessFlags.AccelerationStructureWriteBitKhr,
             PipelineStageFlags.ComputeShaderBit, AccessFlags.AccelerationStructureReadBitKhr);
@@ -275,7 +275,7 @@ internal sealed unsafe partial class VulkanCard
     private AccelerationStructureBuildSizesInfoKHR Sizes(AccelerationStructureBuildGeometryInfoKHR* tree, uint* counts)
     {
         var sizes = new AccelerationStructureBuildSizesInfoKHR { SType = StructureType.AccelerationStructureBuildSizesInfoKhr };
-        _trees.GetAccelerationStructureBuildSizes(_device, AccelerationStructureBuildTypeKHR.DeviceKhr, tree, counts, &sizes);
+        Trees().GetAccelerationStructureBuildSizes(_device, AccelerationStructureBuildTypeKHR.DeviceKhr, tree, counts, &sizes);
         return sizes;
     }
 
@@ -285,8 +285,8 @@ internal sealed unsafe partial class VulkanCard
         {
             SType = StructureType.AccelerationStructureCreateInfoKhr, Buffer = memory.Buffer, Offset = at, Size = bytes, Type = type,
         };
-        Check(_trees.CreateAccelerationStructure(_device, &info, null, out AccelerationStructureKHR tree));
-        owner.Add(() => _trees.DestroyAccelerationStructure(_device, tree, null));
+        Check(Trees().CreateAccelerationStructure(_device, &info, null, out AccelerationStructureKHR tree));
+        owner.Add(() => Trees().DestroyAccelerationStructure(_device, tree, null));
         return tree;
     }
 
@@ -296,6 +296,6 @@ internal sealed unsafe partial class VulkanCard
         {
             SType = StructureType.AccelerationStructureDeviceAddressInfoKhr, AccelerationStructure = tree,
         };
-        return _trees.GetAccelerationStructureDeviceAddress(_device, &info);
+        return Trees().GetAccelerationStructureDeviceAddress(_device, &info);
     }
 }

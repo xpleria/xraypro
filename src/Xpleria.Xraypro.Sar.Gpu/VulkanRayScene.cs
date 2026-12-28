@@ -7,17 +7,16 @@ namespace Xpleria.Xraypro.Sar.Gpu;
 /// <param name="card">The card that has the scene.</param>
 /// <param name="sent">The scene on the card; null if there is nothing that a ray could hit.</param>
 /// <param name="processor">The same scene for the processor.</param>
-/// <param name="turns">One turn per batch that may be on the way.</param>
 /// <param name="settings">The settings of the tracer.</param>
 /// <param name="started">Called when a call begins. False if the card has failed; the call then does not count.</param>
 /// <param name="ended">Called when a call that counts no longer uses the card or the caller's memory.</param>
-/// <param name="released">
-/// Called once, when everything has been released. True if the card has answered for the scene and no call failed or was
-/// cancelled.
+/// <param name="finished">
+/// Called once, when the scene is released, if the card has answered for it and no call failed or was cancelled.
 /// </param>
+/// <param name="released">Called once, when everything has been released.</param>
 internal sealed class VulkanRayScene(
-    ICard card, ICardScene? sent, IRayScene processor, SemaphoreSlim turns, CardSettings settings,
-    Func<bool> started, Action ended, Action<bool> released) : IRayScene
+    WatchedCard card, WatchedScene? sent, IRayScene processor, CardSettings settings,
+    Func<bool> started, Action ended, Action finished, Action released) : IRayScene
 {
     private readonly Lock _gate = new();
     private readonly TaskCompletionSource _unused = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -90,19 +89,11 @@ internal sealed class VulkanRayScene(
 
             for (int first = 0, count; first < rays.Length; first += count)
             {
-                await turns.WaitAsync(ct).ConfigureAwait(false);
-                try
-                {
-                    ct.ThrowIfCancellationRequested();
-                    count = Math.Min(CardSettings.GreatestBatch, rays.Length - first);
-                    RayCheck.Require(rays.Span.Slice(first, count));
-                    card.Trace(sent, rays.Span.Slice(first, count), hits.Span.Slice(first, count), query == RayQuery.AnyHit);
-                    _hasAnswered = true;
-                }
-                finally
-                {
-                    turns.Release();
-                }
+                count = Math.Min(CardSettings.GreatestBatch, rays.Length - first);
+                RayCheck.Require(rays.Span.Slice(first, count));
+                await card.TraceAsync(sent, rays.Slice(first, count), hits.Slice(first, count), query == RayQuery.AnyHit, ct)
+                    .ConfigureAwait(false);
+                _hasAnswered = true;
             }
         }
         catch
@@ -129,14 +120,28 @@ internal sealed class VulkanRayScene(
     private async Task ReleaseAsync()
     {
         await _unused.Task.ConfigureAwait(false);
+        if (_hasAnswered && !_hasFailed)
+        {
+            finished();
+        }
+
+        await processor.DisposeAsync().ConfigureAwait(false);
+        await Task.WhenAny(ReleaseSentAsync(), Task.Delay(settings.Courtesy)).ConfigureAwait(false);
+    }
+
+    // A batch whose call was cancelled may still be on the way, and the driver may hang.
+    private async Task ReleaseSentAsync()
+    {
         try
         {
-            sent?.Dispose();
-            await processor.DisposeAsync().ConfigureAwait(false);
+            if (sent is not null)
+            {
+                await card.ReleaseAsync(sent).ConfigureAwait(false);
+            }
         }
         finally
         {
-            released(_hasAnswered && !_hasFailed);
+            released();
         }
     }
 }

@@ -17,7 +17,9 @@ public sealed class CardAccountTests
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     private CardAccount Open(TimeSpan? patience = null, long? most = null) =>
-        new(_card, new CardSettings { Patience = patience ?? Long, MaxMemoryBytes = most });
+        Open(_card, new CardSettings { Patience = patience ?? Long, MaxMemoryBytes = most });
+
+    private static CardAccount Open(SimulatedCard card, CardSettings settings) => new(new WatchedCard(settings, _ => card), settings);
 
     private static Task<CardAccount.Reservation> Reserve(CardAccount account, long bytes, CancellationToken? ct = null) =>
         account.ReserveAsync(new CardNeed(bytes), ct ?? Token);
@@ -125,8 +127,7 @@ public sealed class CardAccountTests
         await Assert.ThrowsAsync<RayTracerException>(() => Reserve(account, 1001));
         using CardAccount.Reservation first = await Reserve(account, 500);
         Task<CardAccount.Reservation> waiting = Reserve(account, 600), never = Reserve(account, 1001);
-        Assert.True(never.IsCompleted);
-        Assert.Equal(NoRoom, (await Assert.ThrowsAsync<RayTracerException>(() => never)).Message);
+        Assert.Equal(NoRoom, (await Assert.ThrowsAsync<RayTracerException>(() => never.WaitAsync(Long, Token))).Message);
         Assert.False(waiting.IsCompleted);
         first.Dispose();
         (await waiting.WaitAsync(Long, Token)).Dispose();
@@ -146,7 +147,7 @@ public sealed class CardAccountTests
     [Fact]
     public async Task What_the_card_needs_for_itself_is_taken_off()
     {
-        var account = new CardAccount(new SimulatedCard { Limit = 1000, OwnBytes = 150 }, new CardSettings());
+        CardAccount account = Open(new SimulatedCard { Limit = 1000, OwnBytes = 150 }, new CardSettings());
         (await Reserve(account, 850)).Dispose();
         await Assert.ThrowsAsync<RayTracerException>(() => Reserve(account, 851));
     }

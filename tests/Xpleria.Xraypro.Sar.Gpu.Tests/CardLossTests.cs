@@ -36,13 +36,13 @@ public sealed class CardLossTests : IAsyncDisposable
         return card;
     }
 
-    // Every card that was started is released once, after its scenes.
+    // Every card that was started is released once, after its scenes. The scenes of one that does not answer are not touched.
     public async ValueTask DisposeAsync()
     {
         await _tracer.DisposeAsync().AsTask().WaitAsync(Long, CancellationToken.None);
         Assert.All(_cards, card => Assert.Empty(card.Faults));
         Assert.All(_cards, card => Assert.True(card.IsDisposed));
-        Assert.All(_cards, card => Assert.Equal(0, card.LiveScenes));
+        Assert.All(_cards, card => Assert.Equal(card.Failure == CardFailure.Silent ? card.ScenesAtFailure : 0, card.LiveScenes));
     }
 
     private async Task<IRayScene> PrepareAsync() => await _tracer.PrepareAsync(Square, Token).AsTask().WaitAsync(Long, Token);
@@ -277,6 +277,53 @@ public sealed class CardLossTests : IAsyncDisposable
         }
 
         await old.Closed.WaitAsync(Long, Token);
+    }
+
+    [Fact]
+    public async Task Lost_cards_that_hang_when_they_are_closed_count_as_cards_that_do_not_answer()
+    {
+        using var goOn = new ManualResetEventSlim();
+        var cards = new List<SimulatedCard>();
+        var tracer = new VulkanRayTracer(new CardSettings { ProcessorBatch = 0, TimeLimit = TimeSpan.FromSeconds(1) }, _ =>
+        {
+            cards.Add(new SimulatedCard { WhenClosing = () => goOn.Wait(Long) });
+            return cards[^1];
+        });
+        for (int i = 0; i < 2; i++)
+        {
+            Assert.Null(tracer.UnavailableReason);
+
+            // A finished image clears the count of losses, but not this one.
+            await using (IRayScene good = await tracer.PrepareAsync(Square, Token))
+            {
+                await TraceAsync(good);
+            }
+
+            SimulatedCard card = cards[^1];
+            card.WhenTracing = () => card.Fail(CardFailure.Lost);
+            await using (IRayScene bad = await tracer.PrepareAsync(Square, Token))
+            {
+                await Assert.ThrowsAsync<RayTracerException>(() => TraceAsync(bad));
+            }
+
+            await WaitUntilAsync(() => card.Failure == CardFailure.Silent);
+        }
+
+        await WaitUntilAsync(() => tracer.UnavailableReason is not null);
+        Assert.StartsWith(CardFailure.Silent.Message(), tracer.UnavailableReason);
+        await tracer.DisposeAsync().AsTask().WaitAsync(Long, Token);
+        goOn.Set();
+        Assert.Equal(2, cards.Count);
+
+        static async Task WaitUntilAsync(Func<bool> condition)
+        {
+            for (int i = 0; i < 1000 && !condition(); i++)
+            {
+                await Task.Delay(10, Token);
+            }
+
+            Assert.True(condition());
+        }
     }
 
     [Fact]
