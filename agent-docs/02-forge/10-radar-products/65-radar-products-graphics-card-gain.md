@@ -4,7 +4,7 @@ classification: [ATTN-PUBLIC]
 
 - **Scope:** How much faster can a graphics card make a SAR image, what does the traffic to the card cost, which technology fits, and which small trial decides before `Sar.Gpu` is built?
 - **Keywords:** graphics card, GPU, ray tracing, Vulkan, Silk.NET, batches, transfer, LineTracer, M7, P-41, trial
-- **Status:** forge: active. Stage A of the trial passed its limits on 2026-12-27. Stage B passed its limits on 2026-12-28, and its images are inside the tolerance. Whether `Sar.Gpu` is built is not decided; the proposal is on [page 66](66-radar-products-sar-gpu-proposal.md)
+- **Status:** forge: active. Stage A of the trial passed its limits on 2026-12-27. Stage B passed its limits on 2026-12-28, and its images are inside the tolerance. `Sar.Gpu` is being built; slice C1 gives the same images on the real card, see [section 8](#8-slice-c1-on-the-real-card)
 - **Updated:** 2026-12-28
 - **Sources:** own measurements of 2026-12-23 on the code of `8a253a5` and of 2026-12-27 on `v0.2.0`, described below; [note 44](44-radar-products-graphics-card.md); [page 50](50-radar-products-design/50-sar-pipeline.md); published measurements linked in the text, read 2026-12-23
 
@@ -334,7 +334,7 @@ Speckle off, 0.5 m pixels, simpler tree, pixels above the noise floor:
 | All 10,750 that name another triangle or hit only once | 63 | **0** | **0.36 dB** |
 
 - At 1 x 1 km the last row leaves 20 of 32 pixels above 0.13 dB and the same greatest difference.
-- **The cause of the remaining 63 and 20 pixels was not examined.**
+- **The remaining 63 and 20 pixels come from rounding,** as slice C1 found, see [section 8](#cause-of-the-63-and-20-pixels).
 - A tie has no right answer, so this is not a fault of the card. A fixed rule for ties would have to hold in both tracers and would change today's images; it is not proposed.
 
 ## 7. Adding up on the card, an estimate
@@ -361,6 +361,60 @@ The same work in seconds of all threads together:
 - **Images per minute:** the processor time per image could fall from 11.8 to about 5 s and from 40.6 to about 19 s. If only the processor limited, that would be about twice as many images; the card and loading will lower it.
 - **Moving only the adding brings little.** With the adding switched off, the 2 x 2 km image was 8 % faster; at 1 x 1 km the difference was lost in the disturbances of the machine. The time lies in reading the hits and deciding.
 - **So nearly all of `LineTracer` would have to move,** with halving, reflections, kinds of surface and brightness: about 1,000 lines a second time, in the language of the shader. The processor calculates much of it in double precision, which is slow on most cards; in single precision the images would have to be compared anew.
+
+## 8. Slice C1 on the real card
+
+Measured on 2026-12-28 with the library's own `Sar.Gpu` as of `048dc24`, not the trial's code. Same card, driver, place and settings of the image as in section 6.
+
+- **All tests for a card pass** on .NET 8 and .NET 10: 92 each, one of them skipped because it is for software devices only. In the test scenes, with and without holes, card and processor agree on hit or miss for every ray, and the distances are at most 0.25 mm apart.
+- **The images are those of the trial.** Every figure of the comparison is the same: 32 and 117 pixels above 0.13 dB, 0 and 15 above 1 dB, greatest difference 0.36 and 6.2 dB, no difference in the shadow mask. A repeated image at 1 x 1 km was the same in every bit.
+
+### Terrain with holes
+
+The scenes of the trial had no corner without data, so its images and times hold as they are. They say nothing about holes. For that, corners were taken out of the real terrain at 1 x 1 km:
+
+| Corners taken out | Rays where only one of the two hits | Ray to the nearest edge of that triangle | Shadow mask differs | Pixels above 0.13 dB |
+| --- | --- | --- | --- | --- |
+| None | 0 | - | 0 of 4 million | 32 |
+| Every 97th, 18,920 | 57 | at most 0.05 mm | 0 | 31 |
+| Every 7th, 262,173 | 35,168 | at most 0.07 mm | 97 (0.0024 %) | 18 |
+
+- **No hole is closed and none is too large.** Where only one of the two hits, the ray passes the edge of a triangle within 0.07 mm, and at that distance either answer is as good. More holes have more edges.
+- With every seventh corner missing the shadow mask is above the tolerance of M7 (0.001 %). Such a terrain is a test, not a case from real data.
+
+### Cause of the 63 and 20 pixels
+
+**Rounding, not a fault of the card.** On the same triangle, distances from card and processor differ by fractions of a millimetre. `LineTracer` makes yes-or-no decisions with them, for example whether two hits lie on one surface or another ray is sent between them. Close to such a limit the smallest difference changes the decision, and with it the brightness of a pixel.
+
+**The control needs no card:** the processor's image against a second one from the processor, whose distances were changed at random by at most the given amount.
+
+| Compared with the processor's image | Above 0.13 dB, 1 x 1 km | 2 x 2 km | Greatest difference |
+| --- | --- | --- | --- |
+| Card, ties with the processor's answer | 20 | 63 | 0.36 dB |
+| Processor, changed by up to 0.1 mm | 8 | 27 | 0.27 dB |
+| Processor, changed by up to 0.25 mm | 30 | 106 | 0.31 and 0.34 dB |
+| Card, every nearest hit with the processor's answer | 0 | 0 | 0 |
+
+- **Reflections are not the reason.** Changing only the mirrored rays leaves 1 pixel above 0.13 dB.
+- Which of the decisions it was for each pixel was not examined.
+- Larger differences on the same triangle play no part: replacing the rays that are more than 1 mm apart leaves the 63 and 20 pixels as they are.
+
+### Where the time goes
+
+Real data, speckle on, 12 threads, moving vehicles off, median of the last three images with the card. **Other programs ran beside it, and the process had lower priority, so these are not the final times;** those are measured with C2.
+
+| | 1 x 1 km | 2 x 2 km |
+| --- | --- | --- |
+| Whole image, card (processor) | 1.58 s (2.36 s) | 4.31 s (7.24 s) |
+| Sending the scene | 20 ms | 60 ms |
+| Building the trees | 8 ms | 24 ms |
+| Copying rays and hits, all threads together | 117 ms | 424 ms |
+| Waiting for the card, all threads together | 203 ms | 696 ms |
+| Tracing on the card itself | 15 ms | 54 ms |
+| Batches | 1,263 | 4,470 |
+
+- **The card is hardly busy.** Copying and waiting are about 0.03 s of the image for each thread at 1 x 1 km and 0.09 s at 2 x 2 km. Nearly all the rest is work of the processor.
+- **Without full speed asked from Windows, everything took several times as long,** with and without the card: 10 to 41 s instead of about 2 s at 1 x 1 km. Windows slows down processes without a window, see [page 50](50-radar-products-design/50-sar-pipeline.md).
 
 ## Decided on 2026-12-23
 
