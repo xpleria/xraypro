@@ -40,6 +40,8 @@ internal sealed class SimulatedCard : ICard
 
     public List<string> Faults { get; } = [];
 
+    private readonly TaskCompletionSource _closed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
     public List<int> Batches { get; } = [];
 
     public int MostBatchesAtOnce { get; private set; }
@@ -47,6 +49,12 @@ internal sealed class SimulatedCard : ICard
     public int LiveScenes { get; private set; }
 
     public bool IsDisposed { get; private set; }
+
+    /// <summary>Called when the card is closed, before it is.</summary>
+    public Action WhenClosing { get; set; } = () => { };
+
+    /// <summary>Ends when the card is closed, which the tracer does on another thread.</summary>
+    public Task Closed => _closed.Task;
 
     /// <summary>Lets the running call fail, and every one after it.</summary>
     public void Fail(CardFailure failure)
@@ -131,6 +139,7 @@ internal sealed class SimulatedCard : ICard
 
     public void Dispose()
     {
+        WhenClosing();
         lock (_gate)
         {
             Note(IsDisposed, "card released twice");
@@ -139,6 +148,8 @@ internal sealed class SimulatedCard : ICard
             Note(LiveScenes > 0 && Failure != CardFailure.Silent, "card released before its scenes");
             IsDisposed = true;
         }
+
+        _closed.TrySetResult();
     }
 
     private int Enter(ref int count, int most, string what)

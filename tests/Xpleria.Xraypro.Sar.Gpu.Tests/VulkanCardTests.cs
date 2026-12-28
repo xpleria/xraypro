@@ -315,6 +315,10 @@ public sealed class VulkanCardTests : IDisposable
             _driver.Budget = (5_000_000_000, 300_000_000);
             Assert.Equal(3_700_000_000, card.ReadLimit(0));
 
+            // What failed cards hold is part of that, but counts also if the driver misses it.
+            Assert.Equal(3_700_000_000, card.ReadLimit(200_000_000));
+            Assert.Equal(3_600_000_000, card.ReadLimit(400_000_000));
+
             // Another program is seen in the budget.
             _driver.Budget = (1_000_000_000, 0);
             Assert.Equal(800_000_000, card.ReadLimit(0));

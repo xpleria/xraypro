@@ -139,7 +139,9 @@ internal sealed unsafe partial class VulkanCard : ICard
         // The driver speaks of the whole process. What others in it use, such as a second tracer or a card that failed, is
         // not for this one. The greater of two readings, because a scene may be sent or released meanwhile.
         long others = (long)budget.HeapUsage[_heap] - Math.Max(before, Volatile.Read(ref _taken));
-        return (long)(budget.HeapBudget[_heap] * UsableShare) - Math.Max(0, others);
+
+        // What it says is an estimate, so what is known to be held counts in any case.
+        return (long)(budget.HeapBudget[_heap] * UsableShare) - Math.Max(earlier, others);
     }
 
     private static int LargestHeap(in PhysicalDeviceMemoryProperties memory)

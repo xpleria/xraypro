@@ -267,7 +267,7 @@ public sealed record VulkanRayTracerOptions {
 
 - **The application makes the tracer and gives it to `SarImager`.** Without it nothing changes. It keeps one for as long as it runs, for all imagers, and disposes it after them. `SarImager` does not dispose it.
 - **Disposing** refuses new scenes and waits until the scenes in use are released, so an image that is still being made is finished first. A second call waits for the same end.
-  - It also ends when a card does not answer: every waiting call gives up after the time limit, and once the running calls have ended, all scenes of that card count as released, although their memory is kept (see "A card that fails"). Disposing never waits for the card itself without a limit.
+  - It also ends when a card does not answer: every waiting call gives up after the time limit, and once the running calls have ended, all scenes of that card count as released, although their memory is kept (see "A card that fails"). Disposing never waits for the card itself without a limit. Only a driver that never comes back from a call can hold it up for ever.
   - `Dispose` does the same as `DisposeAsync` and blocks its thread meanwhile. It exists because the service container of .NET [throws](https://github.com/dotnet/runtime/issues/43970) when it is disposed synchronously and holds a service that is only `IAsyncDisposable`.
 - **Make it when the application starts.** Starting the card took about 0.4 s in the trial.
 - **Without a suitable card the constructor does not throw,** so the same program runs on a server without one. Preparing a scene then fails at once with `RayTracerException`, before any work, and the rules above lead to the processor. The application sees the reason in `UnavailableReason`.
@@ -295,7 +295,7 @@ One tracer keeps **one account** for all its images. Without it, four images tha
 - **Reserve, then send.** The driver names the size of a tree before it is built, and for each buffer how much memory it really needs. Checking and reserving are one step under a lock, and the reservation is for the greatest need, which is while the tree is built. The processor's tree is built only after that, so a refusal costs almost nothing.
 - **One scene at a time is sent and built.** Afterwards the reservation shrinks to what stays. The sent triangles are released then too: Vulkan allows it, because a finished tree is complete in itself. The trial kept them.
 - **It is given back when the scene is released,** in every case: finished, failed or cancelled.
-- **What a failed card still holds counts against the limit of the next one.** For a card that does not answer that is for ever.
+- **What a failed card still holds counts against the limit of the next one.** For a card that does not answer that is for ever. The driver's figure for the process should contain it, but is an estimate; so at least the amount that the tracer knows is taken off.
 - **What the tracer needs for itself is taken off the limit,** about 1.5 MB for each batch that can travel at once. It is taken at the start, so a `MaxCardMemoryBytes` below it does not prevent it; then no scene has room, and the processor makes every image.
 - A tree above the driver's limits for one block of memory or for the number of triangles counts as too large.
 
@@ -311,10 +311,10 @@ Images cannot wait for each other in a circle: each reserves once, before its fi
 
 ### A card that fails
 
-- **Lost:** the driver reports it, or the card has not answered for 10 s (start value). Every call on every scene of that card then throws `RayTracerException`, and each image follows the rules under "Failure and fall back".
-- **What belongs to a lost card is still released.** Vulkan [requires and allows it](https://docs.vulkan.org/spec/latest/chapters/devsandqueues.html#devsandqueues-lost-device). It happens when the last scene on it is released.
+- **Failed:** the driver reports the card as lost, or the card has not answered for 10 s (start value). Every call on every scene of that card then throws `RayTracerException`, and each image follows the rules under "Failure and fall back".
+- **What belongs to a lost card is still released.** Vulkan [requires and allows it](https://docs.vulkan.org/spec/latest/chapters/devsandqueues.html#devsandqueues-lost-device). It happens when the last scene on it is released, on a thread of its own and outside the tracer's lock: a driver that hangs there holds up the end of the tracer, but no image.
 - **A card that does not answer and is not reported as lost** may still write to its staging memory. That memory and the card's objects are then never released, because releasing them could end the process. This can happen at most twice in the whole life of a tracer.
-- **The next image makes a new attempt** with a new device, but only when every call on the old one has ended. Until then a card that was reported as lost can still turn out not to answer, and the two are counted differently. Those calls end within the 10 s, or when the processor has finished a tree that it is building; an image that waits for this can be cancelled. Scenes of the old card that are merely not released yet hold up nobody. When the tracer stops trying:
+- **The next image makes a new attempt** with a new device, but only when every call on the old one has ended. Until then a card that was reported as lost can still turn out not to answer, and the two are counted differently; so a failure is counted, and the end of all attempts decided, only then. Those calls end within the 10 s, or when the processor has finished a tree that it is building; an image that waits for this can be cancelled. Only a driver that never comes back from a call has no such end; nothing in the process can interrupt it. Scenes of the old card that are merely not released yet hold up nobody. When the tracer stops trying:
 
   | Loss | The tracer stays on the processor |
   | --- | --- |

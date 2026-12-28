@@ -98,7 +98,19 @@ public sealed class VulkanRayTracerTests
     {
         await using (VulkanRayTracer tracer = Start(new CardSettings { ProcessorBatch = 0, BatchesAtOnce = 3 }))
         {
-            _card.WhenTracing = () => Thread.Sleep(1);
+            // The first call stays until a second one is inside, so that two at once do not depend on luck.
+            int calls = 0;
+            using var two = new ManualResetEventSlim();
+            _card.WhenTracing = () =>
+            {
+                if (Interlocked.Increment(ref calls) == 2)
+                {
+                    two.Set();
+                }
+
+                Assert.True(two.Wait(TimeSpan.FromSeconds(10)), "The tracer lets only one call through.");
+                Thread.Sleep(1);
+            };
             await Task.WhenAll(Enumerable.Range(0, 16).Select(_ => Task.Run(async () =>
             {
                 await using IRayScene scene = await tracer.PrepareAsync(Square, Token);
@@ -211,6 +223,7 @@ public sealed class VulkanRayTracerTests
         await first.DisposeAsync();
         Assert.False(_card.IsDisposed);
         await second.DisposeAsync();
+        await _card.Closed.WaitAsync(Long, Token);
         AssertReleased();
         Assert.Equal(1, _starts);
         await tracer.DisposeAsync();
@@ -394,6 +407,7 @@ public sealed class VulkanRayTracerTests
         VulkanRayTracer tracer = Start();
         _card.WhenSending = _ => Assert.Throws<RayTracerException>(() => _card.Fail(CardFailure.Lost));
         await Assert.ThrowsAsync<RayTracerException>(async () => await tracer.PrepareAsync(Square, Token));
+        await _card.Closed.WaitAsync(Long, Token);
         AssertReleased();
         await tracer.DisposeAsync();
     }

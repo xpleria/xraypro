@@ -171,6 +171,8 @@ public sealed class VulkanRayTracer : IRayTracer, IAsyncDisposable, IDisposable
             Task starting;
             lock (_gate)
             {
+                // Also after a wait: an image that was cancelled at the last moment must not start a card.
+                ct.ThrowIfCancellationRequested();
                 ObjectDisposedException.ThrowIf(_disposed, this);
                 if (_current is not null)
                 {
@@ -278,33 +280,23 @@ public sealed class VulkanRayTracer : IRayTracer, IAsyncDisposable, IDisposable
     private void Settle(CardInUse card)
     {
         CardFailure failure = card.Card.Failure;
-        if (failure != card.Counted)
+        if (failure != CardFailure.None && !card.HasFailed)
         {
-            // A card that was reported as lost may turn out not to answer either. That is still one failure. No other card
-            // has been started meanwhile, so the loss that is taken back is its own.
-            if (card.Counted == CardFailure.Lost)
-            {
-                _losses--;
-            }
-            else
-            {
-                _failed = [.. _failed, card.Card];
-                _quiet = card.Quiet.Task;
-            }
-
-            card.Counted = failure;
-            _ = failure == CardFailure.Lost ? _losses++ : _silences++;
+            card.HasFailed = true;
+            _failed = [.. _failed, card.Card];
+            _quiet = card.Quiet.Task;
             if (card == _current)
             {
                 _current = null;
             }
-
-            StopIfHopeless();
         }
 
-        if (failure != CardFailure.None && card.Calls == 0)
+        // A card that was reported as lost may turn out not to answer either, as long as a call is running. So the failure is
+        // counted, and the end of all attempts decided, only after the last call.
+        if (card.HasFailed && card.Calls == 0 && card.Quiet.TrySetResult())
         {
-            card.Quiet.TrySetResult();
+            _ = failure == CardFailure.Lost ? _losses++ : _silences++;
+            StopIfHopeless();
         }
 
         // Of a card that does not answer nothing is released, so nobody has to wait for its scenes either, only for calls
@@ -318,14 +310,35 @@ public sealed class VulkanRayTracer : IRayTracer, IAsyncDisposable, IDisposable
                 _current = null;
             }
 
-            card.Card.Dispose();
-            if (failure != CardFailure.Silent)
-            {
-                _failed = [.. _failed.Where(old => old != card.Card)];
-            }
+            // A thread of its own: whoever disposes the tracer may block the last one of the pool meanwhile.
+            _ = Task.Factory.StartNew(
+                () => Close(card.Card), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+        }
+    }
 
-            _cards--;
-            EndIfUnused();
+    // Outside the lock, because the driver may take long. A driver that never comes back then holds up the end of the tracer,
+    // but no image.
+    private void Close(ICard card)
+    {
+        bool isClosed = false;
+        try
+        {
+            card.Dispose();
+            isClosed = true;
+        }
+        finally
+        {
+            lock (_gate)
+            {
+                // What was not released still counts against the limit of the next card.
+                if (isClosed && card.Failure != CardFailure.Silent)
+                {
+                    _failed = [.. _failed.Where(old => old != card)];
+                }
+
+                _cards--;
+                EndIfUnused();
+            }
         }
     }
 
@@ -458,8 +471,8 @@ public sealed class VulkanRayTracer : IRayTracer, IAsyncDisposable, IDisposable
         /// <summary>Set when the card has failed and no call uses it any more, so that its failure is final.</summary>
         public TaskCompletionSource Quiet { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        /// <summary>The failure that has been counted.</summary>
-        public CardFailure Counted { get; set; }
+        /// <summary>Whether the tracer has noticed that the card failed.</summary>
+        public bool HasFailed { get; set; }
 
         public bool IsReleased { get; set; }
     }
