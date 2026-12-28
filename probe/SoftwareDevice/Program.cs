@@ -40,7 +40,7 @@ for (int i = 0; i < rays.Length; i++)
 await using IRayScene processor = await new ProcessorRayTracer().PrepareAsync(geometry, default);
 var nearest = new RayHit[rays.Length];
 var any = new RayHit[rays.Length];
-await processor.TraceAsync(rays, nearest, RayQuery.NearestHit, default);
+await processor.TraceAsync(rays, nearest, RayQuery.Nearest, default);
 await processor.TraceAsync(rays, any, RayQuery.AnyHit, default);
 
 Say("start");
