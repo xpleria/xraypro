@@ -20,7 +20,7 @@ public sealed class VulkanCardTests : IDisposable
         TestScenes.Square(10, 7), new uint[] { 0, 1, 2 }, TestScenes.Terrain(cells, cells, 1, (_, _) => 0)));
 
     private static void Trace(VulkanCard card, ICardScene scene) =>
-        card.Trace(scene, new Ray[100], new RayHit[100], any: false);
+        card.Trace(scene, new RayBatch(new Ray[100], new RayHit[100]), any: false);
 
     private void WholeLife()
     {
@@ -177,7 +177,7 @@ public sealed class VulkanCardTests : IDisposable
                 }
                 else
                 {
-                    card.Trace(scene, new Ray[100], hits, any: false);
+                    card.Trace(scene, new RayBatch(new Ray[100], hits), any: false);
                 }
             });
             Assert.Equal(2, _driver.Work.Count);
@@ -229,7 +229,7 @@ public sealed class VulkanCardTests : IDisposable
         _driver.WhenWaiting = () => Result.ErrorDeviceLost;
         var hits = new RayHit[100];
         Array.Fill(hits, new RayHit(42, 42, 42, 42));
-        Assert.Throws<RayTracerException>(() => card.Trace(scene, new Ray[100], hits, any: false));
+        Assert.Throws<RayTracerException>(() => card.Trace(scene, new RayBatch(new Ray[100], hits), any: false));
         Assert.All(hits, hit => Assert.Equal(42, hit.Distance));
     }
 
@@ -265,9 +265,70 @@ public sealed class VulkanCardTests : IDisposable
     {
         using VulkanCard card = Start();
         int live = _driver.Live;
-        var failure = Assert.Throws<RayTracerException>(() => card.Send(Geometry(1024), CancellationToken.None));
+        var failure = Assert.Throws<RayTracerException>(() => card.Measure(Geometry(1024)));
         Assert.Equal("The scene is too large for the graphics card.", failure.Message);
         Assert.Equal((CardFailure.None, live), (card.Failure, _driver.Live));
+
+        // The same for one block of memory: 36 MB of corners and numbers.
+        Assert.InRange(card.Measure(Geometry(1000)).Greatest, 36_000_000, 37_000_000);
+        _driver.GreatestBlock = 32 << 20;
+        using VulkanCard other = Start();
+        Assert.Contains("too large", Assert.Throws<RayTracerException>(() => other.Measure(Geometry(1000))).Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(4, 0, false)]
+    [InlineData(1000, 0, false)]
+    [InlineData(4, 1_000_000, false)]
+    [InlineData(4, 0, true)]
+    public void Scene_takes_no_more_than_was_measured_and_keeps_what_it_says(int cells, int more, bool hasSmallHeap)
+    {
+        (_driver.MorePerBuffer, _driver.HasSmallHeap) = ((ulong)more, hasSmallHeap);
+        using VulkanCard card = Start();
+        ulong before = _driver.Taken;
+        Assert.Equal((long)before, card.OwnBytes);
+        long need = card.Measure(Geometry(cells)).Greatest;
+        Assert.Equal(before, _driver.Taken);
+
+        _driver.MostTaken = before;
+        using (ICardScene scene = card.Send(Geometry(cells), CancellationToken.None))
+        {
+            Assert.InRange((long)(_driver.MostTaken - before), scene.Bytes + 1, need);
+            Assert.Equal(scene.Bytes, (long)(_driver.Taken - before));
+        }
+
+        Assert.Equal(before, _driver.Taken);
+    }
+
+    [Fact]
+    public void Limit_is_a_share_of_what_the_driver_leaves_to_this_card()
+    {
+        _driver.HeapBytes = 8_000_000_000;
+        _driver.Budget = (5_000_000_000, 0);
+        using (VulkanCard card = Start())
+        {
+            Assert.Equal(4_000_000_000, card.ReadLimit(0));
+
+            // What the card itself uses is not taken off, what a second one in the process uses is.
+            using ICardScene scene = card.Send(Geometry(), CancellationToken.None);
+            Assert.Equal(4_000_000_000, card.ReadLimit(0));
+            _driver.Budget = (5_000_000_000, 300_000_000);
+            Assert.Equal(3_700_000_000, card.ReadLimit(0));
+
+            // What failed cards hold is part of that, but counts also if the driver misses it.
+            Assert.Equal(3_700_000_000, card.ReadLimit(200_000_000));
+            Assert.Equal(3_600_000_000, card.ReadLimit(400_000_000));
+
+            // Another program is seen in the budget.
+            _driver.Budget = (1_000_000_000, 0);
+            Assert.Equal(800_000_000, card.ReadLimit(0));
+        }
+
+        _driver.Budget = null;
+        using VulkanCard silent = Start();
+        Assert.Equal(4_000_000_000, silent.ReadLimit(0));
+        Assert.Equal(3_000_000_000, silent.ReadLimit(1_000_000_000));
+        Assert.Empty(_driver.Faults);
     }
 
     [Fact]

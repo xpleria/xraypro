@@ -11,12 +11,8 @@ internal sealed class Owned(ICard card) : IDisposable
 
     public void Dispose()
     {
-        if (card.Failure == CardFailure.Silent)
-        {
-            return;
-        }
-
-        while (_releases.TryPop(out Action? release))
+        // Asked each time, because the driver may hang in the middle and come back when the card has been given up.
+        while (card.Failure != CardFailure.Silent && _releases.TryPop(out Action? release))
         {
             release();
         }

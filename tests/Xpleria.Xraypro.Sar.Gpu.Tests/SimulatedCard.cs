@@ -13,10 +13,15 @@ internal sealed class SimulatedCard : ICard
     private readonly Lock _gate = new();
     private int _sending;
     private int _tracing;
+    private long _taken;
+    private long _limit = long.MaxValue;
 
     public string Name => "simulated";
 
     public CardFailure Failure { get; private set; }
+
+    /// <summary>Scenes that were there when the card first did not answer.</summary>
+    public int ScenesAtFailure { get; private set; }
 
     /// <summary>Called while a scene is being sent.</summary>
     public Action<CancellationToken> WhenSending { get; set; } = _ => { };
@@ -24,7 +29,21 @@ internal sealed class SimulatedCard : ICard
     /// <summary>Called while a batch is on the way.</summary>
     public Action WhenTracing { get; set; } = () => { };
 
+    /// <summary>What each scene needs while it is built, and what it keeps.</summary>
+    public (long Greatest, long Kept) Need { get; set; } = (1000, 400);
+
+    /// <summary>What others leave of the card's memory.</summary>
+    public long Limit
+    {
+        get => Volatile.Read(ref _limit);
+        set => Volatile.Write(ref _limit, value);
+    }
+
+    public long OwnBytes { get; init; }
+
     public List<string> Faults { get; } = [];
+
+    private readonly TaskCompletionSource _closed = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     public List<int> Batches { get; } = [];
 
@@ -34,16 +53,47 @@ internal sealed class SimulatedCard : ICard
 
     public bool IsDisposed { get; private set; }
 
+    /// <summary>Called when the card is closed, before it is.</summary>
+    public Action WhenClosing { get; set; } = () => { };
+
+    /// <summary>Ends when the card is closed, which the tracer does on another thread.</summary>
+    public Task Closed => _closed.Task;
+
     /// <summary>Lets the running call fail, and every one after it.</summary>
     public void Fail(CardFailure failure)
     {
-        Failure = failure;
+        Set(failure);
         throw new RayTracerException(failure.Message());
+    }
+
+    public long TakenBytes
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _taken + (IsDisposed && Failure != CardFailure.Silent ? 0 : OwnBytes);
+            }
+        }
+    }
+
+    public long ReadLimit(long earlier) => Limit;
+
+    public CardNeed Measure(CardGeometry geometry)
+    {
+        Failure.ThrowIfFailed();
+        return new CardNeed(Need.Greatest);
     }
 
     public ICardScene Send(CardGeometry geometry, CancellationToken ct)
     {
         Enter(ref _sending, 1, "scenes sent");
+        (long greatest, long kept) = Need;
+        lock (_gate)
+        {
+            Note(_taken + greatest + OwnBytes > Limit, "more memory taken than there is");
+        }
+
         try
         {
             Failure.ThrowIfFailed();
@@ -52,9 +102,10 @@ internal sealed class SimulatedCard : ICard
             lock (_gate)
             {
                 LiveScenes++;
+                _taken += kept;
             }
 
-            return new Scene(this, _processor.PrepareAsync(geometry.Source, CancellationToken.None).AsTask().GetAwaiter().GetResult());
+            return new Scene(this, kept, _processor.PrepareAsync(geometry.Source, CancellationToken.None).AsTask().GetAwaiter().GetResult());
         }
         finally
         {
@@ -62,14 +113,29 @@ internal sealed class SimulatedCard : ICard
         }
     }
 
-    public void Trace(ICardScene scene, ReadOnlySpan<Ray> rays, Span<RayHit> hits, bool any)
+    public void GiveUp() => Set(CardFailure.Silent);
+
+    private void Set(CardFailure failure)
+    {
+        lock (_gate)
+        {
+            if (failure == CardFailure.Silent && Failure != CardFailure.Silent)
+            {
+                ScenesAtFailure = LiveScenes;
+            }
+
+            Failure = failure;
+        }
+    }
+
+    public void Trace(ICardScene scene, RayBatch batch, bool any)
     {
         int now = Enter(ref _tracing, int.MaxValue, "batches");
         var used = (Scene)scene;
         used.Enter();
         lock (_gate)
         {
-            Batches.Add(rays.Length);
+            Batches.Add(batch.Count);
             MostBatchesAtOnce = Math.Max(MostBatchesAtOnce, now);
         }
 
@@ -77,10 +143,12 @@ internal sealed class SimulatedCard : ICard
         {
             Failure.ThrowIfFailed();
             WhenTracing();
-            var answer = new RayHit[rays.Length];
-            used.Inner.TraceAsync(rays.ToArray(), answer, any ? RayQuery.AnyHit : RayQuery.Nearest, CancellationToken.None)
+            var rays = new Ray[batch.Count];
+            var answer = new RayHit[batch.Count];
+            batch.CopyRaysTo(rays);
+            used.Inner.TraceAsync(rays, answer, any ? RayQuery.AnyHit : RayQuery.Nearest, CancellationToken.None)
                 .AsTask().GetAwaiter().GetResult();
-            answer.CopyTo(hits);
+            batch.CopyHitsFrom(answer);
         }
         finally
         {
@@ -91,6 +159,7 @@ internal sealed class SimulatedCard : ICard
 
     public void Dispose()
     {
+        WhenClosing();
         lock (_gate)
         {
             Note(IsDisposed, "card released twice");
@@ -99,6 +168,8 @@ internal sealed class SimulatedCard : ICard
             Note(LiveScenes > 0 && Failure != CardFailure.Silent, "card released before its scenes");
             IsDisposed = true;
         }
+
+        _closed.TrySetResult();
     }
 
     private int Enter(ref int count, int most, string what)
@@ -121,10 +192,12 @@ internal sealed class SimulatedCard : ICard
         }
     }
 
-    private sealed class Scene(SimulatedCard card, IRayScene inner) : ICardScene
+    private sealed class Scene(SimulatedCard card, long bytes, IRayScene inner) : ICardScene
     {
         private int _running;
         private bool _released;
+
+        public long Bytes => bytes;
 
         public IRayScene Inner => inner;
 
@@ -154,6 +227,7 @@ internal sealed class SimulatedCard : ICard
                 card.Note(card.IsDisposed && card.Failure != CardFailure.Silent, "scene released after the card");
                 _released = true;
                 card.LiveScenes--;
+                card._taken -= card.Failure == CardFailure.Silent ? 0 : bytes;
             }
         }
     }

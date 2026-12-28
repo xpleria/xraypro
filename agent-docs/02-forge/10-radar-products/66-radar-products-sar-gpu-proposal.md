@@ -153,7 +153,7 @@ A check of the free memory alone is not enough: four images that look at the sam
 
 ## Open points
 
-- **C1: 63 pixels at 2 x 2 km and 20 at 1 x 1 km differ by more than 0.13 dB and are not explained by ties,** see [page 65](65-radar-products-graphics-card-gain.md#where-card-and-processor-answer-differently). The greatest difference among them is 0.36 dB, and the images are inside the tolerance. C1 looks for the cause.
+- **C1: 63 pixels at 2 x 2 km and 20 at 1 x 1 km differ by more than 0.13 dB and are not explained by ties,** see [page 65](65-radar-products-graphics-card-gain.md#where-card-and-processor-answer-differently). The greatest difference among them is 0.36 dB, and the images are inside the tolerance. **Answered on 2026-12-28:** they come from distances that differ by at most 1 mm, most likely from rounding, see [page 65](65-radar-products-graphics-card-gain.md#cause-of-the-63-and-20-pixels).
 - **C2: do two images of a series from the card match where they meet?** See above.
 
 ## Adding up on the card: not now

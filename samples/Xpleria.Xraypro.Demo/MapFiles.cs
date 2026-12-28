@@ -5,6 +5,7 @@ using Xpleria.Xraypro.Mti;
 using Xpleria.Xraypro.Ppi;
 using Xpleria.Xraypro.Sar;
 using Xpleria.Xraypro.Sar.Demo;
+using Xpleria.Xraypro.Sar.Tracing;
 using Xpleria.Xraypro.World;
 
 namespace Xpleria.Xraypro.Demo;
@@ -18,7 +19,7 @@ internal enum DataState
 }
 
 /// <summary>The map and terrain files of the person who runs the demo, opened in the background.</summary>
-internal sealed class MapFiles(string? folder, string cache, ILogger logger)
+internal sealed class MapFiles(string? folder, string cache, ILogger logger, IRayTracer? tracer = null)
 {
     public const string Missing = "No map data. The README says which files to download and how to name their folder.";
 
@@ -48,7 +49,7 @@ internal sealed class MapFiles(string? folder, string cache, ILogger logger)
             RadarWorld world = createWorld(data.Map);
             var terrain = new GeoSceneSource(data.Map, data.Elevation, cacheFolder: cache);
             var scenes = new GeoSceneSource(data.Map, data.Elevation, props: world, cacheFolder: cache);
-            _loaded = new Loaded(data.Map, world, new MtiRadar(world, world, terrain), new SarImager(scenes, targets: world), new PpiRadar(scenes, world), data.Elevation);
+            _loaded = new Loaded(data.Map, world, new MtiRadar(world, world, terrain), new SarImager(scenes, tracer: tracer, targets: world), new PpiRadar(scenes, world), data.Elevation);
             (State, Message) = (DataState.Ready, "Map data are ready.");
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)

@@ -3,8 +3,10 @@ using Xpleria.Xraypro.Sar.Tracing;
 namespace Xpleria.Xraypro.Sar.Gpu.Cards;
 
 /// <summary>
-/// A card that has been started. Its methods work on the calling thread and have finished when they return. Whoever uses
-/// it sends one scene at a time and no more batches at once than the settings say.
+/// A card that has been started. Its methods work on the calling thread and have finished when they return; if the driver
+/// hangs, they never do. So only <see cref="WatchedCard"/> calls them, on threads that nobody has to wait for. Whoever uses
+/// it sends one scene at a time, into memory that <see cref="CardAccount"/> has reserved, and no more batches at once than
+/// the settings say.
 /// </summary>
 internal interface ICard : IDisposable
 {
@@ -14,15 +16,47 @@ internal interface ICard : IDisposable
     /// <summary>Whether the card has failed. Once it has, it stays so, and every further call throws.</summary>
     CardFailure Failure { get; }
 
+    /// <summary>Memory of the card that it needs for itself, without any scene.</summary>
+    long OwnBytes { get; }
+
+    /// <summary>
+    /// Memory of the card that is taken now, <see cref="OwnBytes"/> included. After a failure this is what has not been
+    /// released yet; of a card that does not answer it stays for ever.
+    /// </summary>
+    long TakenBytes { get; }
+
+    /// <summary>
+    /// Reads how much memory of the card this one may use at this moment, together with <see cref="OwnBytes"/>. What others
+    /// use is taken off already.
+    /// </summary>
+    /// <param name="earlier">What cards of the same tracer that failed still hold.</param>
+    long ReadLimit(long earlier);
+
+    /// <summary>Asks how much memory a scene needs, before anything is sent.</summary>
+    /// <exception cref="RayTracerException">The scene is above a limit of the driver.</exception>
+    CardNeed Measure(CardGeometry geometry);
+
     /// <summary>Copies a scene to the card and builds its search tree there. Disposing the result releases both.</summary>
     ICardScene Send(CardGeometry geometry, CancellationToken ct);
 
     /// <summary>Answers a batch. The hits are written only after the card has finished.</summary>
-    void Trace(ICardScene scene, ReadOnlySpan<Ray> rays, Span<RayHit> hits, bool any);
+    void Trace(ICardScene scene, RayBatch batch, bool any);
+
+    /// <summary>
+    /// Makes the card one that does not answer, from another thread than the one that hangs in it. Does not call the driver.
+    /// </summary>
+    void GiveUp();
 }
 
 /// <summary>A scene on a card. No batch may be on the way when it is disposed.</summary>
-internal interface ICardScene : IDisposable;
+internal interface ICardScene : IDisposable
+{
+    /// <summary>Memory of the card that the scene keeps.</summary>
+    long Bytes { get; }
+}
+
+/// <summary>Memory of the card that a scene needs at most, which is while its tree is built.</summary>
+internal readonly record struct CardNeed(long Greatest);
 
 /// <summary>How a card failed.</summary>
 internal enum CardFailure
@@ -33,7 +67,7 @@ internal enum CardFailure
     Lost,
 
     /// <summary>
-    /// The card did not answer in time. It may still use its memory, so nothing of it is ever released.
+    /// The card or its driver did not answer in time. It may still use its memory, so nothing of it is ever released.
     /// </summary>
     Silent,
 }
@@ -66,8 +100,26 @@ internal sealed record CardSettings
     /// <summary>Batches that are on the way at once.</summary>
     public int BatchesAtOnce { get; init; } = Environment.ProcessorCount;
 
-    /// <summary>A card that needs longer for one piece of work counts as one that does not answer.</summary>
+    /// <summary>
+    /// A card that needs longer for one piece of work, or whose driver needs longer for one call, counts as one that does not
+    /// answer.
+    /// </summary>
     public TimeSpan TimeLimit { get; init; } = TimeSpan.FromSeconds(10);
+
+    /// <summary>
+    /// How long a scene may wait for the memory of the card. After that the processor does better, or a slow receiver of one
+    /// image could hold up all others.
+    /// </summary>
+    public TimeSpan Patience { get; init; } = TimeSpan.FromSeconds(10);
+
+    /// <summary>
+    /// How long an image waits at its end until its scene is released. After that this goes on without it: a driver that hangs
+    /// there must not hold up an image that is finished or cancelled.
+    /// </summary>
+    public TimeSpan Courtesy { get; init; } = TimeSpan.FromMilliseconds(100);
+
+    /// <summary>Greatest memory of the card that the tracer may use; null for the share of what the driver reports.</summary>
+    public long? MaxMemoryBytes { get; init; }
 
     /// <summary>Whether a card that is emulated in software may be used.</summary>
     public bool AllowSoftware { get; init; }

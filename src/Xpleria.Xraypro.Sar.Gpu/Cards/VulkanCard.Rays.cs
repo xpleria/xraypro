@@ -32,7 +32,7 @@ internal sealed unsafe partial class VulkanCard
     /// <summary>The values that go to the shader with each batch, in its order.</summary>
     private readonly record struct Batch(ulong Tree, uint Count, uint Any, uint Triangles);
 
-    public void Trace(ICardScene scene, ReadOnlySpan<Ray> rays, Span<RayHit> hits, bool any)
+    public void Trace(ICardScene scene, RayBatch batch, bool any)
     {
         _failure.ThrowIfFailed();
         if (!_slots.TryPop(out Slot? slot))
@@ -44,7 +44,7 @@ internal sealed unsafe partial class VulkanCard
 
         try
         {
-            Trace(slot, (Scene)scene, rays, hits, any);
+            Trace(slot, (Scene)scene, batch, any);
         }
         finally
         {
@@ -55,51 +55,52 @@ internal sealed unsafe partial class VulkanCard
         }
     }
 
-    private void Trace(Slot slot, Scene scene, ReadOnlySpan<Ray> rays, Span<RayHit> hits, bool any)
+    private void Trace(Slot slot, Scene scene, RayBatch batch, bool any)
     {
         long start = Stopwatch.GetTimestamp();
-        rays.CopyTo(new Span<Ray>((void*)slot.RaysHere.Host, rays.Length));
+        int count = batch.Count;
+        batch.CopyRaysTo(new Span<Ray>((void*)slot.RaysHere.Host, count));
         long copied = Stopwatch.GetTimestamp();
 
         Recorder recorder = slot.Recorder;
         CommandBuffer commands = recorder.Commands;
         Begin(recorder);
-        var there = new BufferCopy { Size = (ulong)rays.Length * RayBytes };
-        _vk.CmdCopyBuffer(commands, slot.RaysHere.Buffer, slot.RaysThere.Buffer, 1, &there);
+        var there = new BufferCopy { Size = (ulong)count * RayBytes };
+        Driver().CmdCopyBuffer(commands, slot.RaysHere.Buffer, slot.RaysThere.Buffer, 1, &there);
         Barrier(
             recorder, PipelineStageFlags.TransferBit, AccessFlags.TransferWriteBit,
             PipelineStageFlags.ComputeShaderBit, AccessFlags.ShaderReadBit);
 
-        _vk.CmdBindPipeline(commands, PipelineBindPoint.Compute, _pipeline);
+        Driver().CmdBindPipeline(commands, PipelineBindPoint.Compute, _pipeline);
         DescriptorSet set = slot.Set;
-        _vk.CmdBindDescriptorSets(commands, PipelineBindPoint.Compute, _layout, 0, 1, &set, 0, null);
-        var batch = new Batch(scene.Tree, (uint)rays.Length, any ? 1u : 0u, scene.Triangles);
-        _vk.CmdPushConstants(commands, _layout, ShaderStageFlags.ComputeBit, 0, PushBytes, &batch);
+        Driver().CmdBindDescriptorSets(commands, PipelineBindPoint.Compute, _layout, 0, 1, &set, 0, null);
+        var values = new Batch(scene.Tree, (uint)count, any ? 1u : 0u, scene.Triangles);
+        Driver().CmdPushConstants(commands, _layout, ShaderStageFlags.ComputeBit, 0, PushBytes, &values);
         uint firstTime = 2 * (uint)slot.Number;
         if (_times.Handle != 0)
         {
-            _vk.CmdResetQueryPool(commands, _times, firstTime, 2);
-            _vk.CmdWriteTimestamp(commands, PipelineStageFlags.ComputeShaderBit, _times, firstTime);
+            Driver().CmdResetQueryPool(commands, _times, firstTime, 2);
+            Driver().CmdWriteTimestamp(commands, PipelineStageFlags.ComputeShaderBit, _times, firstTime);
         }
 
-        _vk.CmdDispatch(commands, (uint)((rays.Length + GroupSize - 1) / GroupSize), 1, 1);
+        Driver().CmdDispatch(commands, (uint)((count + GroupSize - 1) / GroupSize), 1, 1);
         if (_times.Handle != 0)
         {
-            _vk.CmdWriteTimestamp(commands, PipelineStageFlags.ComputeShaderBit, _times, firstTime + 1);
+            Driver().CmdWriteTimestamp(commands, PipelineStageFlags.ComputeShaderBit, _times, firstTime + 1);
         }
 
         Barrier(
             recorder, PipelineStageFlags.ComputeShaderBit, AccessFlags.ShaderWriteBit,
             PipelineStageFlags.TransferBit, AccessFlags.TransferReadBit);
-        var back = new BufferCopy { Size = (ulong)rays.Length * HitBytes };
-        _vk.CmdCopyBuffer(commands, slot.HitsThere.Buffer, slot.HitsHere.Buffer, 1, &back);
+        var back = new BufferCopy { Size = (ulong)count * HitBytes };
+        Driver().CmdCopyBuffer(commands, slot.HitsThere.Buffer, slot.HitsHere.Buffer, 1, &back);
         Barrier(
             recorder, PipelineStageFlags.TransferBit, AccessFlags.TransferWriteBit, PipelineStageFlags.HostBit, AccessFlags.HostReadBit);
         long recorded = Stopwatch.GetTimestamp();
         Run(recorder, after: scene.Built);
         long answered = Stopwatch.GetTimestamp();
 
-        new ReadOnlySpan<RayHit>((void*)slot.HitsHere.Host, rays.Length).CopyTo(hits);
+        batch.CopyHitsFrom(new ReadOnlySpan<RayHit>((void*)slot.HitsHere.Host, count));
 
         // If the card was lost before the copy was complete, the copy is worth nothing.
         _failure.ThrowIfFailed();
@@ -109,7 +110,7 @@ internal sealed unsafe partial class VulkanCard
             Interlocked.Add(ref clock.Waiting, answered - recorded);
             Interlocked.Add(ref clock.TracingNanoseconds, Nanoseconds(firstTime));
             Interlocked.Increment(ref clock.Batches);
-            Interlocked.Add(ref clock.Rays, rays.Length);
+            Interlocked.Add(ref clock.Rays, count);
         }
     }
 
@@ -124,7 +125,7 @@ internal sealed unsafe partial class VulkanCard
         }
 
         ulong* times = stackalloc ulong[2];
-        Check(_vk.GetQueryPoolResults(_device, _times, first, 2, 2 * sizeof(ulong), times, sizeof(ulong), QueryResultFlags.Result64Bit));
+        Check(Driver().GetQueryPoolResults(_device, _times, first, 2, 2 * sizeof(ulong), times, sizeof(ulong), QueryResultFlags.Result64Bit));
         return (long)(Elapsed(times[0], times[1], _tickBits) * _tick);
     }
 
@@ -137,8 +138,8 @@ internal sealed unsafe partial class VulkanCard
         {
             SType = StructureType.QueryPoolCreateInfo, QueryType = QueryType.Timestamp, QueryCount = 2 * (uint)_settings.BatchesAtOnce,
         };
-        Check(_vk.CreateQueryPool(_device, &info, null, out QueryPool pool));
-        _owned.Add(() => _vk.DestroyQueryPool(_device, pool, null));
+        Check(Driver().CreateQueryPool(_device, &info, null, out QueryPool pool));
+        _owned.Add(() => Driver().DestroyQueryPool(_device, pool, null));
         return pool;
     }
 
@@ -165,8 +166,8 @@ internal sealed unsafe partial class VulkanCard
         {
             SType = StructureType.DescriptorSetLayoutCreateInfo, BindingCount = 2, PBindings = bindings,
         };
-        Check(_vk.CreateDescriptorSetLayout(_device, &setInfo, null, out DescriptorSetLayout setLayout));
-        _owned.Add(() => _vk.DestroyDescriptorSetLayout(_device, setLayout, null));
+        Check(Driver().CreateDescriptorSetLayout(_device, &setInfo, null, out DescriptorSetLayout setLayout));
+        _owned.Add(() => Driver().DestroyDescriptorSetLayout(_device, setLayout, null));
         set = setLayout;
         DescriptorSetLayout sets = setLayout;
 
@@ -176,8 +177,8 @@ internal sealed unsafe partial class VulkanCard
             SType = StructureType.PipelineLayoutCreateInfo, SetLayoutCount = 1, PSetLayouts = &sets,
             PushConstantRangeCount = 1, PPushConstantRanges = &values,
         };
-        Check(_vk.CreatePipelineLayout(_device, &layoutInfo, null, out PipelineLayout layout));
-        _owned.Add(() => _vk.DestroyPipelineLayout(_device, layout, null));
+        Check(Driver().CreatePipelineLayout(_device, &layoutInfo, null, out PipelineLayout layout));
+        _owned.Add(() => Driver().DestroyPipelineLayout(_device, layout, null));
 
         // Only the pipeline needs the module.
         using var passing = new Owned(this);
@@ -189,10 +190,10 @@ internal sealed unsafe partial class VulkanCard
             {
                 SType = StructureType.ShaderModuleCreateInfo, CodeSize = (nuint)shader.Length, PCode = (uint*)code,
             };
-            Check(_vk.CreateShaderModule(_device, &moduleInfo, null, out module));
+            Check(Driver().CreateShaderModule(_device, &moduleInfo, null, out module));
         }
 
-        passing.Add(() => _vk.DestroyShaderModule(_device, module, null));
+        passing.Add(() => Driver().DestroyShaderModule(_device, module, null));
         fixed (byte* main = "main\0"u8)
         {
             var info = new ComputePipelineCreateInfo
@@ -203,8 +204,8 @@ internal sealed unsafe partial class VulkanCard
                     SType = StructureType.PipelineShaderStageCreateInfo, Stage = ShaderStageFlags.ComputeBit, Module = module, PName = main,
                 },
             };
-            Check(_vk.CreateComputePipelines(_device, default, 1, &info, null, out Pipeline pipeline));
-            _owned.Add(() => _vk.DestroyPipeline(_device, pipeline, null));
+            Check(Driver().CreateComputePipelines(_device, default, 1, &info, null, out Pipeline pipeline));
+            _owned.Add(() => Driver().DestroyPipeline(_device, pipeline, null));
             return (layout, pipeline);
         }
     }
@@ -217,8 +218,8 @@ internal sealed unsafe partial class VulkanCard
         {
             SType = StructureType.DescriptorPoolCreateInfo, MaxSets = count, PoolSizeCount = 1, PPoolSizes = &size,
         };
-        Check(_vk.CreateDescriptorPool(_device, &poolInfo, null, out DescriptorPool pool));
-        _owned.Add(() => _vk.DestroyDescriptorPool(_device, pool, null));
+        Check(Driver().CreateDescriptorPool(_device, &poolInfo, null, out DescriptorPool pool));
+        _owned.Add(() => Driver().DestroyDescriptorPool(_device, pool, null));
 
         const MemoryPropertyFlags Here = MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit;
         const MemoryPropertyFlags There = MemoryPropertyFlags.DeviceLocalBit;
@@ -237,7 +238,7 @@ internal sealed unsafe partial class VulkanCard
                 SType = StructureType.DescriptorSetAllocateInfo, DescriptorPool = pool, DescriptorSetCount = 1, PSetLayouts = &wanted,
             };
             DescriptorSet set;
-            Check(_vk.AllocateDescriptorSets(_device, &setInfo, &set));
+            Check(Driver().AllocateDescriptorSets(_device, &setInfo, &set));
             Bind(set, 0, raysThere);
             Bind(set, 1, hitsThere);
             _slots.Push(new Slot(i, CreateRecorder(i), raysHere, hitsHere, raysThere, hitsThere, set));
@@ -252,6 +253,6 @@ internal sealed unsafe partial class VulkanCard
             SType = StructureType.WriteDescriptorSet, DstSet = set, DstBinding = binding, DescriptorCount = 1,
             DescriptorType = DescriptorType.StorageBuffer, PBufferInfo = &buffer,
         };
-        _vk.UpdateDescriptorSets(_device, 1, &write, 0, null);
+        Driver().UpdateDescriptorSets(_device, 1, &write, 0, null);
     }
 }

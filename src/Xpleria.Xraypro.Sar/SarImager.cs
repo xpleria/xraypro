@@ -130,6 +130,14 @@ public sealed record SarOptions
     /// <summary>Whether images have speckle, the grain of a real radar image. Without it they show its mean.</summary>
     public bool Speckle { get; init; } = true;
 
+    /// <summary>
+    /// Whether the processor makes the image if the tracer given to the <see cref="SarImager"/> fails with a
+    /// <see cref="RayTracerException"/>. The image then has the notice <c>sar.tracer-fallback</c> with the message of that
+    /// exception. An image that is handed over row by row can change only before its first row. Otherwise, and always if this
+    /// is false, the image ends with the exception.
+    /// </summary>
+    public bool FallBackToProcessor { get; init; } = true;
+
     /// <summary>Gives the time of a request that names none.</summary>
     public TimeProvider Clock { get; init; } = TimeProvider.System;
 }
@@ -161,6 +169,7 @@ public sealed class SarImager
     private readonly ITargetSource? _targets;
     private readonly TimeProvider _clock;
     private readonly IRayTracer _tracer;
+    private readonly bool _fallsBack;
     private readonly int _threads;
     private readonly long _mostPixels;
     private readonly long _mostBytes;
@@ -179,7 +188,10 @@ public sealed class SarImager
     /// <param name="scenes">Gives terrain and scenes.</param>
     /// <param name="platforms">Gives the state of an aircraft by its name; null if no request names one.</param>
     /// <param name="options">Settings.</param>
-    /// <param name="tracer">Finds what the rays hit; null means the processor.</param>
+    /// <param name="tracer">
+    /// Finds what the rays hit in the scene of an image; null means the processor. What the rays hit of moving vehicles is
+    /// always found by the processor.
+    /// </param>
     /// <param name="targets">Gives the ground vehicles; null means that images show none but parked cars.</param>
     /// <exception cref="InvalidRequestException">A setting is out of range.</exception>
     public SarImager(
@@ -200,6 +212,7 @@ public sealed class SarImager
         }
 
         options ??= new SarOptions();
+        _fallsBack = options.FallBackToProcessor && _tracer is not ProcessorRayTracer;
         (_mostPixels, _mostBytes) = (options.MaxPixels, options.MaxMemoryBytes);
         if (_mostPixels < 1)
         {
@@ -248,6 +261,12 @@ public sealed class SarImager
         }
     }
 
+    /// <summary>
+    /// Prepares the scenes of moving vehicles. They are small and many, so the way to a card would cost more than it saves,
+    /// and an image needs a card's memory only once. Only tests replace it.
+    /// </summary>
+    internal IRayTracer VehicleTracer { get; init; } = new ProcessorRayTracer();
+
     // The variants differ in a parameter that is not optional, so no call can mean two of them.
 #pragma warning disable RS0026
 
@@ -289,6 +308,7 @@ public sealed class SarImager
     /// <exception cref="InvalidRequestException">The request cannot be met.</exception>
     /// <exception cref="RequestTooLargeException">The image is above a limit of the settings.</exception>
     /// <exception cref="DataUnavailableException">Data is missing.</exception>
+    /// <exception cref="RayTracerException">The tracer failed, and the processor may not take over.</exception>
     public async Task<SarImage> RenderAsync(SarRequest request, CancellationToken ct = default)
     {
         var collector = new ImageCollector();
@@ -307,6 +327,9 @@ public sealed class SarImager
     /// <exception cref="InvalidRequestException">The request cannot be met.</exception>
     /// <exception cref="RequestTooLargeException">The image is above a limit of the settings.</exception>
     /// <exception cref="DataUnavailableException">Data is missing.</exception>
+    /// <exception cref="RayTracerException">
+    /// The tracer failed after the first row was handed over, or the processor may not take over.
+    /// </exception>
     public async Task<ProductInfo> RenderAsync(SarRequest request, ISarImageSink sink, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -484,7 +507,7 @@ public sealed class SarImager
             outside = await OutsideVehicles.DrawAsync(
                 new OutsideView
                 {
-                    Source = _scenes, Tracer = _tracer, Brightness = _brightness, Picture = picture, Frame = frame,
+                    Source = _scenes, Tracer = VehicleTracer, Brightness = _brightness, Picture = picture, Frame = frame,
                     Series = area.Series, Exposure = exposure, Terrain = scene.Report.Terrain,
                     Most = MovingVehicles.Most - moving.Count, MostBytes = share - moving.SizeBytes,
                     MostSceneBytes = share / OutsideVehicles.AtOnce,
@@ -507,8 +530,6 @@ public sealed class SarImager
         // The estimate counts a ray once. How many layers it really passes is not known before it is traced, so only the
         // usual limit allows for them, and no image is refused because of them. A ray to a vehicle has no layers.
         double usual = RaysPerEstimated * ((expected * RayEstimate.MostLayers(frame, mesh.HighestMetres)) + more);
-        var budget = new RayBudget(_mostRays ?? (long)Math.Ceiling(usual), frame.Rows, outside?.Rays ?? 0);
-
         var notices = new List<Notice>(scene.Report.Notices);
         notices.AddRange(((around ?? vehicles)?.Notices ?? []).Except(notices));
         notices.AddRange((outside?.Notices ?? []).ExceptBy(notices.Select(known => known.Code), notice => notice.Code));
@@ -564,54 +585,77 @@ public sealed class SarImager
                 "Something nearly as high as the radar may be cut off at the far edge."));
         }
 
-        // The sink and the caller share this list, so neither may change it.
-        IReadOnlyList<Notice> known = notices.AsReadOnly();
         CreditSet credits = vehicles is null
             ? scene.Credits
             : scene.Credits.Union((around ?? vehicles).Credits).Union(outside?.Credits ?? CreditSet.None);
         IReadOnlyList<SeedUse> seeds = vehicles is null
             ? scene.Report.Seeds
             : [.. scene.Report.Seeds.Union(_targets!.Seeds).Union(outside?.Seeds ?? [])];
-        var info = new ProductInfo
-        {
-            Time = geometry.Radar.Time,
-            Seeds = _speckle ? [.. seeds, new SeedUse(Speckle, request.MeasurementSeed)] : seeds,
-            LibraryVersion = Version,
-            Radar = geometry.Radar,
-            VerticalDatum = scene.Terrain.Datum.Name,
-            BuildingHeights = scene.Report.BuildingHeights,
-            Credits = credits,
-            Profiles = [.. area.Series.Scene.Profiles, _profile, _tracer.Name],
-            Notices = known,
-        };
-        var header = new SarImageHeader
-        {
-            Placement = placement.Describe(area), Grid = placement.Grid, Credits = credits, Notices = known,
-            ExposureSeconds = collected,
-        };
         Action<int, Memory<byte>>? beyond = area.Polygon is GeoQuad polygon
             ? (row, mask) => placement.MarkOutside(polygon, row, mask.Span, (byte)SarPixelState.Outside)
             : null;
         PhiloxKey? key = _speckle
             ? RandomKeys.ForMeasurement(request.MeasurementSeed, Speckle, geometry.Radar.Position, geometry.Radar.Time)
             : null;
-        ImageFinish? finish = _speckle || resolution > 0 || _noise > 0
-            ? new ImageFinish(placement.Grid, resolution, _noise, key, request.Looks)
-            : null;
+        SinkDelivery? delivery = null;
+        try
+        {
+            return await MakeAsync(_tracer).ConfigureAwait(false);
+        }
+        catch (RayTracerException failure) when (_fallsBack && (sink is ImageCollector || delivery?.HasBegun != true))
+        {
+            // An application's sink cannot take back rows, and one image must not mix two tracers. Rows in memory of the
+            // library's own are simply written again.
+            ct.ThrowIfCancellationRequested();
+            notices.Add(new Notice(
+                "sar.tracer-fallback", $"The processor made the image, because {_tracer.Name} failed: {failure.Message}"));
+            return await MakeAsync(new ProcessorRayTracer()).ConfigureAwait(false);
+        }
 
-        // Filled when the number of threads is known. A turned picture is filtered after the tracing has ended.
-        using var cores = new SemaphoreSlim(0);
-        finish?.Share(cores);
-        var delivery = new SinkDelivery(sink, header, beyond, finish);
-        return placement.IsTurned
-            ? await delivery.RunWholeAsync(TurnAsync, () => info, ct).ConfigureAwait(false)
-            : await delivery.RunAsync(RenderAsync, () => info, ct).ConfigureAwait(false);
+        // Makes the whole image with one tracer. All that counts or adds up is made here, or cleared where it is used, so
+        // that nothing of an image that failed gets into the next one.
+        async Task<ProductInfo> MakeAsync(IRayTracer tracer)
+        {
+            // The sink and the caller share this list, so neither may change it.
+            IReadOnlyList<Notice> known = [.. notices];
+            var info = new ProductInfo
+            {
+                Time = geometry.Radar.Time,
+                Seeds = _speckle ? [.. seeds, new SeedUse(Speckle, request.MeasurementSeed)] : seeds,
+                LibraryVersion = Version,
+                Radar = geometry.Radar,
+                VerticalDatum = scene.Terrain.Datum.Name,
+                BuildingHeights = scene.Report.BuildingHeights,
+                Credits = credits,
+                Profiles = [.. area.Series.Scene.Profiles, _profile, tracer.Name],
+                Notices = known,
+            };
+            var header = new SarImageHeader
+            {
+                Placement = placement.Describe(area), Grid = placement.Grid, Credits = credits, Notices = known,
+                ExposureSeconds = collected, Tracer = tracer.Name,
+            };
+            ImageFinish? finish = _speckle || resolution > 0 || _noise > 0
+                ? new ImageFinish(placement.Grid, resolution, _noise, key, request.Looks)
+                : null;
+            var budget = new RayBudget(_mostRays ?? (long)Math.Ceiling(usual), frame.Rows, outside?.Rays ?? 0);
+
+            // Filled when the number of threads is known. A turned picture is filtered after the tracing has ended.
+            using var cores = new SemaphoreSlim(0);
+            finish?.Share(cores);
+            delivery = new SinkDelivery(sink, header, beyond, finish);
+            return placement.IsTurned
+                ? await delivery.RunWholeAsync(stop => TurnAsync(tracer, budget, cores, stop), () => info, ct).ConfigureAwait(false)
+                : await delivery.RunAsync(
+                    (deliver, stop) => RenderAsync(tracer, budget, cores, deliver, stop), () => info, ct).ConfigureAwait(false);
+        }
 
         // The ray scene is released here, before the sink hears that the image is complete. If the image has failed
         // already, that is what the caller needs to know, not that the release failed as well.
-        async Task RenderAsync(BlockRenderer.Deliver deliver, CancellationToken stop)
+        async Task RenderAsync(
+            IRayTracer tracer, RayBudget budget, SemaphoreSlim cores, BlockRenderer.Deliver deliver, CancellationToken stop)
         {
-            IRayScene prepared = await _tracer.PrepareAsync(mesh.Geometry, stop).ConfigureAwait(false);
+            IRayScene prepared = await tracer.PrepareAsync(mesh.Geometry, stop).ConfigureAwait(false);
             try
             {
                 long size = mesh.SizeBytes + prepared.SizeBytes;
@@ -627,7 +671,7 @@ public sealed class SarImager
                 cores.Release(threads);
                 if (moving is not null)
                 {
-                    await moving.TraceAsync(_tracer, prepared, _brightness, budget, threads, stop).ConfigureAwait(false);
+                    await moving.TraceAsync(VehicleTracer, prepared, _brightness, budget, threads, stop).ConfigureAwait(false);
                 }
 
                 var renderer = new BlockRenderer(
@@ -662,10 +706,12 @@ public sealed class SarImager
         }
 
         // A finished row of a turned picture needs nearly all lines, so the picture is made as a whole.
-        async Task<TurnedImage> TurnAsync(CancellationToken stop)
+        async Task<TurnedImage> TurnAsync(
+            IRayTracer tracer, RayBudget budget, SemaphoreSlim cores, CancellationToken stop)
         {
             var image = new TurnedImage(picture.Grid, frame);
             await RenderAsync(
+                tracer, budget, cores,
                 (sums, first, rows, _) =>
                 {
                     image.Take(sums, first, rows);

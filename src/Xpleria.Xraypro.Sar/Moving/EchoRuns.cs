@@ -106,6 +106,9 @@ internal sealed class EchoRuns
         }
     }
 
+    /// <summary>Forgets all echoes.</summary>
+    public void Clear() => Array.Clear(_sums);
+
     /// <summary>Adds the echoes in some rows to those of the image.</summary>
     public void AddTo(RowSums sums, int firstRow, int rows)
     {

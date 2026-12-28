@@ -3,6 +3,7 @@ using System.Numerics;
 using Xpleria.Xraypro.Core;
 using Xpleria.Xraypro.Sar.Appearance;
 using Xpleria.Xraypro.Sar.Tests.Imaging;
+using Xpleria.Xraypro.Sar.Tests.Tracing;
 using Xpleria.Xraypro.Sar.Tracing;
 
 namespace Xpleria.Xraypro.Sar.Tests.Moving;
@@ -213,13 +214,43 @@ public sealed class MovingVehicleTests
     [InlineData(true)]
     public async Task AtEqualDistanceTheSceneHidesTheVehicle(bool touching)
     {
+        IRayTracer tracer = touching ? new Touching() : new ProcessorRayTracer();
         var imager = new SarImager(
             Level(), options: SarImagerTests.Plain with { Brightness = new OnlyMetal(), MaxReflectionMetres = 0 },
-            tracer: touching ? new Touching() : null, targets: new Vehicles(Vehicle(1, new TargetSize(4, 2, 1.5), 0, 0, 0, 5)));
+            tracer: tracer, targets: new Vehicles(Vehicle(1, new TargetSize(4, 2, 1.5), 0, 0, 0, 5))) { VehicleTracer = tracer };
 
         SarImage image = await imager.RenderAsync(Request(60), Token);
 
         Assert.Equal(!touching, Sum(image) > 0);
+    }
+
+    // The tracer fails before the first ray, among the rays of the vehicles, and after them. Nothing of the first attempt,
+    // such as echoes or counted rays, may be left in the second one.
+    [Theory]
+    [InlineData(0, null)]
+    [InlineData(20, null)]
+    [InlineData(80, null)]
+    [InlineData(80, 30.0)]
+    public async Task AfterAFailureTheProcessorMakesTheSameImageWithItsVehicles(int goodBatches, double? orientation)
+    {
+        SarRequest request = Request(100, orientation);
+        SarImage expected = await With(null).RenderAsync(request, Token);
+        SarImage image = await With(new FaultyRayTracer(new ProcessorRayTracer(), goodBatches)).RenderAsync(request, Token);
+
+        AssertSamePicture(expected, image);
+        Assert.Equal(("processor/1", "processor/1"), (expected.Tracer, image.Tracer));
+        Assert.Equal([.. Codes(expected), "sar.tracer-fallback"], Codes(image));
+
+        SarImager With(IRayTracer? tracer) => new(new SarImagerTests.Country(), tracer: tracer, targets: new Vehicles(Many(60)));
+    }
+
+    [Fact]
+    public async Task ScenesOfVehiclesDoNotGoToTheTracerOfTheApplication()
+    {
+        var tracer = new SarImagerTests.CountsScenes();
+        var imager = new SarImager(new SarImagerTests.Country(), tracer: tracer, targets: new Vehicles(Many(60)));
+        SarImage image = await imager.RenderAsync(Request(100), Token);
+        Assert.Equal((1, "test"), (tracer.Prepared, image.Tracer));
     }
 
     // Hills, towers, a turned image, and vehicles on both sides of every edge.

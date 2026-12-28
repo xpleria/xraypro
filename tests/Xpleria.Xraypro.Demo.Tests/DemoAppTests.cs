@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
+using Xpleria.Xraypro.Core;
 
 namespace Xpleria.Xraypro.Demo.Tests;
 
@@ -65,6 +66,15 @@ public sealed class DemoAppTests
         // Asking again would not help, so this is not 503.
         Assert.Equal(404, status);
         Assert.Contains("No map data", body, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AWrongValueForTheGraphicsCardStopsTheStartInPlainWords()
+    {
+        InvalidRequestException error =
+            Assert.Throws<InvalidRequestException>(() => DemoApp.Create(["--graphics-card", "maybe"]));
+
+        Assert.Contains("--graphics-card takes true or false", error.Message, StringComparison.Ordinal);
     }
 
     [Fact]

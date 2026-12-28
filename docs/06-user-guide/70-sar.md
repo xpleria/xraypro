@@ -3,10 +3,10 @@
 classification: [ATTN-PUBLIC]
 
 - **Scope:** How do I make radar images, one or several that match?
-- **Keywords:** moving vehicles, exposure, Sar, SAR, SarImager, image, pixel spacing, looks, resolution, shadow, layover, series, PNG, memory, estimate
+- **Keywords:** moving vehicles, exposure, Sar, SAR, SarImager, image, pixel spacing, looks, resolution, shadow, layover, series, PNG, memory, estimate, graphics card, GPU, Vulkan
 - **Status:** current
-- **Updated:** 2026-12-27
-- **Sources:** `src/Xpleria.Xraypro.Sar/SarImager.cs`, `src/Xpleria.Xraypro.Sar/SarImage.cs`, `src/Xpleria.Xraypro.Sar/Output/PngWriter.cs`, `src/Xpleria.Xraypro.Sar/Moving/`
+- **Updated:** 2026-12-28
+- **Sources:** `src/Xpleria.Xraypro.Sar/SarImager.cs`, `src/Xpleria.Xraypro.Sar/SarImage.cs`, `src/Xpleria.Xraypro.Sar/Output/PngWriter.cs`, `src/Xpleria.Xraypro.Sar/Moving/`, `src/Xpleria.Xraypro.Sar.Gpu/VulkanRayTracer.cs`
 
 `Sar` makes synthetic aperture radar images of a scene: with shadows, with high things leaning towards the radar, and with the grain of a real image. The scene comes from [Geo](20-geo.md) or, as in the [README](../../README.md), is built by hand.
 
@@ -123,6 +123,33 @@ With the usual traffic of the simulated world, 0.05 ground vehicles for each squ
 - **The first image with dense traffic waits for the routes:** about 35 s for an exposure of 2 s, and about 50 s for 32 s. With 32 s the second image was slow too, about 25 s, because the routes did not all fit into their cache. With `WorldOptions.MaxCachedRouteBytes` at 1 GB instead of 128 MB it took 6 s like the others.
 - **1,000 vehicles in the image** take about 2.5 times the processor time and make an image of 1.8 s one of 4.0 s.
 - **A vehicle from outside the loaded area** that needs a small scene of its own adds about 0.15 s, so the most of 50 about 8 s. Both measured on 2026-12-27 with the same area, pixels and processor.
+
+## With a graphics card
+
+The package `Sar.Gpu` lets a graphics card trace the rays. Add a reference to it and give its tracer to the imager:
+
+```csharp
+using Xpleria.Xraypro.Core;
+using Xpleria.Xraypro.Sar;
+using Xpleria.Xraypro.Sar.Gpu;
+
+// "scenes" is the scene source. Make the tracer once, when the application starts.
+var card = new VulkanRayTracer();
+Console.WriteLine(card.DeviceName ?? card.UnavailableReason);
+var imager = new SarImager(scenes, tracer: card);
+```
+
+- **What it needs:** a card with ray tracing and a driver for Vulkan 1.2 with ray queries. Tested on one card only, an NVIDIA RTX 3080 on Windows 11. Cards by AMD and Intel, and Linux with a real card, are not tested.
+- **Without a suitable card nothing breaks:** the processor makes the images, and `UnavailableReason` says why.
+- **Keep one tracer** for the whole application, also for several imagers, and dispose it after the last image. Disposing waits until the images that are still being made no longer need the card.
+- **If the card fails or has no room,** the processor makes the image from the start, with the notice `sar.tracer-fallback`. An image that goes to an `ISarImageSink` of your own can change only before `BeginAsync`; after that it ends with a `RayTracerException`. `SarOptions.FallBackToProcessor = false` always gives the exception instead.
+- **After a failure** the next image tries the card again, as soon as nothing runs on the old one any more. The tracer gives up after two losses without a finished image between them, or when the card has not answered twice in all. A new tracer starts afresh.
+- **`SarImage.Tracer`** and `SarImageHeader.Tracer` say what made an image: `vulkan/1` or `processor/1`.
+- **`VulkanRayTracerOptions.MaxCardMemoryBytes`** limits the memory of the card for all images together. By default it is 80 % of what the driver says the application can use, or half of the card's memory if the driver does not say. An image waits up to 10 s for room, then the processor makes it.
+- **`SarOptions.MaxMemoryBytes` does not contain** what the tracer keeps in the computer's memory for the traffic to the card: about 46 MB on a processor with 20 threads, however many images are made.
+- **Moving vehicles** are always traced by the processor; the ground and the buildings around them by the card.
+
+**Neighbouring images of a series** are equal where they overlap if the processor made both. An image from the graphics card can differ slightly from its neighbour: hardly visible, but not equal in every pixel. If you compare pixels or join images exactly, make the whole series with a `SarImager` that was created without a graphics-card tracer. `SarImage.Tracer` says which one made an image.
 
 ## Time
 

@@ -10,7 +10,7 @@ internal sealed record OutsideView
     /// <summary>Gives the small scenes.</summary>
     public required ISceneSource Source { get; init; }
 
-    /// <summary>Finds what the rays hit.</summary>
+    /// <summary>Prepares the small scenes and the vehicles.</summary>
     public required IRayTracer Tracer { get; init; }
 
     /// <summary>How bright surfaces are.</summary>

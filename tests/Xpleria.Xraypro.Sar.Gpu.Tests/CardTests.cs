@@ -88,14 +88,17 @@ public sealed class CardTests(ITestOutputHelper output)
     [Fact]
     public async Task Small_image_is_the_same_as_the_processor_makes()
     {
-        VulkanRayTracer card = TestCard.Start(new CardSettings());
+        var clock = new CardClock();
+        VulkanRayTracer card = TestCard.Start(new CardSettings { Clock = clock });
         try
         {
             var source = new FixedSceneSource(Village());
-            var plain = new SarOptions { Speckle = false, NoiseFloorDecibels = null };
+            var plain = new SarOptions { Speckle = false, NoiseFloorDecibels = null, FallBackToProcessor = false };
             SarImage expected = await new SarImager(source, options: plain).RenderAsync(Request(), Token);
             SarImage image = await new SarImager(source, options: plain, tracer: card).RenderAsync(Request(), Token);
 
+            Assert.Equal("vulkan/1", image.Tracer);
+            Assert.InRange(clock.Batches, 1, long.MaxValue);
             double[] differences = [.. Enumerable.Range(0, image.Intensity.Length)
                 .Select(i => (A: image.Intensity.Span[i], B: expected.Intensity.Span[i]))
                 .Where(pair => pair.A > 0 && pair.B > 0)
@@ -183,7 +186,7 @@ public sealed class CardTests(ITestOutputHelper output)
 
     private static readonly GeoPoint Target = new(50, 9);
 
-    private static SarRequest Request()
+    internal static SarRequest Request(double? orientation = null)
     {
         GeoPoint below = Geodesy.From(Target, 270, 3000).Point;
         var radar = new PlatformState(
@@ -192,13 +195,13 @@ public sealed class CardTests(ITestOutputHelper output)
         return new SarRequest
         {
             Area = RequestConvention.Default.ToSarArea(
-                new SarInputs { CentrePoint = Target, SwathWidthMetres = 100 }, radar, 0).Value,
+                new SarInputs { CentrePoint = Target, SwathWidthMetres = 100, OrientationDegrees = orientation }, radar, 0).Value,
             PixelSpacingMetres = 0.5,
         };
     }
 
     /// <summary>Hills with a few boxes on them.</summary>
-    private static Scene Village()
+    internal static Scene Village()
     {
         var layout = new TerrainLayout(-400, -400, 4, 201, 201);
         var builder = new TerrainGridBuilder(layout, new VerticalDatum("test"));

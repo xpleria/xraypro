@@ -1,4 +1,5 @@
 using Silk.NET.Vulkan;
+using Xpleria.Xraypro.Core;
 using Xpleria.Xraypro.Sar.Gpu.Cards;
 using Xpleria.Xraypro.Sar.Tracing;
 
@@ -8,24 +9,41 @@ namespace Xpleria.Xraypro.Sar.Gpu;
 /// Traces rays on a graphics card through Vulkan. Make one when the application starts, use it for all imagers, and
 /// dispose it after them.
 /// </summary>
+/// <remarks>
+/// After the card was lost, the next image starts it again. If it is lost twice without a finished image between, or has
+/// not answered twice in all, it is not used again; <see cref="UnavailableReason"/> then says so.
+/// </remarks>
 public sealed class VulkanRayTracer : IRayTracer, IAsyncDisposable, IDisposable
 {
+    // After so many failures of one kind the card is left alone. What belongs to a card that does not answer is never
+    // released, so this also limits what can be lost that way.
+    private const int MostFailures = 2;
+
     private readonly ProcessorRayTracer _processor = new();
     private readonly CardSettings _settings;
-
-    // Batches that are on the way at once, and scenes that are sent at once. The card has memory for no more.
-    private readonly SemaphoreSlim _batches;
-    private readonly SemaphoreSlim _sending = new(1);
+    private readonly Func<CardSettings, ICard> _start;
 
     private readonly Lock _gate = new();
     private readonly TaskCompletionSource _ended = new(TaskCreationOptions.RunContinuationsAsynchronously);
-    private ICard? _card;
-    private string? _reason;
-    private int _scenes;
 
-    // Calls of the tracer and its scenes that are running.
-    private int _calls;
-    private bool _isSilent;
+    // The card for new scenes; null before the next attempt. Cards that failed live on until their scenes are released.
+    private CardInUse? _current;
+    private int _cards;
+    private Task? _starting;
+
+    // Ends when no call uses the last card that failed any more.
+    private Task _quiet = Task.CompletedTask;
+
+    // Cards that failed and still hold memory. Replaced as a whole, because accounts read it without the tracer's lock.
+    private volatile WatchedCard[] _failed = [];
+
+    // Losses since the last finished image, and cards that did not answer.
+    private int _losses;
+    private int _silences;
+
+    // Set once no scene can be prepared any more.
+    private string? _reason;
+    private string? _deviceName;
     private bool _disposed;
 
     /// <summary>
@@ -33,19 +51,20 @@ public sealed class VulkanRayTracer : IRayTracer, IAsyncDisposable, IDisposable
     /// then says why, and preparing a scene fails.
     /// </summary>
     /// <param name="options">Settings; null means the defaults.</param>
+    /// <exception cref="InvalidRequestException">An option is out of range.</exception>
     public VulkanRayTracer(VulkanRayTracerOptions? options = null)
-        : this(new CardSettings(), settings => new VulkanCard(Vk.GetApi, options?.DeviceName, settings))
+        : this(
+            new CardSettings { MaxMemoryBytes = Checked(options?.MaxCardMemoryBytes) },
+            settings => new VulkanCard(Vk.GetApi, options?.DeviceName, settings))
     {
     }
 
     internal VulkanRayTracer(CardSettings settings, Func<CardSettings, ICard> start)
     {
-        _settings = settings;
-        _batches = new SemaphoreSlim(settings.BatchesAtOnce);
+        (_settings, _start) = (settings, start);
         try
         {
-            _card = start(settings);
-            DeviceName = _card.Name;
+            Use(new WatchedCard(settings, start));
         }
         catch (RayTracerException exception)
         {
@@ -56,20 +75,49 @@ public sealed class VulkanRayTracer : IRayTracer, IAsyncDisposable, IDisposable
     /// <inheritdoc/>
     public string Name => "vulkan/1";
 
-    /// <summary>The card and its driver, for the application's log; null if there is no suitable card.</summary>
-    public string? DeviceName { get; }
+    /// <summary>
+    /// The card and its driver, for the application's log; null if there is no suitable card, or if it has not answered yet.
+    /// </summary>
+    public string? DeviceName
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _deviceName;
+            }
+        }
+    }
 
-    /// <summary>Why the card cannot be used; null while it can.</summary>
+    /// <summary>Why the card is not used any more; null while it is, also if it is about to be started again.</summary>
     public string? UnavailableReason
     {
         get
         {
             lock (_gate)
             {
-                return _reason ?? (_card is { Failure: not CardFailure.None } card ? card.Failure.Message() : null);
+                return _reason;
             }
         }
     }
+
+    /// <summary>Memory reserved on the present card.</summary>
+    internal long HeldBytes
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _current?.Account.Held ?? 0;
+            }
+        }
+    }
+
+    /// <summary>What failed cards still hold.</summary>
+    internal long FailedBytes => _failed.Sum(card => card.TakenBytes);
+
+    /// <summary>For each card whose driver did not come back: what its threads were in.</summary>
+    internal IReadOnlyList<string> Hangs => [.. _failed.Select(card => card.Hang).OfType<string>()];
 
     /// <inheritdoc/>
     /// <exception cref="ObjectDisposedException">The tracer has been disposed.</exception>
@@ -77,19 +125,14 @@ public sealed class VulkanRayTracer : IRayTracer, IAsyncDisposable, IDisposable
     {
         ArgumentNullException.ThrowIfNull(geometry);
         ct.ThrowIfCancellationRequested();
-        ICard card = Enter();
+        CardInUse card = await EnterAsync(ct).ConfigureAwait(false);
         try
         {
             return await PrepareAsync(card, geometry, ct).ConfigureAwait(false);
         }
-        catch
-        {
-            Leave();
-            throw;
-        }
         finally
         {
-            EndCall();
+            EndCall(card);
         }
     }
 
@@ -102,7 +145,13 @@ public sealed class VulkanRayTracer : IRayTracer, IAsyncDisposable, IDisposable
         lock (_gate)
         {
             _disposed = true;
-            ReleaseIfUnused();
+            _reason ??= "The tracer has been disposed.";
+            if (_current is not null)
+            {
+                Settle(_current);
+            }
+
+            EndIfUnused();
         }
 
         return new ValueTask(_ended.Task);
@@ -111,153 +160,356 @@ public sealed class VulkanRayTracer : IRayTracer, IAsyncDisposable, IDisposable
     /// <summary>The same as <see cref="DisposeAsync"/>; the calling thread waits.</summary>
     public void Dispose() => DisposeAsync().AsTask().GetAwaiter().GetResult();
 
-    private ICard Enter()
+    private static long? Checked(long? bytes) => bytes is null or > 0
+        ? bytes
+        : throw new InvalidRequestException(nameof(VulkanRayTracerOptions.MaxCardMemoryBytes), "at least 1 is expected.");
+
+    // Counts a new scene and a call on the present card. After a failure the first one to come starts the card again, but
+    // only when all calls on the old one have ended: until then a card that was reported as lost may turn out not to answer.
+    // Those calls end within the time limit, or when the processor has finished a tree that it is building.
+    private async Task<CardInUse> EnterAsync(CancellationToken ct)
     {
-        lock (_gate)
+        while (true)
         {
-            ObjectDisposedException.ThrowIf(_disposed, this);
-            if (_card is null)
+            Task starting;
+            lock (_gate)
             {
-                throw new RayTracerException(_reason!);
+                // Also after a wait: an image that was cancelled at the last moment must not start a card.
+                ct.ThrowIfCancellationRequested();
+                ObjectDisposedException.ThrowIf(_disposed, this);
+                if (_current is not null)
+                {
+                    Settle(_current);
+                }
+
+                if (_reason is not null)
+                {
+                    throw new RayTracerException(_reason);
+                }
+
+                if (_current is { } card)
+                {
+                    card.Scenes++;
+                    card.Calls++;
+                    return card;
+                }
+
+                starting = _quiet.IsCompleted ? _starting ??= Task.Run(StartAgain, CancellationToken.None) : _quiet;
             }
 
-            _card.Failure.ThrowIfFailed();
-            _scenes++;
-            _calls++;
-            return _card;
+            await starting.WaitAsync(ct).ConfigureAwait(false);
         }
     }
 
-    private void Leave()
+    // A card that does not start again counts like one that is lost at once, so this ends after a few attempts.
+    private void StartAgain()
     {
-        lock (_gate)
+        WatchedCard? card = null;
+        try
         {
-            _scenes--;
-            ReleaseIfUnused();
+            card = new WatchedCard(_settings, _start);
+        }
+        catch (RayTracerException)
+        {
+            // The two lines below count it.
+        }
+        finally
+        {
+            lock (_gate)
+            {
+                _starting = null;
+                if (card is not null)
+                {
+                    Settle(Use(card));
+                }
+                else
+                {
+                    _losses++;
+                    StopIfHopeless();
+                }
+
+                EndIfUnused();
+            }
         }
     }
 
-    private bool StartCall()
+    private CardInUse Use(WatchedCard card)
+    {
+        var use = new CardInUse(card, _settings, () => _failed.Sum(old => old.TakenBytes));
+        card.WhenQuiet = () =>
+        {
+            lock (_gate)
+            {
+                Settle(use);
+            }
+        };
+        _current = use;
+        _cards++;
+        _deviceName = card.Name ?? _deviceName;
+        return use;
+    }
+
+    private void Finish(CardInUse card)
     {
         lock (_gate)
         {
-            // While a scene is in use, the card is gone only if it did not answer.
-            if (_card is not { Failure: CardFailure.None })
+            if (card == _current && card.Card.Failure == CardFailure.None)
+            {
+                _losses = 0;
+            }
+        }
+    }
+
+    private void Leave(CardInUse card)
+    {
+        lock (_gate)
+        {
+            card.Scenes--;
+            Settle(card);
+        }
+    }
+
+    private bool StartCall(CardInUse card)
+    {
+        lock (_gate)
+        {
+            if (card.Card.Failure != CardFailure.None)
             {
                 return false;
             }
 
-            _calls++;
+            card.Calls++;
             return true;
         }
     }
 
-    private void EndCall()
+    private void EndCall(CardInUse card)
     {
         lock (_gate)
         {
-            _calls--;
-            ReleaseIfUnused();
+            card.Calls--;
+            Settle(card);
         }
     }
 
-    // Called inside the lock, so that nobody sees the end of the tracer before the card is released.
-    private void ReleaseIfUnused()
+    // Called inside the lock, like all below, whenever a card or its use may have changed: counts a failure once, however
+    // many images notice it, and releases a card that is needed no more.
+    private void Settle(CardInUse card)
     {
+        CardFailure failure = card.Card.Failure;
+        if (failure != CardFailure.None && !card.HasFailed)
+        {
+            card.HasFailed = true;
+            _failed = [.. _failed, card.Card];
+            _quiet = card.Quiet.Task;
+            if (card == _current)
+            {
+                _current = null;
+            }
+        }
+
+        // A card that was reported as lost may turn out not to answer either, as long as a call is running. So the failure is
+        // counted, and the end of all attempts decided, only after the last call. The card may still work for calls that were
+        // cancelled.
+        bool isQuiet = card.Calls == 0 && card.Card.Running == 0;
+        if (card.HasFailed && isQuiet)
+        {
+            if (card.Quiet.TrySetResult() && failure == CardFailure.Lost)
+            {
+                _losses++;
+            }
+
+            // A lost card may still hang when it is closed.
+            if (failure == CardFailure.Silent && !card.IsCountedAsSilent)
+            {
+                card.IsCountedAsSilent = true;
+                _silences++;
+            }
+
+            StopIfHopeless();
+        }
+
         // Of a card that does not answer nothing is released, so nobody has to wait for its scenes either, only for calls
         // that may still use the caller's memory.
-        _isSilent |= _card?.Failure == CardFailure.Silent;
-        if (_calls > 0 || (_scenes > 0 && !_isSilent))
+        bool isUnused = isQuiet && (card.Scenes == 0 || failure == CardFailure.Silent);
+        if (isUnused && !card.IsReleased && (_reason is not null || card != _current))
         {
-            return;
-        }
+            card.IsReleased = true;
+            if (card == _current)
+            {
+                _current = null;
+            }
 
-        if (_card is { } card && (_disposed || card.Failure != CardFailure.None))
+            // A thread of its own: whoever disposes the tracer may block the last one of the pool meanwhile.
+            _ = Task.Factory.StartNew(
+                () => Close(card.Card), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+        }
+    }
+
+    // Outside the lock, because the driver may take long, up to the time limit.
+    private void Close(WatchedCard card)
+    {
+        bool isClosed = false;
+        try
         {
-            _reason = card.Failure == CardFailure.None ? "The tracer has been disposed." : card.Failure.Message();
-            _card = null;
-            card.Dispose();
+            card.Close();
+            isClosed = true;
         }
+        catch (Exception)
+        {
+            // Nobody waits for this one. What the card did not release still counts, see below.
+        }
+        finally
+        {
+            lock (_gate)
+            {
+                // What was not released still counts against the limit of the next card.
+                if (isClosed && card.Failure != CardFailure.Silent)
+                {
+                    _failed = [.. _failed.Where(old => old != card)];
+                }
 
-        if (_disposed)
+                _cards--;
+                EndIfUnused();
+            }
+        }
+    }
+
+    private void StopIfHopeless()
+    {
+        if (_silences >= MostFailures || _losses >= MostFailures)
+        {
+            CardFailure failure = _silences >= MostFailures ? CardFailure.Silent : CardFailure.Lost;
+            _reason ??= failure.Message() + " It has failed before and is not used again.";
+        }
+    }
+
+    // Nobody sees the end of the tracer before every card is released.
+    private void EndIfUnused()
+    {
+        if (_disposed && _cards == 0 && _starting is null)
         {
             _ended.TrySetResult();
         }
     }
 
-    // Sends the scene while the processor builds its own tree. If one of the two fails, the other is stopped.
-    private async ValueTask<IRayScene> PrepareAsync(ICard card, RayGeometry geometry, CancellationToken ct)
+    // The memory of the card is reserved first, so that a scene without room costs almost nothing. Then the scene is sent
+    // while the processor builds its own tree. If one of the two fails, the other is stopped.
+    private async ValueTask<IRayScene> PrepareAsync(CardInUse use, RayGeometry geometry, CancellationToken ct)
     {
-        using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        Task<ICardScene?> sending = Task.Run(() => SendAsync(card, geometry, stop), CancellationToken.None);
+        WatchedCard card = use.Card;
+        CardAccount.Reservation? place = null;
+        Task<WatchedScene>? sending = null;
         IRayScene? own = null;
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
         try
         {
-            own = await _processor.PrepareAsync(geometry, stop.Token).ConfigureAwait(false);
-        }
-        catch (Exception exception)
-        {
-            await stop.CancelAsync().ConfigureAwait(false);
-            await ((Task)sending).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
-            if (sending.IsCompletedSuccessfully)
+            CardGeometry parts = await Task.Run(() => new CardGeometry(geometry), ct).ConfigureAwait(false);
+            if (!parts.IsEmpty)
             {
-                sending.Result?.Dispose();
+                CardNeed need = await card.MeasureAsync(parts).WaitAsync(ct).ConfigureAwait(false);
+                place = await use.Account.ReserveAsync(need, ct).ConfigureAwait(false);
+                sending = SendAsync(card, parts, place, stop);
             }
 
-            // If the processor was stopped because sending failed, that failure is the one to report, just below.
-            if (exception is not OperationCanceledException || ct.IsCancellationRequested || !sending.IsFaulted)
+            try
             {
+                own = await _processor.PrepareAsync(parts.Source, stop.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (sending is not null && !ct.IsCancellationRequested)
+            {
+                // Stopped because sending failed, so that failure is the one to report.
+                await sending.WaitAsync(ct).ConfigureAwait(false);
                 throw;
             }
-        }
 
-        try
-        {
-            ICardScene? sent = await sending.ConfigureAwait(false);
-            if (card.Failure != CardFailure.None)
-            {
-                // The card failed while the processor was still building its tree.
-                sent?.Dispose();
-                card.Failure.ThrowIfFailed();
-            }
+            WatchedScene? sent = sending is null ? null : await sending.WaitAsync(ct).ConfigureAwait(false);
 
-            return new VulkanRayScene(card, sent, own!, _batches, _settings, StartCall, EndCall, Leave);
+            // The card may have failed while the processor was still building its tree.
+            card.Failure.ThrowIfFailed();
+            return new VulkanRayScene(
+                card, sent, own, _settings, () => StartCall(use), () => EndCall(use), () => Finish(use),
+                () =>
+                {
+                    place?.Dispose();
+                    Leave(use);
+                });
         }
         catch
         {
+            await stop.CancelAsync().ConfigureAwait(false);
             if (own is not null)
             {
                 await own.DisposeAsync().ConfigureAwait(false);
+            }
+
+            await Task.WhenAny(UndoAsync(use, sending, place), Task.Delay(_settings.Courtesy, CancellationToken.None)).ConfigureAwait(false);
+            throw;
+        }
+    }
+
+    // Counts the scene and its memory until the card has really let go of them, also when nobody waits for that any more.
+    private async Task UndoAsync(CardInUse use, Task<WatchedScene>? sending, CardAccount.Reservation? place)
+    {
+        try
+        {
+            if (sending is not null)
+            {
+                await ((Task)sending).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                if (sending.IsCompletedSuccessfully)
+                {
+                    await use.Card.ReleaseAsync(await sending.ConfigureAwait(false)).ConfigureAwait(false);
+                }
+            }
+        }
+        finally
+        {
+            place?.Dispose();
+            Leave(use);
+        }
+    }
+
+    private static async Task<WatchedScene> SendAsync(
+        WatchedCard card, CardGeometry parts, CardAccount.Reservation place, CancellationTokenSource stop)
+    {
+        try
+        {
+            WatchedScene sent = await card.SendAsync(parts, stop.Token).ConfigureAwait(false);
+            place.Keep(sent.Bytes);
+            return sent;
+        }
+        catch
+        {
+            // If that has happened already, the source may be gone.
+            if (!stop.IsCancellationRequested)
+            {
+                await stop.CancelAsync().ConfigureAwait(false);
             }
 
             throw;
         }
     }
 
-    private async Task<ICardScene?> SendAsync(ICard card, RayGeometry geometry, CancellationTokenSource stop)
+    /// <summary>A started card and who uses it. The counts belong to the tracer's lock.</summary>
+    private sealed class CardInUse(WatchedCard card, CardSettings settings, Func<long> earlier)
     {
-        try
-        {
-            var parts = new CardGeometry(geometry);
-            if (parts.IsEmpty)
-            {
-                return null;
-            }
+        public WatchedCard Card => card;
 
-            await _sending.WaitAsync(stop.Token).ConfigureAwait(false);
-            try
-            {
-                return card.Send(parts, stop.Token);
-            }
-            finally
-            {
-                _sending.Release();
-            }
-        }
-        catch
-        {
-            await stop.CancelAsync().ConfigureAwait(false);
-            throw;
-        }
+        public CardAccount Account { get; } = new(card, settings, earlier);
+
+        public int Scenes { get; set; }
+
+        /// <summary>Calls of the tracer and of scenes on this card that are running.</summary>
+        public int Calls { get; set; }
+
+        /// <summary>Set when the card has failed and no call uses it any more, so that its failure is final.</summary>
+        public TaskCompletionSource Quiet { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        /// <summary>Whether the tracer has noticed that the card failed.</summary>
+        public bool HasFailed { get; set; }
+
+        public bool IsCountedAsSilent { get; set; }
+
+        public bool IsReleased { get; set; }
     }
 }

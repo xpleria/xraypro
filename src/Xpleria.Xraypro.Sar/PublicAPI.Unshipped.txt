@@ -1,1 +1,6 @@
 #nullable enable
+Xpleria.Xraypro.Sar.SarImage.Tracer.get -> string!
+Xpleria.Xraypro.Sar.SarImageHeader.Tracer.get -> string?
+Xpleria.Xraypro.Sar.SarImageHeader.Tracer.init -> void
+Xpleria.Xraypro.Sar.SarOptions.FallBackToProcessor.get -> bool
+Xpleria.Xraypro.Sar.SarOptions.FallBackToProcessor.init -> void

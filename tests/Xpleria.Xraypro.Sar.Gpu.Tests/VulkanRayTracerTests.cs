@@ -34,9 +34,14 @@ public sealed class VulkanRayTracerTests
 
     private readonly SimulatedCard _card = new();
 
+    // After a loss the tracer starts another one.
+    private readonly SimulatedCard _second = new();
+    private int _starts;
+
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
-    private VulkanRayTracer Start(CardSettings? settings = null) => new(settings ?? new CardSettings { ProcessorBatch = 0 }, _ => _card);
+    private VulkanRayTracer Start(CardSettings? settings = null) => new(
+        settings ?? new CardSettings { ProcessorBatch = 0 }, _ => _starts++ == 0 ? _card : _second);
 
     private static Task TraceAsync(IRayScene scene, int rays = 10, CancellationToken? ct = null) => Task.Run(async () =>
     {
@@ -93,7 +98,19 @@ public sealed class VulkanRayTracerTests
     {
         await using (VulkanRayTracer tracer = Start(new CardSettings { ProcessorBatch = 0, BatchesAtOnce = 3 }))
         {
-            _card.WhenTracing = () => Thread.Sleep(1);
+            // The first call stays until a second one is inside, so that two at once do not depend on luck.
+            int calls = 0;
+            using var two = new ManualResetEventSlim();
+            _card.WhenTracing = () =>
+            {
+                if (Interlocked.Increment(ref calls) == 2)
+                {
+                    two.Set();
+                }
+
+                Assert.True(two.Wait(TimeSpan.FromSeconds(10)), "The tracer lets only one call through.");
+                Thread.Sleep(1);
+            };
             await Task.WhenAll(Enumerable.Range(0, 16).Select(_ => Task.Run(async () =>
             {
                 await using IRayScene scene = await tracer.PrepareAsync(Square, Token);
@@ -201,14 +218,14 @@ public sealed class VulkanRayTracerTests
         _card.WhenTracing = () => _card.Fail(CardFailure.Lost);
         await Assert.ThrowsAsync<RayTracerException>(() => TraceAsync(first));
         await Assert.ThrowsAsync<RayTracerException>(() => TraceAsync(second));
-        await Assert.ThrowsAsync<RayTracerException>(async () => await tracer.PrepareAsync(Square, Token));
-        Assert.Equal("The graphics card was lost.", tracer.UnavailableReason);
+        Assert.Null(tracer.UnavailableReason);
 
         await first.DisposeAsync();
         Assert.False(_card.IsDisposed);
         await second.DisposeAsync();
+        await _card.Closed.WaitAsync(Long, Token);
         AssertReleased();
-        Assert.Equal("The graphics card was lost.", tracer.UnavailableReason);
+        Assert.Equal(1, _starts);
         await tracer.DisposeAsync();
     }
 
@@ -283,7 +300,7 @@ public sealed class VulkanRayTracerTests
         await Assert.ThrowsAsync<RayTracerException>(() => call.WaitAsync(Long, Token));
         await Task.WhenAll(end, released).WaitAsync(Long, Token);
         Assert.Empty(_card.Faults);
-        Assert.Equal("The graphics card does not answer.", tracer.UnavailableReason);
+        Assert.Equal("The tracer has been disposed.", tracer.UnavailableReason);
     }
 
     [Theory]
@@ -303,7 +320,7 @@ public sealed class VulkanRayTracerTests
 
         await end.WaitAsync(Long, Token);
         await scene.DisposeAsync().AsTask().WaitAsync(Long, Token);
-        Assert.Equal("The graphics card does not answer.", tracer.UnavailableReason);
+        Assert.Empty(_card.Faults);
     }
 
     [Theory]
@@ -357,7 +374,6 @@ public sealed class VulkanRayTracerTests
     {
         int running = 0, started = 0, released = 0;
         IRayScene own = await new ProcessorRayTracer().PrepareAsync(Square, Token);
-        using var turns = new SemaphoreSlim(1);
         bool Admit()
         {
             started++;
@@ -370,7 +386,10 @@ public sealed class VulkanRayTracerTests
             return true;
         }
 
-        var scene = new VulkanRayScene(_card, null, own, turns, new CardSettings(), Admit, () => running--, () => released++);
+        var settings = new CardSettings();
+        var card = new WatchedCard(settings, _ => _card);
+        var scene = new VulkanRayScene(
+            card, null, own, settings, Admit, () => running--, () => Assert.Fail("The card has not answered."), () => released++);
         await TraceAsync(scene);
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => TraceAsync(scene, ct: new CancellationToken(true)));
         Assert.Equal((2, 0), (started, running));
@@ -390,6 +409,7 @@ public sealed class VulkanRayTracerTests
         VulkanRayTracer tracer = Start();
         _card.WhenSending = _ => Assert.Throws<RayTracerException>(() => _card.Fail(CardFailure.Lost));
         await Assert.ThrowsAsync<RayTracerException>(async () => await tracer.PrepareAsync(Square, Token));
+        await _card.Closed.WaitAsync(Long, Token);
         AssertReleased();
         await tracer.DisposeAsync();
     }

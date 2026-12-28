@@ -3,9 +3,9 @@
 classification: [ATTN-PUBLIC]
 
 - **Scope:** How do I see the library's products in a web page?
-- **Keywords:** sample, demo, web, MTI, weather, radar aircraft
+- **Keywords:** sample, demo, web, MTI, weather, radar aircraft, graphics card
 - **Status:** active
-- **Updated:** 2026-12-23
+- **Updated:** 2026-12-28
 - **Sources:** [DemoApp.cs](DemoApp.cs), [page.html](page.html)
 
 ## Run
@@ -44,6 +44,14 @@ dotnet run -c Release --project samples/Xpleria.Xraypro.Demo -- --data <folder> 
 0.5 is ten times the normal traffic. The first ground targets then take longer, about 40 seconds. If they are not ready, ask again: the work goes on where it stopped.
 
 In a town the echo of a vehicle is hard to find between the walls. It shows best where it lands on open ground or water, for example near the shore of a lake.
+
+### With a graphics card
+
+`--graphics-card true` lets a [suitable card](../../docs/06-user-guide/70-sar.md#with-a-graphics-card) trace the rays of the radar images. The console names the card, or the reason why there is none; then the processor makes the images as usual.
+
+```text
+dotnet run -c Release --project samples/Xpleria.Xraypro.Demo -- --data <folder> --graphics-card true
+```
 
 ## What it shows so far
 

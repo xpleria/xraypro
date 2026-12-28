@@ -247,7 +247,10 @@ internal sealed class MovingVehicles
                 ? state.Velocity with { UpMetresPerSecond = climb } : state.Velocity);
     }
 
-    /// <summary>Traces the vehicles. Each one is worked on by one thread at a time.</summary>
+    /// <summary>
+    /// Traces the vehicles. Each one is worked on by one thread at a time. Echoes of a call before, which may have failed,
+    /// are forgotten.
+    /// </summary>
     /// <param name="tracer">Prepares the vehicles of a step.</param>
     /// <param name="scene">The static scene.</param>
     /// <param name="brightness">How bright surfaces are.</param>
@@ -257,6 +260,11 @@ internal sealed class MovingVehicles
     public async Task TraceAsync(
         IRayTracer tracer, IRayScene scene, SurfaceBrightness brightness, RayBudget budget, int threads, CancellationToken ct)
     {
+        foreach (Track track in _tracks)
+        {
+            track.Echoes!.Clear();
+        }
+
         var unused = new ConcurrentBag<Buffers>();
         var options = new ParallelOptions { MaxDegreeOfParallelism = threads, CancellationToken = ct };
         for (int step = 0; step < _exposure.Steps && _tracks.Count > 0; step++)
