@@ -40,7 +40,10 @@ internal sealed class VulkanRayScene(
 
             // One step, so that the tracer never ends between the two.
             counts = started();
-            _running++;
+            if (counts)
+            {
+                _running++;
+            }
         }
 
         return RunAsync(rays, hits, query, counts, ct);
@@ -101,13 +104,12 @@ internal sealed class VulkanRayScene(
             if (counts)
             {
                 ended();
-            }
-
-            lock (_gate)
-            {
-                if (--_running == 0 && _disposal is not null)
+                lock (_gate)
                 {
-                    _unused.SetResult();
+                    if (--_running == 0 && _disposal is not null)
+                    {
+                        _unused.SetResult();
+                    }
                 }
             }
         }

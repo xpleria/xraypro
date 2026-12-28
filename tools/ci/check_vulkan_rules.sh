@@ -10,6 +10,11 @@ export VK_LOADER_DEBUG=layer
 # The pinned version does not follow the semaphores between queues. The tests with the simulated driver look at those.
 export VK_LAYER_ENABLES=VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT
 export VK_LAYER_VALIDATE_SYNC=1
+# The pinned version reports false hazards between two submissions if one thread waits for its fence while another hands
+# work over: https://github.com/KhronosGroup/Vulkan-ValidationLayers/issues/7250, corrected in March 2024. So only the
+# comparison between submissions is off. Barriers within one are still checked, and everything else as well.
+# Take this line out with a newer version.
+export VK_LAYER_DISABLES=VALIDATION_CHECK_DISABLE_SYNCHRONIZATION_VALIDATION_QUEUE_SUBMIT
 "$program" > rules.log 2>&1
 code=$?
 

@@ -348,7 +348,7 @@ public sealed class VulkanRayTracerTests
         }
 
         await Assert.ThrowsAsync<RayTracerException>(() => TraceAsync(scene).WaitAsync(Long, Token));
-        await scene.DisposeAsync();
+        await scene.DisposeAsync().AsTask().WaitAsync(Long, Token);
         Assert.Empty(_card.Faults);
     }
 

@@ -89,8 +89,10 @@ internal sealed unsafe class SimulatedDriver : IDisposable
     // Semaphores that have been raised.
     private readonly HashSet<ulong> _raised = [];
 
-    // Fences that have been raised and not reset, and commands that are complete and not handed over.
+    // Fences that have been raised and not reset, commands that are being recorded, and commands that are complete and
+    // not handed over.
     private readonly HashSet<ulong> _signalled = [];
+    private readonly HashSet<nint> _recording = [];
     private readonly HashSet<nint> _complete = [];
     private ulong _last = 0x1000;
     private ulong _instance;
@@ -375,13 +377,25 @@ internal sealed unsafe class SimulatedDriver : IDisposable
         }
 
         _current._complete.Remove(commands);
-        return _current.Step();
+        _current._recording.Remove(commands);
+        Result result = _current.Step();
+        if (result == Result.Success)
+        {
+            _current._recording.Add(commands);
+        }
+
+        return result;
     }
 
     [UnmanagedCallersOnly]
     private static Result EndCommands(nint commands)
     {
-        Result result = _current!.Step();
+        if (!_current!._recording.Remove(commands))
+        {
+            _current.Faults.Add("commands ended that were not begun");
+        }
+
+        Result result = _current.Step();
         if (result == Result.Success)
         {
             _current._complete.Add(commands);
