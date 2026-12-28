@@ -209,13 +209,12 @@ Decided on 2026-12-28 for slices C1 and C2. What is tested is on [page 50](50-sa
 **Two parts are simulated:**
 
 - **The card,** a second implementation of a small internal interface below the tracer: send a scene, trace, release; from C2 also read the free memory. The account, the turns, the waiting and the way back after a loss are above it, so they are tested without a card.
-- **The driver** below the real implementation: Vulkan's functions, written for the tests. It computes nothing, but keeps account of what is created and released and of what each piece of work uses, and lets each call fail or hang in turn. Releasing something that running work uses is reported. So starting, sending, building and tracing are tested at every step without a card.
+- **The driver** below the real implementation: Vulkan's functions, written for the tests. It computes nothing, but keeps account of what is created and released and of what each piece of work uses, and lets each call fail or hang in turn. Releasing something that running work uses is reported. Every buffer has an address of its own, and the driver reads the instance of the upper tree from the address that it is given, so an instance written to another place is reported too. So starting, sending, building and tracing are tested at every step without a card.
 
-**Three places have no test of their own,** because neither simulation can reach them:
+**Two places have no test of their own,** because neither simulation can reach them:
 
 - **The check for a lost card after the hits were copied.** Nothing can be made to happen between the end of the wait and the copy. A loss that the wait itself reports is tested.
 - **An image cancelled in the same moment in which its wait for the old card ends.** It must not start a card. A cancellation during the wait is tested.
-- **The exact position of the instance in the memory for sending.** The simulated driver gives all buffers the same address, so a wrong offset would not show there. The tests on the software device and on a real card trace through this instance, but only with the alignment of that device.
 
 ### Checks by hand for C2
 
