@@ -218,3 +218,14 @@ On `slice/own-osm-reader`: `Geo` reads and writes the PBF format itself (`Geo/Ma
 - **Compared at `ee949b0`,** the last commit with both readers: every object of three regional extracts and two small made-up ones, and 6,425 stored tiles in both directions, without a difference. The pixels of all pictures are equal.
 - **Measured on 2026-12-26** on a PC shared with other work, before and after: preparing an extract of 130 MB 168 to 224 s and 95 to 157 s; first scene 18.9 and 17.5 s, the same scene again 9.8 and 8.9 s (medians of seven); greatest memory of the process with the scenes 1.5 and 1.1 GB; stored tiles 783 and 195 MB.
 - **Known and left:** a damaged block within the limit of 32 MiB can take an estimated 256 MB before it is refused. Damaged dates and user names are not noticed, because they are not read. The writer refuses an object that repeats very long texts in very many tags.
+
+## Graphics card, C1 handoff
+
+For slice C2 of step 6 ([page 85](50-radar-products-design/85-build-order.md#step-6-graphics-card-version)):
+
+- **Tested on 2026-12-28 at `241b838`:** CI on Windows, Linux and the emulated card. On a PC with an RTX 3080 the tests for a card, and all other tests on .NET 8 and .NET 10.
+- **One test failed once on the PC:** `MaritimeTests.WithoutWaterThereAreNoVesselsAndANoticeSaysSo` on .NET 8 passed the 30 s limit for routes while other programs ran. Alone, the same test project passed. The cause was not examined; C1 does not change that module.
+- **Not ready for use before C2:** a lost card or one without enough memory ends the image with an exception.
+- **For the change list of `0.3.0`, with C2:** vehicle scenes no longer go to a user's own `IRayTracer`, and by default its failure leads to the processor instead of an exception.
+- **The rule checker in CI** leaves out one comparison because of a fault in the pinned version. With a newer version that line in `tools/ci/check_vulkan_rules.sh` goes ([page 80](50-radar-products-design/80-testing.md#graphics-card)).
+- **When measuring times,** ask Windows for full speed, or a process without a window is slowed down ([page 65](65-radar-products-graphics-card-gain.md#where-the-time-goes)).
