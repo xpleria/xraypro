@@ -38,11 +38,11 @@ public sealed class VulkanRayTracerTests
 
     private VulkanRayTracer Start(CardSettings? settings = null) => new(settings ?? new CardSettings { ProcessorBatch = 0 }, _ => _card);
 
-    private static Task TraceAsync(IRayScene scene, int rays = 10, CancellationToken ct = default) => Task.Run(async () =>
+    private static Task TraceAsync(IRayScene scene, int rays = 10, CancellationToken? ct = null) => Task.Run(async () =>
     {
         var hits = new RayHit[rays];
         await scene.TraceAsync(
-            Enumerable.Repeat(new Ray(new(8, 2, 5), 0, -Vector3.UnitZ, 100), rays).ToArray(), hits, RayQuery.Nearest, ct);
+            Enumerable.Repeat(new Ray(new(8, 2, 5), 0, -Vector3.UnitZ, 100), rays).ToArray(), hits, RayQuery.Nearest, ct ?? Token);
         Assert.All(hits, hit => Assert.Equal(5, hit.Distance));
     }, CancellationToken.None);
 
@@ -114,7 +114,7 @@ public sealed class VulkanRayTracerTests
         _card.WhenTracing = () =>
         {
             started.Release();
-            Assert.True(goOn.Wait(Long));
+            Assert.True(goOn.Wait(Long, Token));
         };
         await using (VulkanRayTracer tracer = Start(new CardSettings { ProcessorBatch = 0, BatchesAtOnce = 1 }))
         {
@@ -124,7 +124,7 @@ public sealed class VulkanRayTracerTests
             using var stop = new CancellationTokenSource();
             Task second = TraceAsync(scene, ct: stop.Token);
             await stop.CancelAsync();
-            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => second.WaitAsync(Long));
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => second.WaitAsync(Long, Token));
             Assert.False(first.IsCompleted);
 
             // The turn that was never taken is not given back either: the next batch gets one.
@@ -158,14 +158,14 @@ public sealed class VulkanRayTracerTests
             {
                 Task<IRayScene> second = tracer.PrepareAsync(Square, stop.Token).AsTask();
                 await stop.CancelAsync();
-                await Assert.ThrowsAnyAsync<OperationCanceledException>(() => second.WaitAsync(Long));
+                await Assert.ThrowsAnyAsync<OperationCanceledException>(() => second.WaitAsync(Long, Token));
                 goOn.Set();
                 await (await first.WaitAsync(Long, Token)).DisposeAsync();
             }
             else
             {
                 await stop.CancelAsync();
-                await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first.WaitAsync(Long));
+                await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first.WaitAsync(Long, Token));
             }
 
             _card.WhenSending = _ => { };
@@ -224,7 +224,7 @@ public sealed class VulkanRayTracerTests
         _card.WhenTracing = () =>
         {
             started.Release();
-            Assert.True(goOn.Wait(Long));
+            Assert.True(goOn.Wait(Long, Token));
         };
         Task call = TraceAsync(scene);
         Assert.True(await started.WaitAsync(Long, Token));
@@ -271,7 +271,7 @@ public sealed class VulkanRayTracerTests
         using var goOn = new ManualResetEventSlim();
         _card.WhenTracing = () =>
         {
-            Assert.True(goOn.Wait(Long));
+            Assert.True(goOn.Wait(Long, Token));
             _card.Fail(CardFailure.Silent);
         };
         Task call = TraceAsync(scene);
