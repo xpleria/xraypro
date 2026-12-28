@@ -18,7 +18,7 @@ internal sealed class WatchedCard
     private readonly SemaphoreSlim _turns;
     private readonly TimeSpan _limit;
     private readonly TimeSpan _interval;
-    private readonly Timer _watch;
+    private readonly ManualResetEventSlim _hasEnded = new();
 
     private readonly Lock _gate = new();
     private readonly List<CardCall> _calls = [];
@@ -37,7 +37,9 @@ internal sealed class WatchedCard
         _turns = new SemaphoreSlim(settings.BatchesAtOnce);
         _limit = settings.TimeLimit;
         _interval = TimeSpan.FromMilliseconds(Math.Clamp(_limit.TotalMilliseconds / 20, 10, 500));
-        _watch = new Timer(_ => Look(), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+
+        // Not a timer: that needs a thread of the pool, and the application may keep all of them busy.
+        new Thread(Watch) { IsBackground = true, Name = "Xraypro graphics card watch" }.UnsafeStart();
         try
         {
             ICard card = BeginAsync(() => start(settings)).GetAwaiter().GetResult();
@@ -98,19 +100,23 @@ internal sealed class WatchedCard
         }
 
         var batch = new RayBatch(rays, hits);
-        Task answer = BeginAsync(
-            () =>
-            {
-                _card!.Trace(scene.Inner, batch, any);
-                return true;
-            },
-            scene, hasTurn: true);
         try
         {
+            Task answer = BeginAsync(
+                () =>
+                {
+                    _card!.Trace(scene.Inner, batch, any);
+                    return true;
+                },
+                scene, hasTurn: true);
             await answer.WaitAsync(ct).ConfigureAwait(false);
+
+            // What a card answers around the moment in which it fails is worth nothing.
+            Failure.ThrowIfFailed();
         }
         finally
         {
+            // Also if no thread could be started: another one may still find the work.
             batch.TakeBack();
         }
     }
@@ -182,7 +188,7 @@ internal sealed class WatchedCard
     private void End()
     {
         _threads.Close();
-        _watch.Dispose();
+        _hasEnded.Set();
     }
 
     private Task<T> BeginAsync<T>(Func<T> work, WatchedScene? scene = null, bool hasTurn = false, bool isLast = false)
@@ -204,10 +210,6 @@ internal sealed class WatchedCard
             _calls.Add(call);
             _running = _calls.Count;
             scene?.Enter();
-            if (_running == 1)
-            {
-                _watch.Change(_interval, _interval);
-            }
         }
 
         _threads.Run(() =>
@@ -263,7 +265,6 @@ internal sealed class WatchedCard
             isQuiet = _running == 0;
             if (isQuiet)
             {
-                _watch.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
                 _drained?.TrySetResult();
             }
         }
@@ -276,6 +277,14 @@ internal sealed class WatchedCard
         if (isQuiet)
         {
             WhenQuiet();
+        }
+    }
+
+    private void Watch()
+    {
+        while (!_hasEnded.Wait(_interval))
+        {
+            Look();
         }
     }
 

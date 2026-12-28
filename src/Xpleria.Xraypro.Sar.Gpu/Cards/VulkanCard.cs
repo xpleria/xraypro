@@ -64,7 +64,7 @@ internal sealed unsafe partial class VulkanCard : ICard
         try
         {
             _vk = Load(load);
-            _owned.Add(_vk.Dispose);
+            _owned.Add(() => Driver("unloading Vulkan").Dispose());
             Instance instance = CreateInstance();
             PhysicalDevice physical = Choose(instance, wanted);
 
@@ -96,7 +96,7 @@ internal sealed unsafe partial class VulkanCard : ICard
             }
 
             _trees = new KhrAccelerationStructure(new LamdaNativeContext(name => Driver().GetDeviceProcAddr(_device, name)));
-            _owned.Add(_trees.Dispose);
+            _owned.Add(() => Trees("unloading the functions for trees").Dispose());
             _sender = CreateSender();
             (_layout, _pipeline) = CreatePipeline(out DescriptorSetLayout set);
             _times = settings.Clock is not null && _tickBits > 0 ? CreateTimes() : default;
@@ -182,12 +182,14 @@ internal sealed unsafe partial class VulkanCard : ICard
 
     private void Enter(string where, int line)
     {
+        CardCall.Note(where, line);
+
+        // Last, to leave the shortest time in which the card can be given up unnoticed. A call made in that time is one
+        // more that may hang. It harms nothing, because nothing of such a card is ever released.
         if (_failure == CardFailure.Silent)
         {
             _failure.ThrowIfFailed();
         }
-
-        CardCall.Note(where, line);
     }
 
     private static string Text(byte* text) => SilkMarshal.PtrToString((nint)text) ?? "";

@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Xpleria.Xraypro.Sar.Gpu.Cards;
 using Xpleria.Xraypro.Sar.Tests.Tracing;
 using Xpleria.Xraypro.Sar.Tracing;
@@ -84,6 +85,75 @@ public sealed class WatchedCardTests
         await sending.WaitAsync(Long, Token);
         await closing.WaitAsync(Long, Token);
         Assert.True(inner.IsDisposed);
+    }
+
+    // An application may keep every thread of the pool busy, for example with waiting for the end of a tracer.
+    [Fact]
+    public async Task Watch_needs_no_thread_of_the_pool()
+    {
+        using var goOn = new ManualResetEventSlim();
+        var isOfPool = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var inner = new SimulatedCard { WhenSending = _ => goOn.Wait(Long) };
+        var card = new WatchedCard(new CardSettings { TimeLimit = TimeSpan.FromSeconds(1) }, _ => inner)
+        {
+            // The one that gives the work up calls this.
+            WhenQuiet = () => isOfPool.TrySetResult(Thread.CurrentThread.IsThreadPoolThread),
+        };
+        await Assert.ThrowsAsync<RayTracerException>(() => card.SendAsync(Geometry(), Token).WaitAsync(Long, Token));
+        Assert.Equal(CardFailure.Silent, card.Failure);
+        Assert.False(await isOfPool.Task.WaitAsync(Long, Token));
+        card.Close();
+        goOn.Set();
+    }
+
+    [Fact]
+    public async Task Answer_that_comes_after_the_card_was_given_up_is_not_used()
+    {
+        var inner = new SimulatedCard();
+        var card = new WatchedCard(new CardSettings(), _ => inner);
+        WatchedScene scene = await card.SendAsync(Geometry(), Token);
+        await card.TraceAsync(scene, new Ray[100], new RayHit[100], any: false, Token);
+
+        // Another batch hangs meanwhile. This one still gets its answer.
+        inner.WhenAnswered = inner.GiveUp;
+        await Assert.ThrowsAsync<RayTracerException>(() => card.TraceAsync(scene, new Ray[100], new RayHit[100], any: false, Token));
+        card.Close();
+    }
+
+    [Fact]
+    public void Release_that_fails_gives_the_card_up_and_ends_the_releasing()
+    {
+        var card = new SimulatedCard();
+        var released = new List<int>();
+        var owned = new Owned(card);
+        owned.Add(() => released.Add(1));
+        owned.Add(() => throw new InvalidOperationException("The driver refuses."));
+        owned.Add(() => released.Add(3));
+        owned.Dispose();
+        Assert.Equal([3], released);
+        Assert.Equal(CardFailure.Silent, card.Failure);
+    }
+
+    // The thread that hangs keeps the batch for ever.
+    [Fact]
+    public void Batch_that_was_taken_back_does_not_keep_the_memory_of_the_caller()
+    {
+        (WeakReference rays, WeakReference hits) = Lend(out RayBatch batch);
+        GC.Collect();
+        Assert.False(rays.IsAlive);
+        Assert.False(hits.IsAlive);
+        Assert.Equal(100, batch.Count);
+        Assert.Throws<OperationCanceledException>(() => batch.CopyRaysTo(new Ray[100]));
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static (WeakReference, WeakReference) Lend(out RayBatch batch)
+        {
+            var rays = new Ray[100];
+            var hits = new RayHit[100];
+            batch = new RayBatch(rays, hits);
+            batch.TakeBack();
+            return (new WeakReference(rays), new WeakReference(hits));
+        }
     }
 
     // Checks the simulated driver itself: it must tell the scene that is being worked on from another one.

@@ -6,20 +6,24 @@ namespace Xpleria.Xraypro.Sar.Gpu.Cards;
 /// Rays and hits that belong to a caller, lent for one batch. The caller can take them back at any moment, also while the
 /// batch is still on its way; from then on nobody touches them.
 /// </summary>
-internal sealed class RayBatch(ReadOnlyMemory<Ray> rays, Memory<RayHit> hits)
+internal sealed class RayBatch
 {
     // Held only while something is copied, never during a call of the driver.
     private readonly Lock _gate = new();
+    private ReadOnlyMemory<Ray> _rays;
+    private Memory<RayHit> _hits;
     private bool _isBack;
 
-    public int Count => rays.Length;
+    public RayBatch(ReadOnlyMemory<Ray> rays, Memory<RayHit> hits) => (_rays, _hits, Count) = (rays, hits, rays.Length);
+
+    public int Count { get; }
 
     public void CopyRaysTo(Span<Ray> target)
     {
         lock (_gate)
         {
             RequireLent();
-            rays.Span.CopyTo(target);
+            _rays.Span.CopyTo(target);
         }
     }
 
@@ -28,7 +32,7 @@ internal sealed class RayBatch(ReadOnlyMemory<Ray> rays, Memory<RayHit> hits)
         lock (_gate)
         {
             RequireLent();
-            source.CopyTo(hits.Span);
+            source.CopyTo(_hits.Span);
         }
     }
 
@@ -37,6 +41,9 @@ internal sealed class RayBatch(ReadOnlyMemory<Ray> rays, Memory<RayHit> hits)
         lock (_gate)
         {
             _isBack = true;
+
+            // A thread that hangs keeps this object for ever, but not the caller's memory.
+            (_rays, _hits) = (default, default);
         }
     }
 

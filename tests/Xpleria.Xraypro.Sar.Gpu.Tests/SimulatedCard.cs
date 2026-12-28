@@ -29,6 +29,9 @@ internal sealed class SimulatedCard : ICard
     /// <summary>Called while a batch is on the way.</summary>
     public Action WhenTracing { get; set; } = () => { };
 
+    /// <summary>Called when a batch has its hits, before the card's thread says so.</summary>
+    public Action WhenAnswered { get; set; } = () => { };
+
     /// <summary>What each scene needs while it is built, and what it keeps.</summary>
     public (long Greatest, long Kept) Need { get; set; } = (1000, 400);
 
@@ -148,7 +151,11 @@ internal sealed class SimulatedCard : ICard
             batch.CopyRaysTo(rays);
             used.Inner.TraceAsync(rays, answer, any ? RayQuery.AnyHit : RayQuery.Nearest, CancellationToken.None)
                 .AsTask().GetAwaiter().GetResult();
+
+            // Like the real one, which looks again before it copies.
+            Failure.ThrowIfFailed();
             batch.CopyHitsFrom(answer);
+            WhenAnswered();
         }
         finally
         {

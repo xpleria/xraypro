@@ -401,7 +401,9 @@ public sealed class VulkanRayTracer : IRayTracer, IAsyncDisposable, IDisposable
         CardAccount.Reservation? place = null;
         Task<WatchedScene>? sending = null;
         IRayScene? own = null;
-        using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
+
+        // Sending uses it too, so it is released only when that has ended: below, or in UndoAsync.
+        var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
         try
         {
             CardGeometry parts = await Task.Run(() => new CardGeometry(geometry), ct).ConfigureAwait(false);
@@ -427,6 +429,7 @@ public sealed class VulkanRayTracer : IRayTracer, IAsyncDisposable, IDisposable
 
             // The card may have failed while the processor was still building its tree.
             card.Failure.ThrowIfFailed();
+            stop.Dispose();
             return new VulkanRayScene(
                 card, sent, own, _settings, () => StartCall(use), () => EndCall(use), () => Finish(use),
                 () =>
@@ -443,13 +446,15 @@ public sealed class VulkanRayTracer : IRayTracer, IAsyncDisposable, IDisposable
                 await own.DisposeAsync().ConfigureAwait(false);
             }
 
-            await Task.WhenAny(UndoAsync(use, sending, place), Task.Delay(_settings.Courtesy, CancellationToken.None)).ConfigureAwait(false);
+            await Task.WhenAny(
+                UndoAsync(use, sending, place, stop), Task.Delay(_settings.Courtesy, CancellationToken.None)).ConfigureAwait(false);
             throw;
         }
     }
 
     // Counts the scene and its memory until the card has really let go of them, also when nobody waits for that any more.
-    private async Task UndoAsync(CardInUse use, Task<WatchedScene>? sending, CardAccount.Reservation? place)
+    private async Task UndoAsync(
+        CardInUse use, Task<WatchedScene>? sending, CardAccount.Reservation? place, CancellationTokenSource stop)
     {
         try
         {
@@ -464,6 +469,7 @@ public sealed class VulkanRayTracer : IRayTracer, IAsyncDisposable, IDisposable
         }
         finally
         {
+            stop.Dispose();
             place?.Dispose();
             Leave(use);
         }
@@ -480,12 +486,7 @@ public sealed class VulkanRayTracer : IRayTracer, IAsyncDisposable, IDisposable
         }
         catch
         {
-            // If that has happened already, the source may be gone.
-            if (!stop.IsCancellationRequested)
-            {
-                await stop.CancelAsync().ConfigureAwait(false);
-            }
-
+            await stop.CancelAsync().ConfigureAwait(false);
             throw;
         }
     }

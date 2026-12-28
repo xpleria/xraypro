@@ -84,7 +84,15 @@ internal sealed class CardAccount(WatchedCard card, CardSettings settings, Func<
             Look();
         }
 
-        return await answer.ConfigureAwait(false);
+        Reservation place = await answer.ConfigureAwait(false);
+        if (ct.IsCancellationRequested)
+        {
+            // Granted after the cancellation, before this one noticed it.
+            place.Dispose();
+            ct.ThrowIfCancellationRequested();
+        }
+
+        return place;
     }
 
     // Called outside the lock, whenever something may have changed.

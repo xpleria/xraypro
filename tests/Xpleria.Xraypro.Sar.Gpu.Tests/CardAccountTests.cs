@@ -91,6 +91,27 @@ public sealed class CardAccountTests
         Assert.Equal(0, account.Held);
     }
 
+    // The memory becomes free after the cancellation, but before whoever waits has noticed that.
+    [Fact]
+    public async Task Memory_granted_after_a_cancellation_goes_back()
+    {
+        CardAccount account = Open();
+        CardAccount.Reservation first = await Reserve(account, 500);
+        first.Keep(500);
+        using var stop = new CancellationTokenSource();
+        Task<CardAccount.Reservation> late = Reserve(account, 900, stop.Token);
+
+        // The last one to be registered is called first, so the one who waits does not know yet.
+        await using CancellationTokenRegistration before = stop.Token.Register(() =>
+        {
+            first.Dispose();
+            SpinWait.SpinUntil(() => account.Held == 900, TimeSpan.FromSeconds(1));
+        });
+        await stop.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => late.WaitAsync(Long, Token));
+        Assert.Equal(0, account.Held);
+    }
+
     [Fact]
     public async Task Waiting_ends_after_a_while()
     {
