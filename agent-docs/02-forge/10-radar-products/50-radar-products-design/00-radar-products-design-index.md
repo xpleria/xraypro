@@ -5,13 +5,13 @@ classification: [ATTN-PUBLIC]
 - **Scope:** How is the library built, module by module, and which page answers which question?
 - **Keywords:** design, index, modules, principles, decided choices, reading guide
 - **Status:** forge: active
-- **Updated:** 2026-12-27
+- **Updated:** 2026-12-28
 - **Sources:** [requirements](../../../../docs/02-requirements.md); [plan, step 2](../20-radar-products-plan.md); the pages in this folder
 - **Sign-off:** approved on 2026-12-22 by the owner's representative at commit `c6cd2fc`; conditions on [85-build-order.md](85-build-order.md)
 
 ## State
 
-The design is complete. The independent review asked for changes, which are included; what changed where is in the [review page](../60-radar-products-design-review.md). The second check asked for ten more corrections, which are included too. It was **approved on 2026-12-22**. The choices are on [90-choices-and-risks.md](90-choices-and-risks.md); P-02 is provisional and P-41 is open. The conditions of the approval are on [85-build-order.md](85-build-order.md).
+The design is complete. The independent review asked for changes, which are included; what changed where is in the [review page](../60-radar-products-design-review.md). The second check asked for ten more corrections, which are included too. It was **approved on 2026-12-22**. The choices are on [90-choices-and-risks.md](90-choices-and-risks.md); P-02 was changed on 2026-12-25, and P-41 to P-46, the graphics-card version, were decided on 2026-12-28. The conditions of the approval are on [85-build-order.md](85-build-order.md).
 
 The C# in these pages sketches the shape of the API; names may still change. Performance figures are planning figures from arithmetic, not measurements, unless a source is named.
 

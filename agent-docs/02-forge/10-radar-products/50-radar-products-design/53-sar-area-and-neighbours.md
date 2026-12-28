@@ -5,7 +5,7 @@ classification: [ATTN-PUBLIC]
 - **Scope:** How is a SAR area placed and turned on the ground, and what makes neighbouring images match?
 - **Keywords:** geo point, image centre, corners, orientation, look direction, neighbouring images, seam, series, fixed geometry, scene content, speckle at the edge
 - **Status:** forge: active
-- **Updated:** 2026-12-23
+- **Updated:** 2026-12-28
 - **Sources:** [requirements, "SAR images"](../../../../docs/02-requirements.md); [50-sar-pipeline.md](50-sar-pipeline.md); [55-sar-image-formation.md](55-sar-image-formation.md); arithmetic on this page
 
 **Decided:** the three ways to give an area, the square default, the returned corners and orientation, the optional orientation in the request, and that neighbouring images show the same things. How this is done was approved with this page on 2026-12-22.
@@ -164,7 +164,26 @@ What the series fixes:
 
 **Speckle continues across the edge.** In a series its random numbers count from the anchor's pixel grid and use the series' geometry instead of the request's own. The filter reads a few pixels beyond the edge, so it sees the same surroundings from both sides. Without a series, speckle in two images is independent, as between two real images; its strength is the same, but the grain does not continue.
 
-**Promise:** where two images of a series with the same pixel spacing, resolution, looks, orientation, exposure and measurement seed overlap, their values are equal except for rounding (relative difference below 0.001, start value). The display scale is fixed, so equal values look equal.
+**Promise:** where two images of a series with the same pixel spacing, resolution, looks, orientation, exposure and measurement seed overlap, their values are equal except for rounding (relative difference below 0.001, start value). The display scale is fixed, so equal values look equal. **This holds for images made by `processor/1`.**
+
+### Series and graphics card
+
+**Decided on 2026-12-28:** as soon as an image from the graphics card takes part, the tolerance of milestone M7 holds instead: 0.13 dB for the 99th percentile of the difference per pixel, above the noise floor, and 0.001 % of the pixels for the shadow mask.
+
+| Two images of a series | Where they overlap |
+| --- | --- |
+| Both `processor/1` | The strict promise |
+| One `processor/1`, one `vulkan/1` | The tolerance. In the trial the shadow mask was the same and 99 % of the pixels differed by at most 0.0013 dB, but about one in a thousand by more than the strict promise allows (0.004 dB), and single ones by up to 6.2 dB |
+| Both `vulkan/1` | The tolerance. Not measured yet; C2 measures it. Probably not equal in every pixel, because a card has no fixed rule for ties |
+
+- **Content, geometry and speckle are not affected.** They are not made by the tracer. A seam should not be visible, but single pixels can differ.
+- **Who needs equal pixels uses the processor for the whole series:** a `SarImager` without a tracer makes every image with `processor/1`. A backend that needs both keeps two imagers. `MaxConcurrentImages` then counts for each of them.
+- **The library does not tie a series to a tracer,** and does not refuse a mixture. The card can fail between two images, and a refusal would be worse than a difference that is hardly visible. `SarImage.Tracer` and `SarImageHeader.Tracer` show which one made an image.
+- **Rejected: a rule for ties on the card.** The card would have to report every hit at nearly the same distance to the shader. That costs speed, and rounding would still decide some ties differently.
+
+The guide gets this with slice C2, in these words:
+
+> Neighbouring images of a series are equal where they overlap if the processor made both. An image from the graphics card can differ slightly from its neighbour: hardly visible, but not equal in every pixel. If you compare pixels or join images exactly, make the whole series with a `SarImager` that was created without a graphics-card tracer. `SarImage.Tracer` says which one made an image.
 
 **Limits**
 
@@ -182,6 +201,7 @@ Imaging a line stays the application's task; the library offers no such function
 | A series taken from a resolved area beforehand; two adjoining squares in it, and one image that covers both | Both halves equal the large image, also with speckle |
 | The same two squares, **with the same series**, requested in the opposite order, and at the same time | The same pixels |
 | Two squares of a series that overlap by 20 m | Equal values in the overlap |
+| The same, once both from the graphics card and once one from each tracer | Within the tolerance of M7. On a PC with a card, in slice C2 |
 | The same image, with a mast of 200, 600 and 1,200 m outside it that casts no shadow into it | The same pixels as without the mast |
 | Two adjoining squares without a series, a building and a wood across the shared edge | The same objects, heights, trees and cars in both scenes; the ground under trees and cars within 1 cm, because each scene has a terrain grid of its own; pixels are not compared |
 | The same, aircraft moved between the requests | The same content; shadow directions differ by the calculated angle |

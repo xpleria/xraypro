@@ -5,7 +5,7 @@ classification: [ATTN-PUBLIC]
 - **Scope:** Which choices are decided, what was rejected, what could go wrong, and what is still open?
 - **Keywords:** decided choices, rejected alternatives, risks, open questions, recommendations
 - **Status:** forge: active
-- **Updated:** 2026-12-25
+- **Updated:** 2026-12-28
 - **Sources:** the other pages of this design; decisions of the owner's representative of 2026-12-22
 
 ## Decided
@@ -29,7 +29,7 @@ Decided on 2026-12-22, before approval of the design as a whole.
 
 ## Decided with the design
 
-Decided with the approval of the design on 2026-12-22. Two exceptions: **P-02 was changed on 2026-12-25,** when the first user's .NET version was known, and **P-41 stays open** until step 6.
+Decided with the approval of the design on 2026-12-22. Two exceptions: **P-02 was changed on 2026-12-25,** when the first user's .NET version was known, and **P-41 to P-46 were decided on 2026-12-28,** after the trial with a graphics card.
 
 | No. | Choice | Main alternative rejected, and why | Page |
 | --- | --- | --- | --- |
@@ -73,7 +73,12 @@ Decided with the approval of the design on 2026-12-22. Two exceptions: **P-02 wa
 | P-38 | `Scene`, `Scan` and `SarArea` are classes with checked creation | Public records: `with` and shared lists get round the check | [20](20-shared-types.md) |
 | P-39 | The cost limit counts rays while the image is made | Refusing by the greatest possible cost: refuses nearly every request | [50](50-sar-pipeline.md) |
 | P-40 | If a graphics card fails, the whole image starts again on the processor; a stream with rows already out is broken off | Continuing on the processor: two versions in one image | [50](50-sar-pipeline.md) |
-| P-41 | Technology for the graphics card: Vulkan through Silk.NET, second choice ILGPU. **To be decided at step 6**, not with this design; nothing in `0.1.0` depends on it | ComputeSharp: Windows only. OptiX: one maker only, with licence terms of its own. OpenCL and WebGPU: no hardware ray tracing that works everywhere | [note 44](../44-radar-products-graphics-card.md) |
+| P-41 | Technology for the graphics card: Vulkan through Silk.NET, in the package `Sar.Gpu` only | ILGPU: second choice, without the card's own ray tracing. ComputeSharp: Windows only. OptiX: one maker only, with licence terms of its own. OpenCL and WebGPU: no hardware ray tracing that works everywhere | [note 44](../44-radar-products-graphics-card.md) |
+| P-42 | On the card the terrain is made of triangles, in the same search tree as the objects | A height field in a compute step: less memory on the card, but a second search to write and to test | [50](50-sar-pipeline.md) |
+| P-43 | Scenes of vehicles are always prepared by the processor version | On the card: a small scene for every time step, and images could wait for each other's memory in a circle | [57](57-sar-moving-vehicles.md) |
+| P-44 | The application makes the card's tracer and gives it to `SarImager` | Choosing a card automatically: `Sar` would need the package, and images would change without anyone asking for it | [50](50-sar-pipeline.md) |
+| P-45 | One account of the card's memory per tracer: reserve first, wait up to 10 s, then the processor | Only looking at the free memory: several images see the same free memory. Going to the processor at once: the load of the moment would decide which tracer makes an image | [50](50-sar-pipeline.md) |
+| P-46 | A series is strictly equal for `processor/1`; with an image from the card the tolerance of M7 holds | The strict promise for all: a card gives no fixed answer to ties. Tying a series to one tracer: the card can fail between two images | [53](53-sar-area-and-neighbours.md) |
 
 ## Questions answered with the approval
 
@@ -104,7 +109,10 @@ The approver chose (a), the recommendation, for all four on 2026-12-22.
 | The elevation model has no vertical walls | Sides of ramps, cuttings and underpasses are slopes one to three metres wide, and bright where they face the radar | Accepted; named in the guide. Measured on page [62](../62-radar-products-first-image.md) |
 | A folder with thousands of elevation files, such as DGM1 of a whole federal state | Not measured. The coverage check looks through all files for each of up to 4,096 places, and the cache takes 3.8 MB for each DGM1 tile | To be measured before the first backend uses such a folder. Does not hold up `0.1.0`. Measured so far: 19 files, page [62](../62-radar-products-first-image.md) |
 | Steep terrain costs more than the estimate for flat ground | Longer waits | The estimate is repeated with the real slopes; `MaxRays` stops an image |
-| Halving creates many small batches | A graphics card would wait for the processor | Batches of a fixed size, filled from waiting lists (page 50); a card names a larger size, at the price of memory. Slice C1 measures it |
+| Halving creates many small batches | A graphics card would wait for the processor | Batches of a fixed size, filled from waiting lists (page 50); batches of up to 1,024 rays stay on the processor. Measured in the trial, page [65](../65-radar-products-graphics-card-gain.md) |
+| A fault in the native interface of the card ends the process instead of throwing | The whole backend stops | Few, central places that take and release; a test that fails every step once; an independent review; the software device in CI. The application must ask for the card |
+| Ray queries do not work on the software device in CI | Changes to the card's code would be tested by hand only | Tried first in slice C1, which stops for a decision if it fails |
+| Only a card of one maker can be tested | Faults with other drivers show up at a user first | The guide names what was tested; every failure that the driver reports leads to the processor |
 | A licence duty that the design does not foresee | Changes to result types | Credits carry duties as data; sources are never merged in storage |
 | `Core` grows into a store for everything | Modules become coupled again | Rule in [10-modules-and-packages.md](10-modules-and-packages.md), and a public API file under review |
 
@@ -123,6 +131,7 @@ The approver chose (a), the recommendation, for all four on 2026-12-22.
 - **Map features kept per tile, for a radar that moves:** a wide PPI picture reads the map tiles of its area again for each request, because the area has far more than the tile cache may hold. Only the finished land cover and water of each tile would be kept. After one minute of flight most of the area is the same. Estimated, not measured: 50 to 100 MB held.
 - **Not planned: keeping the finished wide scene.** It lies in a frame with its origin below the radar, so it is of no use once the radar has moved. For an exact repeat the application can keep the finished picture. Measured on 2026-12-23 at 50 km: 0.3 s with a kept scene, 16 s without.
 - **`SurfaceModelPolicy.Refuse` for every product:** SAR follows the policy that the application sets on its scene source. MTI and PPI set their own with each request, so `Refuse` does not keep them from using a surface model. Perhaps it should hold for all.
+- **Why four images of 2 x 2 km at once give fewer per minute than two.** Seen in the trial, with the card and without it ([page 65](../65-radar-products-graphics-card-gain.md)). The cause was not looked for. Until it is known, the guide should not advise more than two large images at once.
 - **One kind of exception for bad settings:** `SarOptions` throws `InvalidRequestException`; the options of `World`, `Mti` and `Ppi` throw `ArgumentException`. Perhaps `SarOptions` should throw like the others.
 
 ## Open licence questions
