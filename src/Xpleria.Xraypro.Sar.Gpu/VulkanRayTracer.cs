@@ -113,6 +113,22 @@ public sealed class VulkanRayTracer : IRayTracer, IAsyncDisposable, IDisposable
         }
     }
 
+    /// <summary>For the search only: the counts, and the state of every card.</summary>
+    internal string State
+    {
+        get
+        {
+            lock (_gate)
+            {
+                string Tell(CardInUse? use) => use is null ? "none" : $"scenes {use.Scenes}, calls {use.Calls}, {use.Card.State}";
+                return $"losses {_losses}, silences {_silences}, cards {_cards}, reason [{_reason}], current ({Tell(_current)}), "
+                    + $"failed ({string.Join(" | ", _failed.Select(card => card.State))}), last ({Tell(_last)})";
+            }
+        }
+    }
+
+    private CardInUse? _last;
+
     /// <summary>What failed cards still hold.</summary>
     internal long FailedBytes => _failed.Sum(card => card.TakenBytes);
 
@@ -244,6 +260,7 @@ public sealed class VulkanRayTracer : IRayTracer, IAsyncDisposable, IDisposable
             }
         };
         _current = use;
+        _last = use;
         _cards++;
         _deviceName = card.Name ?? _deviceName;
         return use;

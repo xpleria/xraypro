@@ -306,23 +306,38 @@ public sealed class CardLossTests : IAsyncDisposable
                 await Assert.ThrowsAsync<RayTracerException>(() => TraceAsync(bad));
             }
 
-            await WaitUntilAsync(() => card.Failure == CardFailure.Silent);
+            await WaitUntilAsync(() => card.Failure == CardFailure.Silent, $"card {i + 1} to be silent", tracer, cards);
         }
 
-        await WaitUntilAsync(() => tracer.UnavailableReason is not null);
+        await WaitUntilAsync(() => tracer.UnavailableReason is not null, "the reason", tracer, cards);
         Assert.StartsWith(CardFailure.Silent.Message(), tracer.UnavailableReason);
         await tracer.DisposeAsync().AsTask().WaitAsync(Long, Token);
         goOn.Set();
         Assert.Equal(2, cards.Count);
 
-        static async Task WaitUntilAsync(Func<bool> condition)
+        static async Task WaitUntilAsync(Func<bool> condition, string what, VulkanRayTracer tracer, List<SimulatedCard> cards)
         {
+            long start = System.Diagnostics.Stopwatch.GetTimestamp();
             for (int i = 0; i < 1000 && !condition(); i++)
             {
                 await Task.Delay(10, Token);
             }
 
-            Assert.True(condition());
+            if (!condition())
+            {
+                ThreadPool.GetAvailableThreads(out int free, out _);
+                ThreadPool.GetMaxThreads(out int most, out _);
+                ThreadPool.GetMinThreads(out int least, out _);
+                string text = $"PROBE waited for {what}, {System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalSeconds:F1} s; "
+                    + $"pool: {ThreadPool.ThreadCount} threads, {most - free} busy, least {least}, queue {ThreadPool.PendingWorkItemCount}; "
+                    + $"cards: {string.Join(", ", cards.Select(card => $"{card.Failure}, scenes {card.LiveScenes}, closed {card.IsDisposed}"))}; tracer: {tracer.State}";
+                if (Environment.GetEnvironmentVariable("XRAYPRO_PROBE") is { } folder)
+                {
+                    await File.WriteAllTextAsync(Path.Combine(folder, $"probe-{Guid.NewGuid():N}.txt"), text, Token);
+                }
+
+                Assert.Fail(text);
+            }
         }
     }
 

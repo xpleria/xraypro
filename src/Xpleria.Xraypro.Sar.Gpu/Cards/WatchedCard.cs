@@ -67,6 +67,18 @@ internal sealed class WatchedCard
     /// <summary>What every thread was in when the card was given up, longest first; null if that has not happened.</summary>
     public string? Hang => _hang;
 
+    /// <summary>For the search only: the state of the card and every open call with its time.</summary>
+    public string State
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return $"{Failure}, given up {_isGivenUp}, closing {_drained is not null}, hang [{_hang}], open [{string.Join("; ", _calls)}]";
+            }
+        }
+    }
+
     /// <summary>Pieces of work that have not ended, also those that nobody waits for any more.</summary>
     public int Running => _running;
 
