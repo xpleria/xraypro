@@ -1,0 +1,312 @@
+using System.Numerics;
+using Microsoft.Extensions.DependencyInjection;
+using Xpleria.Xraypro.Sar.Gpu.Cards;
+using Xpleria.Xraypro.Sar.Tests.Tracing;
+using Xpleria.Xraypro.Sar.Tracing;
+
+namespace Xpleria.Xraypro.Sar.Gpu.Tests;
+
+/// <summary>The contract with everything above the card, on machines without one.</summary>
+public sealed class SimulatedCardContractTests : RayTracerContract
+{
+    protected override IRayTracer Tracer { get; } = Start(new SimulatedCard());
+
+    protected override IRayTracer FailingTracer
+    {
+        get
+        {
+            var card = new SimulatedCard();
+            card.WhenTracing = () => card.Fail(CardFailure.Lost);
+            return Start(card);
+        }
+    }
+
+    private static VulkanRayTracer Start(SimulatedCard card) => new(new CardSettings { ProcessorBatch = 0 }, _ => card);
+}
+
+/// <summary>Turns, failures, cancelling and disposal of the tracer, with a simulated card.</summary>
+public sealed class VulkanRayTracerTests
+{
+    private static readonly RayGeometry Square = TestScenes.Triangles(TestScenes.Square(10, 0));
+
+    // Longer than anything here takes, so that a test which hangs fails.
+    private static readonly TimeSpan Long = TimeSpan.FromSeconds(30);
+
+    private readonly SimulatedCard _card = new();
+
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    private VulkanRayTracer Start(CardSettings? settings = null) => new(settings ?? new CardSettings { ProcessorBatch = 0 }, _ => _card);
+
+    private static Task TraceAsync(IRayScene scene, int rays = 10, CancellationToken ct = default) => Task.Run(async () =>
+    {
+        var hits = new RayHit[rays];
+        await scene.TraceAsync(
+            Enumerable.Repeat(new Ray(new(8, 2, 5), 0, -Vector3.UnitZ, 100), rays).ToArray(), hits, RayQuery.Nearest, ct);
+        Assert.All(hits, hit => Assert.Equal(5, hit.Distance));
+    }, CancellationToken.None);
+
+    private void AssertReleased()
+    {
+        Assert.Empty(_card.Faults);
+        Assert.Equal(0, _card.LiveScenes);
+        Assert.True(_card.IsDisposed);
+    }
+
+    [Fact]
+    public async Task Without_a_card_only_preparing_fails_and_names_the_reason()
+    {
+        await using var tracer = new VulkanRayTracer(new CardSettings(), _ => throw new RayTracerException("No card here."));
+        Assert.Equal(("vulkan/1", null, "No card here."), (tracer.Name, tracer.DeviceName, tracer.UnavailableReason));
+        var failure = await Assert.ThrowsAsync<RayTracerException>(async () => await tracer.PrepareAsync(Square, Token));
+        Assert.Equal("No card here.", failure.Message);
+    }
+
+    [Fact]
+    public async Task Public_constructor_does_not_throw_on_any_machine()
+    {
+        await using var tracer = new VulkanRayTracer(new VulkanRayTracerOptions { DeviceName = "no card has this name" });
+        Assert.Null(tracer.DeviceName);
+        Assert.NotNull(tracer.UnavailableReason);
+        TestContext.Current.TestOutputHelper?.WriteLine(tracer.UnavailableReason);
+        await Assert.ThrowsAsync<RayTracerException>(async () => await tracer.PrepareAsync(Square, Token));
+    }
+
+    [Fact]
+    public async Task Small_batches_stay_on_the_processor_and_large_ones_are_split()
+    {
+        await using (VulkanRayTracer tracer = Start(new CardSettings()))
+        {
+            await using IRayScene scene = await tracer.PrepareAsync(Square, Token);
+            await TraceAsync(scene, 1024);
+            Assert.Empty(_card.Batches);
+            await TraceAsync(scene, 1025);
+            await TraceAsync(scene, 32_769);
+            Assert.Equal([1025, 32_768, 1], _card.Batches);
+        }
+
+        AssertReleased();
+    }
+
+    [Fact]
+    public async Task Many_threads_share_the_turns()
+    {
+        await using (VulkanRayTracer tracer = Start(new CardSettings { ProcessorBatch = 0, BatchesAtOnce = 3 }))
+        {
+            _card.WhenTracing = () => Thread.Sleep(1);
+            await Task.WhenAll(Enumerable.Range(0, 16).Select(_ => Task.Run(async () =>
+            {
+                await using IRayScene scene = await tracer.PrepareAsync(Square, Token);
+                await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => TraceAsync(scene)));
+            }))).WaitAsync(Long, Token);
+        }
+
+        Assert.Equal(16 * 8, _card.Batches.Count);
+        Assert.InRange(_card.MostBatchesAtOnce, 2, 3);
+        AssertReleased();
+    }
+
+    [Fact]
+    public async Task Waiting_for_a_turn_can_be_cancelled()
+    {
+        using var started = new SemaphoreSlim(0);
+        using var goOn = new ManualResetEventSlim();
+        _card.WhenTracing = () =>
+        {
+            started.Release();
+            Assert.True(goOn.Wait(Long));
+        };
+        await using (VulkanRayTracer tracer = Start(new CardSettings { ProcessorBatch = 0, BatchesAtOnce = 1 }))
+        {
+            await using IRayScene scene = await tracer.PrepareAsync(Square, Token);
+            Task first = TraceAsync(scene);
+            Assert.True(await started.WaitAsync(Long, Token));
+            using var stop = new CancellationTokenSource();
+            Task second = TraceAsync(scene, ct: stop.Token);
+            await stop.CancelAsync();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => second.WaitAsync(Long));
+            Assert.False(first.IsCompleted);
+
+            // The turn that was never taken is not given back either: the next batch gets one.
+            goOn.Set();
+            await first.WaitAsync(Long, Token);
+            await TraceAsync(scene).WaitAsync(Long, Token);
+        }
+
+        Assert.Equal(1, _card.MostBatchesAtOnce);
+        AssertReleased();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Preparing_can_be_cancelled_while_it_sends_or_waits_to_send(bool cancelTheOneWaiting)
+    {
+        using var started = new SemaphoreSlim(0);
+        using var goOn = new ManualResetEventSlim();
+        _card.WhenSending = ct =>
+        {
+            started.Release();
+            Assert.Equal(cancelTheOneWaiting ? 0 : 1, WaitHandle.WaitAny([goOn.WaitHandle, ct.WaitHandle], Long));
+        };
+        await using (VulkanRayTracer tracer = Start())
+        {
+            using var stop = new CancellationTokenSource();
+            Task<IRayScene> first = tracer.PrepareAsync(Square, cancelTheOneWaiting ? Token : stop.Token).AsTask();
+            Assert.True(await started.WaitAsync(Long, Token));
+            if (cancelTheOneWaiting)
+            {
+                Task<IRayScene> second = tracer.PrepareAsync(Square, stop.Token).AsTask();
+                await stop.CancelAsync();
+                await Assert.ThrowsAnyAsync<OperationCanceledException>(() => second.WaitAsync(Long));
+                goOn.Set();
+                await (await first.WaitAsync(Long, Token)).DisposeAsync();
+            }
+            else
+            {
+                await stop.CancelAsync();
+                await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first.WaitAsync(Long));
+            }
+
+            _card.WhenSending = _ => { };
+            await using IRayScene next = await tracer.PrepareAsync(Square, Token).AsTask().WaitAsync(Long, Token);
+            await TraceAsync(next);
+        }
+
+        AssertReleased();
+    }
+
+    [Fact]
+    public async Task Scene_that_the_card_refuses_is_reported_and_leaves_nothing_behind()
+    {
+        await using (VulkanRayTracer tracer = Start())
+        {
+            _card.WhenSending = _ => throw new RayTracerException("Too large.");
+            var failure = await Assert.ThrowsAsync<RayTracerException>(async () => await tracer.PrepareAsync(Square, Token));
+            Assert.Equal("Too large.", failure.Message);
+            Assert.Null(tracer.UnavailableReason);
+            _card.WhenSending = _ => { };
+            await using IRayScene scene = await tracer.PrepareAsync(Square, Token);
+            await TraceAsync(scene);
+        }
+
+        AssertReleased();
+    }
+
+    [Fact]
+    public async Task Lost_card_fails_every_scene_and_is_released_after_the_last_one()
+    {
+        VulkanRayTracer tracer = Start();
+        IRayScene first = await tracer.PrepareAsync(Square, Token), second = await tracer.PrepareAsync(Square, Token);
+        _card.WhenTracing = () => _card.Fail(CardFailure.Lost);
+        await Assert.ThrowsAsync<RayTracerException>(() => TraceAsync(first));
+        await Assert.ThrowsAsync<RayTracerException>(() => TraceAsync(second));
+        await Assert.ThrowsAsync<RayTracerException>(async () => await tracer.PrepareAsync(Square, Token));
+        Assert.Equal("The graphics card was lost.", tracer.UnavailableReason);
+
+        await first.DisposeAsync();
+        Assert.False(_card.IsDisposed);
+        await second.DisposeAsync();
+        AssertReleased();
+        Assert.Equal("The graphics card was lost.", tracer.UnavailableReason);
+        await tracer.DisposeAsync();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Disposal_waits_for_the_scenes_in_use_and_refuses_new_ones(bool synchronously)
+    {
+        using var started = new SemaphoreSlim(0);
+        using var goOn = new ManualResetEventSlim();
+        VulkanRayTracer tracer = Start();
+        IRayScene scene = await tracer.PrepareAsync(Square, Token);
+        _card.WhenTracing = () =>
+        {
+            started.Release();
+            Assert.True(goOn.Wait(Long));
+        };
+        Task call = TraceAsync(scene);
+        Assert.True(await started.WaitAsync(Long, Token));
+
+        // Twice at the same time.
+        Task[] ends = [.. Enumerable.Range(0, 2).Select(_ => Task.Factory.StartNew(
+            () => synchronously ? Run(tracer.Dispose) : tracer.DisposeAsync().AsTask(),
+            CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default).Unwrap())];
+        while (true)
+        {
+            // Refused as soon as the disposal has begun.
+            try
+            {
+                await (await tracer.PrepareAsync(Square, Token)).DisposeAsync();
+            }
+            catch (ObjectDisposedException)
+            {
+                break;
+            }
+        }
+
+        Task released = scene.DisposeAsync().AsTask();
+        await Task.Delay(50, Token);
+        Assert.DoesNotContain(ends.Append(released), end => end.IsCompleted);
+        Assert.False(_card.IsDisposed);
+
+        goOn.Set();
+        await Task.WhenAll([.. ends, released, call]).WaitAsync(Long, Token);
+        AssertReleased();
+        await tracer.DisposeAsync();
+
+        static Task Run(Action action)
+        {
+            action();
+            return Task.CompletedTask;
+        }
+    }
+
+    [Fact]
+    public async Task Disposal_ends_although_the_card_does_not_answer()
+    {
+        VulkanRayTracer tracer = Start();
+        IRayScene scene = await tracer.PrepareAsync(Square, Token);
+        using var goOn = new ManualResetEventSlim();
+        _card.WhenTracing = () =>
+        {
+            Assert.True(goOn.Wait(Long));
+            _card.Fail(CardFailure.Silent);
+        };
+        Task call = TraceAsync(scene);
+        Task end = tracer.DisposeAsync().AsTask(), released = scene.DisposeAsync().AsTask();
+        goOn.Set();
+        await Assert.ThrowsAnyAsync<Exception>(() => call.WaitAsync(Long, Token));
+        await Task.WhenAll(end, released).WaitAsync(Long, Token);
+        Assert.Empty(_card.Faults);
+        Assert.Equal("The graphics card does not answer.", tracer.UnavailableReason);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Service_container_releases_the_card(bool synchronously)
+    {
+        // The lines of the design page "Use in a backend".
+        VulkanRayTracer card = Start();
+        var services = new ServiceCollection();
+        services.AddSingleton<IRayTracer>(_ => card);
+        ServiceProvider provider = services.BuildServiceProvider();
+        await using (IRayScene scene = await provider.GetRequiredService<IRayTracer>().PrepareAsync(Square, Token))
+        {
+            await TraceAsync(scene);
+        }
+
+        if (synchronously)
+        {
+            provider.Dispose();
+        }
+        else
+        {
+            await provider.DisposeAsync();
+        }
+
+        AssertReleased();
+    }
+}

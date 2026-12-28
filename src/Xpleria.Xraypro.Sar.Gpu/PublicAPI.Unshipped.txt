@@ -1,0 +1,13 @@
+#nullable enable
+Xpleria.Xraypro.Sar.Gpu.VulkanRayTracer
+Xpleria.Xraypro.Sar.Gpu.VulkanRayTracer.DeviceName.get -> string?
+Xpleria.Xraypro.Sar.Gpu.VulkanRayTracer.Dispose() -> void
+Xpleria.Xraypro.Sar.Gpu.VulkanRayTracer.DisposeAsync() -> System.Threading.Tasks.ValueTask
+Xpleria.Xraypro.Sar.Gpu.VulkanRayTracer.Name.get -> string!
+Xpleria.Xraypro.Sar.Gpu.VulkanRayTracer.PrepareAsync(Xpleria.Xraypro.Sar.Tracing.RayGeometry! geometry, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<Xpleria.Xraypro.Sar.Tracing.IRayScene!>
+Xpleria.Xraypro.Sar.Gpu.VulkanRayTracer.UnavailableReason.get -> string?
+Xpleria.Xraypro.Sar.Gpu.VulkanRayTracer.VulkanRayTracer(Xpleria.Xraypro.Sar.Gpu.VulkanRayTracerOptions? options = null) -> void
+Xpleria.Xraypro.Sar.Gpu.VulkanRayTracerOptions
+Xpleria.Xraypro.Sar.Gpu.VulkanRayTracerOptions.DeviceName.get -> string?
+Xpleria.Xraypro.Sar.Gpu.VulkanRayTracerOptions.DeviceName.init -> void
+Xpleria.Xraypro.Sar.Gpu.VulkanRayTracerOptions.VulkanRayTracerOptions() -> void

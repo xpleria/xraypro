@@ -46,3 +46,4 @@ Research is complete and the design is written and independently reviewed. It wa
 | [64-radar-products-moving-vehicles-v2.md](64-radar-products-moving-vehicles-v2.md) | What do shadow, double reflection and vehicles from outside the scene add to a SAR image, at what cost, and in which order? |
 | [65-radar-products-graphics-card-gain.md](65-radar-products-graphics-card-gain.md) | How much faster can a graphics card make a SAR image, what does the traffic cost, and which small trial decides? |
 | [66-radar-products-sar-gpu-proposal.md](66-radar-products-sar-gpu-proposal.md) | Should `Sar.Gpu` be built: contents, cost, behaviour when the card fails, tests, open points? Decided on 2026-12-28: yes |
+| [67-radar-products-software-card.md](67-radar-products-software-card.md) | Do ray queries work on the software device in the CI, and how do holes in the terrain behave there | done |

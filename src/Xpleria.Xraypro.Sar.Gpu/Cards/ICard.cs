@@ -1,0 +1,100 @@
+using Xpleria.Xraypro.Sar.Tracing;
+
+namespace Xpleria.Xraypro.Sar.Gpu.Cards;
+
+/// <summary>
+/// A card that has been started. Its methods work on the calling thread and have finished when they return. Whoever uses
+/// it sends one scene at a time and no more batches at once than the settings say.
+/// </summary>
+internal interface ICard : IDisposable
+{
+    /// <summary>The card and its driver.</summary>
+    string Name { get; }
+
+    /// <summary>Whether the card has failed. Once it has, it stays so, and every further call throws.</summary>
+    CardFailure Failure { get; }
+
+    /// <summary>Copies a scene to the card and builds its search tree there. Disposing the result releases both.</summary>
+    ICardScene Send(CardGeometry geometry, CancellationToken ct);
+
+    /// <summary>Answers a batch. The hits are written only after the card has finished.</summary>
+    void Trace(ICardScene scene, ReadOnlySpan<Ray> rays, Span<RayHit> hits, bool any);
+}
+
+/// <summary>A scene on a card. No batch may be on the way when it is disposed.</summary>
+internal interface ICardScene : IDisposable;
+
+/// <summary>How a card failed.</summary>
+internal enum CardFailure
+{
+    None,
+
+    /// <summary>The driver reported the loss. Everything on the card can be released.</summary>
+    Lost,
+
+    /// <summary>
+    /// The card did not answer in time. It may still use its memory, so nothing of it is ever released.
+    /// </summary>
+    Silent,
+}
+
+internal static class CardFailures
+{
+    // Reaches the application's clients, so it names no card and no driver.
+    public static string Message(this CardFailure failure) => failure == CardFailure.Lost
+        ? "The graphics card was lost."
+        : "The graphics card does not answer.";
+
+    public static void ThrowIfFailed(this CardFailure failure)
+    {
+        if (failure != CardFailure.None)
+        {
+            throw new RayTracerException(failure.Message());
+        }
+    }
+}
+
+/// <summary>What the tests may change; applications get the values below.</summary>
+internal sealed record CardSettings
+{
+    /// <summary>Rays that travel together at most.</summary>
+    public const int GreatestBatch = 32_768;
+
+    /// <summary>Batches up to this size are answered by the processor, because the way to the card costs more.</summary>
+    public int ProcessorBatch { get; init; } = 1024;
+
+    /// <summary>Batches that are on the way at once.</summary>
+    public int BatchesAtOnce { get; init; } = Environment.ProcessorCount;
+
+    /// <summary>A card that needs longer for one piece of work counts as one that does not answer.</summary>
+    public TimeSpan TimeLimit { get; init; } = TimeSpan.FromSeconds(10);
+
+    /// <summary>Whether a card that is emulated in software may be used.</summary>
+    public bool AllowSoftware { get; init; }
+
+    /// <summary>Adds up where the time goes, if given.</summary>
+    public CardClock? Clock { get; init; }
+}
+
+/// <summary>Where the time goes, added up over all calls, in <see cref="System.Diagnostics.Stopwatch"/> ticks.</summary>
+internal sealed class CardClock
+{
+    /// <summary>Copying a scene to the card, without its tree.</summary>
+    public long Sending;
+
+    /// <summary>Building the trees.</summary>
+    public long Building;
+
+    /// <summary>Copying rays and hits within the main memory.</summary>
+    public long Copying;
+
+    /// <summary>From handing a batch to the card until its answer.</summary>
+    public long Waiting;
+
+    /// <summary>The part of <see cref="Waiting"/> in which the card traced, in nanoseconds by its own clock.</summary>
+    public long TracingNanoseconds;
+
+    public long Batches;
+
+    public long Rays;
+}

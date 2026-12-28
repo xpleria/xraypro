@@ -1,0 +1,249 @@
+using System.Collections.Concurrent;
+using System.Diagnostics;
+using Silk.NET.Vulkan;
+using Xpleria.Xraypro.Sar.Tracing;
+
+namespace Xpleria.Xraypro.Sar.Gpu.Cards;
+
+/// <summary>Traces batches of rays.</summary>
+internal sealed unsafe partial class VulkanCard
+{
+    // Rays handled side by side by one group of the shader.
+    private const int GroupSize = 64;
+
+    private const ulong RayBytes = 32;
+    private const ulong HitBytes = 16;
+    private const ulong BatchRayBytes = CardSettings.GreatestBatch * RayBytes;
+    private const ulong BatchHitBytes = CardSettings.GreatestBatch * HitBytes;
+
+    private readonly PipelineLayout _layout;
+    private readonly Pipeline _pipeline;
+    private readonly ConcurrentStack<Slot> _slots = new();
+
+    // Only for measuring.
+    private readonly QueryPool _times;
+    private readonly double _tick;
+
+    /// <summary>All that one batch needs on its way. Rays and hits lie first in main memory, then on the card.</summary>
+    private sealed record Slot(
+        int Number, Recorder Recorder, Block RaysHere, Block HitsHere, Block RaysThere, Block HitsThere, DescriptorSet Set);
+
+    /// <summary>The values that go to the shader with each batch, in its order.</summary>
+    private readonly record struct Batch(ulong Tree, uint Count, uint Any, uint Triangles);
+
+    public void Trace(ICardScene scene, ReadOnlySpan<Ray> rays, Span<RayHit> hits, bool any)
+    {
+        _failure.ThrowIfFailed();
+        if (!_slots.TryPop(out Slot? slot))
+        {
+            // A slot is missing only if the card failed while it worked on one.
+            _failure.ThrowIfFailed();
+            throw new InvalidOperationException("More batches at once than there are places.");
+        }
+
+        try
+        {
+            Trace(slot, (Scene)scene, rays, hits, any);
+        }
+        finally
+        {
+            if (!slot.Recorder.IsBusy)
+            {
+                _slots.Push(slot);
+            }
+        }
+    }
+
+    private void Trace(Slot slot, Scene scene, ReadOnlySpan<Ray> rays, Span<RayHit> hits, bool any)
+    {
+        long start = Stopwatch.GetTimestamp();
+        rays.CopyTo(new Span<Ray>((void*)slot.RaysHere.Host, rays.Length));
+        long copied = Stopwatch.GetTimestamp();
+
+        Recorder recorder = slot.Recorder;
+        CommandBuffer commands = recorder.Commands;
+        Begin(recorder);
+        var there = new BufferCopy { Size = (ulong)rays.Length * RayBytes };
+        _vk.CmdCopyBuffer(commands, slot.RaysHere.Buffer, slot.RaysThere.Buffer, 1, &there);
+        Barrier(
+            recorder, PipelineStageFlags.TransferBit, AccessFlags.TransferWriteBit,
+            PipelineStageFlags.ComputeShaderBit, AccessFlags.ShaderReadBit);
+
+        _vk.CmdBindPipeline(commands, PipelineBindPoint.Compute, _pipeline);
+        DescriptorSet set = slot.Set;
+        _vk.CmdBindDescriptorSets(commands, PipelineBindPoint.Compute, _layout, 0, 1, &set, 0, null);
+        var batch = new Batch(scene.Tree, (uint)rays.Length, any ? 1u : 0u, scene.Triangles);
+        _vk.CmdPushConstants(commands, _layout, ShaderStageFlags.ComputeBit, 0, PushBytes, &batch);
+        uint firstTime = 2 * (uint)slot.Number;
+        if (_times.Handle != 0)
+        {
+            _vk.CmdResetQueryPool(commands, _times, firstTime, 2);
+            _vk.CmdWriteTimestamp(commands, PipelineStageFlags.ComputeShaderBit, _times, firstTime);
+        }
+
+        _vk.CmdDispatch(commands, (uint)((rays.Length + GroupSize - 1) / GroupSize), 1, 1);
+        if (_times.Handle != 0)
+        {
+            _vk.CmdWriteTimestamp(commands, PipelineStageFlags.ComputeShaderBit, _times, firstTime + 1);
+        }
+
+        Barrier(
+            recorder, PipelineStageFlags.ComputeShaderBit, AccessFlags.ShaderWriteBit,
+            PipelineStageFlags.TransferBit, AccessFlags.TransferReadBit);
+        var back = new BufferCopy { Size = (ulong)rays.Length * HitBytes };
+        _vk.CmdCopyBuffer(commands, slot.HitsThere.Buffer, slot.HitsHere.Buffer, 1, &back);
+        Barrier(
+            recorder, PipelineStageFlags.TransferBit, AccessFlags.TransferWriteBit, PipelineStageFlags.HostBit, AccessFlags.HostReadBit);
+        long recorded = Stopwatch.GetTimestamp();
+        Run(recorder);
+        long answered = Stopwatch.GetTimestamp();
+
+        new ReadOnlySpan<RayHit>((void*)slot.HitsHere.Host, rays.Length).CopyTo(hits);
+        if (_settings.Clock is { } clock)
+        {
+            Interlocked.Add(ref clock.Copying, copied - start + Stopwatch.GetTimestamp() - answered);
+            Interlocked.Add(ref clock.Waiting, answered - recorded);
+            Interlocked.Add(ref clock.TracingNanoseconds, Nanoseconds(firstTime));
+            Interlocked.Increment(ref clock.Batches);
+            Interlocked.Add(ref clock.Rays, rays.Length);
+        }
+    }
+
+    // Without the padding that C# adds at the end of Batch.
+    private const uint PushBytes = 20;
+
+    private long Nanoseconds(uint first)
+    {
+        if (_times.Handle == 0)
+        {
+            return 0;
+        }
+
+        ulong* times = stackalloc ulong[2];
+        Check(_vk.GetQueryPoolResults(_device, _times, first, 2, 2 * sizeof(ulong), times, sizeof(ulong), QueryResultFlags.Result64Bit));
+        return (long)((times[1] - times[0]) * _tick);
+    }
+
+    private QueryPool CreateTimes()
+    {
+        var info = new QueryPoolCreateInfo
+        {
+            SType = StructureType.QueryPoolCreateInfo, QueryType = QueryType.Timestamp, QueryCount = 2 * (uint)_settings.BatchesAtOnce,
+        };
+        Check(_vk.CreateQueryPool(_device, &info, null, out QueryPool pool));
+        _owned.Add(() => _vk.DestroyQueryPool(_device, pool, null));
+        return pool;
+    }
+
+    private static byte[] ReadShader()
+    {
+        using Stream stream = typeof(VulkanCard).Assembly.GetManifestResourceStream("rays.comp.spv")!;
+        byte[] shader = new byte[stream.Length];
+        stream.ReadExactly(shader);
+        return shader;
+    }
+
+    private (PipelineLayout, Pipeline) CreatePipeline(out DescriptorSetLayout set)
+    {
+        DescriptorSetLayoutBinding* bindings = stackalloc DescriptorSetLayoutBinding[2];
+        for (uint i = 0; i < 2; i++)
+        {
+            bindings[i] = new DescriptorSetLayoutBinding
+            {
+                Binding = i, DescriptorType = DescriptorType.StorageBuffer, DescriptorCount = 1, StageFlags = ShaderStageFlags.ComputeBit,
+            };
+        }
+
+        var setInfo = new DescriptorSetLayoutCreateInfo
+        {
+            SType = StructureType.DescriptorSetLayoutCreateInfo, BindingCount = 2, PBindings = bindings,
+        };
+        Check(_vk.CreateDescriptorSetLayout(_device, &setInfo, null, out DescriptorSetLayout setLayout));
+        _owned.Add(() => _vk.DestroyDescriptorSetLayout(_device, setLayout, null));
+        set = setLayout;
+        DescriptorSetLayout sets = setLayout;
+
+        var values = new PushConstantRange { StageFlags = ShaderStageFlags.ComputeBit, Size = PushBytes };
+        var layoutInfo = new PipelineLayoutCreateInfo
+        {
+            SType = StructureType.PipelineLayoutCreateInfo, SetLayoutCount = 1, PSetLayouts = &sets,
+            PushConstantRangeCount = 1, PPushConstantRanges = &values,
+        };
+        Check(_vk.CreatePipelineLayout(_device, &layoutInfo, null, out PipelineLayout layout));
+        _owned.Add(() => _vk.DestroyPipelineLayout(_device, layout, null));
+
+        // Only the pipeline needs the module.
+        using var passing = new Owned(this);
+        byte[] shader = ReadShader();
+        fixed (byte* code = shader)
+        {
+            var moduleInfo = new ShaderModuleCreateInfo
+            {
+                SType = StructureType.ShaderModuleCreateInfo, CodeSize = (nuint)shader.Length, PCode = (uint*)code,
+            };
+            Check(_vk.CreateShaderModule(_device, &moduleInfo, null, out ShaderModule module));
+        }
+
+        passing.Add(() => _vk.DestroyShaderModule(_device, module, null));
+        fixed (byte* main = "main\0"u8)
+        {
+            var info = new ComputePipelineCreateInfo
+            {
+                SType = StructureType.ComputePipelineCreateInfo, Layout = layout,
+                Stage = new PipelineShaderStageCreateInfo
+                {
+                    SType = StructureType.PipelineShaderStageCreateInfo, Stage = ShaderStageFlags.ComputeBit, Module = module, PName = main,
+                },
+            };
+            Check(_vk.CreateComputePipelines(_device, default, 1, &info, null, out Pipeline pipeline));
+            _owned.Add(() => _vk.DestroyPipeline(_device, pipeline, null));
+            return (layout, pipeline);
+        }
+    }
+
+    private void CreateSlots(DescriptorSetLayout layout)
+    {
+        uint count = (uint)_settings.BatchesAtOnce;
+        var size = new DescriptorPoolSize { Type = DescriptorType.StorageBuffer, DescriptorCount = 2 * count };
+        var poolInfo = new DescriptorPoolCreateInfo
+        {
+            SType = StructureType.DescriptorPoolCreateInfo, MaxSets = count, PoolSizeCount = 1, PPoolSizes = &size,
+        };
+        Check(_vk.CreateDescriptorPool(_device, &poolInfo, null, out DescriptorPool pool));
+        _owned.Add(() => _vk.DestroyDescriptorPool(_device, pool, null));
+
+        const MemoryPropertyFlags Here = MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit;
+        const MemoryPropertyFlags There = MemoryPropertyFlags.DeviceLocalBit;
+        const BufferUsageFlags Storage = BufferUsageFlags.StorageBufferBit;
+        for (int i = 0; i < count; i++)
+        {
+            // The processor reads the hits, which is slow unless its caches hold them.
+            Block raysHere = Allocate(_owned, BatchRayBytes, BufferUsageFlags.TransferSrcBit, Here);
+            Block hitsHere = Allocate(_owned, BatchHitBytes, BufferUsageFlags.TransferDstBit, Here, MemoryPropertyFlags.HostCachedBit);
+            Block raysThere = Allocate(_owned, BatchRayBytes, Storage | BufferUsageFlags.TransferDstBit, There);
+            Block hitsThere = Allocate(_owned, BatchHitBytes, Storage | BufferUsageFlags.TransferSrcBit, There);
+
+            DescriptorSetLayout wanted = layout;
+            var setInfo = new DescriptorSetAllocateInfo
+            {
+                SType = StructureType.DescriptorSetAllocateInfo, DescriptorPool = pool, DescriptorSetCount = 1, PSetLayouts = &wanted,
+            };
+            DescriptorSet set;
+            Check(_vk.AllocateDescriptorSets(_device, &setInfo, &set));
+            Bind(set, 0, raysThere);
+            Bind(set, 1, hitsThere);
+            _slots.Push(new Slot(i, CreateRecorder(i), raysHere, hitsHere, raysThere, hitsThere, set));
+        }
+    }
+
+    private void Bind(DescriptorSet set, uint binding, Block block)
+    {
+        var buffer = new DescriptorBufferInfo { Buffer = block.Buffer, Range = Vk.WholeSize };
+        var write = new WriteDescriptorSet
+        {
+            SType = StructureType.WriteDescriptorSet, DstSet = set, DstBinding = binding, DescriptorCount = 1,
+            DescriptorType = DescriptorType.StorageBuffer, PBufferInfo = &buffer,
+        };
+        _vk.UpdateDescriptorSets(_device, 1, &write, 0, null);
+    }
+}

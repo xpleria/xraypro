@@ -8,7 +8,7 @@ public sealed class ModuleAssemblyTests
     private const string Prefix = "Xpleria.Xraypro.";
 
     [Fact]
-    public void Compiled_module_refers_to_no_module_but_Core()
+    public void Compiled_module_refers_only_to_modules_it_may_use()
     {
         string testName = typeof(ModuleAssemblyTests).Assembly.GetName().Name!;
         Assert.EndsWith(".Tests", testName, StringComparison.Ordinal);
@@ -18,7 +18,8 @@ public sealed class ModuleAssemblyTests
 
         IEnumerable<string> others = module.GetReferencedAssemblies()
             .Select(reference => reference.Name!)
-            .Where(name => name.StartsWith(Prefix, StringComparison.Ordinal) && name != Prefix + "Core");
+            .Where(name => name.StartsWith(Prefix, StringComparison.Ordinal) && name != Prefix + "Core"
+                && (moduleName, name) != (Prefix + "Sar.Gpu", Prefix + "Sar"));
         Assert.Empty(others);
     }
 }

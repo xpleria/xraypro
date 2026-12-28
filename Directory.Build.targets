@@ -8,7 +8,7 @@
     <Using Include="Xpleria.Xraypro.Shared" />
   </ItemGroup>
 
-  <!-- A module may refer to Core and to no other module; Core refers to none. -->
+  <!-- A module may refer to Core and to no other module; Core refers to none. The one exception: Sar.Gpu extends Sar. -->
   <Target Name="CheckModuleReferences"
           BeforeTargets="BeforeBuild;ResolveProjectReferences"
           Condition="'$(IsXrayproModule)' == 'true'">
@@ -17,6 +17,7 @@
       <_ForbiddenReference Include="@(_ModuleReference)"
                            Condition="$([System.String]::Copy('%(Identity)').StartsWith('Xpleria.Xraypro', System.StringComparison.OrdinalIgnoreCase))" />
       <_ForbiddenReference Remove="Xpleria.Xraypro.Core" Condition="'$(MSBuildProjectName)' != 'Xpleria.Xraypro.Core'" />
+      <_ForbiddenReference Remove="Xpleria.Xraypro.Sar" Condition="'$(MSBuildProjectName)' == 'Xpleria.Xraypro.Sar.Gpu'" />
     </ItemGroup>
     <Error Code="XRP0001"
            Condition="'@(_ForbiddenReference)' != ''"

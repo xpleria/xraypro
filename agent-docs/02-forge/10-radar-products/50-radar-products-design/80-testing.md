@@ -187,13 +187,18 @@ Decided on 2026-12-28 for slices C1 and C2; not built yet. What is tested is on 
 
 **The software device** is Mesa's lavapipe:
 
-- It has offered ray queries [since Mesa 24.1](https://docs.mesa3d.org/relnotes/24.1.0.html). **Not tried here yet.** Another project [lost the device](https://github.com/codepawl/cook/issues/37) at the first ray query on one of GitHub's machines, so C1 tries this first. If it does not work, C1 stops for a decision.
-- **Pinned:** a named Ubuntu version instead of the newest, and the Mesa package from Ubuntu's [archive of a fixed day](https://snapshot.ubuntu.com/).
+- It has offered ray queries [since Mesa 24.1](https://docs.mesa3d.org/relnotes/24.1.0.html). Tried on 2026-12-28 on GitHub's machines: the hits agree with the processor's and the device was never lost, although another project [lost it](https://github.com/codepawl/cook/issues/37) there. Figures and versions are on [page 67](../67-radar-products-software-card.md).
+- **Pinned:** Ubuntu 24.04 and Mesa 25.2.8 with the packages from Ubuntu's [archive of a fixed day](https://snapshot.ubuntu.com/), 2026-12-20. If the archive cannot be reached, the job fails and says that this is the reason.
+- **The compiled shader is checked in the same job,** because the pinned packages include the compiler. If the shader's source was changed without compiling it again, the job fails and prints the right file.
+- **Vulkan's rule checker** (the validation layer) runs with all tests once more. The job fails if it reports anything, and also if it was not loaded.
 - **The tests fail, not skip, if the device is missing.** The job sets a variable that says a device must be there.
 - The library refuses software devices. An internal switch, open to the tests only, allows them.
 - It shows that the code follows the rules of Vulkan, not that the drivers of real cards work. Times on it mean nothing.
 
-**The simulated card** is a second implementation of a small internal interface below the tracer: read the free memory, send a scene, trace, release. The account, the turns, the waiting and the way back after a loss are above it, so they are tested without a card.
+**Two parts are simulated:**
+
+- **The card,** a second implementation of a small internal interface below the tracer: send a scene, trace, release; from C2 also read the free memory. The account, the turns, the waiting and the way back after a loss are above it, so they are tested without a card.
+- **The driver** below the real implementation: Vulkan's functions, written for the tests. It computes nothing, but keeps account of what is created and released, and lets each call fail in turn. So starting, sending, building and tracing are tested at every step without a card.
 
 ### Checks by hand for C2
 

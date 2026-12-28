@@ -3,10 +3,10 @@
 classification: [ATTN-PUBLIC]
 
 - **Scope:** Which packages of others do the modules use, and under which licences?
-- **Keywords:** third party, licences, notices, packages, LibTiff.NET, LibTessDotNet
+- **Keywords:** third party, licences, notices, packages, LibTiff.NET, LibTessDotNet, Silk.NET
 - **Status:** current
-- **Updated:** 2026-12-26
-- **Sources:** `Directory.Packages.props`; the licence files linked below, read on 2026-12-23
+- **Updated:** 2026-12-28
+- **Sources:** `Directory.Packages.props`; the licence files linked below, read on 2026-12-23, those for `Sar.Gpu` on 2026-12-28
 
 Xraypro is under the [MIT licence](LICENSE). Its modules refer to these packages and do not contain them; NuGet fetches them. Whoever passes on a program that contains them must pass on their notices too.
 
@@ -16,8 +16,16 @@ A test compares this table with the packages that the build really resolves. Pac
 | --- | --- | --- | --- |
 | BitMiracle.LibTiff.NET | 2.4.660 | BSD 3-clause style | `Geo` |
 | LibTessDotNet | 1.1.15 | SGI Free Software License B 2.0 (the package states MIT) | `Sar` |
+| Microsoft.DotNet.PlatformAbstractions | 3.1.6 | MIT | `Sar.Gpu` |
+| Microsoft.Extensions.DependencyModel | 9.0.9 | MIT | `Sar.Gpu` |
+| Silk.NET.Core | 2.23.0 | MIT | `Sar.Gpu` |
+| Silk.NET.Vulkan | 2.23.0 | MIT | `Sar.Gpu` |
+| Silk.NET.Vulkan.Extensions.KHR | 2.23.0 | MIT | `Sar.Gpu` |
+| System.IO.Pipelines | 9.0.9 | MIT | `Sar.Gpu`, on .NET 8 only |
+| System.Text.Encodings.Web | 9.0.9 | MIT | `Sar.Gpu`, on .NET 8 only |
+| System.Text.Json | 9.0.9 | MIT | `Sar.Gpu`, on .NET 8 only |
 
-The licence of LibTessDotNet was read at the tag of the version. For LibTiff.NET there was no such file at a tag, so it was read on the project's main branch.
+The licences of LibTessDotNet and Silk.NET were read at the tag of the version. For LibTiff.NET there was no such file at a tag, so it was read on the project's main branch.
 
 Map and elevation data are not part of this repository. Their licences are described in the [user guide](docs/06-user-guide/20-geo.md).
 
@@ -136,3 +144,86 @@ Except as contained in this notice, the name of Silicon Graphics, Inc. shall not
 be used in advertising or otherwise to promote the sale, use or other dealings in
 this Software without prior written authorization from Silicon Graphics, Inc.
 ```
+
+## Silk.NET.Core
+
+Source: <https://raw.githubusercontent.com/dotnet/Silk.NET/v2.23.0/LICENSE.md>
+
+```text
+MIT License
+
+- Copyright (c) 2019-2020 Ultz Limited
+- Copyright (c) 2021- .NET Foundation and Contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+## Silk.NET.Vulkan
+
+The licence of [Silk.NET.Core](#silknetcore).
+
+## Silk.NET.Vulkan.Extensions.KHR
+
+The licence of [Silk.NET.Core](#silknetcore).
+
+## Microsoft.Extensions.DependencyModel
+
+Source: `LICENSE.TXT` in the package. The package also has a file `THIRD-PARTY-NOTICES.TXT` with the notices of code by others inside .NET; pass it on as well.
+
+```text
+The MIT License (MIT)
+
+Copyright (c) .NET Foundation and Contributors
+
+All rights reserved.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+## Microsoft.DotNet.PlatformAbstractions
+
+The licence of [Microsoft.Extensions.DependencyModel](#microsoftextensionsdependencymodel), with a `THIRD-PARTY-NOTICES.TXT` of its own in the package.
+
+## System.IO.Pipelines
+
+The licence of [Microsoft.Extensions.DependencyModel](#microsoftextensionsdependencymodel), with a `THIRD-PARTY-NOTICES.TXT` of its own in the package.
+
+## System.Text.Encodings.Web
+
+The licence of [Microsoft.Extensions.DependencyModel](#microsoftextensionsdependencymodel), with a `THIRD-PARTY-NOTICES.TXT` of its own in the package.
+
+## System.Text.Json
+
+The licence of [Microsoft.Extensions.DependencyModel](#microsoftextensionsdependencymodel), with a `THIRD-PARTY-NOTICES.TXT` of its own in the package.

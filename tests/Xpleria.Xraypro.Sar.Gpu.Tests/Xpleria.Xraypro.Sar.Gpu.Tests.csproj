@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!-- For the driver that the tests simulate. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+  <!-- The service container, for the test that disposes a tracer through it. -->
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <!-- The same contract as for the processor version. -->
+  <ItemGroup>
+    <Compile Include="../Xpleria.Xraypro.Sar.Tests/Tracing/RayTracerContract.cs" LinkBase="Contract" />
+    <Compile Include="../Xpleria.Xraypro.Sar.Tests/Tracing/TestScenes.cs" LinkBase="Contract" />
+    <Compile Include="../Xpleria.Xraypro.Sar.Tests/Tracing/FaultyRayTracer.cs" LinkBase="Contract" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../src/Xpleria.Xraypro.Sar.Gpu/Xpleria.Xraypro.Sar.Gpu.csproj" />
+  </ItemGroup>
+
+</Project>
