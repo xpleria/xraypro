@@ -181,6 +181,7 @@ Decided on 2026-12-28 for slices C1 and C2. What is tested is on [page 50](50-sa
 | CI, Windows and Linux, simulated card | Failure at every single step of starting, sending, building and tracing: everything taken so far is released once, in the right order. Calls from many threads, disposal while they run, cancelling at each point where something waits | C1 |
 | CI, Windows and Linux, simulated card | Disposing the tracer, both ways: waits for scenes in use, ends within the time limit when the card does not answer, twice at the same time. The service container with the lines of [page 70](70-backend-use.md), disposed synchronously and asynchronously | C1 |
 | CI, Windows and Linux, simulated card | The three failure tests: while preparing, in the middle of a whole image, after the first streamed row. Also: no answer; fall back switched off; new attempts after a lost card: none after two reported losses in a row, again after a finished image, several images on one lost device count once, none after the second time without an answer, also with finished images between | C2 |
+| CI, Windows and Linux, simulated card | A driver that does not come back, at every single call from the start to the release, memory included: no image waits longer than the limit, the hang is named, the memory still counts, nobody else touches the card. Cancelling during each call for an image | C2 |
 | CI, Windows and Linux, simulated card | The account: many images at the same moment, order of arrival, cancelling while waiting, waiting too long, another program taking memory meanwhile, too large even alone, everything given back after a failure | C2 |
 | PC with a card, by hand, before every release | Contract tests; the images against the tolerance of M7; times | C1, C2 |
 | PC with a card, by hand, once for C2 | The long run, the comparison for the other kinds of image and the final times, see below | C2 |
@@ -201,26 +202,6 @@ Decided on 2026-12-28 for slices C1 and C2. What is tested is on [page 50](50-sa
   | The same missing barrier, comparison between submissions off | found | found |
 
   The newer checker compares what shaders read and write between submissions only on request (`syncval_shader_accesses_heuristic`); it was switched on here.
-- **That part was tried once with a newer checker,** on 2026-12-28 on GitHub's machines, with the comparison between submissions on. The same 92 tests ran six times on each; all passed. This fits the known fault, and nothing points to our code:
-
-  | | Checker 1.3.275, Mesa 25.2.8 (Ubuntu 24.04) | Checker 1.4.341, Mesa 26.2.4 (Ubuntu 26.04) |
-  | --- | --- | --- |
-  | Runs with a report | 5 of 6, only hazards between submissions | **0 of 6** |
-  | Deliberate fault: not waiting for the fence | found | found |
-  | Deliberate fault: no barrier between shader and copy | found | found |
-  | The same missing barrier, comparison between submissions off | found | found |
-
-  The newer checker compares what shaders read and write between submissions only on request (`syncval_shader_accesses_heuristic`); it was switched on here.
-- **That part was tried once with a newer checker,** on 2026-12-28 on GitHub's machines, with the comparison between submissions on. The same 92 tests ran six times on each; all passed. This fits the known fault, and nothing points to our code:
-
-  | | Checker 1.3.275, Mesa 25.2.8 (Ubuntu 24.04) | Checker 1.4.341, Mesa 26.2.4 (Ubuntu 26.04) |
-  | --- | --- | --- |
-  | Runs with a report | 5 of 6, only hazards between submissions | **0 of 6** |
-  | Deliberate fault: not waiting for the fence | found | found |
-  | Deliberate fault: no barrier between shader and copy | found | found |
-  | The same missing barrier, comparison between submissions off | found | found |
-
-  The newer checker compares what shaders read and write between submissions only on request (`syncval_shader_accesses_heuristic`); it was switched on here.
 - **The tests fail, not skip, if the device is missing.** The job sets a variable that says a device must be there.
 - The library refuses software devices. An internal switch, open to the tests only, allows them.
 - It shows that the code follows the rules of Vulkan, not that the drivers of real cards work. Times on it mean nothing.
@@ -228,22 +209,12 @@ Decided on 2026-12-28 for slices C1 and C2. What is tested is on [page 50](50-sa
 **Two parts are simulated:**
 
 - **The card,** a second implementation of a small internal interface below the tracer: send a scene, trace, release; from C2 also read the free memory. The account, the turns, the waiting and the way back after a loss are above it, so they are tested without a card.
-- **The driver** below the real implementation: Vulkan's functions, written for the tests. It computes nothing, but keeps account of what is created and released, and lets each call fail in turn. So starting, sending, building and tracing are tested at every step without a card.
+- **The driver** below the real implementation: Vulkan's functions, written for the tests. It computes nothing, but keeps account of what is created and released and of what each piece of work uses, and lets each call fail or hang in turn. Releasing something that running work uses is reported. So starting, sending, building and tracing are tested at every step without a card.
 
 **Three places have no test of their own,** because neither simulation can reach them:
 
 - **The check for a lost card after the hits were copied.** Nothing can be made to happen between the end of the wait and the copy. A loss that the wait itself reports is tested.
 - **An image cancelled in the same moment in which its wait for the old card ends.** It must not start a card. A cancellation during the wait is tested.
-- **The exact position of the instance in the memory for sending.** The simulated driver gives all buffers the same address, so a wrong offset would not show there. The tests on the software device and on a real card trace through this instance, but only with the alignment of that device.
-
-**Two places have no test of their own,** because neither simulation can reach them:
-
-- **The check for a lost card after the hits were copied.** Nothing can be made to happen between the end of the wait and the copy. A loss that the wait itself reports is tested.
-- **The exact position of the instance in the memory for sending.** The simulated driver gives all buffers the same address, so a wrong offset would not show there. The tests on the software device and on a real card trace through this instance, but only with the alignment of that device.
-
-**Two places have no test of their own,** because neither simulation can reach them:
-
-- **The check for a lost card after the hits were copied.** Nothing can be made to happen between the end of the wait and the copy. A loss that the wait itself reports is tested.
 - **The exact position of the instance in the memory for sending.** The simulated driver gives all buffers the same address, so a wrong offset would not show there. The tests on the software device and on a real card trace through this instance, but only with the alignment of that device.
 
 ### Checks by hand for C2
@@ -283,7 +254,9 @@ All on a PC with a card, real data, speckle off where images are compared:
 - 25 further runs, 15 of them beside a long run, all stayed below 60 s.
 - Since then the card tests run on all cores, with the time of each test recorded.
 
-**Open: the card was really lost once (2026-12-28, 14:34:56).** RTX 3080, driver 617.42, Windows 11, in a short trial of the timing program at 1 x 1 km with falling back switched off. The program ended with "The graphics card was lost.", as intended. The card worked again at once. The cause is not known.
+**Open: the card was really lost twice, and one image was wrong without any message (2026-12-28).** The cause is not known. Until it is, the graphics card is not released.
+
+**First loss, 14:34:56.** RTX 3080, driver 617.42, Windows 11, in a short trial of the timing program at 1 x 1 km with falling back switched off. The program ended with "The graphics card was lost.", as intended. The card worked again at once. The cause is not known.
 
 - **What Windows noted:** error 153 of the driver at 14:34:56.655, which says only "Error occurred on GPUID: 100", and a report `LiveKernelEvent 141`: a part of the card did not answer in time.
 - **Where it happened:** in the first image on the card in that process, while its first batches were on the way. The driver had reported the search tree and one batch as finished. For the batch that proves little: Vulkan may report this for a lost card too.
@@ -293,6 +266,22 @@ All on a PC with a card, real data, speckle off where images are compared:
 - **Not different from two trials that passed** 33 and 38 minutes earlier: the card had rested for some seconds at 210 MHz, and the work began at that clock. Different was a browser without a window that another program ran. It is an unlikely cause: it ended about 8 s before the loss and draws in software.
 - **The PC has had such errors before this project used the card:** error 153 with the same text on 2026-12-09 and 2026-12-10, two reports 141 on 2026-12-26. One of the two probably came from a graphics test of another program that was cut off; the rest is unexplained. That does not clear the library.
 - **Not known:** what else used the card at that moment. The load by program was not recorded.
+
+**Wrong image and second loss, 21:11.** The same PC and driver, 1 x 1 km, falling back switched on, a rest before every image so that the card goes back to its idle clock, five images in each process:
+
+| Time | What happened |
+| --- | --- |
+| 21:06 to 21:11 | 25 images by the card, all equal |
+| 21:11:28 | The first image of the sixth process differs from them. No error, no message, usual time (2.3 s). Only its checksum was kept, so it is not known where and how much it differs |
+| 21:11:37 | The next image begins and hangs. The card is idle, with 193 MiB more taken than at rest |
+| 21:16:38 | After 301 s the driver reports the card as lost. The processor makes the image, with the notice |
+| 21:16:40 | The image after that comes from the card again and equals the first 25 |
+
+- **Falling back worked:** the image names the processor and equals the processor's image in every bit, and exactly one new card was started.
+- **The time limit of 10 s did not work.** It held only for the wait for an answer; which call hung is not known. Since then it holds for every call of the driver ([page 50](50-sar-pipeline.md#a-card-that-fails)).
+- **Windows noted nothing** this time.
+- **In common:** both losses came after a rest of the card. The 600 images of the long run, without rests, had no fault. That is a lead, not a proof.
+- **Looked for and not found:** a fault in the order of work on the card, by three readers, one of them independent.
 
 **Cannot be tested here:** cards by AMD and Intel, and Linux with a real card. The guide names what was tested.
 
