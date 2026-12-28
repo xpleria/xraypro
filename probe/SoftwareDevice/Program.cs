@@ -26,7 +26,7 @@ for (int i = 0; i < corners.Length; i += 3)
 
 uint[] indices = [.. Enumerable.Range(0, corners.Length).Select(i => (uint)i)];
 var heights = new float[(side + 1) * (side + 1)];
-for (int i = 0; i < heights.Length; i++) heights[i] = i % 97 == 5 ? float.NaN : F(0, 3 * 40.0 / side);
+for (int i = 0; i < heights.Length; i++) heights[i] = i % 97 == 5 && Environment.GetEnvironmentVariable("HOLES") != "none" ? float.NaN : F(0, 3 * 40.0 / side);
 var geometry = new RayGeometry(corners, indices, new HeightField(new Vector2(-50, -50), 100f / side, side, side, heights));
 
 var rays = new Ray[32_768];
@@ -51,6 +51,29 @@ card.Send(geometry);
 Say($"tree of {(indices.Length / 3) + (2L * side * side):N0} triangles built in {Stopwatch.GetElapsedTime(start).TotalMilliseconds:F0} ms");
 
 int bad = 0;
+void Places(RayHit[] hits)
+{
+    int lostFree = 0, lostGround = 0, extraFree = 0, extraGround = 0, atHole = 0;
+    var shown = new List<string>();
+    for (int i = 0; i < hits.Length; i++)
+    {
+        RayHit a = nearest[i], b = hits[i];
+        if (a.IsMiss == b.IsMiss) continue;
+        RayHit c = a.IsMiss ? b : a;
+        bool ground = c.PrimitiveId >= 600;
+        if (a.IsMiss) { if (ground) extraGround++; else extraFree++; } else { if (ground) lostGround++; else lostFree++; }
+        Vector3 at = rays[i].Origin + (c.Distance * rays[i].Direction);
+        int row = Math.Clamp((int)((at.Y + 50) * side / 100), 0, side - 1), column = Math.Clamp((int)((at.X + 50) * side / 100), 0, side - 1);
+        bool hole = false;
+        for (int r = Math.Max(0, row - 1); r <= Math.Min(side, row + 2); r++)
+            for (int k = Math.Max(0, column - 1); k <= Math.Min(side, column + 2); k++) hole |= float.IsNaN(heights[(r * (side + 1)) + k]);
+        if (hole) atHole++;
+        if (shown.Count < 5) shown.Add($"id {c.PrimitiveId} at {at.X:F2} {at.Y:F2} {at.Z:F2} cell {row} {column} hole near {hole}");
+    }
+
+    Say($"card misses: free {lostFree}, ground {lostGround}; card hits instead: free {extraFree}, ground {extraGround}; near a hole {atHole}; {string.Join("; ", shown)}");
+}
+
 start = Stopwatch.GetTimestamp();
 Task[] work = [.. Enumerable.Range(0, threads).Select(n => Task.Factory.StartNew(() =>
 {
@@ -59,6 +82,7 @@ Task[] work = [.. Enumerable.Range(0, threads).Select(n => Task.Factory.StartNew
         var hits = new RayHit[rays.Length];
         card.Trace(rays, hits, false);
         int wrong = Compare("nearest", nearest, hits, n == 0 && round == 0);
+        if (n == 0 && round == 0) Places(hits);
         card.Trace(rays, hits, true);
         int miss = 0;
         for (int i = 0; i < hits.Length; i++) if (hits[i].IsMiss != any[i].IsMiss) miss++;
@@ -256,12 +280,18 @@ internal sealed unsafe class Card : IDisposable
                 ground[(r * wide) + k] = new Vector3(float.IsNaN(h) ? float.NaN : t.Origin.X + (k * t.Spacing), t.Origin.Y + (r * t.Spacing), h);
             }
 
+        if (Environment.GetEnvironmentVariable("HOLES") == "cut") ground[0] = new Vector3(t.Origin.X, t.Origin.Y, 0);
         var cells = new uint[t.Rows * t.Columns * 6];
         for (int r = 0, o = 0; r < t.Rows; r++)
             for (int k = 0; k < t.Columns; k++)
             {
                 uint a = (uint)((r * wide) + k), b = a + (uint)wide;
+                int first = o;
                 cells[o++] = a; cells[o++] = a + 1; cells[o++] = b + 1; cells[o++] = a; cells[o++] = b + 1; cells[o++] = b;
+                if (Environment.GetEnvironmentVariable("HOLES") != "cut") continue;
+                for (int s = first; s < o; s += 3)
+                    if (float.IsNaN(ground[cells[s]].X) || float.IsNaN(ground[cells[s + 1]].X) || float.IsNaN(ground[cells[s + 2]].X))
+                        cells[s] = cells[s + 1] = cells[s + 2] = 0;
             }
 
         Block Put(ReadOnlySpan<byte> bytes, BufferUsageFlags usage)
@@ -328,7 +358,7 @@ internal sealed unsafe class Card : IDisposable
         var info = new AccelerationStructureBuildGeometryInfoKHR
         {
             SType = StructureType.AccelerationStructureBuildGeometryInfoKhr, Type = type, Mode = BuildAccelerationStructureModeKHR.BuildKhr,
-            Flags = BuildAccelerationStructureFlagsKHR.PreferFastBuildBitKhr, GeometryCount = count, PGeometries = parts,
+            Flags = Environment.GetEnvironmentVariable("TREE") == "trace" ? BuildAccelerationStructureFlagsKHR.PreferFastTraceBitKhr : BuildAccelerationStructureFlagsKHR.PreferFastBuildBitKhr, GeometryCount = count, PGeometries = parts,
         };
         var size = new AccelerationStructureBuildSizesInfoKHR { SType = StructureType.AccelerationStructureBuildSizesInfoKhr };
         _trees.GetAccelerationStructureBuildSizes(_device, AccelerationStructureBuildTypeKHR.DeviceKhr, &info, counts, &size);

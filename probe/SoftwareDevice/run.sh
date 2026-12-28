@@ -31,9 +31,9 @@ one() { # title, shader, way, side, threads
   note "$1" one.txt
 }
 
-one "query outside the block, tree by address" outer.spv address 40 1
-one "query inside the block, tree by address" inner.spv address 40 1
-one "query outside the block, tree bound" bound.spv bound 40 1
-one "four threads" outer.spv address 40 4
-one "large scene, 2 million triangles" outer.spv address 1000 4
-VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation one "with the rule checker" outer.spv address 40 1
+HOLES=nan one "holes as NaN" outer.spv address 40 1
+HOLES=none one "no holes" outer.spv address 40 1
+HOLES=cut one "holes left out" outer.spv address 40 1
+HOLES=none TREE=trace one "no holes and the better tree" outer.spv address 40 1
+HOLES=cut one "holes left out - 2 million triangles - 4 threads" outer.spv address 1000 4
+HOLES=none one "no holes - 2 million triangles" outer.spv address 1000 1
