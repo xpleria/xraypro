@@ -281,12 +281,25 @@ internal sealed unsafe class Card : IDisposable
             }
 
         if (Environment.GetEnvironmentVariable("HOLES") == "cut") ground[0] = new Vector3(t.Origin.X, t.Origin.Y, 0);
+        bool whole = Environment.GetEnvironmentVariable("HOLES") is "cell" or "cellnan";
+        var hole = new bool[ground.Length];
+        for (int i = 0; i < ground.Length; i++) hole[i] = float.IsNaN(ground[i].X);
+        if (Environment.GetEnvironmentVariable("HOLES") == "cell")
+            for (int i = 0; i < ground.Length; i++)
+                if (hole[i]) ground[i] = new Vector3(t.Origin.X + (i % wide * t.Spacing), t.Origin.Y + (i / wide * t.Spacing), 0);
         var cells = new uint[t.Rows * t.Columns * 6];
         for (int r = 0, o = 0; r < t.Rows; r++)
             for (int k = 0; k < t.Columns; k++)
             {
                 uint a = (uint)((r * wide) + k), b = a + (uint)wide;
                 int first = o;
+                if (whole && (hole[a] || hole[a + 1] || hole[b] || hole[b + 1]))
+                {
+                    uint to = hole[a] ? a : hole[a + 1] ? a + 1 : hole[b] ? b : b + 1;
+                    for (int s = 0; s < 6; s++) cells[o++] = to;
+                    continue;
+                }
+
                 cells[o++] = a; cells[o++] = a + 1; cells[o++] = b + 1; cells[o++] = a; cells[o++] = b + 1; cells[o++] = b;
                 if (Environment.GetEnvironmentVariable("HOLES") != "cut") continue;
                 for (int s = first; s < o; s += 3)

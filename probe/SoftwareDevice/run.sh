@@ -31,9 +31,12 @@ one() { # title, shader, way, side, threads
   note "$1" one.txt
 }
 
-HOLES=nan one "holes as NaN" outer.spv address 40 1
-HOLES=none one "no holes" outer.spv address 40 1
-HOLES=cut one "holes left out" outer.spv address 40 1
-HOLES=none TREE=trace one "no holes and the better tree" outer.spv address 40 1
-HOLES=cut one "holes left out - 2 million triangles - 4 threads" outer.spv address 1000 4
-HOLES=none one "no holes - 2 million triangles" outer.spv address 1000 1
+HOLES=cell one "cells collapsed" outer.spv address 40 1
+HOLES=cell one "cells collapsed - query inside" inner.spv address 40 1
+HOLES=cell one "cells collapsed - tree bound" bound.spv bound 40 1
+HOLES=cell one "cells collapsed - 2 million triangles - 4 threads" outer.spv address 1000 4
+HOLES=cellnan one "cells as NaN" outer.spv address 40 1
+export VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation
+HOLES=cell one "cells collapsed - rule checker" outer.spv address 40 4
+VK_LOADER_DEBUG=layer HOLES=cell $probe outer.spv address 40 1 2>&1 | grep -i validation | sort -u | tail -n 6 > layer.txt
+note "rule checker loaded" layer.txt
