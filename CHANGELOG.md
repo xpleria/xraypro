@@ -12,6 +12,8 @@ classification: [ATTN-PUBLIC]
 
 New: radar images with the help of a graphics card.
 
+**Open fault, do not use the graphics card yet:** in long trials with a real card, one image was wrong without any message, and the card failed twice. The cause is not known. Without `Sar.Gpu` nothing of this can happen.
+
 ### If you use 0.2.0
 
 - **Without a tracer of your own nothing changes:** the pixels of radar images stay as they are.
