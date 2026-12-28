@@ -108,7 +108,7 @@ internal sealed class ProcessorRayScene : IRayScene
                 return false;
             }
 
-            CheckRay(rays[i]);
+            RayCheck.Require(rays[i]);
             var ray = new TracedRay(rays[i], _extent);
             _triangles?.Trace(ref ray, any, nodes);
             if (_terrain is not null && !(any && ray.HasHit))
@@ -120,18 +120,5 @@ internal sealed class ProcessorRayScene : IRayScene
         }
 
         return true;
-    }
-
-    [System.Diagnostics.Conditional("DEBUG")]
-    private static void CheckRay(in Ray ray)
-    {
-        // Written so that NaN fails every condition.
-        bool valid = float.IsFinite(ray.Origin.X) && float.IsFinite(ray.Origin.Y) && float.IsFinite(ray.Origin.Z)
-            && Math.Abs(ray.Direction.Length() - 1) <= 2e-6f
-            && ray.MinimumDistance >= 0 && float.IsFinite(ray.MinimumDistance) && float.IsFinite(ray.MaximumDistance);
-        if (!valid)
-        {
-            throw new ArgumentException($"Not a valid ray: {ray}.");
-        }
     }
 }

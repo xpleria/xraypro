@@ -84,6 +84,125 @@ public sealed class VulkanCardTests : IDisposable
     }
 
     [Fact]
+    public void Batches_wait_on_the_card_for_the_tree_of_their_scene()
+    {
+        using VulkanCard card = Start();
+        using ICardScene first = card.Send(Geometry(), CancellationToken.None), second = card.Send(Geometry(), CancellationToken.None);
+        _driver.Work.Clear();
+        Trace(card, second);
+        Trace(card, first);
+        Assert.Equal([(2, 0), (1, 0)], _driver.Work);
+    }
+
+    [Fact]
+    public void Card_goes_on_after_any_step_that_failed_for_want_of_memory()
+    {
+        using VulkanCard card = Start();
+        int live = _driver.Live, failures = 0;
+        for (int step = 1; ; step++)
+        {
+            _driver.FailAt = _driver.Calls + step;
+            try
+            {
+                using ICardScene scene = card.Send(Geometry(), CancellationToken.None);
+                Trace(card, scene);
+                if (_driver.Calls < _driver.FailAt)
+                {
+                    break;
+                }
+
+                Assert.Fail($"step {step} failed and nobody noticed");
+            }
+            catch (RayTracerException) when (card.Failure == CardFailure.None)
+            {
+                failures++;
+            }
+            catch (RayTracerException)
+            {
+                // The wait itself failed, which ends this card: the other tests look at that.
+                Assert.Equal(CardFailure.Silent, card.Failure);
+                break;
+            }
+
+            _driver.FailAt = 0;
+            Assert.Equal(live, _driver.Live);
+            using ICardScene next = card.Send(Geometry(), CancellationToken.None);
+            Trace(card, next);
+        }
+
+        Assert.InRange(failures, 8, 100);
+        Assert.Empty(_driver.Faults);
+    }
+
+    [Fact]
+    public void Failure_found_by_another_batch_stops_sending_and_leaves_the_hits_alone()
+    {
+        foreach (bool sending in new[] { true, false })
+        {
+            _driver.Dispose();
+            _driver = new SimulatedDriver();
+            VulkanCard card = Start();
+            ICardScene scene = card.Send(Geometry(), CancellationToken.None);
+            _driver.Work.Clear();
+
+            // While the first piece of work is waited for, a batch finds that the card does not answer.
+            int waits = 0;
+            _driver.WhenWaiting = () =>
+            {
+                if (++waits == 1)
+                {
+                    Assert.Throws<RayTracerException>(() => Trace(card, scene));
+                    return Result.Success;
+                }
+
+                return Result.Timeout;
+            };
+            var hits = new RayHit[100];
+            Array.Fill(hits, new RayHit(42, 42, 42, 42));
+            Assert.Throws<RayTracerException>(() =>
+            {
+                if (sending)
+                {
+                    card.Send(Geometry(1000), CancellationToken.None);
+                }
+                else
+                {
+                    card.Trace(scene, new Ray[100], hits, any: false);
+                }
+            });
+            Assert.Equal(2, _driver.Work.Count);
+            Assert.All(hits, hit => Assert.Equal(42, hit.Distance));
+            Assert.Empty(_driver.Faults);
+        }
+    }
+
+    [Fact]
+    public void Limits_of_the_driver_for_blocks_of_memory_are_kept()
+    {
+        _driver.HeapBytes = 1 << 20;
+        Assert.Contains("kind and size", Assert.Throws<RayTracerException>(() => Start()).Message, StringComparison.Ordinal);
+        Assert.Equal(0, _driver.Live);
+
+        // The card itself has one block for sending and four for each of the two batches; a scene needs three, and keeps one.
+        _driver.HeapBytes = 1UL << 33;
+        _driver.MostBlocks = 12;
+        using VulkanCard card = Start();
+        using (card.Send(Geometry(), CancellationToken.None))
+        {
+            var failure = Assert.Throws<RayTracerException>(() => card.Send(Geometry(), CancellationToken.None));
+            Assert.Equal("There are too many scenes on the graphics card.", failure.Message);
+        }
+
+        card.Send(Geometry(), CancellationToken.None).Dispose();
+    }
+
+    [Theory]
+    [InlineData(100UL, 250UL, 64u, 150UL)]
+    [InlineData((1UL << 36) - 10, 20UL, 36u, 30UL)]
+    public void Clock_of_the_card_may_start_again_at_zero(ulong from, ulong to, uint bits, ulong expected) =>
+        Assert.Equal(expected, VulkanCard.Elapsed(from, to, bits));
+
+    [Fact]
     public void Failed_batch_does_not_touch_the_hits()
     {
         using VulkanCard card = Start();

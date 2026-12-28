@@ -8,6 +8,7 @@ using Silk.NET.Vulkan;
 using Silk.NET.Vulkan.Extensions.KHR;
 using Xpleria.Xraypro.Sar.Tracing;
 using Buffer = Silk.NET.Vulkan.Buffer;
+using Semaphore = Silk.NET.Vulkan.Semaphore;
 
 namespace Xpleria.Xraypro.Sar.Gpu.Cards;
 
@@ -33,6 +34,8 @@ internal sealed unsafe partial class VulkanCard : ICard
     private readonly ulong _greatestBlock;
     private readonly ulong _greatestTree;
     private readonly ulong _scratchAlignment;
+    private readonly uint _mostBlocks;
+    private int _blocks;
     private volatile CardFailure _failure;
 
     /// <summary>Starts the card.</summary>
@@ -63,10 +66,11 @@ internal sealed unsafe partial class VulkanCard : ICard
             _greatestBlock = blocks.MaxMemoryAllocationSize;
             _greatestTree = trees.MaxPrimitiveCount;
             _scratchAlignment = Math.Max(1, trees.MinAccelerationStructureScratchOffsetAlignment);
+            _mostBlocks = properties.Properties.Limits.MaxMemoryAllocationCount;
             _tick = properties.Properties.Limits.TimestampPeriod;
             Name = $"{Text(properties.Properties.DeviceName)}, {Text(driver.DriverName)} {Text(driver.DriverInfo)}".TrimEnd();
 
-            (_family, uint queues, bool hasClock) = ComputeFamily(physical) ?? default;
+            (_family, uint queues, _tickBits) = ComputeFamily(physical) ?? default;
             _device = CreateDevice(physical, queues);
             _queues = new (Queue, Lock)[queues];
             for (uint i = 0; i < queues; i++)
@@ -76,9 +80,10 @@ internal sealed unsafe partial class VulkanCard : ICard
 
             _trees = new KhrAccelerationStructure(new LamdaNativeContext(name => _vk.GetDeviceProcAddr(_device, name)));
             _owned.Add(_trees.Dispose);
+            _built = CreateSemaphore();
             _sender = CreateSender();
             (_layout, _pipeline) = CreatePipeline(out DescriptorSetLayout set);
-            _times = settings.Clock is not null && hasClock ? CreateTimes() : default;
+            _times = settings.Clock is not null && _tickBits > 0 ? CreateTimes() : default;
             CreateSlots(set);
         }
         catch (Exception exception)
@@ -187,11 +192,12 @@ internal sealed unsafe partial class VulkanCard : ICard
         var twelve = new PhysicalDeviceVulkan12Features { SType = StructureType.PhysicalDeviceVulkan12Features, PNext = &trees };
         var features = new PhysicalDeviceFeatures2 { SType = StructureType.PhysicalDeviceFeatures2, PNext = &twelve };
         _vk.GetPhysicalDeviceFeatures2(device, &features);
-        return queries.RayQuery && trees.AccelerationStructure && twelve.BufferDeviceAddress && ComputeFamily(device) is not null;
+        return queries.RayQuery && trees.AccelerationStructure && twelve.BufferDeviceAddress && twelve.TimelineSemaphore
+            && ComputeFamily(device) is not null;
     }
 
     // Prefers queues that only compute: the desktop does not use them.
-    private (uint Family, uint Queues, bool HasClock)? ComputeFamily(PhysicalDevice device)
+    private (uint Family, uint Queues, uint ClockBits)? ComputeFamily(PhysicalDevice device)
     {
         uint count = 0;
         _vk.GetPhysicalDeviceQueueFamilyProperties(device, &count, null);
@@ -210,7 +216,7 @@ internal sealed unsafe partial class VulkanCard : ICard
 
         return chosen < 0
             ? null
-            : ((uint)chosen, Math.Min(MostQueues, families[chosen].QueueCount), families[chosen].TimestampValidBits > 0);
+            : ((uint)chosen, Math.Min(MostQueues, families[chosen].QueueCount), families[chosen].TimestampValidBits);
     }
 
     private Device CreateDevice(PhysicalDevice physical, uint queues)
@@ -228,7 +234,7 @@ internal sealed unsafe partial class VulkanCard : ICard
         };
         var twelve = new PhysicalDeviceVulkan12Features
         {
-            SType = StructureType.PhysicalDeviceVulkan12Features, BufferDeviceAddress = true, PNext = &trees,
+            SType = StructureType.PhysicalDeviceVulkan12Features, BufferDeviceAddress = true, TimelineSemaphore = true, PNext = &trees,
         };
         nint names = SilkMarshal.StringArrayToPtr(Extensions);
         try
@@ -257,11 +263,7 @@ internal sealed unsafe partial class VulkanCard : ICard
     private Block Allocate(
         Owned owner, ulong bytes, BufferUsageFlags usage, MemoryPropertyFlags needed, MemoryPropertyFlags better = 0)
     {
-        if (bytes > _greatestBlock)
-        {
-            throw new RayTracerException("The scene is too large for the graphics card.");
-        }
-
+        RequireSize(bytes);
         var info = new BufferCreateInfo
         {
             SType = StructureType.BufferCreateInfo, Size = bytes, Usage = usage, SharingMode = SharingMode.Exclusive,
@@ -270,6 +272,7 @@ internal sealed unsafe partial class VulkanCard : ICard
         owner.Add(() => _vk.DestroyBuffer(_device, buffer, null));
 
         MemoryRequirements requirements = _vk.GetBufferMemoryRequirements(_device, buffer);
+        RequireSize(requirements.Size);
         bool addressed = (usage & BufferUsageFlags.ShaderDeviceAddressBit) != 0;
         var flags = new MemoryAllocateFlagsInfo
         {
@@ -278,12 +281,30 @@ internal sealed unsafe partial class VulkanCard : ICard
         var request = new MemoryAllocateInfo
         {
             SType = StructureType.MemoryAllocateInfo, PNext = addressed ? &flags : null, AllocationSize = requirements.Size,
-            MemoryTypeIndex = MemoryType(requirements.MemoryTypeBits, needed | better)
-                ?? MemoryType(requirements.MemoryTypeBits, needed)
-                ?? throw new RayTracerException("The graphics card has no memory of the kind that is needed."),
+            MemoryTypeIndex = MemoryType(requirements, needed | better)
+                ?? MemoryType(requirements, needed)
+                ?? throw new RayTracerException("The graphics card has no memory of the kind and size that is needed."),
         };
-        Check(_vk.AllocateMemory(_device, &request, null, out DeviceMemory memory));
-        owner.Add(() => _vk.FreeMemory(_device, memory, null));
+
+        // Vulkan leaves counting the blocks to the application.
+        if (Interlocked.Increment(ref _blocks) > _mostBlocks)
+        {
+            Interlocked.Decrement(ref _blocks);
+            throw new RayTracerException("There are too many scenes on the graphics card.");
+        }
+
+        Result result = _vk.AllocateMemory(_device, &request, null, out DeviceMemory memory);
+        if (result != Result.Success)
+        {
+            Interlocked.Decrement(ref _blocks);
+        }
+
+        Check(result);
+        owner.Add(() =>
+        {
+            _vk.FreeMemory(_device, memory, null);
+            Interlocked.Decrement(ref _blocks);
+        });
         Check(_vk.BindBufferMemory(_device, buffer, memory, 0));
 
         void* host = null;
@@ -303,11 +324,21 @@ internal sealed unsafe partial class VulkanCard : ICard
         return new Block(buffer, (nint)host, address);
     }
 
-    private uint? MemoryType(uint allowed, MemoryPropertyFlags wanted)
+    private void RequireSize(ulong bytes)
+    {
+        if (bytes > _greatestBlock)
+        {
+            throw new RayTracerException("The scene is too large for the graphics card.");
+        }
+    }
+
+    private uint? MemoryType(MemoryRequirements requirements, MemoryPropertyFlags wanted)
     {
         for (int i = 0; i < _memory.MemoryTypeCount; i++)
         {
-            if ((allowed & (1u << i)) != 0 && (_memory.MemoryTypes[i].PropertyFlags & wanted) == wanted)
+            MemoryType type = _memory.MemoryTypes[i];
+            if ((requirements.MemoryTypeBits & (1u << i)) != 0 && (type.PropertyFlags & wanted) == wanted
+                && _memory.MemoryHeaps[(int)type.HeapIndex].Size >= requirements.Size)
             {
                 return (uint)i;
             }
@@ -351,8 +382,20 @@ internal sealed unsafe partial class VulkanCard : ICard
         return new Recorder { Commands = commands, Fence = fence, Queue = queue % _queues.Length };
     }
 
+    // A count that only grows. The card raises it when a tree is ready.
+    private Semaphore CreateSemaphore()
+    {
+        var type = new SemaphoreTypeCreateInfo { SType = StructureType.SemaphoreTypeCreateInfo, SemaphoreType = SemaphoreType.Timeline };
+        var info = new SemaphoreCreateInfo { SType = StructureType.SemaphoreCreateInfo, PNext = &type };
+        Check(_vk.CreateSemaphore(_device, &info, null, out Semaphore semaphore));
+        _owned.Add(() => _vk.DestroySemaphore(_device, semaphore, null));
+        return semaphore;
+    }
+
     private void Begin(Recorder recorder)
     {
+        // Another thread may have found that the card has failed.
+        _failure.ThrowIfFailed();
         var info = new CommandBufferBeginInfo
         {
             SType = StructureType.CommandBufferBeginInfo, Flags = CommandBufferUsageFlags.OneTimeSubmitBit,
@@ -361,17 +404,47 @@ internal sealed unsafe partial class VulkanCard : ICard
     }
 
     /// <summary>Hands the commands to the card and sleeps until it has finished them.</summary>
-    private void Run(Recorder recorder)
+    /// <param name="recorder">The commands.</param>
+    /// <param name="after">The tree that must be ready first; 0 for none.</param>
+    /// <param name="builds">The tree that is ready afterwards; 0 for none.</param>
+    private void Run(Recorder recorder, ulong after = 0, ulong builds = 0)
     {
         CommandBuffer commands = recorder.Commands;
         Fence fence = recorder.Fence;
         Check(_vk.EndCommandBuffer(commands));
         Check(_vk.ResetFences(_device, 1, &fence));
-        var info = new SubmitInfo { SType = StructureType.SubmitInfo, CommandBufferCount = 1, PCommandBuffers = &commands };
+
+        // Tree and batch may use different queues. Only a semaphore makes what one queue wrote visible to another; that the
+        // processor has waited for the first is not enough.
+        Semaphore built = _built;
+        PipelineStageFlags reader = PipelineStageFlags.ComputeShaderBit;
+        var trees = new TimelineSemaphoreSubmitInfo
+        {
+            SType = StructureType.TimelineSemaphoreSubmitInfo, WaitSemaphoreValueCount = after > 0 ? 1u : 0, PWaitSemaphoreValues = &after,
+            SignalSemaphoreValueCount = builds > 0 ? 1u : 0, PSignalSemaphoreValues = &builds,
+        };
+        var info = new SubmitInfo
+        {
+            SType = StructureType.SubmitInfo, PNext = &trees, CommandBufferCount = 1, PCommandBuffers = &commands,
+            WaitSemaphoreCount = trees.WaitSemaphoreValueCount, PWaitSemaphores = &built, PWaitDstStageMask = &reader,
+            SignalSemaphoreCount = trees.SignalSemaphoreValueCount, PSignalSemaphores = &built,
+        };
         (Queue queue, Lock gate) = _queues[recorder.Queue];
+        Result submitted;
         lock (gate)
         {
-            Check(_vk.QueueSubmit(queue, 1, &info, fence));
+            _failure.ThrowIfFailed();
+            submitted = _vk.QueueSubmit(queue, 1, &info, fence);
+        }
+
+        if (submitted == Result.ErrorDeviceLost)
+        {
+            // The card may have begun nevertheless, so this is waited for like any other.
+            Fail(CardFailure.Lost);
+        }
+        else
+        {
+            Check(submitted);
         }
 
         recorder.IsBusy = true;
@@ -382,8 +455,12 @@ internal sealed unsafe partial class VulkanCard : ICard
             Fail(CardFailure.Silent);
         }
 
+        // Lost means finished as well. After a wait that failed the recorder stays busy, so nobody uses it again.
+        recorder.IsBusy = result is not (Result.Success or Result.ErrorDeviceLost);
         Check(result);
-        recorder.IsBusy = false;
+
+        // On a card that was lost meanwhile, through whatever call, the results are worth nothing.
+        _failure.ThrowIfFailed();
     }
 
     private void Barrier(

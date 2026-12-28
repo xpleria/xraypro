@@ -86,10 +86,11 @@ internal sealed class CardGeometry
             }
             else
             {
-                ReadOnlySpan<byte> whole = start == 0
-                    ? MemoryMarshal.AsBytes(Source.Vertices.Span)
-                    : MemoryMarshal.AsBytes(Source.Indices.Span);
-                whole.Slice((int)(at - start), part.Length).CopyTo(part);
+                // Cut before the cast: the bytes of a large mesh are more than a span can count.
+                ReadOnlySpan<byte> source = at < IndicesAt
+                    ? MemoryMarshal.AsBytes(Source.Vertices.Span.Slice((int)(at / CornerBytes), part.Length / CornerBytes))
+                    : MemoryMarshal.AsBytes(Source.Indices.Span.Slice((int)((at - start) / sizeof(uint)), part.Length / sizeof(uint)));
+                source.CopyTo(part);
             }
 
             at += part.Length;

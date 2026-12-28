@@ -22,6 +22,7 @@ public sealed class VulkanRayTracer : IRayTracer, IAsyncDisposable, IDisposable
     private ICard? _card;
     private string? _reason;
     private int _scenes;
+    private bool _isSilent;
     private bool _disposed;
 
     /// <summary>
@@ -128,10 +129,20 @@ public sealed class VulkanRayTracer : IRayTracer, IAsyncDisposable, IDisposable
         }
     }
 
+    private void ReleaseIfPossible()
+    {
+        lock (_gate)
+        {
+            ReleaseIfUnused();
+        }
+    }
+
     // Called inside the lock, so that nobody sees the end of the tracer before the card is released.
     private void ReleaseIfUnused()
     {
-        if (_scenes > 0)
+        // Of a card that does not answer nothing is released, so nobody has to wait for its scenes either.
+        _isSilent |= _card?.Failure == CardFailure.Silent;
+        if (_scenes > 0 && !_isSilent)
         {
             return;
         }
@@ -178,7 +189,7 @@ public sealed class VulkanRayTracer : IRayTracer, IAsyncDisposable, IDisposable
         try
         {
             ICardScene? sent = await sending.ConfigureAwait(false);
-            return new VulkanRayScene(card, sent, own!, _batches, _settings, Leave);
+            return new VulkanRayScene(card, sent, own!, _batches, _settings, ReleaseIfPossible, Leave);
         }
         catch
         {

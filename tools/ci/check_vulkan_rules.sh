@@ -6,6 +6,9 @@ program="${1:?test program}"
 export XRAYPRO_TEST_CARD=software
 export VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation
 export VK_LOADER_DEBUG=layer
+# Missing barriers are looked for only on request; older and newer versions of the layer have different names for it.
+export VK_LAYER_ENABLES=VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT
+export VK_LAYER_VALIDATE_SYNC=1
 "$program" > rules.log 2>&1
 code=$?
 
@@ -17,7 +20,7 @@ stop() { # title, text
 }
 
 grep -q 'Insert instance layer.*VK_LAYER_KHRONOS_validation' rules.log || stop "Rule checker missing" "$(tail -n 20 rules.log)"
-found=$(grep -A 3 -E 'Validation (Error|Warning)|VUID-|UNASSIGNED-' rules.log | head -n 40)
+found=$(grep -A 3 -E 'Validation (Error|Warning)|VUID-|UNASSIGNED-|SYNC-HAZARD' rules.log | head -n 40)
 [ -z "$found" ] || stop "Vulkan's rules broken" "$found"
 [ "$code" -eq 0 ] || stop "Tests failed under the rule checker" "$(grep -v 'LAYER:' rules.log | tail -n 40)"
 echo "The rule checker reported nothing."

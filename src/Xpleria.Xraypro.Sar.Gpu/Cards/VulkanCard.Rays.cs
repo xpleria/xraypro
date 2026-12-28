@@ -23,6 +23,7 @@ internal sealed unsafe partial class VulkanCard
     // Only for measuring.
     private readonly QueryPool _times;
     private readonly double _tick;
+    private readonly uint _tickBits;
 
     /// <summary>All that one batch needs on its way. Rays and hits lie first in main memory, then on the card.</summary>
     private sealed record Slot(
@@ -95,7 +96,7 @@ internal sealed unsafe partial class VulkanCard
         Barrier(
             recorder, PipelineStageFlags.TransferBit, AccessFlags.TransferWriteBit, PipelineStageFlags.HostBit, AccessFlags.HostReadBit);
         long recorded = Stopwatch.GetTimestamp();
-        Run(recorder);
+        Run(recorder, after: scene.Number);
         long answered = Stopwatch.GetTimestamp();
 
         new ReadOnlySpan<RayHit>((void*)slot.HitsHere.Host, rays.Length).CopyTo(hits);
@@ -121,8 +122,11 @@ internal sealed unsafe partial class VulkanCard
 
         ulong* times = stackalloc ulong[2];
         Check(_vk.GetQueryPoolResults(_device, _times, first, 2, 2 * sizeof(ulong), times, sizeof(ulong), QueryResultFlags.Result64Bit));
-        return (long)((times[1] - times[0]) * _tick);
+        return (long)(Elapsed(times[0], times[1], _tickBits) * _tick);
     }
+
+    /// <summary>Steps between two readings of a counter that has only some bits and starts again at 0.</summary>
+    internal static ulong Elapsed(ulong from, ulong to, uint bits) => (to - from) & (ulong.MaxValue >> (int)(64 - bits));
 
     private QueryPool CreateTimes()
     {

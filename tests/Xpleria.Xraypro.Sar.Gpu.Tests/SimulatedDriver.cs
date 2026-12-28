@@ -60,8 +60,8 @@ internal sealed unsafe class SimulatedDriver : IDisposable
         ["vkBeginCommandBuffer"] = (nint)(delegate* unmanaged<nint, nint, Result>)&BeginCommands,
         ["vkEndCommandBuffer"] = (nint)(delegate* unmanaged<nint, Result>)&EndCommands,
         ["vkResetFences"] = (nint)(delegate* unmanaged<nint, uint, nint, Result>)&ResetFences,
-        ["vkQueueSubmit"] = (nint)(delegate* unmanaged<nint, uint, nint, ulong, Result>)&Submit,
-        ["vkWaitForFences"] = (nint)(delegate* unmanaged<nint, uint, nint, uint, ulong, Result>)&Wait,
+        ["vkQueueSubmit"] = (nint)(delegate* unmanaged<nint, uint, SubmitInfo*, ulong, Result>)&Submit,
+        ["vkWaitForFences"] = (nint)(delegate* unmanaged<nint, uint, ulong*, uint, ulong, Result>)&Wait,
         ["vkGetAccelerationStructureBuildSizesKHR"] = (nint)(delegate* unmanaged<nint, uint, AccelerationStructureBuildGeometryInfoKHR*, nint, AccelerationStructureBuildSizesInfoKHR*, void>)&GetSizes,
         ["vkGetQueryPoolResults"] = (nint)(delegate* unmanaged<nint, ulong, uint, uint, nuint, ulong*, ulong, uint, Result>)&GetTimes,
         ["vkCmdPipelineBarrier"] = (nint)(delegate* unmanaged<void>)&Record,
@@ -72,7 +72,9 @@ internal sealed unsafe class SimulatedDriver : IDisposable
         ["vkCmdDispatch"] = (nint)(delegate* unmanaged<void>)&Record,
         ["vkCmdResetQueryPool"] = (nint)(delegate* unmanaged<void>)&Record,
         ["vkCmdWriteTimestamp"] = (nint)(delegate* unmanaged<void>)&Record,
-        ["vkCmdBuildAccelerationStructuresKHR"] = (nint)(delegate* unmanaged<void>)&Record,
+        ["vkCmdBuildAccelerationStructuresKHR"] = (nint)(delegate* unmanaged<nint, uint, AccelerationStructureBuildGeometryInfoKHR*, nint, void>)&BuildTrees,
+        ["vkCreateSemaphore"] = (nint)(delegate* unmanaged<nint, nint, nint, ulong*, Result>)&Create,
+        ["vkDestroySemaphore"] = (nint)(delegate* unmanaged<nint, ulong, nint, void>)&Destroy,
     };
 
     [ThreadStatic]
@@ -80,6 +82,9 @@ internal sealed unsafe class SimulatedDriver : IDisposable
 
     // Everything alive, with the memory that the processor sees.
     private readonly Dictionary<ulong, nint> _live = [];
+
+    // Fences and commands of the work that the card may not have finished.
+    private readonly Dictionary<ulong, nint> _working = [];
     private ulong _last = 0x1000;
     private ulong _instance;
 
@@ -104,6 +109,15 @@ internal sealed unsafe class SimulatedDriver : IDisposable
     public int Live => _live.Count;
 
     public List<string> Faults { get; } = [];
+
+    /// <summary>For each piece of work the tree that it waits for and the one that it builds; 0 for none.</summary>
+    public List<(ulong After, ulong Builds)> Work { get; } = [];
+
+    /// <summary>What the limits of the driver say about the number of blocks of memory.</summary>
+    public uint MostBlocks { get; set; } = 4096;
+
+    /// <summary>The size of the card's only heap.</summary>
+    public ulong HeapBytes { get; set; } = 1UL << 33;
 
     public Vk Load() => new(new LamdaNativeContext(name => Functions.GetValueOrDefault(name)));
 
@@ -138,6 +152,11 @@ internal sealed unsafe class SimulatedDriver : IDisposable
 
     private void Release(ulong handle, int mayRemain)
     {
+        if (_working.Count > 0)
+        {
+            Faults.Add($"{handle:X} released while the card may still use it");
+        }
+
         if (!_live.Remove(handle, out nint memory))
         {
             Faults.Add($"{handle:X} released twice or never made");
@@ -182,6 +201,7 @@ internal sealed unsafe class SimulatedDriver : IDisposable
         properties.ApiVersion = Vk.Version12;
         properties.DeviceType = type;
         properties.Limits.TimestampPeriod = 1;
+        properties.Limits.MaxMemoryAllocationCount = _current.MostBlocks;
         fixed (byte* text = properties.DeviceName)
         {
             Encoding.UTF8.GetBytes(name + "\0", new Span<byte>(text, 256));
@@ -216,7 +236,8 @@ internal sealed unsafe class SimulatedDriver : IDisposable
         {
             if (next->SType == StructureType.PhysicalDeviceVulkan12Features)
             {
-                ((PhysicalDeviceVulkan12Features*)next)->BufferDeviceAddress = true;
+                var twelve = (PhysicalDeviceVulkan12Features*)next;
+                twelve->BufferDeviceAddress = twelve->TimelineSemaphore = true;
             }
             else if (next->SType == StructureType.PhysicalDeviceAccelerationStructureFeaturesKhr)
             {
@@ -233,6 +254,8 @@ internal sealed unsafe class SimulatedDriver : IDisposable
     private static void GetMemory(nint device, PhysicalDeviceMemoryProperties* memory)
     {
         const MemoryPropertyFlags Host = MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit;
+        memory->MemoryHeapCount = 1;
+        memory->MemoryHeaps[0].Size = _current!.HeapBytes;
         memory->MemoryTypeCount = 3;
         memory->MemoryTypes[0].PropertyFlags = MemoryPropertyFlags.DeviceLocalBit;
         memory->MemoryTypes[1].PropertyFlags = Host;
@@ -310,8 +333,9 @@ internal sealed unsafe class SimulatedDriver : IDisposable
         return _current.Step();
     }
 
+    // The driver promises no more than this, so whoever needs a multiple of 16 or 128 has to see to it.
     [UnmanagedCallersOnly]
-    private static ulong GetAddress(nint device, nint info) => 0x10040;
+    private static ulong GetAddress(nint device, nint info) => 0x10044;
 
     // These go with their pool.
     [UnmanagedCallersOnly]
@@ -327,7 +351,15 @@ internal sealed unsafe class SimulatedDriver : IDisposable
     }
 
     [UnmanagedCallersOnly]
-    private static Result BeginCommands(nint commands, nint info) => _current!.Step();
+    private static Result BeginCommands(nint commands, nint info)
+    {
+        if (_current!._working.ContainsValue(commands))
+        {
+            _current.Faults.Add("commands recorded again while the card may still work on them");
+        }
+
+        return _current.Step();
+    }
 
     [UnmanagedCallersOnly]
     private static Result EndCommands(nint commands) => _current!.Step();
@@ -336,13 +368,53 @@ internal sealed unsafe class SimulatedDriver : IDisposable
     private static Result ResetFences(nint device, uint count, nint fences) => _current!.Step();
 
     [UnmanagedCallersOnly]
-    private static Result Submit(nint queue, uint count, nint submits, ulong fence) => _current!.Step();
-
-    [UnmanagedCallersOnly]
-    private static Result Wait(nint device, uint count, nint fences, uint all, ulong nanoseconds)
+    private static Result Submit(nint queue, uint count, SubmitInfo* submit, ulong fence)
     {
         Result result = _current!.Step();
-        return result == Result.Success ? _current.WhenWaiting() : result;
+
+        // A loss leaves open whether the card has begun.
+        if (result is Result.Success or Result.ErrorDeviceLost)
+        {
+            var trees = (TimelineSemaphoreSubmitInfo*)submit->PNext;
+            _current.Work.Add((
+                submit->WaitSemaphoreCount == 0 ? 0 : *trees->PWaitSemaphoreValues,
+                submit->SignalSemaphoreCount == 0 ? 0 : *trees->PSignalSemaphoreValues));
+            _current._working.Add(fence, submit->PCommandBuffers->Handle);
+        }
+
+        return result;
+    }
+
+    [UnmanagedCallersOnly]
+    private static void BuildTrees(nint commands, uint count, AccelerationStructureBuildGeometryInfoKHR* tree, nint ranges)
+    {
+        if (tree->ScratchData.DeviceAddress % 128 != 0
+            || (tree->Type == AccelerationStructureTypeKHR.TopLevelKhr && tree->PGeometries->Geometry.Instances.Data.DeviceAddress % 16 != 0))
+        {
+            _current!.Faults.Add("the tree is built from or in memory at the wrong place");
+        }
+    }
+
+    [UnmanagedCallersOnly]
+    private static Result Wait(nint device, uint count, ulong* fence, uint all, ulong nanoseconds)
+    {
+        if (nanoseconds > 10_000_000_000)
+        {
+            _current!.Faults.Add("waits for longer than the time limit");
+        }
+
+        Result result = _current!.Step();
+        if (result == Result.Success)
+        {
+            result = _current.WhenWaiting();
+        }
+
+        if (result is Result.Success or Result.ErrorDeviceLost)
+        {
+            _current._working.Remove(*fence);
+        }
+
+        return result;
     }
 
     [UnmanagedCallersOnly]

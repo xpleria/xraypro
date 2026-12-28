@@ -9,9 +9,11 @@ namespace Xpleria.Xraypro.Sar.Gpu;
 /// <param name="processor">The same scene for the processor.</param>
 /// <param name="turns">One turn per batch that may be on the way.</param>
 /// <param name="settings">The settings of the tracer.</param>
+/// <param name="failed">Called after a batch on a card that has failed.</param>
 /// <param name="released">Called once, when everything has been released.</param>
 internal sealed class VulkanRayScene(
-    ICard card, ICardScene? sent, IRayScene processor, SemaphoreSlim turns, CardSettings settings, Action released) : IRayScene
+    ICard card, ICardScene? sent, IRayScene processor, SemaphoreSlim turns, CardSettings settings, Action failed, Action released)
+    : IRayScene
 {
     private readonly Lock _gate = new();
     private readonly TaskCompletionSource _unused = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -69,13 +71,14 @@ internal sealed class VulkanRayScene(
                 return;
             }
 
-            for (int first = 0; first < rays.Length; first += CardSettings.GreatestBatch)
+            for (int first = 0, count; first < rays.Length; first += count)
             {
                 await turns.WaitAsync(ct).ConfigureAwait(false);
                 try
                 {
                     ct.ThrowIfCancellationRequested();
-                    int count = Math.Min(CardSettings.GreatestBatch, rays.Length - first);
+                    count = Math.Min(CardSettings.GreatestBatch, rays.Length - first);
+                    RayCheck.Require(rays.Span.Slice(first, count));
                     card.Trace(sent, rays.Span.Slice(first, count), hits.Span.Slice(first, count), query == RayQuery.AnyHit);
                 }
                 finally
@@ -86,6 +89,11 @@ internal sealed class VulkanRayScene(
         }
         finally
         {
+            if (card.Failure != CardFailure.None)
+            {
+                failed();
+            }
+
             lock (_gate)
             {
                 if (--_running == 0 && _disposal is not null)

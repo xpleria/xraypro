@@ -267,7 +267,7 @@ public sealed record VulkanRayTracerOptions {
 
 - **The application makes the tracer and gives it to `SarImager`.** Without it nothing changes. It keeps one for as long as it runs, for all imagers, and disposes it after them. `SarImager` does not dispose it.
 - **Disposing** refuses new scenes and waits until the scenes in use are released, so an image that is still being made is finished first. A second call waits for the same end.
-  - It also ends when a card does not answer: every waiting call gives up after the time limit, and a scene then counts as released, although its memory is kept (see "A card that fails"). Disposing never waits for the card itself without a limit.
+  - It also ends when a card does not answer: every waiting call gives up after the time limit, and all scenes of that card then count as released, although their memory is kept (see "A card that fails"). Disposing never waits for the card itself without a limit.
   - `Dispose` does the same as `DisposeAsync` and blocks its thread meanwhile. It exists because the service container of .NET [throws](https://github.com/dotnet/runtime/issues/43970) when it is disposed synchronously and holds a service that is only `IAsyncDisposable`.
 - **Make it when the application starts.** Starting the card took about 0.4 s in the trial.
 - **Without a suitable card the constructor does not throw,** so the same program runs on a server without one. Preparing a scene then fails at once with `RayTracerException`, before any work, and the rules above lead to the processor. The application sees the reason in `UnavailableReason`.

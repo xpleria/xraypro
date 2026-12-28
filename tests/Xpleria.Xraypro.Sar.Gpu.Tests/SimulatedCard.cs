@@ -94,7 +94,9 @@ internal sealed class SimulatedCard : ICard
         lock (_gate)
         {
             Note(IsDisposed, "card released twice");
-            Note(LiveScenes > 0, "card released before its scenes");
+
+            // Of a card that does not answer nothing is released, so there the order does not matter.
+            Note(LiveScenes > 0 && Failure != CardFailure.Silent, "card released before its scenes");
             IsDisposed = true;
         }
     }
@@ -105,7 +107,7 @@ internal sealed class SimulatedCard : ICard
         lock (_gate)
         {
             Note(now > most, $"too many {what} at once");
-            Note(IsDisposed, $"{what} after the release");
+            Note(IsDisposed && Failure != CardFailure.Silent, $"{what} after the release");
         }
 
         return now;
@@ -149,7 +151,7 @@ internal sealed class SimulatedCard : ICard
             {
                 card.Note(_released, "scene released twice");
                 card.Note(_running > 0, "scene released while a batch was on the way");
-                card.Note(card.IsDisposed, "scene released after the card");
+                card.Note(card.IsDisposed && card.Failure != CardFailure.Silent, "scene released after the card");
                 _released = true;
                 card.LiveScenes--;
             }

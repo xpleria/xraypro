@@ -289,6 +289,37 @@ public sealed class VulkanRayTracerTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task Disposal_does_not_wait_for_the_scenes_of_a_card_that_does_not_answer(bool failsBefore)
+    {
+        VulkanRayTracer tracer = Start();
+        IRayScene scene = await tracer.PrepareAsync(Square, Token);
+        _card.WhenTracing = () => _card.Fail(CardFailure.Silent);
+        Task end = failsBefore ? Task.CompletedTask : tracer.DisposeAsync().AsTask();
+        await Assert.ThrowsAsync<RayTracerException>(() => TraceAsync(scene));
+        if (failsBefore)
+        {
+            end = tracer.DisposeAsync().AsTask();
+        }
+
+        await end.WaitAsync(Long, Token);
+        await scene.DisposeAsync().AsTask().WaitAsync(Long, Token);
+        Assert.Equal("The graphics card does not answer.", tracer.UnavailableReason);
+    }
+
+#if DEBUG
+    [Fact]
+    public async Task Checked_build_refuses_invalid_rays_for_the_card()
+    {
+        await using VulkanRayTracer tracer = Start();
+        await using IRayScene scene = await tracer.PrepareAsync(Square, Token);
+        var rays = new Ray[] { new(new(float.NaN, 0, 5), 0, -Vector3.UnitZ, 100) };
+        await Assert.ThrowsAsync<ArgumentException>(async () => await scene.TraceAsync(rays, new RayHit[1], RayQuery.Nearest, Token));
+    }
+#endif
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task Service_container_releases_the_card(bool synchronously)
     {
         // The lines of the design page "Use in a backend".

@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Silk.NET.Vulkan;
+using Semaphore = Silk.NET.Vulkan.Semaphore;
 
 namespace Xpleria.Xraypro.Sar.Gpu.Cards;
 
@@ -12,10 +13,18 @@ internal sealed unsafe partial class VulkanCard
     // Vulkan wants the upper tree at a multiple of this.
     private const ulong TreeAlignment = 256;
 
-    private readonly (Recorder Recorder, Block Memory) _sender;
+    // And the entries of an upper tree at a multiple of this.
+    private const ulong InstanceAlignment = 16;
 
-    private sealed class Scene(Owned owned, ulong tree, uint triangles) : ICardScene
+    private readonly (Recorder Recorder, Block Memory) _sender;
+    private readonly Semaphore _built;
+    private ulong _builds;
+
+    private sealed class Scene(Owned owned, ulong number, ulong tree, uint triangles) : ICardScene
     {
+        /// <summary>The value of <see cref="_built"/> from which on the tree is ready.</summary>
+        public ulong Number => number;
+
         /// <summary>Where the card finds the tree.</summary>
         public ulong Tree => tree;
 
@@ -75,6 +84,8 @@ internal sealed unsafe partial class VulkanCard
             ranges[i] = new AccelerationStructureBuildRangeInfoKHR { PrimitiveCount = counts[i] };
         }
 
+        ulong instanceAt = Align(_sender.Memory.Address, InstanceAlignment) - _sender.Memory.Address;
+
         // Vulkan has trees in two levels. The upper one holds the lower one once, as it is.
         var instances = new AccelerationStructureGeometryKHR
         {
@@ -85,7 +96,7 @@ internal sealed unsafe partial class VulkanCard
                 Instances = new AccelerationStructureGeometryInstancesDataKHR
                 {
                     SType = StructureType.AccelerationStructureGeometryInstancesDataKhr,
-                    Data = new DeviceOrHostAddressConstKHR { DeviceAddress = _sender.Memory.Address },
+                    Data = new DeviceOrHostAddressConstKHR { DeviceAddress = _sender.Memory.Address + instanceAt },
                 },
             },
         };
@@ -128,17 +139,18 @@ internal sealed unsafe partial class VulkanCard
         lower.ScratchData = upper.ScratchData = new DeviceOrHostAddressKHR { DeviceAddress = scratchAddress };
         lower.DstAccelerationStructure = CreateTree(kept, lower.Type, trees, 0, lowerSize.AccelerationStructureSize);
         upper.DstAccelerationStructure = CreateTree(kept, upper.Type, trees, upperAt, upperSize.AccelerationStructureSize);
-        *(AccelerationStructureInstanceKHR*)_sender.Memory.Host = Instance(AddressOf(lower.DstAccelerationStructure));
+        *(AccelerationStructureInstanceKHR*)(_sender.Memory.Host + (nint)instanceAt) = Instance(AddressOf(lower.DstAccelerationStructure));
 
         ct.ThrowIfCancellationRequested();
-        Build(&lower, ranges, &upper);
+        ulong number = ++_builds;
+        Build(&lower, ranges, &upper, number);
         if (_settings.Clock is { } clock)
         {
             Interlocked.Add(ref clock.Sending, sent - start);
             Interlocked.Add(ref clock.Building, Stopwatch.GetTimestamp() - sent);
         }
 
-        return new Scene(kept, AddressOf(upper.DstAccelerationStructure), geometry.Triangles);
+        return new Scene(kept, number, AddressOf(upper.DstAccelerationStructure), geometry.Triangles);
     }
 
     private void Copy(CardGeometry geometry, Block target, CancellationToken ct)
@@ -161,7 +173,7 @@ internal sealed unsafe partial class VulkanCard
 
     private void Build(
         AccelerationStructureBuildGeometryInfoKHR* lower, AccelerationStructureBuildRangeInfoKHR* ranges,
-        AccelerationStructureBuildGeometryInfoKHR* upper)
+        AccelerationStructureBuildGeometryInfoKHR* upper, ulong number)
     {
         Recorder recorder = _sender.Recorder;
         const AccessFlags Both = AccessFlags.AccelerationStructureReadBitKhr | AccessFlags.AccelerationStructureWriteBitKhr;
@@ -176,7 +188,7 @@ internal sealed unsafe partial class VulkanCard
         Barrier(
             recorder, PipelineStageFlags.AccelerationStructureBuildBitKhr, AccessFlags.AccelerationStructureWriteBitKhr,
             PipelineStageFlags.ComputeShaderBit, AccessFlags.AccelerationStructureReadBitKhr);
-        Run(recorder);
+        Run(recorder, builds: number);
     }
 
     private static ulong Align(ulong value, ulong alignment) => (value + alignment - 1) / alignment * alignment;
