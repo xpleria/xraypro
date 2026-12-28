@@ -335,7 +335,7 @@ public sealed class VulkanRayTracerTests
         // The scene is still held.
         goOn.Set();
         await end.WaitAsync(Long, Token);
-        await ((Task)stalled).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        await Task.WhenAny(stalled);
         Assert.Equal(sending, stalled.IsFaulted);
         await scene.DisposeAsync();
         Assert.Empty(_card.Faults);
