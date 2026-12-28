@@ -172,7 +172,7 @@ The ray tracer's speed was measured in slice S2 and is in [50-sar-pipeline.md](5
 
 ## Graphics card
 
-Decided on 2026-12-28 for slices C1 and C2; not built yet. What is tested is on [page 50](50-sar-pipeline.md#the-graphics-card-version).
+Decided on 2026-12-28 for slices C1 and C2. What is tested is on [page 50](50-sar-pipeline.md#the-graphics-card-version).
 
 | Where | What | Slice |
 | --- | --- | --- |
@@ -210,9 +210,10 @@ Decided on 2026-12-28 for slices C1 and C2; not built yet. What is tested is on 
 - **The card,** a second implementation of a small internal interface below the tracer: send a scene, trace, release; from C2 also read the free memory. The account, the turns, the waiting and the way back after a loss are above it, so they are tested without a card.
 - **The driver** below the real implementation: Vulkan's functions, written for the tests. It computes nothing, but keeps account of what is created and released, and lets each call fail in turn. So starting, sending, building and tracing are tested at every step without a card.
 
-**Two places have no test of their own,** because neither simulation can reach them:
+**Three places have no test of their own,** because neither simulation can reach them:
 
 - **The check for a lost card after the hits were copied.** Nothing can be made to happen between the end of the wait and the copy. A loss that the wait itself reports is tested.
+- **An image cancelled in the same moment in which its wait for the old card ends.** It must not start a card. A cancellation during the wait is tested.
 - **The exact position of the instance in the memory for sending.** The simulated driver gives all buffers the same address, so a wrong offset would not show there. The tests on the software device and on a real card trace through this instance, but only with the alignment of that device.
 
 ### Checks by hand for C2
@@ -228,6 +229,16 @@ All on a PC with a card, real data, speckle off where images are compared:
    - two neighbouring images of a series, once both from the card and once one from each tracer
    - the edges of the five recognisable buildings, within one pixel
 3. **Final times for M7,** as in the trial: from request to finished image, scene included, moving vehicles off, processor and card in turn. The load of the card and its greatest memory are recorded **throughout**. Before the start a short trial must show that the recording runs and gives values other than 0.
+
+**One slow run, settled as likely the small cores (2026-12-28).** A run of the card tests on .NET 8 took 173 s instead of 11 to 27 s and had not ended some seconds after its summary; all tests had passed. Which cores it ran on was not recorded.
+
+| Three runs each, beside the same load on the four small cores | Whole run | Closing after the summary |
+| --- | --- | --- |
+| Tests held on the same four cores | 54 to 84 s | 5 to 6 s |
+| Tests free to use all cores | 5.5 to 6.3 s | 0.1 s at most |
+
+- 25 further runs, 15 of them beside a long run, all stayed below 60 s.
+- Since then the card tests run on all cores, with the time of each test recorded.
 
 **Cannot be tested here:** cards by AMD and Intel, and Linux with a real card. The guide names what was tested.
 

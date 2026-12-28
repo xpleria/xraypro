@@ -32,14 +32,20 @@ public static class DemoApp
         // Enumerations go to the page by name. 64-bit numbers go as text, as the library's types say themselves.
         builder.Services.ConfigureHttpJsonOptions(
             json => json.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
+
+        // Before the card is started, so that a wrong setting leaves none open.
+        var scene = new Example(
+            builder.Configuration["place"] is { Length: > 0 } chosen ? ParsePlace(chosen) : new GeoPoint(47.65, 9.48),
+            WorldSettings(builder.Configuration["traffic"]));
         if (WantsCard(builder.Configuration["graphics-card"]))
         {
-            // The card starts here and not with the first image. The container disposes it, because a factory hands it over.
-            var card = new VulkanRayTracer();
-            builder.Services.AddSingleton<IRayTracer>(_ => card);
+            // The container makes it and disposes it.
+            builder.Services.AddSingleton<IRayTracer>(_ => new VulkanRayTracer());
         }
 
         WebApplication app = builder.Build();
+
+        // The card starts here and not with the first image.
         IRayTracer? tracer = app.Services.GetService<IRayTracer>();
         if (tracer is VulkanRayTracer started)
         {
@@ -47,9 +53,6 @@ public static class DemoApp
                 "Graphics card: {Card}", started.UnavailableReason ?? started.DeviceName);
         }
 
-        var scene = new Example(
-            builder.Configuration["place"] is { Length: > 0 } chosen ? ParsePlace(chosen) : new GeoPoint(47.65, 9.48),
-            WorldSettings(builder.Configuration["traffic"]));
         string cache = builder.Configuration["cache"] is { Length: > 0 } named
             ? named
             : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "xraypro-demo");

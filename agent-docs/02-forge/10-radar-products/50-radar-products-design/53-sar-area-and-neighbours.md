@@ -174,9 +174,9 @@ What the series fixes:
 | --- | --- |
 | Both `processor/1` | The strict promise |
 | One `processor/1`, one `vulkan/1` | The tolerance. In the trial the shadow mask was the same and 99 % of the pixels differed by at most 0.0013 dB, but about one in a thousand by more than the strict promise allows (0.004 dB), and single ones by up to 6.2 dB |
-| Both `vulkan/1` | The tolerance. Not measured yet; C2 measures it. Probably not equal in every pixel, because a card has no fixed rule for ties |
+| Both `vulkan/1` | The tolerance; measured below. Need not be equal in every pixel, because a card has no fixed rule for ties |
 
-- **Content, geometry and speckle are not affected.** They are not made by the tracer. A seam should not be visible, but single pixels can differ.
+- **Content, geometry and speckle are not affected.** They are not made by the tracer. A seam should not be visible, but single pixels can differ. Measured on 2026-12-28 with real data, two images of 1 x 1 km that share half their ground, both from the card: 352 of 1.3 million pixels above the noise floor differ, by 0.01 dB at most, and none in the shadow mask. With one of the two from the processor, 99 % are within 0.002 dB.
 - **Who needs equal pixels uses the processor for the whole series:** a `SarImager` without a tracer makes every image with `processor/1`. A backend that needs both keeps two imagers. `MaxConcurrentImages` then counts for each of them.
 - **The library does not tie a series to a tracer,** and does not refuse a mixture. The card can fail between two images, and a refusal would be worse than a difference that is hardly visible. `SarImage.Tracer` and `SarImageHeader.Tracer` show which one made an image.
 - **Rejected: a rule for ties on the card.** The card would have to report every hit at nearly the same distance to the shader. That costs speed, and rounding would still decide some ties differently.

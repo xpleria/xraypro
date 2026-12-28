@@ -141,11 +141,11 @@ var imager = new SarImager(scenes, tracer: card);
 
 - **What it needs:** a card with ray tracing and a driver for Vulkan 1.2 with ray queries. Tested on one card only, an NVIDIA RTX 3080 on Windows 11. Cards by AMD and Intel, and Linux with a real card, are not tested.
 - **Without a suitable card nothing breaks:** the processor makes the images, and `UnavailableReason` says why.
-- **Keep one tracer** for the whole application, also for several imagers, and dispose it after the last image. Disposing waits for images that are still being made.
-- **If the card fails or has no room,** the processor makes the image from the start, with the notice `sar.tracer-fallback`. An image that is written row by row can change only before its first row; after that it ends with a `RayTracerException`. `SarOptions.FallBackToProcessor = false` always gives the exception instead.
-- **After a failure** the next image tries the card again. The tracer gives up after two losses without a finished image between them, or when the card has not answered twice in all. A new tracer starts afresh.
+- **Keep one tracer** for the whole application, also for several imagers, and dispose it after the last image. Disposing waits until the images that are still being made no longer need the card.
+- **If the card fails or has no room,** the processor makes the image from the start, with the notice `sar.tracer-fallback`. An image that goes to an `ISarImageSink` of your own can change only before `BeginAsync`; after that it ends with a `RayTracerException`. `SarOptions.FallBackToProcessor = false` always gives the exception instead.
+- **After a failure** the next image tries the card again, as soon as nothing runs on the old one any more. The tracer gives up after two losses without a finished image between them, or when the card has not answered twice in all. A new tracer starts afresh.
 - **`SarImage.Tracer`** and `SarImageHeader.Tracer` say what made an image: `vulkan/1` or `processor/1`.
-- **`VulkanRayTracerOptions.MaxCardMemoryBytes`** limits the memory of the card for all images together. By default it is 80 % of what the driver says the application can use. An image waits up to 10 s for room, then the processor makes it.
+- **`VulkanRayTracerOptions.MaxCardMemoryBytes`** limits the memory of the card for all images together. By default it is 80 % of what the driver says the application can use, or half of the card's memory if the driver does not say. An image waits up to 10 s for room, then the processor makes it.
 - **`SarOptions.MaxMemoryBytes` does not contain** what the tracer keeps in the computer's memory for the traffic to the card: about 46 MB on a processor with 20 threads, however many images are made.
 - **Moving vehicles** are always traced by the processor; the ground and the buildings around them by the card.
 

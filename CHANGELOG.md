@@ -24,7 +24,7 @@ New: radar images with the help of a graphics card.
 
 - `Sar.Gpu`: `VulkanRayTracer` traces the rays of radar images on a graphics card, on Windows and Linux. Without a suitable card, or if it fails, the processor makes the image. Tested on one NVIDIA card on Windows. [How to use it](docs/06-user-guide/70-sar.md#with-a-graphics-card)
 - `Sar`: `SarOptions.FallBackToProcessor`, and `Tracer` in `SarImage` and `SarImageHeader`, which names what made the image.
-- Demo: `--graphics-card true` makes the radar images with the card.
+- Demo: `--graphics-card true` makes the radar images with the card, if there is a suitable one.
 
 ## 0.2.0 (2026-12-27)
 
