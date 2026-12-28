@@ -378,7 +378,7 @@ public sealed class SarImagerTests
     }
 
     /// <summary>Traces like the processor and counts the scenes it prepares and releases.</summary>
-    private sealed class CountsScenes : IRayTracer
+    internal sealed class CountsScenes : IRayTracer
     {
         public int Prepared { get; private set; }
 
@@ -768,7 +768,8 @@ public sealed class SarImagerTests
         var tracer = new FailsAtTheEnd();
         var sink = new Listener();
         var failure = await Assert.ThrowsAsync<RayTracerException>(
-            () => new SarImager(new Country(), tracer: tracer).RenderAsync(request, sink, Token));
+            () => new SarImager(new Country(), options: new SarOptions { FallBackToProcessor = false }, tracer: tracer)
+                .RenderAsync(request, sink, Token));
         Assert.Equal("release", failure.Message);
         Assert.DoesNotContain("complete", sink.Calls);
         Assert.Equal(1, tracer.Released);

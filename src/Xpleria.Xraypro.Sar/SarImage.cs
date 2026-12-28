@@ -75,6 +75,11 @@ public sealed record SarImageHeader
     /// have any: without a source of vehicles, or if the aircraft is slower than 20 m/s or its speed is not known.
     /// </summary>
     public double? ExposureSeconds { get; init; }
+
+    /// <summary>
+    /// Name of the tracer that makes the image, for example <c>processor/1</c>. A <see cref="SarImager"/> always sets it.
+    /// </summary>
+    public string? Tracer { get; init; }
 }
 
 /// <summary>
@@ -113,6 +118,7 @@ public sealed class SarImage : IRadarProduct
         Mask = mask;
         Info = info;
         ExposureSeconds = header.ExposureSeconds;
+        Tracer = header.Tracer!;
     }
 
     /// <summary>Where the image lies.</summary>
@@ -132,4 +138,10 @@ public sealed class SarImage : IRadarProduct
 
     /// <inheritdoc cref="SarImageHeader.ExposureSeconds"/>
     public double? ExposureSeconds { get; }
+
+    /// <summary>
+    /// Name of the tracer that made the image, for example <c>processor/1</c>. It is the processor's if that took over from
+    /// another one, see <see cref="SarOptions.FallBackToProcessor"/>.
+    /// </summary>
+    public string Tracer { get; }
 }

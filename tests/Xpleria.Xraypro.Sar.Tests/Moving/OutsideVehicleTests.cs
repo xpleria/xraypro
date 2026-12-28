@@ -96,8 +96,8 @@ public sealed class OutsideVehicleTests
         long rays = Imager(new Land()).Estimate(request).Rays;
         var tracer = new Watched();
         var imager = new SarImager(
-            new Land(), options: OnlyVehicles with { MaxRays = rays * 21 / 20 }, tracer: tracer,
-            targets: new Vehicles(Vehicle(1, Car, 0, 0, -10, 0)));
+            new Land(), options: OnlyVehicles with { MaxRays = rays * 21 / 20 },
+            targets: new Vehicles(Vehicle(1, Car, 0, 0, -10, 0))) { VehicleTracer = tracer };
 
         RequestTooLargeException refusal = await Assert.ThrowsAsync<RequestTooLargeException>(() => imager.RenderAsync(request, Token));
 
@@ -111,8 +111,10 @@ public sealed class OutsideVehicleTests
     public async Task AVehicleIsLeftOutIfItsPreparedSceneTakesTooMuchMemory(long bytes, bool visible)
     {
         SarImage image = await new SarImager(
-            new Land(), options: OnlyVehicles, tracer: new Watched { FirstSceneBytes = bytes },
-            targets: new Vehicles(Vehicle(1, Car, 0, 0, -10, 0))).RenderAsync(Request(-50, 1000, 100), Token);
+            new Land(), options: OnlyVehicles, targets: new Vehicles(Vehicle(1, Car, 0, 0, -10, 0)))
+        {
+            VehicleTracer = new Watched { FirstSceneBytes = bytes },
+        }.RenderAsync(Request(-50, 1000, 100), Token);
 
         Assert.Equal(visible, Sum(image) > 0);
         Assert.Equal(visible ? [] : [LeftOut], Codes(image));
@@ -682,7 +684,7 @@ public sealed class OutsideVehicleTests
 
     /// <summary>
     /// Counts the scenes that hold only vehicles, and can state another size for the first of the others. That is the small
-    /// scene of a vehicle, because the scene of the image is prepared after it.
+    /// scene around a vehicle.
     /// </summary>
     private sealed class Watched : IRayTracer
     {
