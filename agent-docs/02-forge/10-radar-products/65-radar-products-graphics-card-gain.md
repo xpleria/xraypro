@@ -274,6 +274,8 @@ All values in seconds, in the order of the pairs:
 
 **Conditions of this measurement:**
 
+- **Windows power throttling was off for both versions:** they ran in the same process, which switched it off at every program start. The priority was below normal for both, with 19 threads.
+- **Busy cores on average,** processor time divided by the time of the image: 11.1 today and 8.6 with the card at 1 x 1 km, 13.4 and 11.1 at 2 x 2 km. So neither version was held on the four slow cores.
 - **The limit for the card's memory was raised before the start,** from 2,000 to 2,600 MiB in use. The check at 00:00 found 2,344 MiB and stopped the run before any value was measured. The load was idle, at most 2 %, and about 7.9 GB were free. Open desktop programs used the memory, among them an image editor, a browser and a chat program; how much each took is not known. Nothing was closed. The run started at 00:01:49, and all other limits stayed.
 - **Another program ran beside it:** a background download used 0.4 to 0.8 of a processor core from about 00:04 to 00:06, during most of the single images at 2 x 2 km and the start of the next step. The gains of the pairs before it are about the same. Today's version was 6 % slower than in stage A; against that faster value the gain would be 1.55 times.
 - **Not recorded:** the greatest memory of the card in use, because its recording was not started, and the card's load during the steps. The load was only read when each step began.

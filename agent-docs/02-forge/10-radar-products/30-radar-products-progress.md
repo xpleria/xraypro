@@ -224,7 +224,10 @@ On `slice/own-osm-reader`: `Geo` reads and writes the PBF format itself (`Geo/Ma
 For slice C2 of step 6 ([page 85](50-radar-products-design/85-build-order.md#step-6-graphics-card-version)):
 
 - **Tested on 2026-12-28 at `241b838`:** CI on Windows, Linux and the emulated card. On a PC with an RTX 3080 the tests for a card, and all other tests on .NET 8 and .NET 10.
-- **One test failed once on the PC:** `MaritimeTests.WithoutWaterThereAreNoVesselsAndANoticeSaysSo` on .NET 8 passed the 30 s limit for routes while other programs ran. Alone, the same test project passed. The cause was not examined; C1 does not change that module.
+- **One test failed once on the PC:** `MaritimeTests.WithoutWaterThereAreNoVesselsAndANoticeSaysSo` on .NET 8 passed the 30 s limit for routes while other programs ran. C1 does not change that module, and it passed in every later run.
+  - **Likely cause:** Windows power throttling. That run had not switched it off, but its processor time was not recorded, so this is not shown for the failure itself.
+  - **Shown:** the throttling makes the tests much slower. The World tests on .NET 8, in turns: 98 and 99 s with it, 14 and 13 s without. On average 1.6 cores were busy with it, 8 to 9 without.
+  - **All tests without throttling:** 206 s, none failed. The run before, with throttling and more programs beside it, was stopped unfinished after 16 minutes.
 - **Not ready for use before C2:** a lost card or one without enough memory ends the image with an exception.
 - **For the change list of `0.3.0`, with C2:** vehicle scenes no longer go to a user's own `IRayTracer`, and by default its failure leads to the processor instead of an exception.
 - **The rule checker in CI** leaves out one comparison because of a fault in the pinned version. With a newer version that line in `tools/ci/check_vulkan_rules.sh` goes ([page 80](50-radar-products-design/80-testing.md#graphics-card)).
