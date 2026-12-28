@@ -1,0 +1,36 @@
+name: Software device
+on:
+  push:
+    branches: [probe/software-device]
+permissions:
+  contents: read
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-26.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    env:
+      DOTNET_NOLOGO: true
+      DOTNET_CLI_TELEMETRY_OPTOUT: true
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+      - name: Install the software device
+        run: |
+          list="mesa-vulkan-drivers libvulkan1 vulkan-tools vulkan-validationlayers glslang-tools"
+          if sudo apt-get install -y --allow-downgrades --update --snapshot 20261220T000000Z $list > apt.txt 2>&1; then
+            echo "pinned: yes" > pinned.txt
+          else
+            { echo "pinned: no"; grep -E '^(E|W):' apt.txt | head -5; } > pinned.txt
+            sudo apt-get update -q && sudo apt-get install -y $list
+          fi
+      - run: |
+          set -o pipefail
+          dotnet build probe/SoftwareDevice -c Release 2>&1 | tee build.txt || {
+            text=$(grep -E 'error' build.txt | sort -u | head -c 3500); echo "::error title=Build::${text//$'\n'/%0A}"; exit 1; }
+      - run: bash probe/SoftwareDevice/run.sh

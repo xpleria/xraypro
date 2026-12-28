@@ -1,0 +1,43 @@
+#version 460
+#extension GL_EXT_ray_query : require
+// Variants: BOUND takes the tree from a descriptor instead of an address; INNER declares the query inside the block.
+layout(local_size_x = 64) in;
+struct Ray { vec3 origin; float low; vec3 direction; float high; };
+layout(std430, binding = 0) readonly buffer Rays { Ray rays[]; };
+layout(std430, binding = 1) writeonly buffer Hits { uvec4 hits[]; };
+#ifdef BOUND
+layout(binding = 2) uniform accelerationStructureEXT bound;
+#define TREE bound
+#else
+#define TREE accelerationStructureEXT(tree)
+#endif
+layout(push_constant) uniform Push { uvec2 tree; uint count; uint any; uint second; };
+
+void main()
+{
+#ifndef INNER
+    rayQueryEXT q;
+#endif
+    uint i = gl_GlobalInvocationID.x;
+    if (i >= count) return;
+    Ray r = rays[i];
+    uvec4 hit = uvec4(0x7F800000u, 0xFFFFFFFFu, 0u, 0u);
+    if (r.high > r.low)
+    {
+#ifdef INNER
+        rayQueryEXT q;
+#endif
+        uint flags = gl_RayFlagsOpaqueEXT | (any != 0u ? gl_RayFlagsTerminateOnFirstHitEXT : 0u);
+        rayQueryInitializeEXT(q, TREE, flags, 0xFF, r.origin, r.low, r.direction, r.high);
+        while (rayQueryProceedEXT(q)) { }
+        if (rayQueryGetIntersectionTypeEXT(q, true) == gl_RayQueryCommittedIntersectionTriangleEXT)
+        {
+            uint part = rayQueryGetIntersectionGeometryIndexEXT(q, true);
+            vec2 at = rayQueryGetIntersectionBarycentricsEXT(q, true);
+            hit = uvec4(floatBitsToUint(rayQueryGetIntersectionTEXT(q, true)),
+                uint(rayQueryGetIntersectionPrimitiveIndexEXT(q, true)) + (part == 0u ? 0u : second),
+                floatBitsToUint(at.x), floatBitsToUint(at.y));
+        }
+    }
+    hits[i] = hit;
+}
