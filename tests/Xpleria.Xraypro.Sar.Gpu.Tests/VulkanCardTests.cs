@@ -88,49 +88,59 @@ public sealed class VulkanCardTests : IDisposable
     {
         using VulkanCard card = Start();
         using ICardScene first = card.Send(Geometry(), CancellationToken.None), second = card.Send(Geometry(), CancellationToken.None);
+        ulong[] built = [.. _driver.Work.Select(work => work.Builds).Where(semaphore => semaphore != 0)];
+        nint builder = _driver.Work[^1].Queue;
         _driver.Work.Clear();
         Trace(card, second);
         Trace(card, first);
-        Assert.Equal([(2, 0), (1, 0)], _driver.Work);
+        Assert.Equal([built[1], built[0]], _driver.Work.Select(work => work.After));
+
+        // The first slot to be used has another queue than the sender, which is the case that needs the semaphore.
+        Assert.NotEqual(builder, _driver.Work[0].Queue);
+        Assert.Empty(_driver.Faults);
     }
 
     [Fact]
     public void Card_goes_on_after_any_step_that_failed_for_want_of_memory()
     {
+        // A wait that fails ends the card, so here the waits do not; the test of all steps covers them.
+        _driver.WaitsCanFail = false;
         using VulkanCard card = Start();
-        int live = _driver.Live, failures = 0;
-        for (int step = 1; ; step++)
+        int live = _driver.Live, before = _driver.Calls;
+        SendAndTrace();
+        int steps = _driver.Calls - before;
+        Assert.InRange(steps, 20, 100);
+
+        for (int step = 1; step <= steps; step++)
         {
             _driver.FailAt = _driver.Calls + step;
-            try
-            {
-                using ICardScene scene = card.Send(Geometry(), CancellationToken.None);
-                Trace(card, scene);
-                if (_driver.Calls < _driver.FailAt)
-                {
-                    break;
-                }
+            Assert.Throws<RayTracerException>(SendAndTrace);
+            Assert.Equal((_driver.FailAt, live, CardFailure.None), (_driver.Calls, _driver.Live, card.Failure));
 
-                Assert.Fail($"step {step} failed and nobody noticed");
-            }
-            catch (RayTracerException) when (card.Failure == CardFailure.None)
-            {
-                failures++;
-            }
-            catch (RayTracerException)
-            {
-                // The wait itself failed, which ends this card: the other tests look at that.
-                Assert.Equal(CardFailure.Silent, card.Failure);
-                break;
-            }
-
-            _driver.FailAt = 0;
-            Assert.Equal(live, _driver.Live);
-            using ICardScene next = card.Send(Geometry(), CancellationToken.None);
-            Trace(card, next);
+            // The same recorders again.
+            SendAndTrace();
+            Assert.True(_driver.Faults.Count == 0, $"step {step}: {string.Join("; ", _driver.Faults)}");
         }
 
-        Assert.InRange(failures, 8, 100);
+        void SendAndTrace()
+        {
+            using ICardScene scene = card.Send(Geometry(), CancellationToken.None);
+            Trace(card, scene);
+        }
+    }
+
+    [Fact]
+    public void Card_lost_while_work_is_handed_over_counts_as_silent_if_nobody_can_say_that_it_has_stopped()
+    {
+        VulkanCard card = Start();
+        ICardScene scene = card.Send(Geometry(), CancellationToken.None);
+        int live = _driver.Live;
+        _driver.WhenSubmitting = () => Result.ErrorDeviceLost;
+        _driver.WhenWaiting = () => Result.Timeout;
+        Assert.Throws<RayTracerException>(() => Trace(card, scene));
+        scene.Dispose();
+        card.Dispose();
+        Assert.Equal((CardFailure.Silent, live), (card.Failure, _driver.Live));
         Assert.Empty(_driver.Faults);
     }
 

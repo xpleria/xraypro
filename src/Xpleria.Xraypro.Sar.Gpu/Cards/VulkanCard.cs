@@ -80,7 +80,6 @@ internal sealed unsafe partial class VulkanCard : ICard
 
             _trees = new KhrAccelerationStructure(new LamdaNativeContext(name => _vk.GetDeviceProcAddr(_device, name)));
             _owned.Add(_trees.Dispose);
-            _built = CreateSemaphore();
             _sender = CreateSender();
             (_layout, _pipeline) = CreatePipeline(out DescriptorSetLayout set);
             _times = settings.Clock is not null && _tickBits > 0 ? CreateTimes() : default;
@@ -382,13 +381,13 @@ internal sealed unsafe partial class VulkanCard : ICard
         return new Recorder { Commands = commands, Fence = fence, Queue = queue % _queues.Length };
     }
 
-    // A count that only grows. The card raises it when a tree is ready.
-    private Semaphore CreateSemaphore()
+    // Starts at 0. The card raises it to 1 when a tree is ready, and any number of batches can wait for that.
+    private Semaphore CreateSemaphore(Owned owner)
     {
         var type = new SemaphoreTypeCreateInfo { SType = StructureType.SemaphoreTypeCreateInfo, SemaphoreType = SemaphoreType.Timeline };
         var info = new SemaphoreCreateInfo { SType = StructureType.SemaphoreCreateInfo, PNext = &type };
         Check(_vk.CreateSemaphore(_device, &info, null, out Semaphore semaphore));
-        _owned.Add(() => _vk.DestroySemaphore(_device, semaphore, null));
+        owner.Add(() => _vk.DestroySemaphore(_device, semaphore, null));
         return semaphore;
     }
 
@@ -405,9 +404,9 @@ internal sealed unsafe partial class VulkanCard : ICard
 
     /// <summary>Hands the commands to the card and sleeps until it has finished them.</summary>
     /// <param name="recorder">The commands.</param>
-    /// <param name="after">The tree that must be ready first; 0 for none.</param>
-    /// <param name="builds">The tree that is ready afterwards; 0 for none.</param>
-    private void Run(Recorder recorder, ulong after = 0, ulong builds = 0)
+    /// <param name="after">Belongs to the tree that must be ready first, if any.</param>
+    /// <param name="builds">Belongs to the tree that is ready afterwards, if any.</param>
+    private void Run(Recorder recorder, Semaphore after = default, Semaphore builds = default)
     {
         CommandBuffer commands = recorder.Commands;
         Fence fence = recorder.Fence;
@@ -416,18 +415,18 @@ internal sealed unsafe partial class VulkanCard : ICard
 
         // Tree and batch may use different queues. Only a semaphore makes what one queue wrote visible to another; that the
         // processor has waited for the first is not enough.
-        Semaphore built = _built;
+        ulong ready = 1;
         PipelineStageFlags reader = PipelineStageFlags.ComputeShaderBit;
         var trees = new TimelineSemaphoreSubmitInfo
         {
-            SType = StructureType.TimelineSemaphoreSubmitInfo, WaitSemaphoreValueCount = after > 0 ? 1u : 0, PWaitSemaphoreValues = &after,
-            SignalSemaphoreValueCount = builds > 0 ? 1u : 0, PSignalSemaphoreValues = &builds,
+            SType = StructureType.TimelineSemaphoreSubmitInfo, WaitSemaphoreValueCount = after.Handle != 0 ? 1u : 0, PWaitSemaphoreValues = &ready,
+            SignalSemaphoreValueCount = builds.Handle != 0 ? 1u : 0, PSignalSemaphoreValues = &ready,
         };
         var info = new SubmitInfo
         {
             SType = StructureType.SubmitInfo, PNext = &trees, CommandBufferCount = 1, PCommandBuffers = &commands,
-            WaitSemaphoreCount = trees.WaitSemaphoreValueCount, PWaitSemaphores = &built, PWaitDstStageMask = &reader,
-            SignalSemaphoreCount = trees.SignalSemaphoreValueCount, PSignalSemaphores = &built,
+            WaitSemaphoreCount = trees.WaitSemaphoreValueCount, PWaitSemaphores = &after, PWaitDstStageMask = &reader,
+            SignalSemaphoreCount = trees.SignalSemaphoreValueCount, PSignalSemaphores = &builds,
         };
         (Queue queue, Lock gate) = _queues[recorder.Queue];
         Result submitted;

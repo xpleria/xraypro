@@ -96,10 +96,13 @@ internal sealed unsafe partial class VulkanCard
         Barrier(
             recorder, PipelineStageFlags.TransferBit, AccessFlags.TransferWriteBit, PipelineStageFlags.HostBit, AccessFlags.HostReadBit);
         long recorded = Stopwatch.GetTimestamp();
-        Run(recorder, after: scene.Number);
+        Run(recorder, after: scene.Built);
         long answered = Stopwatch.GetTimestamp();
 
         new ReadOnlySpan<RayHit>((void*)slot.HitsHere.Host, rays.Length).CopyTo(hits);
+
+        // If the card was lost before the copy was complete, the copy is worth nothing.
+        _failure.ThrowIfFailed();
         if (_settings.Clock is { } clock)
         {
             Interlocked.Add(ref clock.Copying, copied - start + Stopwatch.GetTimestamp() - answered);

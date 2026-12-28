@@ -306,6 +306,51 @@ public sealed class VulkanRayTracerTests
         Assert.Equal("The graphics card does not answer.", tracer.UnavailableReason);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Disposal_waits_for_running_calls_even_if_the_card_does_not_answer(bool sending)
+    {
+        using var started = new SemaphoreSlim(0);
+        using var goOn = new ManualResetEventSlim();
+        VulkanRayTracer tracer = Start();
+        IRayScene scene = await tracer.PrepareAsync(Square, Token);
+        void Stall()
+        {
+            started.Release();
+            Assert.True(goOn.Wait(Long, Token));
+        }
+
+        _card.WhenSending = _ => Stall();
+        _card.WhenTracing = Stall;
+        Task stalled = sending ? tracer.PrepareAsync(Square, Token).AsTask() : TraceAsync(scene);
+        Assert.True(await started.WaitAsync(Long, Token));
+
+        _card.WhenTracing = () => _card.Fail(CardFailure.Silent);
+        await Assert.ThrowsAsync<RayTracerException>(() => TraceAsync(scene));
+        Task end = tracer.DisposeAsync().AsTask();
+        await Task.Delay(50, Token);
+        Assert.False(end.IsCompleted);
+
+        // The scene is still held.
+        goOn.Set();
+        await end.WaitAsync(Long, Token);
+        await ((Task)stalled).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        Assert.Equal(sending, stalled.IsFaulted);
+        await scene.DisposeAsync();
+        Assert.Empty(_card.Faults);
+    }
+
+    [Fact]
+    public async Task Scene_is_not_handed_out_if_the_card_failed_while_it_was_prepared()
+    {
+        VulkanRayTracer tracer = Start();
+        _card.WhenSending = _ => Assert.Throws<RayTracerException>(() => _card.Fail(CardFailure.Lost));
+        await Assert.ThrowsAsync<RayTracerException>(async () => await tracer.PrepareAsync(Square, Token));
+        AssertReleased();
+        await tracer.DisposeAsync();
+    }
+
 #if DEBUG
     [Fact]
     public async Task Checked_build_refuses_invalid_rays_for_the_card()

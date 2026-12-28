@@ -9,11 +9,12 @@ namespace Xpleria.Xraypro.Sar.Gpu;
 /// <param name="processor">The same scene for the processor.</param>
 /// <param name="turns">One turn per batch that may be on the way.</param>
 /// <param name="settings">The settings of the tracer.</param>
-/// <param name="failed">Called after a batch on a card that has failed.</param>
+/// <param name="started">Called when a call begins.</param>
+/// <param name="ended">Called when a call no longer uses the card or the caller's memory.</param>
 /// <param name="released">Called once, when everything has been released.</param>
 internal sealed class VulkanRayScene(
-    ICard card, ICardScene? sent, IRayScene processor, SemaphoreSlim turns, CardSettings settings, Action failed, Action released)
-    : IRayScene
+    ICard card, ICardScene? sent, IRayScene processor, SemaphoreSlim turns, CardSettings settings,
+    Action started, Action ended, Action released) : IRayScene
 {
     private readonly Lock _gate = new();
     private readonly TaskCompletionSource _unused = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -37,6 +38,8 @@ internal sealed class VulkanRayScene(
             ObjectDisposedException.ThrowIf(_disposal is not null, this);
             _running++;
         }
+
+        started();
 
         return RunAsync(rays, hits, query, ct);
     }
@@ -89,11 +92,7 @@ internal sealed class VulkanRayScene(
         }
         finally
         {
-            if (card.Failure != CardFailure.None)
-            {
-                failed();
-            }
-
+            ended();
             lock (_gate)
             {
                 if (--_running == 0 && _disposal is not null)

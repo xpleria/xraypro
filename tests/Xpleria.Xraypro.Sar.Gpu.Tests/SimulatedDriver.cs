@@ -59,7 +59,7 @@ internal sealed unsafe class SimulatedDriver : IDisposable
         ["vkUpdateDescriptorSets"] = (nint)(delegate* unmanaged<nint, uint, nint, uint, nint, void>)&UpdateSets,
         ["vkBeginCommandBuffer"] = (nint)(delegate* unmanaged<nint, nint, Result>)&BeginCommands,
         ["vkEndCommandBuffer"] = (nint)(delegate* unmanaged<nint, Result>)&EndCommands,
-        ["vkResetFences"] = (nint)(delegate* unmanaged<nint, uint, nint, Result>)&ResetFences,
+        ["vkResetFences"] = (nint)(delegate* unmanaged<nint, uint, ulong*, Result>)&ResetFences,
         ["vkQueueSubmit"] = (nint)(delegate* unmanaged<nint, uint, SubmitInfo*, ulong, Result>)&Submit,
         ["vkWaitForFences"] = (nint)(delegate* unmanaged<nint, uint, ulong*, uint, ulong, Result>)&Wait,
         ["vkGetAccelerationStructureBuildSizesKHR"] = (nint)(delegate* unmanaged<nint, uint, AccelerationStructureBuildGeometryInfoKHR*, nint, AccelerationStructureBuildSizesInfoKHR*, void>)&GetSizes,
@@ -85,6 +85,9 @@ internal sealed unsafe class SimulatedDriver : IDisposable
 
     // Fences and commands of the work that the card may not have finished.
     private readonly Dictionary<ulong, nint> _working = [];
+
+    // Semaphores that have been raised.
+    private readonly HashSet<ulong> _raised = [];
     private ulong _last = 0x1000;
     private ulong _instance;
 
@@ -110,8 +113,14 @@ internal sealed unsafe class SimulatedDriver : IDisposable
 
     public List<string> Faults { get; } = [];
 
-    /// <summary>For each piece of work the tree that it waits for and the one that it builds; 0 for none.</summary>
-    public List<(ulong After, ulong Builds)> Work { get; } = [];
+    /// <summary>For each piece of work its queue, the semaphore that it waits for and the one that it raises; 0 for none.</summary>
+    public List<(nint Queue, ulong After, ulong Builds)> Work { get; } = [];
+
+    /// <summary>Whether a wait counts as a call that can fail.</summary>
+    public bool WaitsCanFail { get; set; } = true;
+
+    /// <summary>Called whenever work is handed over; its result is the answer.</summary>
+    public Func<Result> WhenSubmitting { get; set; } = () => Result.Success;
 
     /// <summary>What the limits of the driver say about the number of blocks of memory.</summary>
     public uint MostBlocks { get; set; } = 4096;
@@ -365,20 +374,43 @@ internal sealed unsafe class SimulatedDriver : IDisposable
     private static Result EndCommands(nint commands) => _current!.Step();
 
     [UnmanagedCallersOnly]
-    private static Result ResetFences(nint device, uint count, nint fences) => _current!.Step();
+    private static Result ResetFences(nint device, uint count, ulong* fence)
+    {
+        if (_current!._working.ContainsKey(*fence))
+        {
+            _current.Faults.Add("fence reset while the card may still raise it");
+        }
+
+        return _current.Step();
+    }
 
     [UnmanagedCallersOnly]
     private static Result Submit(nint queue, uint count, SubmitInfo* submit, ulong fence)
     {
         Result result = _current!.Step();
+        if (result == Result.Success)
+        {
+            result = _current.WhenSubmitting();
+        }
 
         // A loss leaves open whether the card has begun.
         if (result is Result.Success or Result.ErrorDeviceLost)
         {
             var trees = (TimelineSemaphoreSubmitInfo*)submit->PNext;
-            _current.Work.Add((
-                submit->WaitSemaphoreCount == 0 ? 0 : *trees->PWaitSemaphoreValues,
-                submit->SignalSemaphoreCount == 0 ? 0 : *trees->PSignalSemaphoreValues));
+            ulong after = submit->WaitSemaphoreCount == 0 ? 0 : submit->PWaitSemaphores->Handle;
+            ulong builds = submit->SignalSemaphoreCount == 0 ? 0 : submit->PSignalSemaphores->Handle;
+            _current.Work.Add((queue, after, builds));
+            if (after != 0 && (!_current._raised.Contains(after) || *trees->PWaitSemaphoreValues != 1
+                || *submit->PWaitDstStageMask != PipelineStageFlags.ComputeShaderBit))
+            {
+                _current.Faults.Add("waits for a tree that nobody builds, or in the wrong stage");
+            }
+
+            if (builds != 0 && (!_current._raised.Add(builds) || *trees->PSignalSemaphoreValues != 1))
+            {
+                _current.Faults.Add("a semaphore is raised twice or to the wrong value");
+            }
+
             _current._working.Add(fence, submit->PCommandBuffers->Handle);
         }
 
@@ -403,7 +435,7 @@ internal sealed unsafe class SimulatedDriver : IDisposable
             _current!.Faults.Add("waits for longer than the time limit");
         }
 
-        Result result = _current!.Step();
+        Result result = _current!.WaitsCanFail ? _current.Step() : Result.Success;
         if (result == Result.Success)
         {
             result = _current.WhenWaiting();

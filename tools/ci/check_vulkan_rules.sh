@@ -7,6 +7,7 @@ export XRAYPRO_TEST_CARD=software
 export VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation
 export VK_LOADER_DEBUG=layer
 # Missing barriers are looked for only on request; older and newer versions of the layer have different names for it.
+# The pinned version does not follow the semaphores between queues. The tests with the simulated driver look at those.
 export VK_LAYER_ENABLES=VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT
 export VK_LAYER_VALIDATE_SYNC=1
 "$program" > rules.log 2>&1

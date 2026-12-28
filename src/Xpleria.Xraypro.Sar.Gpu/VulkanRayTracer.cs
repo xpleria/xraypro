@@ -22,6 +22,9 @@ public sealed class VulkanRayTracer : IRayTracer, IAsyncDisposable, IDisposable
     private ICard? _card;
     private string? _reason;
     private int _scenes;
+
+    // Calls of the tracer and its scenes that are running.
+    private int _calls;
     private bool _isSilent;
     private bool _disposed;
 
@@ -84,6 +87,10 @@ public sealed class VulkanRayTracer : IRayTracer, IAsyncDisposable, IDisposable
             Leave();
             throw;
         }
+        finally
+        {
+            EndCall();
+        }
     }
 
     /// <summary>
@@ -116,6 +123,7 @@ public sealed class VulkanRayTracer : IRayTracer, IAsyncDisposable, IDisposable
 
             _card.Failure.ThrowIfFailed();
             _scenes++;
+            _calls++;
             return _card;
         }
     }
@@ -129,10 +137,19 @@ public sealed class VulkanRayTracer : IRayTracer, IAsyncDisposable, IDisposable
         }
     }
 
-    private void ReleaseIfPossible()
+    private void StartCall()
     {
         lock (_gate)
         {
+            _calls++;
+        }
+    }
+
+    private void EndCall()
+    {
+        lock (_gate)
+        {
+            _calls--;
             ReleaseIfUnused();
         }
     }
@@ -140,9 +157,10 @@ public sealed class VulkanRayTracer : IRayTracer, IAsyncDisposable, IDisposable
     // Called inside the lock, so that nobody sees the end of the tracer before the card is released.
     private void ReleaseIfUnused()
     {
-        // Of a card that does not answer nothing is released, so nobody has to wait for its scenes either.
+        // Of a card that does not answer nothing is released, so nobody has to wait for its scenes either, only for calls
+        // that may still use the caller's memory.
         _isSilent |= _card?.Failure == CardFailure.Silent;
-        if (_scenes > 0 && !_isSilent)
+        if (_calls > 0 || (_scenes > 0 && !_isSilent))
         {
             return;
         }
@@ -189,7 +207,14 @@ public sealed class VulkanRayTracer : IRayTracer, IAsyncDisposable, IDisposable
         try
         {
             ICardScene? sent = await sending.ConfigureAwait(false);
-            return new VulkanRayScene(card, sent, own!, _batches, _settings, ReleaseIfPossible, Leave);
+            if (card.Failure != CardFailure.None)
+            {
+                // The card failed while the processor was still building its tree.
+                sent?.Dispose();
+                card.Failure.ThrowIfFailed();
+            }
+
+            return new VulkanRayScene(card, sent, own!, _batches, _settings, StartCall, EndCall, Leave);
         }
         catch
         {
