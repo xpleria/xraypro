@@ -75,7 +75,7 @@ This file is the single source of status for the topic.
 - **Milestone M3:** met. The first ground scan is measured at 10, 25 and 50 km from two radar places ([page 90](50-radar-products-design/90-choices-and-risks.md)).
 - **Milestone M5:** met on 2026-12-26 with R1, the release: [version `0.1.0`](https://github.com/xpleria/xraypro/releases/tag/v0.1.0), tag `v0.1.0` on `7908e1f`. Of the nine criteria on [the build order page](50-radar-products-design/85-build-order.md), these were met after the dry run: 1, every product for the test place on Windows and Linux; 6, the times and memory of images, target requests, weather scans and ground pictures are in the guide with their machine; and 8, the first image and the demo are accepted
 - **Version `0.2.0`:** [released](https://github.com/xpleria/xraypro/releases/tag/v0.2.0) on 2026-12-27, tag `v0.2.0` on `36b6fc3`
-- **In work:** step 6, the graphics card: stage A of the trial [passed its limits](65-radar-products-graphics-card-gain.md#5-results-of-stage-a) on 2026-12-27, and the images of stage B, with real hits from the card, are [inside the tolerance](65-radar-products-graphics-card-gain.md#6-stage-b-real-hits-from-the-card). Stage B [passed its limits](65-radar-products-graphics-card-gain.md#final-times) on 2026-12-28: 1.41 and 1.64 times as fast. **Decided the same day: C1 and C2 are built,** as on [page 66](66-radar-products-sar-gpu-proposal.md). The design pages come first; no code yet
+- **In work:** step 6, the graphics card: stage A of the trial [passed its limits](65-radar-products-graphics-card-gain.md#5-results-of-stage-a) on 2026-12-27, and the images of stage B, with real hits from the card, are [inside the tolerance](65-radar-products-graphics-card-gain.md#6-stage-b-real-hits-from-the-card). Stage B [passed its limits](65-radar-products-graphics-card-gain.md#final-times) on 2026-12-28: 1.41 and 1.64 times as fast. **Decided the same day: C1 and C2 are built,** as on [page 66](66-radar-products-sar-gpu-proposal.md). The design pages are merged. **C1 is written** on the branch `slice/sar-gpu-tracer`: CI is green, the emulated card included, and on the real card the tests pass and the images are [those of the trial](65-radar-products-graphics-card-gain.md#8-slice-c1-on-the-real-card). It waits for the merge
 - **Queued:** none
 
 ## Notes for S5
@@ -150,7 +150,7 @@ Found in the trial with the graphics card, not looked into:
 ## Next actions
 
 1. Research (step 1) is complete.
-2. Build `Sar.Gpu`: approve the changed design pages, then slice C1, then C2 ([page 85](50-radar-products-design/85-build-order.md#step-6-graphics-card-version)).
+2. Build `Sar.Gpu`: merge slice C1, then build C2 ([page 85](50-radar-products-design/85-build-order.md#step-6-graphics-card-version)).
 3. Test block, approved 2026-12-22: the lakefront block around the town hall and the K42 media centre, near 47.651 north, 9.481 east. Report the share of tagged, level-based and otherwise estimated building heights with the first image.
 
 ## Slice S7, map data
@@ -218,3 +218,17 @@ On `slice/own-osm-reader`: `Geo` reads and writes the PBF format itself (`Geo/Ma
 - **Compared at `ee949b0`,** the last commit with both readers: every object of three regional extracts and two small made-up ones, and 6,425 stored tiles in both directions, without a difference. The pixels of all pictures are equal.
 - **Measured on 2026-12-26** on a PC shared with other work, before and after: preparing an extract of 130 MB 168 to 224 s and 95 to 157 s; first scene 18.9 and 17.5 s, the same scene again 9.8 and 8.9 s (medians of seven); greatest memory of the process with the scenes 1.5 and 1.1 GB; stored tiles 783 and 195 MB.
 - **Known and left:** a damaged block within the limit of 32 MiB can take an estimated 256 MB before it is refused. Damaged dates and user names are not noticed, because they are not read. The writer refuses an object that repeats very long texts in very many tags.
+
+## Graphics card, C1 handoff
+
+For slice C2 of step 6 ([page 85](50-radar-products-design/85-build-order.md#step-6-graphics-card-version)):
+
+- **Tested on 2026-12-28 at `241b838`:** CI on Windows, Linux and the emulated card. On a PC with an RTX 3080 the tests for a card, and all other tests on .NET 8 and .NET 10.
+- **One test failed once on the PC:** `MaritimeTests.WithoutWaterThereAreNoVesselsAndANoticeSaysSo` on .NET 8 passed the 30 s limit for routes while other programs ran. C1 does not change that module, and it passed in every later run.
+  - **Likely cause:** Windows power throttling. That run had not switched it off, but its processor time was not recorded, so this is not shown for the failure itself.
+  - **Shown:** the throttling makes the tests much slower. The World tests on .NET 8, in turns: 98 and 99 s with it, 14 and 13 s without. On average 1.6 cores were busy with it, 8 to 9 without.
+  - **All tests without throttling:** 206 s, none failed. The run before, with throttling and more programs beside it, was stopped unfinished after 16 minutes.
+- **Not ready for use before C2:** a lost card or one without enough memory ends the image with an exception.
+- **For the change list of `0.3.0`, with C2:** vehicle scenes no longer go to a user's own `IRayTracer`, and by default its failure leads to the processor instead of an exception.
+- **The rule checker in CI** leaves out one comparison because of a fault in the pinned version. With a newer version that line in `tools/ci/check_vulkan_rules.sh` goes ([page 80](50-radar-products-design/80-testing.md#graphics-card)).
+- **When measuring times,** ask Windows for full speed, or a process without a window is slowed down ([page 65](65-radar-products-graphics-card-gain.md#where-the-time-goes)).

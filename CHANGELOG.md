@@ -5,12 +5,12 @@ classification: [ATTN-PUBLIC]
 - **Scope:** What changed from one version to the next?
 - **Keywords:** changes, versions, release
 - **Status:** current
-- **Updated:** 2026-12-27
+- **Updated:** 2026-12-28
 - **Sources:** the merges into `main`
 
 ## 0.3.0 (not released yet)
 
-No changes yet.
+- `Sar.Gpu`, a package that traces the rays of radar images on a graphics card, is being built. Do not use it yet: a card that fails or has too little memory still ends the image with an exception.
 
 ## 0.2.0 (2026-12-27)
 

@@ -179,20 +179,41 @@ Decided on 2026-12-28 for slices C1 and C2; not built yet. What is tested is on 
 | CI, Linux, software device | The contract tests, the same class as for the processor version, and a small image against the processor's | C1 |
 | CI, Windows and Linux, no device | The constructor does not throw, preparing fails at once with the reason; a software device alone is refused | C1 |
 | CI, Windows and Linux, simulated card | Failure at every single step of starting, sending, building and tracing: everything taken so far is released once, in the right order. Calls from many threads, disposal while they run, cancelling at each point where something waits | C1 |
-| CI, Windows and Linux, simulated card | The three failure tests: while preparing, in the middle of a whole image, after the first streamed row. Also: no answer, fall back switched off, one new attempt after a lost card and none after the second | C2 |
+| CI, Windows and Linux, simulated card | Disposing the tracer, both ways: waits for scenes in use, ends within the time limit when the card does not answer, twice at the same time. The service container with the lines of [page 70](70-backend-use.md), disposed synchronously and asynchronously | C1 |
+| CI, Windows and Linux, simulated card | The three failure tests: while preparing, in the middle of a whole image, after the first streamed row. Also: no answer; fall back switched off; new attempts after a lost card: none after two reported losses in a row, again after a finished image, several images on one lost device count once, none after the second time without an answer, also with finished images between | C2 |
 | CI, Windows and Linux, simulated card | The account: many images at the same moment, order of arrival, cancelling while waiting, waiting too long, another program taking memory meanwhile, too large even alone, everything given back after a failure | C2 |
 | PC with a card, by hand, before every release | Contract tests; the images against the tolerance of M7; times | C1, C2 |
 | PC with a card, by hand, once for C2 | The long run, the comparison for the other kinds of image and the final times, see below | C2 |
 
 **The software device** is Mesa's lavapipe:
 
-- It has offered ray queries [since Mesa 24.1](https://docs.mesa3d.org/relnotes/24.1.0.html). **Not tried here yet.** Another project [lost the device](https://github.com/codepawl/cook/issues/37) at the first ray query on one of GitHub's machines, so C1 tries this first. If it does not work, C1 stops for a decision.
-- **Pinned:** a named Ubuntu version instead of the newest, and the Mesa package from Ubuntu's [archive of a fixed day](https://snapshot.ubuntu.com/).
+- It has offered ray queries [since Mesa 24.1](https://docs.mesa3d.org/relnotes/24.1.0.html). Tried on 2026-12-28 on GitHub's machines: the hits agree with the processor's and the device was never lost, although another project [lost it](https://github.com/codepawl/cook/issues/37) there. Figures and versions are on [page 67](../67-radar-products-software-card.md).
+- **Pinned:** Ubuntu 24.04 and Mesa 25.2.8 with the packages from Ubuntu's [archive of a fixed day](https://snapshot.ubuntu.com/), 2026-12-20. If the archive cannot be reached, the job fails and says that this is the reason.
+- **The compiled shader is checked in the same job,** because the pinned packages include the compiler. If the shader's source was changed without compiling it again, the job fails and prints the right file.
+- **Vulkan's rule checker** (the validation layer) runs with all tests once more. The job fails if it reports anything, and also if it was not loaded. One part is off: the comparison of memory accesses between two submissions. The pinned version (1.3.275) reports false hazards there when several threads hand work over ([known fault](https://github.com/KhronosGroup/Vulkan-ValidationLayers/issues/7250), corrected in March 2024). Missing barriers within a submission are still found. The tests with the simulated driver check that nothing is used again before its fence was raised, and that a batch waits for its tree.
+- **That part was tried once with a newer checker,** on 2026-12-28 on GitHub's machines, with the comparison between submissions on. The same 92 tests ran six times on each; all passed. This fits the known fault, and nothing points to our code:
+
+  | | Checker 1.3.275, Mesa 25.2.8 (Ubuntu 24.04) | Checker 1.4.341, Mesa 26.2.4 (Ubuntu 26.04) |
+  | --- | --- | --- |
+  | Runs with a report | 5 of 6, only hazards between submissions | **0 of 6** |
+  | Deliberate fault: not waiting for the fence | found | found |
+  | Deliberate fault: no barrier between shader and copy | found | found |
+  | The same missing barrier, comparison between submissions off | found | found |
+
+  The newer checker compares what shaders read and write between submissions only on request (`syncval_shader_accesses_heuristic`); it was switched on here.
 - **The tests fail, not skip, if the device is missing.** The job sets a variable that says a device must be there.
 - The library refuses software devices. An internal switch, open to the tests only, allows them.
 - It shows that the code follows the rules of Vulkan, not that the drivers of real cards work. Times on it mean nothing.
 
-**The simulated card** is a second implementation of a small internal interface below the tracer: read the free memory, send a scene, trace, release. The account, the turns, the waiting and the way back after a loss are above it, so they are tested without a card.
+**Two parts are simulated:**
+
+- **The card,** a second implementation of a small internal interface below the tracer: send a scene, trace, release; from C2 also read the free memory. The account, the turns, the waiting and the way back after a loss are above it, so they are tested without a card.
+- **The driver** below the real implementation: Vulkan's functions, written for the tests. It computes nothing, but keeps account of what is created and released, and lets each call fail in turn. So starting, sending, building and tracing are tested at every step without a card.
+
+**Two places have no test of their own,** because neither simulation can reach them:
+
+- **The check for a lost card after the hits were copied.** Nothing can be made to happen between the end of the wait and the copy. A loss that the wait itself reports is tested.
+- **The exact position of the instance in the memory for sending.** The simulated driver gives all buffers the same address, so a wrong offset would not show there. The tests on the software device and on a real card trace through this instance, but only with the alignment of that device.
 
 ### Checks by hand for C2
 

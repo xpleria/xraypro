@@ -33,6 +33,8 @@ services.AddSingleton<IRayTracer>(_ => card);            // made by a factory, s
 services.AddSingleton<SarImager>();                      // takes the tracer; without that line it uses the processor
 ```
 
+The container may be disposed with `Dispose` or `DisposeAsync`; the tracer supports both. Either waits for images still being made. The container disposes only what was asked for at least once. If no image was ever requested, the end of the process releases the card.
+
 A separate registration package was considered and left out: it would depend on every module to save these few lines. The demo program shows them in full.
 
 ## Threads

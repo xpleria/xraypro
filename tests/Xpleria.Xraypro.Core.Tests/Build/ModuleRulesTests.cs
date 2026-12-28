@@ -21,9 +21,19 @@ public sealed class ModuleRulesTests
         Assert.True(exitCode == 0, output);
     }
 
+    [Fact]
+    public async Task Graphics_card_package_may_refer_to_Sar()
+    {
+        (int exitCode, string output) = await BuildAsync("Xpleria.Xraypro.Sar.Gpu", ProjectReference("Sar"), "");
+
+        Assert.True(exitCode == 0, output);
+    }
+
     [Theory]
     [InlineData("Xpleria.Xraypro.Weather", "Mti")]
     [InlineData("Xpleria.Xraypro.NewModule", "World")]
+    [InlineData("Xpleria.Xraypro.Sar.Gpu", "Geo")]
+    [InlineData("Xpleria.Xraypro.Weather", "Sar")]
     public async Task Project_reference_to_another_module_breaks_the_build(string project, string target)
     {
         (int exitCode, string output) = await BuildAsync(project, ProjectReference(target), "");

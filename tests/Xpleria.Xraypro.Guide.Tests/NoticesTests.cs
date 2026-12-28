@@ -13,6 +13,7 @@ public sealed class NoticesTests
             .Where(line => line.StartsWith("| ", StringComparison.Ordinal))
             .Select(line => line.Split('|', StringSplitOptions.TrimEntries))
             .Where(cells => cells[1] is not ("Package" or "---"))
+            .Where(cells => Environment.Version.Major == 8 || !cells[4].EndsWith("on .NET 8 only", StringComparison.Ordinal))
             .Select(cells => $"{cells[1]}/{cells[2]}")
             .Order(StringComparer.Ordinal)];
 
@@ -30,7 +31,7 @@ public sealed class NoticesTests
             .ToDictionary(library => library.Name.Split('/')[0], StringComparer.OrdinalIgnoreCase);
         string[] modules = [.. libraries.Keys.Where(name =>
             name.StartsWith("Xpleria.Xraypro.", StringComparison.Ordinal) && !name.EndsWith(".Tests", StringComparison.Ordinal))];
-        Assert.Equal(7, modules.Length);
+        Assert.Equal(8, modules.Length);
 
         var open = new Queue<string>(modules);
         var seen = new HashSet<string>(modules, StringComparer.OrdinalIgnoreCase);

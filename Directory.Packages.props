@@ -5,10 +5,12 @@
   </PropertyGroup>
 
   <!-- Shipped with a module. Licences: LibTessDotNet package MIT, its tessellator code SGI Free Software License B 2.0;
-       BitMiracle.LibTiff.NET BSD 3-clause style. -->
+       BitMiracle.LibTiff.NET BSD 3-clause style; Silk.NET MIT. -->
   <ItemGroup>
     <PackageVersion Include="BitMiracle.LibTiff.NET" Version="2.4.660" />
     <PackageVersion Include="LibTessDotNet" Version="1.1.15" />
+    <PackageVersion Include="Silk.NET.Vulkan" Version="2.23.0" />
+    <PackageVersion Include="Silk.NET.Vulkan.Extensions.KHR" Version="2.23.0" />
   </ItemGroup>
 
   <!-- Build and test only, not shipped. Licences: BenchmarkDotNet and PublicApiAnalyzers MIT, xunit.v3 Apache-2.0. -->

@@ -14,6 +14,7 @@
     <Project Path="src/Xpleria.Xraypro.Mti/Xpleria.Xraypro.Mti.csproj" />
     <Project Path="src/Xpleria.Xraypro.Ppi/Xpleria.Xraypro.Ppi.csproj" />
     <Project Path="src/Xpleria.Xraypro.Sar/Xpleria.Xraypro.Sar.csproj" />
+    <Project Path="src/Xpleria.Xraypro.Sar.Gpu/Xpleria.Xraypro.Sar.Gpu.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Xpleria.Xraypro.Core.Tests/Xpleria.Xraypro.Core.Tests.csproj" />
@@ -24,6 +25,7 @@
     <Project Path="tests/Xpleria.Xraypro.Mti.Tests/Xpleria.Xraypro.Mti.Tests.csproj" />
     <Project Path="tests/Xpleria.Xraypro.Ppi.Tests/Xpleria.Xraypro.Ppi.Tests.csproj" />
     <Project Path="tests/Xpleria.Xraypro.Sar.Tests/Xpleria.Xraypro.Sar.Tests.csproj" />
+    <Project Path="tests/Xpleria.Xraypro.Sar.Gpu.Tests/Xpleria.Xraypro.Sar.Gpu.Tests.csproj" />
     <Project Path="tests/Xpleria.Xraypro.Guide.Tests/Xpleria.Xraypro.Guide.Tests.csproj" />
   </Folder>
 </Solution>

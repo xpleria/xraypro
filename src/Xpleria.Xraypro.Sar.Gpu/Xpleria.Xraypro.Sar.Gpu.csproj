@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <Description>Traces the rays of Xraypro's SAR images on a graphics card.</Description>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Silk.NET.Vulkan" />
+    <PackageReference Include="Silk.NET.Vulkan.Extensions.KHR" />
+    <ProjectReference Include="../Xpleria.Xraypro.Sar/Xpleria.Xraypro.Sar.csproj" />
+  </ItemGroup>
+
+  <!-- The same check of rays as in Sar, which keeps it internal. -->
+  <ItemGroup>
+    <Compile Include="../Xpleria.Xraypro.Sar/Tracing/RayCheck.cs" Link="Shared/RayCheck.cs" />
+  </ItemGroup>
+
+  <!-- Compiled by tools/shaders/compile.sh; the build job with the software device fails if the two do not fit. -->
+  <ItemGroup>
+    <EmbeddedResource Include="Shaders/rays.comp.spv" LogicalName="rays.comp.spv" />
+  </ItemGroup>
+
+</Project>

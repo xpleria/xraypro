@@ -252,7 +252,7 @@ Device handles, buffer types and a fixed memory layout are deliberately not part
 **Decided on 2026-12-28,** after the trial on [page 65](../65-radar-products-graphics-card-gain.md) and the proposal on [page 66](../66-radar-products-sar-gpu-proposal.md): Vulkan through Silk.NET, in the package `Sar.Gpu`. `Sar` gets no new dependency. The interface above does not change. Not built yet; the names below may still change.
 
 ```csharp
-public sealed class VulkanRayTracer : IRayTracer, IAsyncDisposable {
+public sealed class VulkanRayTracer : IRayTracer, IAsyncDisposable, IDisposable {
     public VulkanRayTracer(VulkanRayTracerOptions? options = null);  // starts the card; does not throw without one
     public string Name { get; }                                      // "vulkan/1"
     public string? DeviceName { get; }                               // model and driver, for the application's log
@@ -265,7 +265,10 @@ public sealed record VulkanRayTracerOptions {
 }
 ```
 
-- **The application makes the tracer and gives it to `SarImager`.** Without it nothing changes. It keeps one for as long as it runs, for all imagers, and disposes it after them. `SarImager` does not dispose it. Disposing refuses new scenes and waits until the scenes in use are released.
+- **The application makes the tracer and gives it to `SarImager`.** Without it nothing changes. It keeps one for as long as it runs, for all imagers, and disposes it after them. `SarImager` does not dispose it.
+- **Disposing** refuses new scenes and waits until the scenes in use are released, so an image that is still being made is finished first. A second call waits for the same end.
+  - It also ends when a card does not answer: every waiting call gives up after the time limit, and once the running calls have ended, all scenes of that card count as released, although their memory is kept (see "A card that fails"). Disposing never waits for the card itself without a limit.
+  - `Dispose` does the same as `DisposeAsync` and blocks its thread meanwhile. It exists because the service container of .NET [throws](https://github.com/dotnet/runtime/issues/43970) when it is disposed synchronously and holds a service that is only `IAsyncDisposable`.
 - **Make it when the application starts.** Starting the card took about 0.4 s in the trial.
 - **Without a suitable card the constructor does not throw,** so the same program runs on a server without one. Preparing a scene then fails at once with `RayTracerException`, before any work, and the rules above lead to the processor. The application sees the reason in `UnavailableReason`.
 
@@ -275,7 +278,7 @@ public sealed record VulkanRayTracerOptions {
 | --- | --- | --- |
 | Search tree | One tree of the card, built by the driver, with two parts: objects first, then terrain. The simpler, quickly built kind, as in the trial | The part and the number inside it give `PrimitiveId` directly. A new scene comes with every image, so building time counts |
 | Terrain | As triangles in that tree, with the diagonal and the order of corners from the contract | One search and very little shader code. A height field in a compute step would be a second search to write and to test. Price: memory on the card, see below |
-| Cells without data | Triangles whose first coordinate is "not a number" | [Vulkan](https://docs.vulkan.org/spec/latest/chapters/accelstructures.html#acceleration-structure-inactive-prims) leaves such triangles out and still counts them, so the numbers stay right |
+| Cells without data | Both triangles of the cell collapse to one of its corners: three times the same index. It is a corner that has data, if the cell has one. A corner without data gets a height that occurs in the terrain: height 0 could lie far below and make the boxes of the search tree larger than needed. "Not a number" is never sent | [Vulkan](https://docs.vulkan.org/spec/latest/chapters/accelstructures.html#acceleration-structure-degenerate-prims) never hits such triangles, and their numbers stay. Rejected: a first coordinate that is "not a number". Vulkan allows it, but the software device (Mesa 25.2.8 and 26.2.4) then also loses triangles beside the hole: 586 of 32,768 rays were wrong in a trial, none with collapsed triangles ([page 67](../67-radar-products-software-card.md)) |
 | Rays | One compute shader with ray queries | No further stages are needed. The finished shader is a file inside the package, so nobody needs a shader compiler. A test fails if its source was changed without compiling it again |
 | Batches of up to 1,024 rays | The processor version answers them. Each scene therefore holds its tree as well | The way to the card costs more than such a batch. It is part of `vulkan/1` |
 | Larger batches | Copied to staging memory, split at 32,768 rays, copied back when the card is done | The caller's memory is touched by the processor only. So the contract also holds when a card is lost in the middle of a batch |
@@ -308,8 +311,17 @@ Images cannot wait for each other in a circle: each reserves once, before its fi
 
 - **Lost:** the driver reports it, or the card has not answered for 10 s (start value). Every call on every scene of that card then throws `RayTracerException`, and each image follows the rules under "Failure and fall back".
 - **What belongs to a lost card is still released.** Vulkan [requires and allows it](https://docs.vulkan.org/spec/latest/chapters/devsandqueues.html#devsandqueues-lost-device). It happens when the last scene on it is released.
-- **A card that does not answer and is not reported as lost** may still write to its staging memory. That memory and the card's objects are then never released, because releasing them could end the process. This can happen at most twice per tracer.
-- **The next image** makes one new attempt with a new device. If that is lost too, the tracer stays on the processor until the application makes a new one. `UnavailableReason` says so.
+- **A card that does not answer and is not reported as lost** may still write to its staging memory. That memory and the card's objects are then never released, because releasing them could end the process. This can happen at most twice in the whole life of a tracer.
+- **The next image makes a new attempt** with a new device. When the tracer stops trying:
+
+  | Loss | The tracer stays on the processor |
+  | --- | --- |
+  | Reported by the driver | After two losses without a finished image between them. A finished image clears the count, because a backend runs for months and a driver update can count as a loss |
+  | The card does not answer | After two in total. A finished image does not clear this count, because the memory is never released |
+
+  - The tracer knows scenes, not images. "Finished" means: a scene on the new device was released, the card had answered at least one batch for it, and none of its calls failed or was cancelled.
+  - Several images that lose the same device count as one loss.
+  - Once it stays on the processor, `UnavailableReason` says so, until the application makes a new tracer.
 - **Cancelling** takes effect before a batch, between the parts of a scene that is sent, and while waiting for memory or for a turn. What the card has already begun is waited for: a batch takes milliseconds, a tree 0.1 s at 2 x 2 km. For a much larger tree the 250 ms may not hold; not measured.
 
 ### Neighbouring images
