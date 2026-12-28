@@ -334,7 +334,7 @@ Speckle off, 0.5 m pixels, simpler tree, pixels above the noise floor:
 | All 10,750 that name another triangle or hit only once | 63 | **0** | **0.36 dB** |
 
 - At 1 x 1 km the last row leaves 20 of 32 pixels above 0.13 dB and the same greatest difference.
-- **The remaining 63 and 20 pixels come from rounding,** as slice C1 found, see [section 8](#cause-of-the-63-and-20-pixels).
+- **The remaining 63 and 20 pixels come from distances that differ by at most 1 mm,** most likely from rounding, as slice C1 found, see [section 8](#cause-of-the-63-and-20-pixels).
 - A tie has no right answer, so this is not a fault of the card. A fixed rule for ties would have to hold in both tracers and would change today's images; it is not proposed.
 
 ## 7. Adding up on the card, an estimate
@@ -367,26 +367,29 @@ The same work in seconds of all threads together:
 Measured on 2026-12-28 with the library's own `Sar.Gpu` as of `048dc24`, not the trial's code. Same card, driver, place and settings of the image as in section 6.
 
 - **All tests for a card pass** on .NET 8 and .NET 10: 92 each, one of them skipped because it is for software devices only. In the test scenes, with and without holes, card and processor agree on hit or miss for every ray, and the distances are at most 0.25 mm apart.
-- **The images are those of the trial.** Every figure of the comparison is the same: 32 and 117 pixels above 0.13 dB, 0 and 15 above 1 dB, greatest difference 0.36 and 6.2 dB, no difference in the shadow mask. A repeated image at 1 x 1 km was the same in every bit.
+- **The images are those of the trial.** Every figure of the comparison is the same: 32 and 117 pixels above 0.13 dB, 0 and 15 above 1 dB, greatest difference 0.36 and 6.2 dB, no difference in the shadow mask. A repeated image at 1 x 1 km had the same brightness in every bit; its shadow mask was not compared.
 
 ### Terrain with holes
 
-The scenes of the trial had no corner without data, so its images and times hold as they are. They say nothing about holes. For that, corners were taken out of the real terrain at 1 x 1 km:
+The scenes of the trial had no corner without data, so its images and times hold as they are. They say nothing about holes. For that, corners were taken out of the real terrain at 1 x 1 km. Batches up to 1,024 rays stay on the processor, as in normal use:
 
-| Corners taken out | Rays where only one of the two hits | Ray to the nearest edge of that triangle | Shadow mask differs | Pixels above 0.13 dB |
+| Corners taken out | Rays where only one of the two hits | Line of the ray to the nearest edge of the triangle that was hit | Shadow mask differs | Pixels above 0.13 dB |
 | --- | --- | --- | --- | --- |
 | None | 0 | - | 0 of 4 million | 32 |
 | Every 97th, 18,920 | 57 | at most 0.05 mm | 0 | 31 |
 | Every 7th, 262,173 | 35,168 | at most 0.07 mm | 97 (0.0024 %) | 18 |
 
-- **No hole is closed and none is too large.** Where only one of the two hits, the ray passes the edge of a triangle within 0.07 mm, and at that distance either answer is as good. More holes have more edges.
+- **This fits rounding at the edges.** Wherever only one of the two hits, the line of the ray passes an edge of the triangle within 0.07 mm. More holes have more edges. No ray showed a hole that was closed or too large by more than that; only the rays of these images were compared.
+- **With every batch on the card,** however small, 42, 2,649 and 35,277 rays hit only once, and the shadow mask differs in 33, 39 and 99 pixels. Normal use does not do this.
 - With every seventh corner missing the shadow mask is above the tolerance of M7 (0.001 %). Such a terrain is a test, not a case from real data.
 
 ### Cause of the 63 and 20 pixels
 
-**Rounding, not a fault of the card.** On the same triangle, distances from card and processor differ by fractions of a millimetre. `LineTracer` makes yes-or-no decisions with them, for example whether two hits lie on one surface or another ray is sent between them. Close to such a limit the smallest difference changes the decision, and with it the brightness of a pixel.
+**Shown:** the pixels come from distances to the same triangle that differ by at most 1 mm between card and processor. With the processor's answer for all other differing rays, 63 and 20 pixels remain; with its answer for every nearest hit, none.
 
-**The control needs no card:** the processor's image against a second one from the processor, whose distances were changed at random by at most the given amount.
+**Most likely:** ordinary rounding, made larger by `LineTracer`. It makes yes-or-no decisions with the distances, for example whether two hits lie on one surface or another ray is sent between them. Close to such a limit a tiny difference changes the decision, and with it the brightness of a pixel. The single decisions were not recorded.
+
+**A control without the card supports this:** the processor's image against a second one from the processor, whose distances were changed at random by at most about the given amount. It gives differences of the same kind and size, not the same pixels.
 
 | Compared with the processor's image | Above 0.13 dB, 1 x 1 km | 2 x 2 km | Greatest difference |
 | --- | --- | --- | --- |
@@ -395,9 +398,8 @@ The scenes of the trial had no corner without data, so its images and times hold
 | Processor, changed by up to 0.25 mm | 30 | 106 | 0.31 and 0.34 dB |
 | Card, every nearest hit with the processor's answer | 0 | 0 | 0 |
 
-- **Reflections are not the reason.** Changing only the mirrored rays leaves 1 pixel above 0.13 dB.
-- Which of the decisions it was for each pixel was not examined.
-- Larger differences on the same triangle play no part: replacing the rays that are more than 1 mm apart leaves the 63 and 20 pixels as they are.
+- **Reflections are not needed for it.** With reflections off, 28 of the card's 32 pixels and 107 of 117 are still there. In the control, changing only the rays of at most 100 m, which are the mirrored ones, gives 1 pixel.
+- **Larger differences on the same triangle are not needed either:** with the processor's answer for the rays more than 1 mm apart, the number of pixels and the greatest difference stay the same.
 
 ### Where the time goes
 
@@ -410,11 +412,11 @@ Real data, speckle on, 12 threads, moving vehicles off, median of the last three
 | Building the trees | 8 ms | 24 ms |
 | Copying rays and hits, all threads together | 117 ms | 424 ms |
 | Waiting for the card, all threads together | 203 ms | 696 ms |
-| Tracing on the card itself | 15 ms | 54 ms |
+| Tracing on the card itself, all batches together | 15 ms | 54 ms |
 | Batches | 1,263 | 4,470 |
 
-- **The card is hardly busy.** Copying and waiting are about 0.03 s of the image for each thread at 1 x 1 km and 0.09 s at 2 x 2 km. Nearly all the rest is work of the processor.
-- **Without full speed asked from Windows, everything took several times as long,** with and without the card: 10 to 41 s instead of about 2 s at 1 x 1 km. Windows slows down processes without a window, see [page 50](50-radar-products-design/50-sar-pipeline.md).
+- **The tracing itself is a small part.** Copying and waiting are about 0.03 s of the image for each thread at 1 x 1 km and 0.09 s at 2 x 2 km. Nearly all the rest is work of the processor.
+- **A first run did not ask Windows for full speed** and took 10 to 41 s for each image at 1 x 1 km, with and without the card. Other programs also ran then, so the two effects are not separated. Windows slows down processes without a window, see [page 50](50-radar-products-design/50-sar-pipeline.md).
 
 ## Decided on 2026-12-23
 
