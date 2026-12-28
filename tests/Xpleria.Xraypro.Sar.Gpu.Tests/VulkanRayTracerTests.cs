@@ -268,16 +268,19 @@ public sealed class VulkanRayTracerTests
     {
         VulkanRayTracer tracer = Start();
         IRayScene scene = await tracer.PrepareAsync(Square, Token);
+        using var started = new SemaphoreSlim(0);
         using var goOn = new ManualResetEventSlim();
         _card.WhenTracing = () =>
         {
+            started.Release();
             Assert.True(goOn.Wait(Long, Token));
             _card.Fail(CardFailure.Silent);
         };
         Task call = TraceAsync(scene);
+        Assert.True(await started.WaitAsync(Long, Token));
         Task end = tracer.DisposeAsync().AsTask(), released = scene.DisposeAsync().AsTask();
         goOn.Set();
-        await Assert.ThrowsAnyAsync<Exception>(() => call.WaitAsync(Long, Token));
+        await Assert.ThrowsAsync<RayTracerException>(() => call.WaitAsync(Long, Token));
         await Task.WhenAll(end, released).WaitAsync(Long, Token);
         Assert.Empty(_card.Faults);
         Assert.Equal("The graphics card does not answer.", tracer.UnavailableReason);

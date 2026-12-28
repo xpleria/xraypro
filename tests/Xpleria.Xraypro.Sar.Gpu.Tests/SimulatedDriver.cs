@@ -204,7 +204,7 @@ internal sealed unsafe class SimulatedDriver : IDisposable
             else if (next->SType == StructureType.PhysicalDeviceAccelerationStructurePropertiesKhr)
             {
                 var trees = (PhysicalDeviceAccelerationStructurePropertiesKHR*)next;
-                (trees->MaxPrimitiveCount, trees->MinAccelerationStructureScratchOffsetAlignment) = (1 << 20, 128);
+                (trees->MaxPrimitiveCount, trees->MinAccelerationStructureScratchOffsetAlignment) = ((1 << 21) - 1, 128);
             }
         }
     }

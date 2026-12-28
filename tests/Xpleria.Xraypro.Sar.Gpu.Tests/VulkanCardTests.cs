@@ -143,12 +143,12 @@ public sealed class VulkanCardTests : IDisposable
         ]);
         using (VulkanCard card = Start())
         {
-            Assert.Equal("separate", card.Name);
+            Assert.StartsWith("separate,", card.Name, StringComparison.Ordinal);
         }
 
         using (VulkanCard card = Start("BUILT"))
         {
-            Assert.Equal("built in", card.Name);
+            Assert.StartsWith("built in,", card.Name, StringComparison.Ordinal);
         }
     }
 
