@@ -449,7 +449,18 @@ internal sealed unsafe partial class VulkanCard : ICard
         }
 
         recorder.IsBusy = true;
-        Result result = _vk.WaitForFences(_device, 1, &fence, true, (ulong)_settings.TimeLimit.TotalNanoseconds);
+        Result result;
+        if (Control == "wait")
+        {
+            // Deliberately wrong: the card has finished, but Vulkan was never asked.
+            Thread.Sleep(200);
+            result = Result.Success;
+        }
+        else
+        {
+            result = _vk.WaitForFences(_device, 1, &fence, true, (ulong)_settings.TimeLimit.TotalNanoseconds);
+        }
+
         if (result is not (Result.Success or Result.ErrorDeviceLost))
         {
             // Too late, or the wait itself failed. Either way nobody knows whether the card still works on it.
@@ -464,9 +475,17 @@ internal sealed unsafe partial class VulkanCard : ICard
         _failure.ThrowIfFailed();
     }
 
+    private static readonly string? Control = Environment.GetEnvironmentVariable("XRAYPRO_CONTROL");
+
     private void Barrier(
         Recorder recorder, PipelineStageFlags from, AccessFlags written, PipelineStageFlags to, AccessFlags used)
     {
+        if (Control == "barrier" && from == PipelineStageFlags.ComputeShaderBit)
+        {
+            // Deliberately wrong: the hits are copied without waiting for the shader.
+            return;
+        }
+
         var barrier = new MemoryBarrier { SType = StructureType.MemoryBarrier, SrcAccessMask = written, DstAccessMask = used };
         _vk.CmdPipelineBarrier(recorder.Commands, from, to, 0, 1, &barrier, 0, null, 0, null);
     }
