@@ -183,7 +183,7 @@ public sealed class CardTests(ITestOutputHelper output)
 
     private static readonly GeoPoint Target = new(50, 9);
 
-    private static SarRequest Request()
+    internal static SarRequest Request(double? orientation = null)
     {
         GeoPoint below = Geodesy.From(Target, 270, 3000).Point;
         var radar = new PlatformState(
@@ -192,13 +192,13 @@ public sealed class CardTests(ITestOutputHelper output)
         return new SarRequest
         {
             Area = RequestConvention.Default.ToSarArea(
-                new SarInputs { CentrePoint = Target, SwathWidthMetres = 100 }, radar, 0).Value,
+                new SarInputs { CentrePoint = Target, SwathWidthMetres = 100, OrientationDegrees = orientation }, radar, 0).Value,
             PixelSpacingMetres = 0.5,
         };
     }
 
     /// <summary>Hills with a few boxes on them.</summary>
-    private static Scene Village()
+    internal static Scene Village()
     {
         var layout = new TerrainLayout(-400, -400, 4, 201, 201);
         var builder = new TerrainGridBuilder(layout, new VerticalDatum("test"));

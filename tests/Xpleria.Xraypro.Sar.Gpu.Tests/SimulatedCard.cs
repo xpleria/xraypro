@@ -13,6 +13,8 @@ internal sealed class SimulatedCard : ICard
     private readonly Lock _gate = new();
     private int _sending;
     private int _tracing;
+    private long _taken;
+    private long _limit = long.MaxValue;
 
     public string Name => "simulated";
 
@@ -23,6 +25,18 @@ internal sealed class SimulatedCard : ICard
 
     /// <summary>Called while a batch is on the way.</summary>
     public Action WhenTracing { get; set; } = () => { };
+
+    /// <summary>What each scene needs while it is built, and what it keeps.</summary>
+    public (long Greatest, long Kept) Need { get; set; } = (1000, 400);
+
+    /// <summary>What others leave of the card's memory.</summary>
+    public long Limit
+    {
+        get => Volatile.Read(ref _limit);
+        set => Volatile.Write(ref _limit, value);
+    }
+
+    public long OwnBytes { get; init; }
 
     public List<string> Faults { get; } = [];
 
@@ -41,9 +55,23 @@ internal sealed class SimulatedCard : ICard
         throw new RayTracerException(failure.Message());
     }
 
+    public long ReadLimit() => Limit;
+
+    public CardNeed Measure(CardGeometry geometry)
+    {
+        Failure.ThrowIfFailed();
+        return new CardNeed(Need.Greatest);
+    }
+
     public ICardScene Send(CardGeometry geometry, CancellationToken ct)
     {
         Enter(ref _sending, 1, "scenes sent");
+        (long greatest, long kept) = Need;
+        lock (_gate)
+        {
+            Note(_taken + greatest + OwnBytes > Limit, "more memory taken than there is");
+        }
+
         try
         {
             Failure.ThrowIfFailed();
@@ -52,9 +80,10 @@ internal sealed class SimulatedCard : ICard
             lock (_gate)
             {
                 LiveScenes++;
+                _taken += kept;
             }
 
-            return new Scene(this, _processor.PrepareAsync(geometry.Source, CancellationToken.None).AsTask().GetAwaiter().GetResult());
+            return new Scene(this, kept, _processor.PrepareAsync(geometry.Source, CancellationToken.None).AsTask().GetAwaiter().GetResult());
         }
         finally
         {
@@ -121,10 +150,12 @@ internal sealed class SimulatedCard : ICard
         }
     }
 
-    private sealed class Scene(SimulatedCard card, IRayScene inner) : ICardScene
+    private sealed class Scene(SimulatedCard card, long bytes, IRayScene inner) : ICardScene
     {
         private int _running;
         private bool _released;
+
+        public long Bytes => bytes;
 
         public IRayScene Inner => inner;
 
@@ -154,6 +185,7 @@ internal sealed class SimulatedCard : ICard
                 card.Note(card.IsDisposed && card.Failure != CardFailure.Silent, "scene released after the card");
                 _released = true;
                 card.LiveScenes--;
+                card._taken -= bytes;
             }
         }
     }

@@ -11,14 +11,19 @@ namespace Xpleria.Xraypro.Sar.Gpu;
 /// <param name="settings">The settings of the tracer.</param>
 /// <param name="started">Called when a call begins. False if the card has failed; the call then does not count.</param>
 /// <param name="ended">Called when a call that counts no longer uses the card or the caller's memory.</param>
-/// <param name="released">Called once, when everything has been released.</param>
+/// <param name="released">
+/// Called once, when everything has been released. True if the card has answered for the scene and no call failed or was
+/// cancelled.
+/// </param>
 internal sealed class VulkanRayScene(
     ICard card, ICardScene? sent, IRayScene processor, SemaphoreSlim turns, CardSettings settings,
-    Func<bool> started, Action ended, Action released) : IRayScene
+    Func<bool> started, Action ended, Action<bool> released) : IRayScene
 {
     private readonly Lock _gate = new();
     private readonly TaskCompletionSource _unused = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private int _running;
+    private volatile bool _hasAnswered;
+    private volatile bool _hasFailed;
     private Task? _disposal;
 
     public int PreferredBatchSize => CardSettings.GreatestBatch;
@@ -92,12 +97,18 @@ internal sealed class VulkanRayScene(
                     count = Math.Min(CardSettings.GreatestBatch, rays.Length - first);
                     RayCheck.Require(rays.Span.Slice(first, count));
                     card.Trace(sent, rays.Span.Slice(first, count), hits.Span.Slice(first, count), query == RayQuery.AnyHit);
+                    _hasAnswered = true;
                 }
                 finally
                 {
                     turns.Release();
                 }
             }
+        }
+        catch
+        {
+            _hasFailed = true;
+            throw;
         }
         finally
         {
@@ -125,7 +136,7 @@ internal sealed class VulkanRayScene(
         }
         finally
         {
-            released();
+            released(_hasAnswered && !_hasFailed);
         }
     }
 }

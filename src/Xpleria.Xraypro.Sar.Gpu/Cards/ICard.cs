@@ -4,7 +4,8 @@ namespace Xpleria.Xraypro.Sar.Gpu.Cards;
 
 /// <summary>
 /// A card that has been started. Its methods work on the calling thread and have finished when they return. Whoever uses
-/// it sends one scene at a time and no more batches at once than the settings say.
+/// it sends one scene at a time, into memory that <see cref="CardAccount"/> has reserved, and no more batches at once than
+/// the settings say.
 /// </summary>
 internal interface ICard : IDisposable
 {
@@ -14,6 +15,19 @@ internal interface ICard : IDisposable
     /// <summary>Whether the card has failed. Once it has, it stays so, and every further call throws.</summary>
     CardFailure Failure { get; }
 
+    /// <summary>Memory of the card that it needs for itself, without any scene.</summary>
+    long OwnBytes { get; }
+
+    /// <summary>
+    /// Reads how much memory of the card this one may use at this moment, together with <see cref="OwnBytes"/>. What others
+    /// use is taken off already.
+    /// </summary>
+    long ReadLimit();
+
+    /// <summary>Asks how much memory a scene needs, before anything is sent.</summary>
+    /// <exception cref="RayTracerException">The scene is above a limit of the driver.</exception>
+    CardNeed Measure(CardGeometry geometry);
+
     /// <summary>Copies a scene to the card and builds its search tree there. Disposing the result releases both.</summary>
     ICardScene Send(CardGeometry geometry, CancellationToken ct);
 
@@ -22,7 +36,14 @@ internal interface ICard : IDisposable
 }
 
 /// <summary>A scene on a card. No batch may be on the way when it is disposed.</summary>
-internal interface ICardScene : IDisposable;
+internal interface ICardScene : IDisposable
+{
+    /// <summary>Memory of the card that the scene keeps.</summary>
+    long Bytes { get; }
+}
+
+/// <summary>Memory of the card that a scene needs at most, which is while its tree is built.</summary>
+internal readonly record struct CardNeed(long Greatest);
 
 /// <summary>How a card failed.</summary>
 internal enum CardFailure
@@ -68,6 +89,15 @@ internal sealed record CardSettings
 
     /// <summary>A card that needs longer for one piece of work counts as one that does not answer.</summary>
     public TimeSpan TimeLimit { get; init; } = TimeSpan.FromSeconds(10);
+
+    /// <summary>
+    /// How long a scene may wait for the memory of the card. After that the processor does better, or a slow receiver of one
+    /// image could hold up all others.
+    /// </summary>
+    public TimeSpan Patience { get; init; } = TimeSpan.FromSeconds(10);
+
+    /// <summary>Greatest memory of the card that the tracer may use; null for the share of what the driver reports.</summary>
+    public long? MaxMemoryBytes { get; init; }
 
     /// <summary>Whether a card that is emulated in software may be used.</summary>
     public bool AllowSoftware { get; init; }

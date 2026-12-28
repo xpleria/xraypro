@@ -17,6 +17,12 @@ internal sealed unsafe partial class VulkanCard : ICard
 {
     private const int MostQueues = 8;
 
+    // Tells how much memory other programs leave.
+    private const string Budget = "VK_EXT_memory_budget";
+
+    // Of what the driver says the application can use. The rest is for what others take between a look and the use.
+    private const double UsableShare = 0.8;
+
     private static readonly string[] Extensions =
         ["VK_KHR_acceleration_structure", "VK_KHR_ray_query", "VK_KHR_deferred_host_operations"];
 
@@ -30,12 +36,18 @@ internal sealed unsafe partial class VulkanCard : ICard
     private readonly Device _device;
     private readonly uint _family;
     private readonly (Queue Queue, Lock Gate)[] _queues;
+    private readonly PhysicalDevice _physical;
     private readonly PhysicalDeviceMemoryProperties _memory;
+    private readonly int _heap;
+    private readonly bool _knowsBudget;
     private readonly ulong _greatestBlock;
     private readonly ulong _greatestTree;
     private readonly ulong _scratchAlignment;
     private readonly uint _mostBlocks;
     private int _blocks;
+
+    // Memory taken from the card's heap; never less than what is really taken.
+    private long _taken;
     private volatile CardFailure _failure;
 
     /// <summary>Starts the card.</summary>
@@ -54,7 +66,10 @@ internal sealed unsafe partial class VulkanCard : ICard
             Instance instance = CreateInstance();
             PhysicalDevice physical = Choose(instance, wanted);
 
+            _physical = physical;
             _memory = _vk.GetPhysicalDeviceMemoryProperties(physical);
+            _heap = LargestHeap(_memory);
+            _knowsBudget = _vk.IsDeviceExtensionPresent(physical, Budget);
             var trees = new PhysicalDeviceAccelerationStructurePropertiesKHR
             {
                 SType = StructureType.PhysicalDeviceAccelerationStructurePropertiesKhr,
@@ -84,6 +99,7 @@ internal sealed unsafe partial class VulkanCard : ICard
             (_layout, _pipeline) = CreatePipeline(out DescriptorSetLayout set);
             _times = settings.Clock is not null && _tickBits > 0 ? CreateTimes() : default;
             CreateSlots(set);
+            OwnBytes = _taken;
         }
         catch (Exception exception)
         {
@@ -102,6 +118,43 @@ internal sealed unsafe partial class VulkanCard : ICard
     public string Name { get; }
 
     public CardFailure Failure => _failure;
+
+    public long OwnBytes { get; }
+
+    public long ReadLimit()
+    {
+        ulong size = _memory.MemoryHeaps[_heap].Size;
+        if (!_knowsBudget)
+        {
+            return (long)(size / 2);
+        }
+
+        var budget = new PhysicalDeviceMemoryBudgetPropertiesEXT { SType = StructureType.PhysicalDeviceMemoryBudgetPropertiesExt };
+        var memory = new PhysicalDeviceMemoryProperties2 { SType = StructureType.PhysicalDeviceMemoryProperties2, PNext = &budget };
+        long before = Volatile.Read(ref _taken);
+        _vk.GetPhysicalDeviceMemoryProperties2(_physical, &memory);
+
+        // The driver speaks of the whole process. What others in it use, such as a second tracer, is not for this one. The
+        // greater of two readings, because a scene may be sent or released meanwhile.
+        long others = (long)budget.HeapUsage[_heap] - Math.Max(before, Volatile.Read(ref _taken));
+        return (long)(budget.HeapBudget[_heap] * UsableShare) - Math.Max(0, others);
+    }
+
+    private static int LargestHeap(in PhysicalDeviceMemoryProperties memory)
+    {
+        int largest = 0;
+        ulong most = 0;
+        for (int i = 0; i < memory.MemoryHeapCount; i++)
+        {
+            MemoryHeap heap = memory.MemoryHeaps[i];
+            if ((heap.Flags & MemoryHeapFlags.DeviceLocalBit) != 0 && heap.Size > most)
+            {
+                (largest, most) = (i, heap.Size);
+            }
+        }
+
+        return largest;
+    }
 
     public void Dispose() => _owned.Dispose();
 
@@ -235,13 +288,14 @@ internal sealed unsafe partial class VulkanCard : ICard
         {
             SType = StructureType.PhysicalDeviceVulkan12Features, BufferDeviceAddress = true, TimelineSemaphore = true, PNext = &trees,
         };
-        nint names = SilkMarshal.StringArrayToPtr(Extensions);
+        string[] extensions = _knowsBudget ? [.. Extensions, Budget] : Extensions;
+        nint names = SilkMarshal.StringArrayToPtr(extensions);
         try
         {
             var info = new DeviceCreateInfo
             {
                 SType = StructureType.DeviceCreateInfo, PNext = &twelve, QueueCreateInfoCount = 1, PQueueCreateInfos = &queue,
-                EnabledExtensionCount = (uint)Extensions.Length, PpEnabledExtensionNames = (byte**)names,
+                EnabledExtensionCount = (uint)extensions.Length, PpEnabledExtensionNames = (byte**)names,
             };
             Check(_vk.CreateDevice(physical, &info, null, out Device device));
             _owned.Add(() => _vk.DestroyDevice(device, null));
@@ -257,7 +311,8 @@ internal sealed unsafe partial class VulkanCard : ICard
     /// <param name="Buffer">The buffer over the whole of it.</param>
     /// <param name="Host">Where the processor sees it; 0 if it does not.</param>
     /// <param name="Address">Where the card sees it; 0 unless its use needs that.</param>
-    private readonly record struct Block(Buffer Buffer, nint Host, ulong Address);
+    /// <param name="Bytes">Its size.</param>
+    private readonly record struct Block(Buffer Buffer, nint Host, ulong Address, long Bytes);
 
     private Block Allocate(
         Owned owner, ulong bytes, BufferUsageFlags usage, MemoryPropertyFlags needed, MemoryPropertyFlags better = 0)
@@ -292,17 +347,20 @@ internal sealed unsafe partial class VulkanCard : ICard
             throw new RayTracerException("There are too many scenes on the graphics card.");
         }
 
+        long size = (long)requirements.Size;
+        long taken = _memory.MemoryTypes[(int)request.MemoryTypeIndex].HeapIndex == _heap ? size : 0;
+        Interlocked.Add(ref _taken, taken);
         Result result = _vk.AllocateMemory(_device, &request, null, out DeviceMemory memory);
         if (result != Result.Success)
         {
-            Interlocked.Decrement(ref _blocks);
+            GiveBack();
         }
 
         Check(result);
         owner.Add(() =>
         {
             _vk.FreeMemory(_device, memory, null);
-            Interlocked.Decrement(ref _blocks);
+            GiveBack();
         });
         Check(_vk.BindBufferMemory(_device, buffer, memory, 0));
 
@@ -320,7 +378,13 @@ internal sealed unsafe partial class VulkanCard : ICard
             address = _vk.GetBufferDeviceAddress(_device, &place);
         }
 
-        return new Block(buffer, (nint)host, address);
+        return new Block(buffer, (nint)host, address, size);
+
+        void GiveBack()
+        {
+            Interlocked.Decrement(ref _blocks);
+            Interlocked.Add(ref _taken, -taken);
+        }
     }
 
     private void RequireSize(ulong bytes)

@@ -17,4 +17,6 @@ Xpleria.Xraypro.Sar.Gpu.VulkanRayTracerOptions.<Clone>$() -> Xpleria.Xraypro.Sar
 Xpleria.Xraypro.Sar.Gpu.VulkanRayTracerOptions.DeviceName.get -> string?
 Xpleria.Xraypro.Sar.Gpu.VulkanRayTracerOptions.DeviceName.init -> void
 Xpleria.Xraypro.Sar.Gpu.VulkanRayTracerOptions.Equals(Xpleria.Xraypro.Sar.Gpu.VulkanRayTracerOptions? other) -> bool
+Xpleria.Xraypro.Sar.Gpu.VulkanRayTracerOptions.MaxCardMemoryBytes.get -> long?
+Xpleria.Xraypro.Sar.Gpu.VulkanRayTracerOptions.MaxCardMemoryBytes.init -> void
 Xpleria.Xraypro.Sar.Gpu.VulkanRayTracerOptions.VulkanRayTracerOptions() -> void

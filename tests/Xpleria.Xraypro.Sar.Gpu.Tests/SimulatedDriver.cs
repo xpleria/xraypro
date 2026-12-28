@@ -22,12 +22,13 @@ internal sealed unsafe class SimulatedDriver : IDisposable
         ["vkGetPhysicalDeviceProperties2"] = (nint)(delegate* unmanaged<nint, PhysicalDeviceProperties2*, void>)&GetProperties2,
         ["vkGetPhysicalDeviceFeatures2"] = (nint)(delegate* unmanaged<nint, PhysicalDeviceFeatures2*, void>)&GetFeatures2,
         ["vkGetPhysicalDeviceMemoryProperties"] = (nint)(delegate* unmanaged<nint, PhysicalDeviceMemoryProperties*, void>)&GetMemory,
+        ["vkGetPhysicalDeviceMemoryProperties2"] = (nint)(delegate* unmanaged<nint, PhysicalDeviceMemoryProperties2*, void>)&GetMemory2,
         ["vkGetPhysicalDeviceQueueFamilyProperties"] = (nint)(delegate* unmanaged<nint, uint*, QueueFamilyProperties*, void>)&GetFamilies,
         ["vkEnumerateDeviceExtensionProperties"] = (nint)(delegate* unmanaged<nint, nint, uint*, ExtensionProperties*, Result>)&GetExtensions,
         ["vkGetDeviceQueue"] = (nint)(delegate* unmanaged<nint, uint, uint, nint*, void>)&GetQueue,
         ["vkGetDeviceProcAddr"] = (nint)(delegate* unmanaged<nint, byte*, nint>)&GetDeviceProcAddr,
         ["vkCreateDevice"] = (nint)(delegate* unmanaged<nint, nint, nint, ulong*, Result>)&Create,
-        ["vkCreateBuffer"] = (nint)(delegate* unmanaged<nint, nint, nint, ulong*, Result>)&Create,
+        ["vkCreateBuffer"] = (nint)(delegate* unmanaged<nint, BufferCreateInfo*, nint, ulong*, Result>)&CreateBuffer,
         ["vkCreateCommandPool"] = (nint)(delegate* unmanaged<nint, nint, nint, ulong*, Result>)&Create,
         ["vkCreateFence"] = (nint)(delegate* unmanaged<nint, nint, nint, ulong*, Result>)&Create,
         ["vkCreateQueryPool"] = (nint)(delegate* unmanaged<nint, nint, nint, ulong*, Result>)&Create,
@@ -83,6 +84,10 @@ internal sealed unsafe class SimulatedDriver : IDisposable
     // Everything alive, with the memory that the processor sees.
     private readonly Dictionary<ulong, nint> _live = [];
 
+    // Sizes of the buffers, and of the blocks of the card's own memory.
+    private readonly Dictionary<ulong, ulong> _buffers = [];
+    private readonly Dictionary<ulong, ulong> _blocks = [];
+
     // Fences and commands of the work that the card may not have finished.
     private readonly Dictionary<ulong, nint> _working = [];
 
@@ -131,7 +136,15 @@ internal sealed unsafe class SimulatedDriver : IDisposable
     /// <summary>What the limits of the driver say about the number of blocks of memory.</summary>
     public uint MostBlocks { get; set; } = 4096;
 
-    /// <summary>The size of the card's only heap.</summary>
+    /// <summary>Memory of the card that is taken now, and the most that ever was.</summary>
+    public ulong Taken { get; private set; }
+
+    public ulong MostTaken { get; set; }
+
+    /// <summary>What the driver says the process can use, and what others in it use; null if it cannot say so.</summary>
+    public (ulong Budget, ulong Others)? Budget { get; set; } = (1UL << 32, 0);
+
+    /// <summary>The size of the card's heap, and of the one that the processor sees.</summary>
     public ulong HeapBytes { get; set; } = 1UL << 33;
 
     /// <summary>The largest block of memory that the driver gives.</summary>
@@ -181,6 +194,12 @@ internal sealed unsafe class SimulatedDriver : IDisposable
         }
 
         NativeMemory.Free((void*)memory);
+        _buffers.Remove(handle);
+        if (_blocks.Remove(handle, out ulong size))
+        {
+            Taken -= size;
+        }
+
         if (_live.Count > mayRemain)
         {
             Faults.Add($"{_live.Count} objects alive after the release of what they belong to");
@@ -269,15 +288,33 @@ internal sealed unsafe class SimulatedDriver : IDisposable
     }
 
     [UnmanagedCallersOnly]
-    private static void GetMemory(nint device, PhysicalDeviceMemoryProperties* memory)
+    private static void GetMemory(nint device, PhysicalDeviceMemoryProperties* memory) => Fill(memory);
+
+    [UnmanagedCallersOnly]
+    private static void GetMemory2(nint device, PhysicalDeviceMemoryProperties2* memory)
+    {
+        Fill(&memory->MemoryProperties);
+        var budget = (PhysicalDeviceMemoryBudgetPropertiesEXT*)memory->PNext;
+        if (_current!.Budget is not var (usable, others) || budget->SType != StructureType.PhysicalDeviceMemoryBudgetPropertiesExt)
+        {
+            _current.Faults.Add("asked for a budget that the driver does not know");
+            return;
+        }
+
+        budget->HeapBudget[0] = usable;
+        budget->HeapUsage[0] = _current.Taken + others;
+    }
+
+    private static void Fill(PhysicalDeviceMemoryProperties* memory)
     {
         const MemoryPropertyFlags Host = MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit;
-        memory->MemoryHeapCount = 1;
-        memory->MemoryHeaps[0].Size = _current!.HeapBytes;
+        memory->MemoryHeapCount = 2;
+        memory->MemoryHeaps[0] = new MemoryHeap { Size = _current!.HeapBytes, Flags = MemoryHeapFlags.DeviceLocalBit };
+        memory->MemoryHeaps[1].Size = _current.HeapBytes;
         memory->MemoryTypeCount = 3;
         memory->MemoryTypes[0].PropertyFlags = MemoryPropertyFlags.DeviceLocalBit;
-        memory->MemoryTypes[1].PropertyFlags = Host;
-        memory->MemoryTypes[2].PropertyFlags = Host | MemoryPropertyFlags.HostCachedBit;
+        memory->MemoryTypes[1] = new MemoryType { PropertyFlags = Host, HeapIndex = 1 };
+        memory->MemoryTypes[2] = new MemoryType { PropertyFlags = Host | MemoryPropertyFlags.HostCachedBit, HeapIndex = 1 };
     }
 
     [UnmanagedCallersOnly]
@@ -296,7 +333,8 @@ internal sealed unsafe class SimulatedDriver : IDisposable
     [UnmanagedCallersOnly]
     private static Result GetExtensions(nint device, nint layer, uint* count, ExtensionProperties* extensions)
     {
-        string[] names = ["VK_KHR_acceleration_structure", "VK_KHR_ray_query", "VK_KHR_deferred_host_operations"];
+        string[] names = ["VK_KHR_acceleration_structure", "VK_KHR_ray_query", "VK_KHR_deferred_host_operations", "VK_EXT_memory_budget"];
+        names = _current!.Budget is null ? names[..^1] : names;
         *count = (uint)names.Length;
         for (int i = 0; extensions != null && i < names.Length; i++)
         {
@@ -317,6 +355,18 @@ internal sealed unsafe class SimulatedDriver : IDisposable
     private static Result Create(nint parent, nint info, nint allocator, ulong* made) => _current!.Make(made);
 
     [UnmanagedCallersOnly]
+    private static Result CreateBuffer(nint device, BufferCreateInfo* info, nint allocator, ulong* made)
+    {
+        Result result = _current!.Make(made);
+        if (result == Result.Success)
+        {
+            _current._buffers.Add(*made, info->Size);
+        }
+
+        return result;
+    }
+
+    [UnmanagedCallersOnly]
     private static Result CreatePipelines(nint device, ulong cache, uint count, nint infos, nint allocator, ulong* made) =>
         _current!.Make(made);
 
@@ -330,6 +380,12 @@ internal sealed unsafe class SimulatedDriver : IDisposable
         {
             NativeMemory.Free((void*)memory);
         }
+        else if (info->MemoryTypeIndex == 0)
+        {
+            _current._blocks.Add(*made, info->AllocationSize);
+            _current.Taken += info->AllocationSize;
+            _current.MostTaken = Math.Max(_current.MostTaken, _current.Taken);
+        }
 
         return result;
     }
@@ -339,7 +395,10 @@ internal sealed unsafe class SimulatedDriver : IDisposable
 
     [UnmanagedCallersOnly]
     private static void GetRequirements(nint device, ulong buffer, MemoryRequirements* requirements) =>
-        *requirements = new MemoryRequirements { Size = 16 << 20, Alignment = 16, MemoryTypeBits = 7 };
+        *requirements = new MemoryRequirements
+        {
+            Size = (_current!._buffers[buffer] + 0xFFFF) & ~0xFFFFUL, Alignment = 16, MemoryTypeBits = 7,
+        };
 
     [UnmanagedCallersOnly]
     private static Result BindMemory(nint device, ulong buffer, ulong memory, ulong offset) => _current!.Step();
