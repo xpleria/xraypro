@@ -259,8 +259,9 @@ All on a PC with a card, real data, speckle off where images are compared:
 **Open: one image was late by itself (2026-12-29).** Since the start of a new card has a thread of its own, 207 of 208 repeats on the Windows build server passed; before, 92 of 94.
 
 - **What failed:** `DriverHangTests.No_image_waits_longer_than_the_limit_wherever_the_driver_hangs`, .NET 8, 1 of its 154 cases. The image ended after 16.4 s; the test allows 15 s, and that stays.
-- **What is known:** after 15.8 s the simulated driver had been hanging in `CreateDevice` for only 1.7 s. So about 14 s passed before that call. The pool had 14 threads and 28 pieces of work waiting, and new work began after 0.6 s.
-- **What is not known:** where the 14 s went. This is to be found out before the slice is merged, or stated clearly that it can't be found.
+- **What is known:** the time was lost in the image, after the first card had been given up. In that time the image started a new card and was finished on it. After 15.8 s the pool had 14 threads and 28 pieces of work waiting; new work began after 0.6 s. The slowest measured start of a thread took 2.4 s.
+- **Corrected:** this entry first said that about 14 s passed before the call `CreateDevice`. That was a misreading: the 1.7 s given for that call are its silence when the first card was given up, and don't count on after that.
+- **What is not known:** which step of the image took the time. This is to be found out before the slice is merged, or stated clearly that it can't be found.
 
 **Open: an image can miss the end of a new card's start (2026-12-29).** Found by reading the code, never seen. If the system has no thread left at the very moment when the images that wait for the start are told, one of them may not hear it. It then waits until it is cancelled. This must be solved before the graphics card is released.
 
