@@ -25,13 +25,9 @@ jobs:
         shell: bash
       # Three times each. A failing row is a result here, so only a missing one fails the job.
       - run: |
-          export POOL_LOG="$PWD/pool.txt"
           for i in 1 2 3; do
-            dotnet test --project tests/Xpleria.Xraypro.Sar.Gpu.Tests -c Release --no-build --filter-class Xpleria.Xraypro.Sar.Gpu.Tests.PoolHoldTests >> test.log 2>&1 || true
+            dotnet test --project tests/Xpleria.Xraypro.Sar.Gpu.Tests -c Release --no-build --filter-class Xpleria.Xraypro.Sar.Gpu.Tests.PoolTests >> test.log 2>&1
           done
-          text=$(sort pool.txt)
-          echo "::notice title=Pool::${text//$'\n'/%0A}"
-          [ "$(wc -l < pool.txt)" -eq 12 ]
         shell: bash
       - run: bash tools/ci/annotate_failures.sh test.log
         if: failure()
