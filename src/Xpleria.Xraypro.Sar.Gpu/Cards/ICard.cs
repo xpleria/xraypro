@@ -135,6 +135,9 @@ internal sealed record CardSettings
     /// <summary>Adds up where the time goes, if given.</summary>
     public CardClock? Clock { get; init; }
 
+    /// <summary>Queues of the card that are used at most, 1 to 8.</summary>
+    public int Queues { get; init; } = 8;
+
     /// <summary>Checks the way of rays and hits, if given. Only for trials.</summary>
     public CardWitness? Witness { get; init; }
 }

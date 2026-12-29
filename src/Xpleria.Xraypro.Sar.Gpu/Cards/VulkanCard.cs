@@ -309,7 +309,7 @@ internal sealed unsafe partial class VulkanCard : ICard
 
         return chosen < 0
             ? null
-            : ((uint)chosen, Math.Min(MostQueues, families[chosen].QueueCount), families[chosen].TimestampValidBits);
+            : ((uint)chosen, Math.Min((uint)_settings.Queues, families[chosen].QueueCount), families[chosen].TimestampValidBits);
     }
 
     private Device CreateDevice(PhysicalDevice physical, uint queues)
