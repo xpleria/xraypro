@@ -19,7 +19,10 @@ public sealed class DriverHangTests
 
     // On a slow machine a scene would read the free memory a second time, and every later call would get another number.
     private static VulkanRayTracer Start(SimulatedDriver driver, TimeSpan limit) => new(
-        new CardSettings { ProcessorBatch = 0, BatchesAtOnce = 1, TimeLimit = limit, MemoryInterval = Long },
+        new CardSettings
+        {
+            ProcessorBatch = 0, BatchesAtOnce = 1, TimeLimit = limit, MemoryInterval = Long, StartThread = driver.StartThread,
+        },
         settings => new VulkanCard(driver.Load, null, settings));
 
     // On a thread of its own, because a call that never ends must not take the test with it.

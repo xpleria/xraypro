@@ -292,6 +292,7 @@ public sealed class LateThreadTests : IDisposable
         _refuses = true;
         _starts.Set();
         Task<Exception?>? closing = null;
+        bool endsEarly = false;
         card.WhenQuiet = () =>
         {
             // On the only thread, which stays busy until the helper was refused another one for the closing.
@@ -299,11 +300,15 @@ public sealed class LateThreadTests : IDisposable
             {
                 closing = card.CloseAsync();
                 Assert.True(_refused.Wait(Long));
+
+                // The refusal reaches the helper just after that. If the closing were refused too, it would end now.
+                endsEarly = ((IAsyncResult)closing).AsyncWaitHandle.WaitOne(300);
             }
         };
         _goOn.Set();
         await busy.WaitAsync(Long, Token);
         Assert.Null(await closing!.WaitAsync(Long, Token));
+        Assert.False(endsEarly);
         Assert.True(_inner.IsDisposed);
         await UntilAsync(() => card.Threads == 0, "Threads are left.");
     }
@@ -317,14 +322,16 @@ public sealed class LateThreadTests : IDisposable
         Assert.True(await _asked.WaitAsync(Long, Token));
 
         // The last one to register is told first. The card does not know of the cancellation yet when the thread comes.
-        bool isBegun = false;
+        // So if the call ends in here, that thread has ended it.
+        bool hasEnded = false;
         using CancellationTokenRegistration first = stop.Token.Register(() =>
         {
             _starts.Set();
-            isBegun = _isSending.Wait(1000);
+            hasEnded = ((IAsyncResult)waiting).AsyncWaitHandle.WaitOne(Long);
         });
         stop.Cancel();
-        Assert.False(isBegun);
+        Assert.True(hasEnded);
+        Assert.Equal(0, _isSending.CurrentCount);
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => waiting.WaitAsync(Long, Token));
         _goOn.Set();
         await busy.WaitAsync(Long, Token);
@@ -332,31 +339,26 @@ public sealed class LateThreadTests : IDisposable
     }
 
     [Fact]
-    public async Task Code_of_the_application_that_blocks_a_thread_of_the_card_is_noticed()
+    public async Task Context_of_the_application_never_reaches_the_threads_of_the_card()
     {
-        // Such code runs whenever a thread enters the context of a call, so before anything of the card does.
-        bool blocks = false;
-        var local = new AsyncLocal<int>(change =>
+        int changes = 0;
+        var local = new AsyncLocal<int>(_ =>
         {
-            if (Volatile.Read(ref blocks) && change.CurrentValue == 7 && Thread.CurrentThread.Name == "Xraypro graphics card")
+            if (Thread.CurrentThread.Name?.StartsWith("Xraypro", StringComparison.Ordinal) == true)
             {
-                _goOn.Wait(Long);
+                Interlocked.Increment(ref changes);
             }
         })
         {
             Value = 7,
         };
-        int sending = 0;
+        int sending = -1, closing = -1;
         _inner.WhenSending = _ => sending = local.Value;
-        var card = new WatchedCard(Settings(limit: 1), _ => _inner);
+        _inner.WhenClosing = () => closing = local.Value;
+        var card = new WatchedCard(Settings(), _ => _inner);
         await card.SendAsync(Geometry(), Token).WaitAsync(Long, Token);
-        Assert.Equal(7, sending);
-
-        Volatile.Write(ref blocks, true);
-        Assert.IsType<RayTracerException>(await card.CloseAsync().WaitAsync(TimeSpan.FromSeconds(15), Token));
-        _goOn.Set();
-        await UntilAsync(() => card.Threads == 0, "Threads are left.");
-        Assert.False(_inner.IsDisposed);
+        Assert.Null(await card.CloseAsync().WaitAsync(Long, Token));
+        Assert.Equal((7, 0, 0, 0), (local.Value, sending, closing, changes));
     }
 
     [Fact]

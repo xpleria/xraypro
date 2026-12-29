@@ -7,6 +7,8 @@ namespace Xpleria.Xraypro.Sar.Gpu.Cards;
 /// <remarks>
 /// Whoever starts a thread is held up until it runs, which takes seconds on a busy machine. So a helper does nothing else,
 /// and <see cref="Run"/> never waits. A thread that is free takes the next work itself.
+/// The execution context of the caller does not go along: entering and leaving it can call code of the application, and if
+/// that blocked, the thread would be missing without anybody noticing.
 /// </remarks>
 internal sealed class CardThreads
 {
@@ -66,6 +68,12 @@ internal sealed class CardThreads
     {
         lock (_gate)
         {
+            if (_isClosed)
+            {
+                // It was cancelled while it was being handed over, see Close.
+                return;
+            }
+
             _work.AddLast(new Work(work, refuse));
 
             // One that was woken counts as idle until it runs, and so does the work it was woken for.

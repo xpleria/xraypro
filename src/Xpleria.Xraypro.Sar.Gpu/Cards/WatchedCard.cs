@@ -299,27 +299,7 @@ internal sealed class WatchedCard
         {
             // Releasing and closing wait for a thread instead. There is one that comes back: the card still answers, so not
             // all of them hang.
-            // Whatever the application keeps for a call goes along, as with the pool. That may call its code, so the thread
-            // takes the work first: then the time counts.
-            var context = ExecutionContext.Capture();
-            _threads.Run(
-                () =>
-                {
-                    if (!call.TryBegin())
-                    {
-                        return;
-                    }
-
-                    if (context is null)
-                    {
-                        Do(call, work, done);
-                    }
-                    else
-                    {
-                        ExecutionContext.Run(context, _ => Do(call, work, done), null);
-                    }
-                },
-                kind == CardWork.Use ? Refuse : null);
+            _threads.Run(() => Do(call, work, done), kind == CardWork.Use ? Refuse : null);
         }
 
         void Refuse(Exception cause)
@@ -335,6 +315,12 @@ internal sealed class WatchedCard
     // On a thread of the card.
     private void Do<T>(CardCall call, Func<T> work, Action<T> done)
     {
+        // False if it was cancelled. Whoever did that has told whoever waits.
+        if (!call.TryBegin())
+        {
+            return;
+        }
+
         T result;
         try
         {

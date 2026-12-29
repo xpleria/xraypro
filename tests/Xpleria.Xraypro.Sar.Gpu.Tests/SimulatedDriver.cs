@@ -122,6 +122,13 @@ internal sealed unsafe class SimulatedDriver : IDisposable
 
     public SimulatedDriver() => Flowing.Value = _ofThread = this;
 
+    /// <summary>Starts a thread of the card that knows this driver. The library itself passes no context on.</summary>
+    public void StartThread(Thread thread)
+    {
+        Flowing.Value = this;
+        thread.Start();
+    }
+
     private static SimulatedDriver Current => Flowing.Value ?? _ofThread!;
 
     /// <summary>The number of the call that does not come back, counted from 1 over all calls; 0 for none.</summary>
