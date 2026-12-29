@@ -41,6 +41,26 @@ internal sealed class Evidence(IRayTracer tested, string reference, string folde
     public async ValueTask<IRayScene> PrepareAsync(RayGeometry geometry, CancellationToken ct) =>
         new Scene(this, geometry, await tested.PrepareAsync(geometry, ct));
 
+    private readonly ConcurrentQueue<(string Name, byte[] Rays, uint[] Answer, int Count, bool Any)> _caught = new();
+
+    /// <summary>Called by the library when the marker finds something: saves it before that batch's memory is looked at again.</summary>
+    public void Catch(string name, byte[] rays, uint[] answer, int count, bool any)
+    {
+        string file = Path.Combine(folder, Invariant($"caught-{DateTime.Now:MMdd-HHmmss-fff}-{Guid.NewGuid():N}"));
+        File.WriteAllBytes(file + ".rays", rays);
+        File.WriteAllBytes(file + ".answer", MemoryMarshal.AsBytes<uint>(answer).ToArray());
+        say($"CAUGHT {name}{(any ? ", any hit" : "")}, saved as {Path.GetFileName(file)}");
+        if (count == 0)
+        {
+            // A scene that came back different. A tree must not be built from it, and its memory must not be released.
+            say("END 8");
+            Console.Out.Flush();
+            Environment.Exit(8);
+        }
+
+        _caught.Enqueue((name, rays, answer, count, any));
+    }
+
     private static ConcurrentDictionary<UInt128, UInt128> Load(string path)
     {
         var known = new ConcurrentDictionary<UInt128, UInt128>();
@@ -201,6 +221,7 @@ internal sealed class Evidence(IRayTracer tested, string reference, string folde
 
         private async Task CompareAsync()
         {
+            await JudgeCaughtAsync();
             Batch[] done = [.. _batches.Where(batch => batch.IsComplete).OrderBy(batch => batch.Number)];
             var different = new ConcurrentBag<Batch>();
             var unknown = new ConcurrentBag<Batch>();
@@ -262,6 +283,27 @@ internal sealed class Evidence(IRayTracer tested, string reference, string folde
             if (better is not null && first.Query == RayQuery.Nearest)
             {
                 FindOrigin(first, better, done);
+            }
+        }
+
+        // By the processor only: the card may still be at work on them.
+        private async Task JudgeCaughtAsync()
+        {
+            if (all._caught.IsEmpty)
+            {
+                return;
+            }
+
+            await using IRayScene scene = await all._processor.PrepareAsync(geometry, default);
+            while (all._caught.TryDequeue(out var caught))
+            {
+                using var batch = new Batch(0, caught.Count, caught.Any ? RayQuery.AnyHit : RayQuery.Nearest);
+                MemoryMarshal.Cast<byte, Ray>(caught.Rays).CopyTo(batch.Rays);
+                MemoryMarshal.Cast<uint, RayHit>(caught.Answer)[..caught.Count].CopyTo(batch.Hits);
+                RayHit[] right = await TraceAsync(scene, batch);
+                int[] far = [.. Enumerable.Range(0, batch.Count).Where(i => IsFar(batch.Hits[i], right[i], batch.Query))];
+                all.Say($"CAUGHT {caught.Name}: {far.Length} of {batch.Count} hits are far from the processor's"
+                    + (far.Length == 0 ? "" : $", the first is {far[0]}, the last {far[^1]}"));
             }
         }
 
@@ -348,7 +390,7 @@ internal sealed class Evidence(IRayTracer tested, string reference, string folde
             int[] wrong = [.. Enumerable.Range(0, batch.Count).Where(i => !Same(batch.Hits[i], right[i], batch.Query))];
             int[] telling = [.. wrong.Where(i => !batch.Hits[i].IsMiss)];
             (int Same, Batch? Of) best = (0, null);
-            foreach (Batch other in done.Where(other => other != batch))
+            foreach (Batch other in done.Where(other => other != batch && other.Query == RayQuery.Nearest))
             {
                 int same = telling.Count(i => i < other.Count && Same(batch.Hits[i], other.Hits[i], RayQuery.Nearest));
                 best = same > best.Same ? (same, other) : best;

@@ -193,7 +193,9 @@ internal sealed unsafe partial class VulkanCard
             Run(recorder);
             if (CardWitness.Compare(sent.AsSpan(0, bytes), back) is { } finding)
             {
+                witness.Stop();
                 witness.Findings.Enqueue($"scene, from byte {at}: {finding}");
+                witness.Keep?.Invoke($"scene, from byte {at}: {finding}", back.ToArray(), [], 0, false);
             }
 
             at += bytes;

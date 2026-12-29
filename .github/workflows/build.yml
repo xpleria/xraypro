@@ -51,6 +51,12 @@ jobs:
       - run: bash tools/shaders/compile.sh --check
       - run: dotnet build tools/ci/evidence/Evidence.csproj -c Release 2>&1 | tee test.log
         shell: bash
+      - run: |
+          git fetch --depth 1 origin 0bb1bf356a85529c79d8a1c1008f03edf76db7e9
+          git worktree add --detach "$RUNNER_TEMP/old" 0bb1bf356a85529c79d8a1c1008f03edf76db7e9
+          cp -r tools/ci/evidence "$RUNNER_TEMP/evidence-old"
+          dotnet build "$RUNNER_TEMP/evidence-old/Evidence.csproj" -c Release -p:Lib="$RUNNER_TEMP/old" -p:Marker=false -p:Way=old 2>&1 | tee test.log
+        shell: bash
       - run: dotnet build tests/Xpleria.Xraypro.Sar.Gpu.Tests -c Release 2>&1 | tee test.log
         shell: bash
       - run: dotnet test --project tests/Xpleria.Xraypro.Sar.Gpu.Tests -c Release --no-build 2>&1 | tee test.log

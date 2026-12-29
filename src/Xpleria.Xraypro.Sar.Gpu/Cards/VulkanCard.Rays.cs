@@ -141,6 +141,11 @@ internal sealed unsafe partial class VulkanCard
         Barrier(
             recorder, PipelineStageFlags.TransferBit, AccessFlags.TransferWriteBit, PipelineStageFlags.HostBit, AccessFlags.HostReadBit);
         long recorded = Stopwatch.GetTimestamp();
+        if (witness is { HasStopped: true })
+        {
+            throw new RayTracerException("The trial has stopped after an answer that was not complete.");
+        }
+
         Run(recorder, after: scene.Built);
         long answered = Stopwatch.GetTimestamp();
 
@@ -148,10 +153,13 @@ internal sealed unsafe partial class VulkanCard
         var words = new ReadOnlySpan<uint>((void*)slot.HitsHere.Host, (int)hitsSent / sizeof(uint));
         ReadOnlySpan<uint> seen = witness is null ? words : words.ToArray();
         string? finding = witness is null ? null : CardWitness.Check(seen, count, number);
-        if (finding is not null)
+        string? changed = ReadsBack ? Compare(slot.RaysHere, slot.RaysBack, (int)raysSent) : null;
+        string name = witness is null ? "" : $"batch {number}, {count} rays, place {slot.Number}, queue {recorder.Queue}";
+        if (finding is not null || changed is not null)
         {
             witness!.Stop();
             slot.IsSuspect = witness.HasStopped;
+            witness.Keep?.Invoke(name, new Span<byte>((void*)slot.RaysHere.Host, count * (int)RayBytes).ToArray(), seen.ToArray(), count, any);
         }
 
         batch.CopyHitsFrom(MemoryMarshal.Cast<uint, RayHit>(seen)[..count]);
@@ -163,9 +171,7 @@ internal sealed unsafe partial class VulkanCard
                 finding += $"; later: {CardWitness.Check(words, count, number) ?? "complete"}";
             }
 
-            witness.Note(
-                $"batch {number}, {count} rays, place {slot.Number}, queue {recorder.Queue}", finding,
-                ReadsBack ? Compare(slot.RaysHere, slot.RaysBack, (int)raysSent) : null);
+            witness.Note(name, finding, changed);
         }
 
         // If the card was lost before the copy was complete, the copy is worth nothing.

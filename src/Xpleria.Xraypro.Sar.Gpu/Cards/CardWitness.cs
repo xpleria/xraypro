@@ -48,6 +48,12 @@ internal sealed class CardWitness
     /// <summary>To be called before anything else is done about such an answer.</summary>
     public void Stop() => _hasGap = true;
 
+    /// <summary>
+    /// Gets a batch at the moment something was found, before anything else happens to its memory: its name, the rays as they were
+    /// sent, the answer as it was first seen, the number of rays, and whether any hit was asked for. Of a scene only the name.
+    /// </summary>
+    public Action<string, byte[], uint[], int, bool>? Keep { get; init; }
+
     /// <summary>Batches that were checked.</summary>
     public long Batches => Interlocked.Read(ref _batches);
 

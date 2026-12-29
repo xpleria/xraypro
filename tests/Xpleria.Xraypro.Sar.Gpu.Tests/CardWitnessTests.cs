@@ -84,14 +84,27 @@ public sealed class CardWitnessTests
     public void After_an_incomplete_answer_a_trial_can_stop_and_leave_its_memory_alone()
     {
         using var driver = new SimulatedDriver { Computes = true };
-        var witness = new CardWitness { StopsAtFinding = true, WaitForMore = () => { } };
+        var kept = new List<(string Name, int Rays, uint First, int Count, bool Any)>();
+        bool hasWaited = false;
+        var witness = new CardWitness
+        {
+            StopsAtFinding = true,
+            WaitForMore = () => hasWaited = true,
+            Keep = (name, rays, answer, count, any) =>
+            {
+                Assert.False(hasWaited);
+                kept.Add((name, rays.Length, answer[0], count, any));
+            },
+        };
         using VulkanCard card = Start(driver, witness);
         using ICardScene scene = card.Send(Square, CancellationToken.None);
         Trace(card, scene, 1000);
         Assert.False(witness.HasStopped);
+        Assert.Empty(kept);
         driver.Does = (_, i) => i == 2 ? 0 : 1;
         Trace(card, scene, 2000);
         Assert.True(witness.HasStopped);
+        Assert.Equal(("batch 2, 130 rays, place 0, queue 0", 130 * 32, CardWitness.Nothing, 130, false), Assert.Single(kept));
 
         driver.Does = (_, _) => 1;
         int before = driver.Met;

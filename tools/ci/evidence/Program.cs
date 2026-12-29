@@ -17,7 +17,8 @@ using static System.FormattableString;
 // way, joined with commas: card | none (the processor plays the card)
 //                          plain (images only, nothing kept) | marker | back (marker, and reads rays and scenes back)
 //                          one (one queue) | spoil (none only: image 2 gets one wrong batch)
-// Exit 0: every image good; 8: something wrong was found; 9: the card was lost; 10: the program could not work.
+// Exit 0: every image good; 8: something wrong was found; 9: the card failed, the notice says how; 10: the program could not work,
+// or data and scene are not those of 28 December.
 Power.FullSpeed();
 (string data, string cache, string folder, string reference) = (args[0], args[1], args[2], args[3]);
 (int threads, int images) = (int.Parse(args[4]), int.Parse(args[5]));
@@ -32,6 +33,7 @@ var source = new GeoSceneSource(
 
 var clock = new CardClock();
 Func<string>? ask = null;
+Evidence? evidence = null;
 Func<bool> isSuspect = () => false;
 Func<(long Batches, string[] Findings)> witnessed = () => (0, []);
 VulkanRayTracer? card = null;
@@ -41,7 +43,7 @@ if (way.Contains("card"))
 #if MARKER
     if (way.Contains("marker") || way.Contains("back"))
     {
-        var witness = new CardWitness { ReadsBack = way.Contains("back"), StopsAtFinding = true };
+        var witness = new CardWitness { ReadsBack = way.Contains("back"), StopsAtFinding = true, Keep = (name, rays, answer, count, any) => evidence?.Catch(name, rays, answer, count, any) };
         settings = settings with { Witness = witness };
         isSuspect = () => witness.HasStopped;
         ask = () => witness.Ask();
@@ -73,17 +75,17 @@ if (way.Contains("card"))
 #endif
     card = new VulkanRayTracer(settings, used => new VulkanCard(Vk.GetApi, null, used));
     Say($"card: {card.UnavailableReason ?? card.DeviceName}, way {args[7]}");
-    if (card.UnavailableReason is not null)
+    if (card.UnavailableReason is not null || card.DeviceName?.Contains("RTX 3080") != true)
     {
         return 10;
     }
 }
 
-// 25 images of the card on that day had this sum.
-const string December = "29DEDB2BA09B36E0";
+// The sums of that day: of all good images of the card, and of all images of the processor.
+const string December = "29DEDB2BA09B36E0", DecemberProcessor = "701DBF9081CB2BE8";
 int image = 0;
 IRayTracer tested = card is null ? new ProcessorRayTracer() : card;
-Evidence? evidence = way.Contains("plain") ? null : new Evidence(tested, reference + ".batches", folder, Say, ask, isSuspect)
+evidence = way.Contains("plain") ? null : new Evidence(tested, reference + ".batches", folder, Say, ask, isSuspect)
 {
     Spoil = !way.Contains("spoil") ? null : (number, hits) =>
     {
@@ -97,10 +99,18 @@ Evidence? evidence = way.Contains("plain") ? null : new Evidence(tested, referen
 };
 
 var processor = new ProcessorRayTracer();
-string checks = reference + ".images";
-string[] kept = File.Exists(checks) ? File.ReadAllLines(checks) : [];
-string? fromProcessor = kept.Length > 1 ? kept[0] : null, fromCard = kept.Length > 1 ? kept[1] : null;
+string expected = card is null ? DecemberProcessor : December;
 int code = 0;
+
+// Before the card gets anything: is it the scene of that day at all? Without this another scene would look like a wrong image.
+string scene = Check((await MakeAsync(processor)).Image);
+Say($"the processor's image: {scene}");
+if (scene != DecemberProcessor)
+{
+    Say($"FAILED: that is not the one of 28 December, {DecemberProcessor}: other data or another scene");
+    return 10;
+}
+
 for (image = 1; image <= images && code == 0; image++)
 {
     // As in the run in which the card was lost: the card rests, while the processor makes the same image.
@@ -108,9 +118,9 @@ for (image = 1; image <= images && code == 0; image++)
     {
         await Task.Delay(TimeSpan.FromSeconds(rest));
         string right = Check((await MakeAsync(processor)).Image);
-        if (right != (fromProcessor ??= right))
+        if (right != DecemberProcessor)
         {
-            Say($"WRONG: the processor's image {right} is not {fromProcessor}");
+            Say($"WRONG: the processor's image {right} is not {DecemberProcessor}");
             code = 8;
             break;
         }
@@ -153,7 +163,7 @@ for (image = 1; image <= images && code == 0; image++)
 
     if (made.Tracer != tested.Name)
     {
-        Say(Invariant($"{(code == 0 ? "LOSS" : "STOPPED")} image {image}: made by {made.Tracer}, {seconds:F3} s, check {Check(made)}, the processor's is {fromProcessor}"));
+        Say(Invariant($"{(code == 0 ? "THE CARD FAILED," : "STOPPED,")} image {image}: made by {made.Tracer}, {seconds:F3} s, check {Check(made)}, the processor's is {DecemberProcessor}"));
         foreach (Notice notice in made.Info.Notices)
         {
             Say($"notice {notice.Code}: {notice.Text}");
@@ -167,26 +177,16 @@ for (image = 1; image <= images && code == 0; image++)
     Say(Invariant($"image {image}: {seconds:F3} s, check {check}, batches {evidence?.Batches}, new {evidence?.New}, different {evidence?.Different}, marked {batches}")
         + (way.Contains("clock") ? Invariant($", copying {Ms(clock.Copying):F1} ms, waiting {Ms(clock.Waiting):F1} ms") : ""));
     clock.Copying = clock.Waiting = 0;
-    if (fromCard is null && card is not null && check != December)
+    if (check != expected)
     {
-        Say($"WRONG or another scene: the first image {check} is not the one of 28 December, {December}");
-        code = 8;
-    }
-
-    if (check != (fromCard ??= check))
-    {
-        Say($"WRONG: image {check} is not {fromCard}" + (evidence?.Different == 0 ? ", although every batch answered as before" : ""));
+        Say($"WRONG: image {check} is not {expected}"
+            + (evidence is null ? "" : $"; batches with another answer than before: {evidence.Different}, never seen before: {evidence.New}"));
         code = 8;
     }
 
     if (evidence?.Different > 0)
     {
         code = 8;
-    }
-
-    if (code == 0 && kept.Length < 2 && fromProcessor is not null)
-    {
-        File.WriteAllLines(checks, kept = [fromProcessor, fromCard]);
     }
 
     if (code == 0 && evidence?.New > 0)
