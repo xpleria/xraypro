@@ -17,6 +17,9 @@ public sealed class LateThreadTests : IDisposable
     private readonly SemaphoreSlim _asked = new(0);
     private volatile bool _refuses;
 
+    // Whether every new thread is late, or only one that was asked for before this was cleared.
+    private volatile bool _areLate = true;
+
     // Holds the thread that has begun a scene, so that the next work needs another thread.
     private readonly ManualResetEventSlim _goOn = new();
     private readonly SemaphoreSlim _isSending = new(0);
@@ -32,7 +35,7 @@ public sealed class LateThreadTests : IDisposable
 
     private void StartThread(Thread thread)
     {
-        if (!_starts.IsSet)
+        if (_areLate && !_starts.IsSet)
         {
             _asked.Release();
             _starts.Wait(Long);
@@ -146,12 +149,10 @@ public sealed class LateThreadTests : IDisposable
         Assert.DoesNotContain("waiting for a thread", card.Hang);
         await UntilAsync(() => card.Running == 0, "Work is left.");
 
-        // The only thread hangs, so closing waits until the system starts another one.
-        Task<Exception?> closing = card.CloseAsync();
-        await Task.Delay(50, Token);
-        Assert.False(closing.IsCompleted);
+        // The only thread hangs. Nothing of such a card is released, so closing it needs no other one.
+        Assert.Null(await card.CloseAsync().WaitAsync(Long, Token));
+        Assert.False(_inner.IsDisposed);
         _starts.Set();
-        Assert.Null(await closing.WaitAsync(Long, Token));
         _goOn.Set();
         await UntilAsync(() => card.Threads == 0, "Threads are left.");
     }
@@ -215,49 +216,100 @@ public sealed class LateThreadTests : IDisposable
         await scene.TraceAsync(new Ray[] { new(new(8, 2, 5), 0, -Vector3.UnitZ, 100) }, new RayHit[1], RayQuery.Nearest, Token);
     }
 
-    // The first card hangs at its start, so closing it needs a second thread. That one is late.
+    // The first card hangs in a scene while the system is starting another thread for it.
     [Fact]
-    public async Task Images_go_on_while_the_thread_that_closes_a_card_is_being_started()
+    public async Task Neither_images_nor_the_end_of_the_tracer_wait_for_a_late_thread_of_a_failed_card()
     {
-        Thread? firstHelper = null;
-        int starts = 0;
-        _starts.Reset();
-        var settings = Settings(limit: 1) with
+        SimulatedCard? hung = null;
+        using var isHanging = new SemaphoreSlim(0);
+        var settings = Settings(limit: 1);
+        var tracer = new VulkanRayTracer(settings, _ => hung is null ? hung = new SimulatedCard() : _inner);
+        hung!.WhenSending = _ =>
         {
-            StartThread = thread =>
-            {
-                if (Interlocked.CompareExchange(ref firstHelper, Thread.CurrentThread, null) == Thread.CurrentThread)
-                {
-                    _asked.Release();
-                    _starts.Wait(Long);
-                }
-
-                thread.UnsafeStart();
-            },
+            isHanging.Release();
+            _goOn.Wait(Long);
         };
-        var tracer = new VulkanRayTracer(settings, _ =>
-        {
-            if (Interlocked.Increment(ref starts) == 1)
-            {
-                CardCall.NoteStart(new SimulatedCard());
-                _goOn.Wait(Long);
-            }
+        _starts.Reset();
+        Task<IRayScene> first = tracer.PrepareAsync(Square, Token).AsTask(), second = tracer.PrepareAsync(Square, Token).AsTask();
+        Assert.True(await isHanging.WaitAsync(Long, Token));
+        Assert.True(await _asked.WaitAsync(Long, Token));
+        await Assert.ThrowsAsync<RayTracerException>(() => first.WaitAsync(Long, Token));
+        await Assert.ThrowsAsync<RayTracerException>(() => second.WaitAsync(Long, Token));
 
-            return _inner;
-        });
+        // The second card gets its first thread; only that of the failed one is still missing.
+        _areLate = false;
         for (int i = 0; i < 3; i++)
         {
             await using IRayScene scene = await tracer.PrepareAsync(Square, Token).AsTask().WaitAsync(Long, Token);
             await scene.TraceAsync(new Ray[] { new(new(8, 2, 5), 0, -Vector3.UnitZ, 100) }, new RayHit[1], RayQuery.Nearest, Token);
         }
 
-        Assert.True(await _asked.WaitAsync(Long, Token));
-        Task end = tracer.DisposeAsync().AsTask();
-        await _inner.Closed.WaitAsync(Long, Token);
-        Assert.False(end.IsCompleted);
-        _starts.Set();
-        await end.WaitAsync(Long, Token);
+        await tracer.DisposeAsync().AsTask().WaitAsync(Long, Token);
+        Assert.False(_starts.IsSet);
+        Assert.Equal((false, true), (hung.IsDisposed, _inner.IsDisposed));
         Assert.Empty(_inner.Faults);
+    }
+
+    [Fact]
+    public async Task Work_that_was_cancelled_before_it_was_handed_over_never_begins()
+    {
+        int begun = 0;
+        _inner.WhenSending = _ => Interlocked.Increment(ref begun);
+        var card = new WatchedCard(Settings(), _ => _inner);
+        for (int i = 0; i < 5000; i++)
+        {
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => card.SendAsync(Geometry(), new CancellationToken(true)));
+        }
+
+        Assert.Null(await card.CloseAsync().WaitAsync(Long, Token));
+        Assert.Equal(0, begun);
+    }
+
+    [Fact]
+    public async Task Work_that_waited_while_the_card_was_lost_never_begins()
+    {
+        (WatchedCard card, _, Task<WatchedScene> busy) = await OccupyAsync();
+        Task<long> waiting = card.ReadLimitAsync(0);
+        Assert.True(await _asked.WaitAsync(Long, Token));
+        Assert.Throws<RayTracerException>(() => _inner.Fail(CardFailure.Lost));
+
+        // The other call has not ended yet, so nobody has noticed the loss when the thread comes.
+        _starts.Set();
+        var failure = await Assert.ThrowsAsync<RayTracerException>(() => waiting.WaitAsync(Long, Token));
+        Assert.Equal(CardFailure.Lost.Message(), failure.Message);
+        _goOn.Set();
+        await Task.WhenAny(busy).WaitAsync(Long, Token);
+        _ = busy.Exception;
+        await card.CloseAsync().WaitAsync(Long, Token);
+    }
+
+    [Fact]
+    public async Task Card_is_closed_also_if_the_system_refuses_every_other_thread()
+    {
+        (WatchedCard card, WatchedScene scene, Task<WatchedScene> busy) = await OccupyAsync();
+        _refuses = true;
+        _starts.Set();
+        Task<Exception?> closing = card.CloseAsync();
+        _goOn.Set();
+        await busy.WaitAsync(Long, Token);
+        Assert.Null(await closing.WaitAsync(Long, Token));
+        Assert.True(_inner.IsDisposed);
+        await UntilAsync(() => card.Threads == 0, "Threads are left.");
+        Assert.NotNull(scene);
+    }
+
+    [Fact]
+    public async Task Scene_that_waits_for_memory_is_told_that_a_thread_is_missing()
+    {
+        (WatchedCard card, _, Task<WatchedScene> busy) = await OccupyAsync();
+        _refuses = true;
+        _starts.Set();
+        var failure = await Assert.ThrowsAsync<RayTracerException>(
+            () => new CardAccount(card, Settings()).ReserveAsync(new CardNeed(1), Token).WaitAsync(Long, Token));
+        Assert.Equal("The system has no thread for the graphics card.", failure.Message);
+        _goOn.Set();
+        await busy.WaitAsync(Long, Token);
+        Assert.Null(await card.CloseAsync().WaitAsync(Long, Token));
     }
 
     [Fact]

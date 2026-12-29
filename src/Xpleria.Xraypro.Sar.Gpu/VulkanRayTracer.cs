@@ -208,10 +208,29 @@ public sealed class VulkanRayTracer : IRayTracer, IAsyncDisposable, IDisposable
                 // If all who wait are cancelled, nobody else reads a failure.
                 _ = start.ContinueWith(
                     task => _ = task.Exception, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
-                start.Start(TaskScheduler.Default);
+                try
+                {
+                    start.Start(TaskScheduler.Default);
+                }
+                catch (TaskSchedulerException)
+                {
+                    // The pool got no thread. StartAgain never runs then, and the next image must be able to try again.
+                    lock (_gate)
+                    {
+                        _starting = null;
+                        EndIfUnused();
+                    }
+                }
             }
 
-            await starting.WaitAsync(ct).ConfigureAwait(false);
+            try
+            {
+                await starting.WaitAsync(ct).ConfigureAwait(false);
+            }
+            catch (TaskSchedulerException exception)
+            {
+                throw NoThreadException.Report(exception);
+            }
         }
     }
 
@@ -317,6 +336,8 @@ public sealed class VulkanRayTracer : IRayTracer, IAsyncDisposable, IDisposable
     // many images notice it, and releases a card that is needed no more.
     private void Settle(CardInUse card)
     {
+        // Read before the failure: whoever gives a card up notes that first and then ends the call.
+        bool isQuiet = card.Calls == 0 && card.Card.Running == 0;
         CardFailure failure = card.Card.Failure;
         if (failure != CardFailure.None && !card.HasFailed)
         {
@@ -332,7 +353,6 @@ public sealed class VulkanRayTracer : IRayTracer, IAsyncDisposable, IDisposable
         // A card that was reported as lost may turn out not to answer either, as long as a call is running. So the failure is
         // counted, and the end of all attempts decided, only after the last call. The card may still work for calls that were
         // cancelled.
-        bool isQuiet = card.Calls == 0 && card.Card.Running == 0;
         if (card.HasFailed && isQuiet)
         {
             if (card.Quiet.TrySetResult() && failure == CardFailure.Lost)
@@ -366,7 +386,7 @@ public sealed class VulkanRayTracer : IRayTracer, IAsyncDisposable, IDisposable
         }
     }
 
-    // Called by a thread of the card, or by its watch.
+    // Called by a thread of the card or by its watch; at the end of Settle, inside the lock, if there was nothing to do.
     private void NoteClosed(WatchedCard card, bool isClosed)
     {
         lock (_gate)

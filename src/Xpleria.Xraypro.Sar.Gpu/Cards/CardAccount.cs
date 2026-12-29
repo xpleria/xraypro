@@ -128,6 +128,7 @@ internal sealed class CardAccount(WatchedCard card, CardSettings settings, Func<
             }
 
             long limit = 0;
+            string refusal = "The graphics card has not enough memory for the scene.";
             if (card.Failure == CardFailure.None)
             {
                 long gone = earlier?.Invoke() ?? 0;
@@ -135,6 +136,10 @@ internal sealed class CardAccount(WatchedCard card, CardSettings settings, Func<
                 {
                     long free = await card.ReadLimitAsync(gone).ConfigureAwait(false);
                     limit = Math.Min(free, (settings.MaxMemoryBytes ?? long.MaxValue) - gone) - card.OwnBytes;
+                }
+                catch (RayTracerException exception) when (exception.InnerException is NoThreadException)
+                {
+                    refusal = exception.Message;
                 }
                 catch (Exception)
                 {
@@ -148,13 +153,13 @@ internal sealed class CardAccount(WatchedCard card, CardSettings settings, Func<
                 if (!_hasChanged || card.Failure != CardFailure.None || ++stale >= 3)
                 {
                     stale = 0;
-                    Serve(limit);
+                    Serve(limit, refusal);
                 }
             }
         }
     }
 
-    private void Serve(long limit)
+    private void Serve(long limit, string refusal)
     {
         CardFailure failure = card.Failure;
 
@@ -169,7 +174,7 @@ internal sealed class CardAccount(WatchedCard card, CardSettings settings, Func<
             {
                 _queue.Remove(node);
                 one.Answer.SetException(new RayTracerException(
-                    failure != CardFailure.None ? failure.Message() : "The graphics card has not enough memory for the scene."));
+                    failure != CardFailure.None ? failure.Message() : refusal));
             }
             else if (!isBlocked && !_isBuilding && _held + one.Need.Greatest <= limit)
             {

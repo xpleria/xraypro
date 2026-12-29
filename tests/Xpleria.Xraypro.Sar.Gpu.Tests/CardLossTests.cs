@@ -41,7 +41,7 @@ public sealed class CardLossTests : IAsyncDisposable
     {
         await _tracer.DisposeAsync().AsTask().WaitAsync(Long, CancellationToken.None);
         Assert.All(_cards, card => Assert.Empty(card.Faults));
-        Assert.All(_cards, card => Assert.True(card.IsDisposed));
+        Assert.All(_cards, card => Assert.True(card.IsDisposed || card.Failure == CardFailure.Silent));
         Assert.All(_cards, card => Assert.Equal(card.Failure == CardFailure.Silent ? card.ScenesAtFailure : 0, card.LiveScenes));
     }
 

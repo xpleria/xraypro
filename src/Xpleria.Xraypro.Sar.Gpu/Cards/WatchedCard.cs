@@ -56,10 +56,10 @@ internal sealed class WatchedCard
             ICard card = BeginAsync(() => start(settings)).GetAwaiter().GetResult();
             (_card, Name, OwnBytes) = (card, card.Name, card.OwnBytes);
         }
-        catch (Exception exception)
+        catch (Exception)
         {
             // One that was given up is closed like any other, and until then the watch goes on.
-            if (!_isGivenUp || exception is not RayTracerException)
+            if (!_isGivenUp)
             {
                 End();
                 throw;
@@ -170,9 +170,9 @@ internal sealed class WatchedCard
 
     /// <summary>
     /// Takes no more work and closes the card once nothing runs any more. This does not wait. Of a card that does not answer
-    /// nothing is released.
+    /// nothing is released, so that needs no thread. To be called once.
     /// </summary>
-    /// <param name="closed">Called once at the end, on another thread, with the failure or null.</param>
+    /// <param name="closed">Called once at the end, with the failure or null; before this returns if there is nothing to do.</param>
     public void Close(Action<Exception?> closed)
     {
         lock (_gate)
@@ -188,13 +188,22 @@ internal sealed class WatchedCard
 
         CloseCard();
 
-        void CloseCard() => Begin(
-            () =>
+        void CloseCard()
+        {
+            if (Failure == CardFailure.Silent)
             {
-                _card?.Dispose();
-                return true;
-            },
-            _ => EndWith(null), EndWith, kind: CardWork.Close);
+                EndWith(null);
+                return;
+            }
+
+            Begin(
+                () =>
+                {
+                    _card?.Dispose();
+                    return true;
+                },
+                _ => EndWith(null), EndWith, kind: CardWork.Close);
+        }
 
         void EndWith(Exception? failure)
         {
@@ -213,9 +222,17 @@ internal sealed class WatchedCard
         Func<T> work, CancellationToken ct = default, WatchedScene? scene = null, bool hasTurn = false, CardWork kind = CardWork.Use)
     {
         var answer = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
-        CardCall? call = Begin(work, answer.SetResult, Fail, scene, hasTurn, kind);
-        if (call is not null && ct.CanBeCanceled)
+        Begin(work, answer.SetResult, Fail, scene, hasTurn, kind, LetCancel);
+        return answer.Task;
+
+        // Before a thread can take the work: whoever has cancelled must be able to rely on it.
+        void LetCancel(CardCall call)
         {
+            if (!ct.CanBeCanceled)
+            {
+                return;
+            }
+
             CancellationTokenRegistration registration = ct.UnsafeRegister(
                 _ =>
                 {
@@ -230,8 +247,6 @@ internal sealed class WatchedCard
                 _ => registration.Unregister(), CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
         }
 
-        return answer.Task;
-
         void Fail(Exception exception)
         {
             // Read once, because there may be nobody left who does.
@@ -240,9 +255,10 @@ internal sealed class WatchedCard
         }
     }
 
-    // Hands work to a thread. One of the two is called once, never inside a lock. Null if the work is refused at once.
-    private CardCall? Begin<T>(
-        Func<T> work, Action<T> done, Action<Exception> fail, WatchedScene? scene = null, bool hasTurn = false, CardWork kind = CardWork.Use)
+    // Hands work to a thread. Either done or fail is called once, never inside a lock of this class.
+    private void Begin<T>(
+        Func<T> work, Action<T> done, Action<Exception> fail, WatchedScene? scene = null, bool hasTurn = false,
+        CardWork kind = CardWork.Use, Action<CardCall>? letCancel = null)
     {
         var call = new CardCall(scene, hasTurn, fail, kind);
         string? refusal;
@@ -268,11 +284,16 @@ internal sealed class WatchedCard
             }
 
             fail(new RayTracerException(refusal));
-            return null;
+            return;
         }
 
-        _threads.Run(() => Do(call, work, done), kind == CardWork.Release ? null : Refuse);
-        return call;
+        letCancel?.Invoke(call);
+        if (call.IsWaiting)
+        {
+            // Releasing and closing wait for a thread instead. There is one that comes back: the card still answers, so not
+            // all of them hang.
+            _threads.Run(() => Do(call, work, done), kind == CardWork.Use ? Refuse : null);
+        }
 
         void Refuse(Exception cause)
         {
@@ -290,7 +311,16 @@ internal sealed class WatchedCard
         T result;
         try
         {
-            result = call.Do(work);
+            result = call.Do(() =>
+            {
+                // It may have failed while this was waiting, and not everything asks the card before it calls the driver.
+                if (IsDropped(call.Kind, Failure))
+                {
+                    Failure.ThrowIfFailed();
+                }
+
+                return work();
+            });
         }
         catch (Exception exception)
         {

@@ -139,15 +139,17 @@ public sealed class WatchedCardTests
     }
 
     // The start fails, and then the driver refuses a release as well. Nobody but the watch knows what is left.
-    [Fact]
-    public async Task What_a_failed_start_could_not_release_still_counts()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task What_a_failed_start_could_not_release_still_counts(bool noMemory)
     {
         var inner = new SimulatedCard { OwnBytes = 500 };
         var card = new WatchedCard(new CardSettings(), _ =>
         {
             CardCall.NoteStart(inner);
             inner.GiveUp();
-            throw new RayTracerException("The start failed.");
+            throw noMemory ? new InsufficientMemoryException() : new RayTracerException("The start failed.");
         });
         Assert.Equal(CardFailure.Silent, card.Failure);
         Assert.Equal(500, card.TakenBytes);
@@ -168,7 +170,7 @@ public sealed class WatchedCardTests
     }
 
     [Fact]
-    public async Task Closing_is_watched_also_after_a_start_that_hung()
+    public async Task Card_whose_start_hung_is_closed_without_touching_it()
     {
         using var goOn = new ManualResetEventSlim();
         var inner = new SimulatedCard { WhenClosing = () => goOn.Wait(Long) };
@@ -179,7 +181,8 @@ public sealed class WatchedCardTests
             return inner;
         });
         Assert.Equal(CardFailure.Silent, card.Failure);
-        Assert.IsType<RayTracerException>(await card.CloseAsync().WaitAsync(TimeSpan.FromSeconds(15), Token));
+        Assert.Null(await card.CloseAsync().WaitAsync(TimeSpan.FromSeconds(15), Token));
+        Assert.False(inner.IsDisposed);
         goOn.Set();
     }
 
