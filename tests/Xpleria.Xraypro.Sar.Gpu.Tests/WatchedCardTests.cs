@@ -15,16 +15,19 @@ public sealed class WatchedCardTests
     private static CardGeometry Geometry() => new(TestScenes.Triangles(TestScenes.Square(10, 0)));
 
     [Fact]
-    public void Work_that_was_given_up_before_its_thread_came_is_not_begun()
+    public void Work_that_was_cancelled_before_its_thread_came_is_not_begun()
     {
         Exception? told = null;
         var call = new CardCall(null, hasTurn: false, exception => told = exception);
-        Assert.False(call.TryGiveUp(Long));
-        Assert.True(call.TryGiveUp(TimeSpan.Zero));
+
+        // The wait for a thread is not the driver's fault, however long it is.
+        Assert.True(call.IsWaiting);
         Assert.False(call.TryGiveUp(TimeSpan.Zero));
-        call.Tell();
-        Assert.Contains("waiting for a thread", Assert.IsType<TimeoutException>(told?.InnerException).Message);
-        Assert.Throws<RayTracerException>(() => call.Do<int>(() => throw new InvalidOperationException("begun")));
+        Assert.True(call.TryCancel());
+        Assert.False(call.TryCancel());
+        call.Fail(new OperationCanceledException());
+        Assert.IsType<OperationCanceledException>(told);
+        Assert.False(call.TryBegin());
         Assert.False(call.TryEnd());
     }
 
@@ -33,6 +36,7 @@ public sealed class WatchedCardTests
     {
         var call = new CardCall(null, hasTurn: false, _ => { });
         int calls = 0;
+        Assert.True(call.TryBegin());
         Assert.Throws<RayTracerException>(() => call.Do(() =>
         {
             CardCall.Note("first", 1);
@@ -50,6 +54,7 @@ public sealed class WatchedCardTests
     public void Work_that_has_ended_is_not_given_up()
     {
         var call = new CardCall(null, hasTurn: false, _ => { });
+        Assert.True(call.TryBegin());
         Assert.Equal(7, call.Do(() => 7));
         Assert.True(call.TryEnd());
         Assert.False(call.TryGiveUp(TimeSpan.Zero));
@@ -69,7 +74,7 @@ public sealed class WatchedCardTests
         };
         Task<WatchedScene> sending = card.SendAsync(Geometry(), Token);
         Assert.True(await started.WaitAsync(Long, Token));
-        Task closing = Task.Factory.StartNew(card.Close, Token, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+        Task<Exception?> closing = card.CloseAsync();
 
         // Work is refused from the moment on in which the closing has begun.
         for (int i = 0; i < 1000 && await Record.ExceptionAsync(() => card.ReadLimitAsync(0)) is null; i++)
@@ -85,6 +90,7 @@ public sealed class WatchedCardTests
         await sending.WaitAsync(Long, Token);
         await closing.WaitAsync(Long, Token);
         Assert.True(inner.IsDisposed);
+        Assert.Null(await closing);
     }
 
     // An application may keep every thread of the pool busy, for example with waiting for the end of a tracer.
@@ -102,7 +108,7 @@ public sealed class WatchedCardTests
         await Assert.ThrowsAsync<RayTracerException>(() => card.SendAsync(Geometry(), Token).WaitAsync(Long, Token));
         Assert.Equal(CardFailure.Silent, card.Failure);
         Assert.False(await isOfPool.Task.WaitAsync(Long, Token));
-        card.Close();
+        Assert.Null(await card.CloseAsync().WaitAsync(Long, Token));
         goOn.Set();
     }
 
@@ -117,7 +123,7 @@ public sealed class WatchedCardTests
         // Another batch hangs meanwhile. This one still gets its answer.
         inner.WhenAnswered = inner.GiveUp;
         await Assert.ThrowsAsync<RayTracerException>(() => card.TraceAsync(scene, new Ray[100], new RayHit[100], any: false, Token));
-        card.Close();
+        Assert.Null(await card.CloseAsync().WaitAsync(Long, Token));
     }
 
     [Fact]
@@ -132,6 +138,54 @@ public sealed class WatchedCardTests
         owned.Dispose();
         Assert.Equal([3], released);
         Assert.Equal(CardFailure.Silent, card.Failure);
+    }
+
+    // The start fails, and then the driver refuses a release as well. Nobody but the watch knows what is left.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task What_a_failed_start_could_not_release_still_counts(bool noMemory)
+    {
+        var inner = new SimulatedCard { OwnBytes = 500 };
+        var card = new WatchedCard(new CardSettings(), _ =>
+        {
+            CardCall.NoteStart(inner);
+            inner.GiveUp();
+            throw noMemory ? new InsufficientMemoryException() : new RayTracerException("The start failed.");
+        });
+        Assert.Equal(CardFailure.Silent, card.Failure);
+        Assert.Equal(500, card.TakenBytes);
+        Assert.NotNull(card.Hang);
+        Assert.Null(await card.CloseAsync().WaitAsync(Long, Token));
+    }
+
+    [Fact]
+    public void Failed_start_that_released_everything_is_only_reported()
+    {
+        var inner = new SimulatedCard { OwnBytes = 500 };
+        var failure = Assert.Throws<RayTracerException>(() => new WatchedCard(new CardSettings(), _ =>
+        {
+            CardCall.NoteStart(inner);
+            throw new RayTracerException("The start failed.");
+        }));
+        Assert.Equal("The start failed.", failure.Message);
+    }
+
+    [Fact]
+    public async Task Card_whose_start_hung_is_closed_without_touching_it()
+    {
+        using var goOn = new ManualResetEventSlim();
+        var inner = new SimulatedCard { WhenClosing = () => goOn.Wait(Long) };
+        var card = new WatchedCard(new CardSettings { TimeLimit = TimeSpan.FromSeconds(1) }, _ =>
+        {
+            CardCall.NoteStart(inner);
+            goOn.Wait(Long);
+            return inner;
+        });
+        Assert.Equal(CardFailure.Silent, card.Failure);
+        Assert.Null(await card.CloseAsync().WaitAsync(TimeSpan.FromSeconds(15), Token));
+        Assert.False(inner.IsDisposed);
+        goOn.Set();
     }
 
     // The thread that hangs keeps the batch for ever.

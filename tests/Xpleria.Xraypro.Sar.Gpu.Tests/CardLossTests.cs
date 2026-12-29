@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Numerics;
 using Xpleria.Xraypro.Sar.Gpu.Cards;
 using Xpleria.Xraypro.Sar.Tests.Tracing;
@@ -41,7 +42,7 @@ public sealed class CardLossTests : IAsyncDisposable
     {
         await _tracer.DisposeAsync().AsTask().WaitAsync(Long, CancellationToken.None);
         Assert.All(_cards, card => Assert.Empty(card.Faults));
-        Assert.All(_cards, card => Assert.True(card.IsDisposed));
+        Assert.All(_cards, card => Assert.True(card.IsDisposed || card.Failure == CardFailure.Silent));
         Assert.All(_cards, card => Assert.Equal(card.Failure == CardFailure.Silent ? card.ScenesAtFailure : 0, card.LiveScenes));
     }
 
@@ -268,7 +269,13 @@ public sealed class CardLossTests : IAsyncDisposable
 
             // Whoever disposes the tracer may block the last thread of the pool.
             Assert.False(isFromPool);
-            await Task.Run(FinishAsync, Token).WaitAsync(TimeSpan.FromSeconds(10), Token);
+            await Task.Run(
+                async () =>
+                {
+                    await FinishAsync();
+                    return 0;
+                },
+                Token).WithinAsync(TimeSpan.FromSeconds(10), () => $"{_starts} starts, {_tracer.UnavailableReason ?? "in use"}");
             Assert.Equal((false, 2), (old.IsDisposed, _starts));
         }
         finally
@@ -289,9 +296,10 @@ public sealed class CardLossTests : IAsyncDisposable
             cards.Add(new SimulatedCard { WhenClosing = () => goOn.Wait(Long) });
             return cards[^1];
         });
+        long begin = Environment.TickCount64;
         for (int i = 0; i < 2; i++)
         {
-            Assert.Null(tracer.UnavailableReason);
+            Assert.True(tracer.UnavailableReason is null, State($"card {i + 1} is not used"));
 
             // A finished image clears the count of losses, but not this one.
             await using (IRayScene good = await tracer.PrepareAsync(Square, Token))
@@ -306,24 +314,30 @@ public sealed class CardLossTests : IAsyncDisposable
                 await Assert.ThrowsAsync<RayTracerException>(() => TraceAsync(bad));
             }
 
-            await WaitUntilAsync(() => card.Failure == CardFailure.Silent);
+            await WaitUntilAsync(() => card.Failure == CardFailure.Silent, $"card {i + 1} still answers");
         }
 
-        await WaitUntilAsync(() => tracer.UnavailableReason is not null);
+        await WaitUntilAsync(() => tracer.UnavailableReason is not null, "the tracer goes on");
         Assert.StartsWith(CardFailure.Silent.Message(), tracer.UnavailableReason);
         await tracer.DisposeAsync().AsTask().WaitAsync(Long, Token);
         goOn.Set();
         Assert.Equal(2, cards.Count);
 
-        static async Task WaitUntilAsync(Func<bool> condition)
+        async Task WaitUntilAsync(Func<bool> condition, string what)
         {
             for (int i = 0; i < 1000 && !condition(); i++)
             {
                 await Task.Delay(10, Token);
             }
 
-            Assert.True(condition());
+            Assert.True(condition(), State(what));
         }
+
+        // This test failed once after 16 s, and nobody knows why. If it does again, this says where it stood.
+        string State(string what) =>
+            $"{what} after {Environment.TickCount64 - begin} ms; cards: {string.Join(", ", cards.Select(card => $"{card.Failure}, closed: {card.IsDisposed}"))}; "
+            + $"hangs: {string.Join(", ", tracer.Hangs)}; threads of the pool: {ThreadPool.ThreadCount}, waiting for them: {ThreadPool.PendingWorkItemCount}; "
+            + $"reason: {tracer.UnavailableReason}";
     }
 
     [Fact]
@@ -442,20 +456,31 @@ public sealed class CardLossTests : IAsyncDisposable
             Assert.Equal(400, _tracer.HeldBytes);
         }
 
-        Assert.Equal(0, _tracer.HeldBytes);
+        await AssertNothingHeldAsync();
         card.WhenSending = _ => throw new RayTracerException("Refused by the driver.");
         await Assert.ThrowsAsync<RayTracerException>(PrepareAsync);
-        Assert.Equal(0, _tracer.HeldBytes);
+        await AssertNothingHeldAsync();
 
         using var stop = new CancellationTokenSource();
         card.WhenSending = _ => stop.Cancel();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await _tracer.PrepareAsync(Square, stop.Token));
-        Assert.Equal(0, _tracer.HeldBytes);
+        await AssertNothingHeldAsync();
 
         // A scene above the limit does not reach the card.
         card.WhenSending = _ => Assert.Fail("sent");
         card.Limit = 999;
         await Assert.ThrowsAsync<RayTracerException>(PrepareAsync);
         Assert.Equal((0, null), (_tracer.HeldBytes, _tracer.UnavailableReason));
+    }
+
+    // Whoever ends a scene waits only a moment for its release, which goes on afterwards.
+    private async Task AssertNothingHeldAsync()
+    {
+        for (long start = Stopwatch.GetTimestamp(); _tracer.HeldBytes != 0 && Stopwatch.GetElapsedTime(start) < Long;)
+        {
+            await Task.Delay(5, Token);
+        }
+
+        Assert.Equal(0, _tracer.HeldBytes);
     }
 }

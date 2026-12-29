@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Xpleria.Xraypro.Core;
 using Xpleria.Xraypro.Sar.Gpu.Cards;
 using Xpleria.Xraypro.Sar.Tracing;
@@ -116,9 +117,24 @@ public sealed class CardAccountTests
     public async Task Waiting_ends_after_a_while()
     {
         CardAccount account = Open(patience: TimeSpan.FromMilliseconds(200));
-        using CardAccount.Reservation first = await Reserve(account, 500);
+        const string Late = "The graphics card had no room for the scene in time.";
+
+        // On a slow machine the short time can also be over before the first scene has its room.
+        CardAccount.Reservation? first = null;
+        for (long start = Stopwatch.GetTimestamp(); first is null && Stopwatch.GetElapsedTime(start) < Long;)
+        {
+            try
+            {
+                first = await Reserve(account, 500);
+            }
+            catch (RayTracerException exception) when (exception.Message == Late)
+            {
+            }
+        }
+
+        Assert.NotNull(first);
         var failure = await Assert.ThrowsAsync<RayTracerException>(() => Reserve(account, 600).WaitAsync(Long, Token));
-        Assert.Equal("The graphics card had no room for the scene in time.", failure.Message);
+        Assert.Equal(Late, failure.Message);
         Assert.Equal(500, account.Held);
     }
 

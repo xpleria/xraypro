@@ -182,6 +182,7 @@ Decided on 2026-12-28 for slices C1 and C2. What is tested is on [page 50](50-sa
 | CI, Windows and Linux, simulated card | Disposing the tracer, both ways: waits for scenes in use, ends within the time limit when the card does not answer, twice at the same time. The service container with the lines of [page 70](70-backend-use.md), disposed synchronously and asynchronously | C1 |
 | CI, Windows and Linux, simulated card | The three failure tests: while preparing, in the middle of a whole image, after the first streamed row. Also: no answer; fall back switched off; new attempts after a lost card: none after two reported losses in a row, again after a finished image, several images on one lost device count once, none after the second time without an answer, also with finished images between | C2 |
 | CI, Windows and Linux, simulated card | A driver that does not come back, at every single call from the start to the release, memory included: no image waits longer than the limit, the hang is named, the memory still counts, nobody else touches the card. Cancelling during each call for an image | C2 |
+| CI, Windows and Linux, simulated card | A system that starts threads late or refuses them: the card is not given up and nothing is counted against it; cancelling ends the wait, and the work never begins; other images go on; each piece of work is done, cancelled or refused exactly once; no threads are left after many cards | C2 |
 | CI, Windows and Linux, simulated card | The account: many images at the same moment, order of arrival, cancelling while waiting, waiting too long, another program taking memory meanwhile, too large even alone, everything given back after a failure | C2 |
 | PC with a card, by hand, before every release | Contract tests; the images against the tolerance of M7; times | C1, C2 |
 | PC with a card, by hand, once for C2 | The long run, the comparison for the other kinds of image and the final times, see below | C2 |
@@ -252,6 +253,16 @@ All on a PC with a card, real data, speckle off where images are compared:
 
 - 25 further runs, 15 of them beside a long run, all stayed below 60 s.
 - Since then the card tests run on all cores, with the time of each test recorded.
+
+**Open: one failure of a test, seen once, cause unknown (2026-12-28).** `CardLossTests.Lost_cards_that_hang_when_they_are_closed_count_as_cards_that_do_not_answer` failed on the Windows build server after 16.3 s; the message was cut off. In 250 repeats there it did not fail that way again. It failed 14 times in another way, whose cause is known and removed: the wait for a thread counted as silence of the driver (see [page 50](50-sar-pipeline.md#a-card-that-fails)). Later repeats failed in about 2 of 100 runs because images came too late, but all of them ended. A cause that was found: each start of a new card held a thread of the pool. `PoolTests` checks that this stays removed. If the first failure comes back, the test prints which wait ran out and after how long, the state of each card, the driver call that hung and since when, the threads of the pool, and the tracer's reason.
+
+**Open: one image was late by itself (2026-12-29).** Since the start of a new card has a thread of its own, 207 of 208 repeats on the Windows build server passed; before, 92 of 94.
+
+- **What failed:** `DriverHangTests.No_image_waits_longer_than_the_limit_wherever_the_driver_hangs`, .NET 8, 1 of its 154 cases. The image ended after 16.4 s; the test allows 15 s, and that stays.
+- **What is known:** after 15.8 s the simulated driver had been hanging in `CreateDevice` for only 1.7 s. So about 14 s passed before that call. The pool had 14 threads and 28 pieces of work waiting, and new work began after 0.6 s.
+- **What is not known:** where the 14 s went. This is to be found out before the slice is merged, or stated clearly that it can't be found.
+
+**Open: an image can miss the end of a new card's start (2026-12-29).** Found by reading the code, never seen. If the system has no thread left at the very moment when the images that wait for the start are told, one of them may not hear it. It then waits until it is cancelled. This must be solved before the graphics card is released.
 
 **Open: the card was really lost twice, and one image was wrong without any message (2026-12-28).** The cause is not known. Until it is, the graphics card is not released.
 

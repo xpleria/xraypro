@@ -127,7 +127,11 @@ internal sealed class SimulatedCard : ICard
                 ScenesAtFailure = LiveScenes;
             }
 
-            Failure = failure;
+            // Like the real one: a card that does not answer stays that, also if the driver reports a loss later.
+            if (Failure != CardFailure.Silent)
+            {
+                Failure = failure;
+            }
         }
     }
 

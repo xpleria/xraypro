@@ -102,7 +102,7 @@ internal sealed record CardSettings
 
     /// <summary>
     /// A card that needs longer for one piece of work, or whose driver needs longer for one call, counts as one that does not
-    /// answer.
+    /// answer. The time until a thread has begun the work does not count.
     /// </summary>
     public TimeSpan TimeLimit { get; init; } = TimeSpan.FromSeconds(10);
 
@@ -113,10 +113,20 @@ internal sealed record CardSettings
     public TimeSpan Patience { get; init; } = TimeSpan.FromSeconds(10);
 
     /// <summary>
+    /// How often a scene that waits for memory looks again: another program may give some back without a word.
+    /// </summary>
+    public TimeSpan MemoryInterval { get; init; } = TimeSpan.FromMilliseconds(100);
+
+    /// <summary>
     /// How long an image waits at its end until its scene is released. After that this goes on without it: a driver that hangs
     /// there must not hold up an image that is finished or cancelled.
     /// </summary>
     public TimeSpan Courtesy { get; init; } = TimeSpan.FromMilliseconds(100);
+
+    /// <summary>
+    /// Starts one of the card's threads, or the one that starts a new card. Whoever calls it is held up until the thread runs.
+    /// </summary>
+    public Action<Thread> StartThread { get; init; } = thread => thread.UnsafeStart();
 
     /// <summary>Greatest memory of the card that the tracer may use; null for the share of what the driver reports.</summary>
     public long? MaxMemoryBytes { get; init; }
