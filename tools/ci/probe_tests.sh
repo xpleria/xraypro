@@ -4,7 +4,9 @@ set -u
 stop=$((SECONDS + 60 * $1))
 leave=()
 [ "$2" = without ] && leave=(--filter-not-class Xpleria.Xraypro.Sar.Gpu.Tests.DriverHangTests)
-export PROBE_LATE_LOG="$PWD/late.log"
+# The crowd waits up to five minutes for an image before it says that it hung.
+most=600
+[ "$2" = crowd ] && export XRAYPRO_TEST_CROWD=1 && most=1200
 rounds=0; good=0; bad=0; missing=0
 # The log has colours between the name and the result.
 results() { sed 's/\x1b\[[0-9;]*m//g' "$log" | grep -oE "Sar\.Gpu\.Tests\.dll \(net[0-9.]+\|x64\) ($1)" | sort -u | wc -l; }
@@ -17,7 +19,7 @@ while [ "$SECONDS" -lt "$stop" ]; do
     sleep 2
     ends=$(results 'passed|failed')
     [ "$ends" -ge 2 ] && break
-    [ $((SECONDS - start)) -gt 600 ] && break
+    [ $((SECONDS - start)) -gt $most ] && break
     kill -0 $! 2> /dev/null || break
   done
   passed=$(results passed)
@@ -33,8 +35,4 @@ while [ "$SECONDS" -lt "$stop" ]; do
   wait
 done
 echo "::notice title=Repeats::$2, $rounds rounds: $good good, $bad failed, $missing without a result"
-cat late.log.* > all.log 2> /dev/null
-echo "::notice title=Images::$(wc -l < all.log) images, over 2 s: $(awk '$5 > 2' all.log | wc -l), over 5 s: $(awk '$5 > 5' all.log | wc -l), over 10 s: $(awk '$5 > 10' all.log | wc -l)"
-# A note holds a few thousand characters, so the slowest ones each get their own.
-awk '$5 > 5' all.log | sort -k5,5 -rn | head -8 | while IFS= read -r one; do echo "::notice title=Late::$one"; done
 [ "$good" -gt 0 ] && [ $((bad + missing)) -eq 0 ]

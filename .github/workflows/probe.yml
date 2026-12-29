@@ -53,8 +53,12 @@ jobs:
           - { part: 14, way: now }
           - { part: 15, way: now }
           - { part: 16, way: now }
+          - { part: 17, way: crowd }
+          - { part: 18, way: crowd }
+          - { part: 19, way: crowd }
+          - { part: 20, way: crowd }
     runs-on: windows-latest
-    timeout-minutes: 55
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-dotnet@v6
@@ -62,5 +66,5 @@ jobs:
           global-json-file: global.json
           dotnet-version: 8.0.x
       - run: dotnet build Xpleria.Xraypro.slnx -c Release
-      - run: bash tools/ci/probe_tests.sh 35 ${{ matrix.way }}
+      - run: bash tools/ci/probe_tests.sh 40 ${{ matrix.way }}
         shell: bash

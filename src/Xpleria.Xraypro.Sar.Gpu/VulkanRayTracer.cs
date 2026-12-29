@@ -33,8 +33,11 @@ public sealed class VulkanRayTracer : IRayTracer, IAsyncDisposable, IDisposable
     // The start of a new card, if there is one.
     private NewStart? _starting;
 
-    // Ends when no call uses the last card that failed any more.
-    private Task _quiet = Task.CompletedTask;
+    // Ends when no call uses the last card that failed any more; null if none has failed.
+    private Ending? _quiet;
+
+    // One that has ended, but nobody has been told yet, because that must not happen inside the lock.
+    private Ending? _untold;
 
     // Cards that failed and still hold memory. Replaced as a whole, because accounts read it without the tracer's lock.
     private volatile WatchedCard[] _failed = [];
@@ -131,9 +134,7 @@ public sealed class VulkanRayTracer : IRayTracer, IAsyncDisposable, IDisposable
     {
         ArgumentNullException.ThrowIfNull(geometry);
         ct.ThrowIfCancellationRequested();
-        _settings.Step("image: asks for a card");
         CardInUse card = await EnterAsync(ct).ConfigureAwait(false);
-        _settings.Step("image: has a card");
         try
         {
             return await PrepareAsync(card, geometry, ct).ConfigureAwait(false);
@@ -184,7 +185,9 @@ public sealed class VulkanRayTracer : IRayTracer, IAsyncDisposable, IDisposable
         }
 
         // Those who wait look again, and find the tracer disposed.
-        unused?.End(null);
+        unused?.Ending.Note();
+        unused?.Ending.Tell();
+        TellQuiet();
         return _ended.Task;
     }
 
@@ -199,42 +202,48 @@ public sealed class VulkanRayTracer : IRayTracer, IAsyncDisposable, IDisposable
     {
         while (true)
         {
-            Task starting;
+            Ending next;
             NewStart? mine = null;
-            lock (_gate)
+            try
             {
-                // Also after a wait: an image that was cancelled at the last moment must not start a card.
-                ct.ThrowIfCancellationRequested();
-                ObjectDisposedException.ThrowIf(_disposed, this);
-                if (_current is not null)
+                lock (_gate)
                 {
-                    Settle(_current);
+                    // Also after a wait: an image that was cancelled at the last moment must not start a card.
+                    ct.ThrowIfCancellationRequested();
+                    ObjectDisposedException.ThrowIf(_disposed, this);
+                    if (_current is not null)
+                    {
+                        Settle(_current);
+                    }
+
+                    if (_reason is not null)
+                    {
+                        throw new RayTracerException(_reason);
+                    }
+
+                    if (_current is { } card)
+                    {
+                        card.Scenes++;
+                        card.Calls++;
+                        return card;
+                    }
+
+                    next = _quiet is { HasEnded: false } ? _quiet : (_starting ??= mine = new NewStart(_settings)).Ending;
+                }
+            }
+            finally
+            {
+                // Outside the lock: the pool may have to start a thread for each of the two, and that holds up whoever asks.
+                // The start first, because all images wait for it.
+                if (mine is not null)
+                {
+                    HandOver(mine);
                 }
 
-                if (_reason is not null)
-                {
-                    throw new RayTracerException(_reason);
-                }
-
-                if (_current is { } card)
-                {
-                    card.Scenes++;
-                    card.Calls++;
-                    return card;
-                }
-
-                starting = _quiet.IsCompleted ? (_starting ??= mine = new NewStart()).Ended : _quiet;
+                TellQuiet();
             }
 
-            // Outside the lock: the pool may have to start a thread for it, and that holds up whoever asks.
-            if (mine is not null)
-            {
-                HandOver(mine);
-            }
-
-            _settings.Step(mine is null ? "image: waits for the old card or a start" : "image: waits for its start");
-            await starting.WaitAsync(ct).ConfigureAwait(false);
-            _settings.Step("image: woken");
+            await next.WaitAsync(ct).ConfigureAwait(false);
         }
     }
 
@@ -248,7 +257,6 @@ public sealed class VulkanRayTracer : IRayTracer, IAsyncDisposable, IDisposable
             ThreadPool.UnsafeQueueUserWorkItem(
                 _ =>
                 {
-                    _settings.Step("start: pool begins");
                     try
                     {
                         CardThreads.StartOwn(() => StartAgain(start), "Xraypro graphics card start", _settings.StartThread);
@@ -271,7 +279,7 @@ public sealed class VulkanRayTracer : IRayTracer, IAsyncDisposable, IDisposable
     {
         if (start.TryTake())
         {
-            EndStart(start, null, counts: false, failure);
+            EndStart(start, null, null, failure);
         }
     }
 
@@ -284,9 +292,8 @@ public sealed class VulkanRayTracer : IRayTracer, IAsyncDisposable, IDisposable
             return;
         }
 
-        _settings.Step("start: own thread begins");
         WatchedCard? card = null;
-        bool counts = false;
+        string? reason = null;
         Exception? failure = null;
         try
         {
@@ -296,22 +303,23 @@ public sealed class VulkanRayTracer : IRayTracer, IAsyncDisposable, IDisposable
         {
             failure = exception;
         }
-        catch (RayTracerException)
+        catch (RayTracerException exception)
         {
             // The images try again, and read the reason if this was the last attempt.
-            counts = true;
+            reason = exception.Message;
         }
         catch (Exception exception)
         {
             // On a thread of our own nobody else would catch it, and the process would end.
-            (counts, failure) = (true, exception);
+            (reason, failure) = ("The start failed unexpectedly.", exception);
         }
 
-        EndStart(start, card, counts, failure);
+        EndStart(start, card, reason, failure);
     }
 
-    // Called only by the one who has taken the start. Whoever waits is told after everybody else can see the result.
-    private void EndStart(NewStart start, WatchedCard? card, bool counts, Exception? failure)
+    // Called only by the one who has taken the start. Whoever waits is told after everybody else can see the result. A reason
+    // is given if the attempt counts, a failure if the images must be told.
+    private void EndStart(NewStart start, WatchedCard? card, string? reason, Exception? failure)
     {
         bool hasOwner = false;
         try
@@ -325,10 +333,10 @@ public sealed class VulkanRayTracer : IRayTracer, IAsyncDisposable, IDisposable
                 {
                     Settle(use);
                 }
-                else if (counts)
+                else if (reason is not null)
                 {
                     _losses++;
-                    StopIfHopeless();
+                    StopIfHopeless(reason);
                 }
 
                 EndIfUnused();
@@ -344,8 +352,9 @@ public sealed class VulkanRayTracer : IRayTracer, IAsyncDisposable, IDisposable
             }
         }
 
-        _settings.Step("start: tells the images");
-        start.End(failure);
+        start.Ending.Note(failure);
+        start.Ending.Tell();
+        TellQuiet();
     }
 
     // The start stays the present one until its card is closed, so that disposing the tracer waits for that.
@@ -380,38 +389,14 @@ public sealed class VulkanRayTracer : IRayTracer, IAsyncDisposable, IDisposable
     /// The start of a new card. It is taken once: by the thread that does it, by whoever finds that there is no thread, or by
     /// the end of the tracer. Who comes later does nothing.
     /// </summary>
-    private sealed class NewStart
+    private sealed class NewStart(CardSettings settings)
     {
-        private readonly TaskCompletionSource _ended = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private int _isTaken;
 
         /// <summary>Ends when the images may look again, or with what they are told.</summary>
-        public Task Ended => _ended.Task;
+        public Ending Ending { get; } = new(settings);
 
         public bool TryTake() => Interlocked.Exchange(ref _isTaken, 1) == 0;
-
-        public void End(Exception? failure)
-        {
-            try
-            {
-                if (failure is null)
-                {
-                    _ended.SetResult();
-                }
-                else
-                {
-                    _ended.SetException(failure);
-                }
-            }
-            catch (Exception)
-            {
-                // The pool got no thread to tell those who wait. The result itself is noted before that, and the process must
-                // not end for it.
-            }
-
-            // Read once, because all who waited may have been cancelled.
-            _ = _ended.Task.Exception;
-        }
     }
 
     private CardInUse Use(WatchedCard card)
@@ -423,6 +408,8 @@ public sealed class VulkanRayTracer : IRayTracer, IAsyncDisposable, IDisposable
             {
                 Settle(use);
             }
+
+            TellQuiet();
         };
         _current = use;
         _cards++;
@@ -448,6 +435,8 @@ public sealed class VulkanRayTracer : IRayTracer, IAsyncDisposable, IDisposable
             card.Scenes--;
             Settle(card);
         }
+
+        TellQuiet();
     }
 
     private bool StartCall(CardInUse card)
@@ -471,10 +460,15 @@ public sealed class VulkanRayTracer : IRayTracer, IAsyncDisposable, IDisposable
             card.Calls--;
             Settle(card);
         }
+
+        TellQuiet();
     }
 
+    // Called after the lock wherever Settle may have been called inside it.
+    private void TellQuiet() => Interlocked.Exchange(ref _untold, null)?.Tell();
+
     // Called inside the lock, like all below, whenever a card or its use may have changed: counts a failure once, however
-    // many images notice it, and releases a card that is needed no more.
+    // many images notice it, and releases a card that is needed no more. TellQuiet must follow after the lock.
     private void Settle(CardInUse card)
     {
         // Read before the failure: whoever gives a card up notes that first and then ends the call.
@@ -484,7 +478,7 @@ public sealed class VulkanRayTracer : IRayTracer, IAsyncDisposable, IDisposable
         {
             card.HasFailed = true;
             _failed = [.. _failed, card.Card];
-            _quiet = card.Quiet.Task;
+            _quiet = card.Quiet;
             if (card == _current)
             {
                 _current = null;
@@ -496,9 +490,11 @@ public sealed class VulkanRayTracer : IRayTracer, IAsyncDisposable, IDisposable
         // cancelled.
         if (card.HasFailed && isQuiet)
         {
-            if (card.Quiet.TrySetResult() && failure == CardFailure.Lost)
+            if (!card.Quiet.HasEnded)
             {
-                _losses++;
+                _losses += failure == CardFailure.Lost ? 1 : 0;
+                card.Quiet.Note();
+                _untold = card.Quiet;
             }
 
             // A lost card may still hang when it is closed, or when a scene is released after its last call. It then counts
@@ -509,7 +505,10 @@ public sealed class VulkanRayTracer : IRayTracer, IAsyncDisposable, IDisposable
                 _silences++;
             }
 
-            StopIfHopeless();
+            // A card without a name has never got through its start.
+            StopIfHopeless(card.Card.Name is null
+                ? "The driver did not answer during the start, or did not release everything after it."
+                : null);
         }
 
         // Of a card that does not answer nothing is released, so nobody has to wait for its scenes either, only for calls
@@ -544,12 +543,18 @@ public sealed class VulkanRayTracer : IRayTracer, IAsyncDisposable, IDisposable
         }
     }
 
-    private void StopIfHopeless()
+    // If the last attempt did not get through its start, the user must read that, and not only that a card failed before. The
+    // first start may have been too slow only; then there was never a card that could fail.
+    private void StopIfHopeless(string? start)
     {
         if (_silences >= MostFailures || _losses >= MostFailures)
         {
             CardFailure failure = _silences >= MostFailures ? CardFailure.Silent : CardFailure.Lost;
-            _reason ??= failure.Message() + " It has failed before and is not used again.";
+            _reason ??= start is null
+                ? failure.Message() + " It has failed before and is not used again."
+                : (_deviceName is null
+                    ? "No suitable graphics card was found, and none is looked for again."
+                    : "The graphics card has failed, did not start again and is not used again.") + " Reason: " + start;
         }
     }
 
@@ -576,13 +581,10 @@ public sealed class VulkanRayTracer : IRayTracer, IAsyncDisposable, IDisposable
         try
         {
             CardGeometry parts = await Task.Run(() => new CardGeometry(geometry), ct).ConfigureAwait(false);
-            _settings.Step("image: geometry ready");
             if (!parts.IsEmpty)
             {
                 CardNeed need = await card.MeasureAsync(parts, ct).WaitAsync(ct).ConfigureAwait(false);
-                _settings.Step("image: measured");
                 place = await use.Account.ReserveAsync(need, ct).ConfigureAwait(false);
-                _settings.Step("image: memory reserved");
                 sending = SendAsync(card, parts, place, stop);
             }
 
@@ -597,10 +599,9 @@ public sealed class VulkanRayTracer : IRayTracer, IAsyncDisposable, IDisposable
                 throw;
             }
 
-            _settings.Step("image: processor's tree ready");
             WatchedScene? sent = sending is null ? null : await sending.WaitAsync(ct).ConfigureAwait(false);
 
-            _settings.Step("image: scene sent");
+            // The card may have failed while the processor was still building its tree.
             card.Failure.ThrowIfFailed();
             var scene = new VulkanRayScene(
                 card, sent, own, _settings, () => StartCall(use), () => EndCall(use), () => Finish(use),
@@ -681,7 +682,7 @@ public sealed class VulkanRayTracer : IRayTracer, IAsyncDisposable, IDisposable
         public int Calls { get; set; }
 
         /// <summary>Set when the card has failed and no call uses it any more, so that its failure is final.</summary>
-        public TaskCompletionSource Quiet { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public Ending Quiet { get; } = new(settings);
 
         /// <summary>Whether the tracer has noticed that the card failed.</summary>
         public bool HasFailed { get; set; }

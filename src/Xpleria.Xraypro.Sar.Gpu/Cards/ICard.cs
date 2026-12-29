@@ -128,14 +128,17 @@ internal sealed record CardSettings
     /// </summary>
     public Action<Thread> StartThread { get; init; } = thread => thread.UnsafeStart();
 
+    /// <summary>How often an image that waits for a new card looks for itself whether it can go on.</summary>
+    public TimeSpan LookInterval { get; init; } = TimeSpan.FromSeconds(1);
+
+    /// <summary>Tells those who wait for an <see cref="Ending"/>. May throw or do nothing.</summary>
+    public Action<TaskCompletionSource> Tell { get; init; } = told => told.SetResult();
+
     /// <summary>Greatest memory of the card that the tracer may use; null for the share of what the driver reports.</summary>
     public long? MaxMemoryBytes { get; init; }
 
     /// <summary>Whether a card that is emulated in software may be used.</summary>
     public bool AllowSoftware { get; init; }
-
-    /// <summary>Throwaway: told every step.</summary>
-    public Action<string> Step { get; init; } = _ => { };
 
     /// <summary>Adds up where the time goes, if given.</summary>
     public CardClock? Clock { get; init; }

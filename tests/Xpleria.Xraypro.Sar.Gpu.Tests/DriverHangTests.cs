@@ -10,56 +10,25 @@ namespace Xpleria.Xraypro.Sar.Gpu.Tests;
 /// <summary>A driver that does not come back from a call, at every call that there is.</summary>
 public sealed class DriverHangTests
 {
+    // With XRAYPRO_TEST_CROWD=1 so many cases run at once that the system starts threads late. Then an image may take long, but
+    // it must still end by itself, as it should, and no card but the one that hangs may be given up. For repeats, not for every build.
+    private static readonly bool IsCrowded = Environment.GetEnvironmentVariable("XRAYPRO_TEST_CROWD") == "1";
+
+    // With more at once the tests would measure the crowd that they make themselves.
+    private static readonly int AtOnce = IsCrowded ? 32 : 8;
+
     // Longer than anything here takes, so that a wait without an end fails instead of hanging the tests.
-    private static readonly TimeSpan Long = TimeSpan.FromSeconds(15);
+    private static readonly TimeSpan Long = IsCrowded ? TimeSpan.FromMinutes(5) : TimeSpan.FromSeconds(15);
 
     private static readonly RayGeometry Square = TestScenes.Triangles(TestScenes.Square(10, 0));
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     // On a slow machine a scene would read the free memory a second time, and every later call would get another number.
-    private static readonly string? Late = Environment.GetEnvironmentVariable("PROBE_LATE_LOG");
-    private static readonly Lock LateGate = new();
-
-    // Every image over 5 s with all its steps; of the others only how long they took.
-    private static void Tell(int call, List<(long At, string What)> steps, long begin)
-    {
-        (long At, string What)[] own;
-        lock (steps)
-        {
-            own = [.. steps.Where(step => step.At >= begin)];
-        }
-
-        double all = Stopwatch.GetElapsedTime(begin).TotalSeconds;
-        if (Late is null)
-        {
-            return;
-        }
-
-        var line = new System.Text.StringBuilder(FormattableString.Invariant($"{Environment.Version.Major} call {call} took {all:F2}"));
-        if (all > 5)
-        {
-            long before = begin;
-            foreach ((long at, string what) in own)
-            {
-                line.Append(FormattableString.Invariant($" | +{Stopwatch.GetElapsedTime(before, at).TotalSeconds:F2} {what}"));
-                before = at;
-            }
-
-            line.Append(FormattableString.Invariant($" | +{Stopwatch.GetElapsedTime(before).TotalSeconds:F2} test goes on"));
-        }
-
-        lock (LateGate)
-        {
-            File.AppendAllText($"{Late}.{Environment.Version.Major}", line.Append('\n').ToString());
-        }
-    }
-
-    private static VulkanRayTracer Start(SimulatedDriver driver, TimeSpan limit, Action<string>? step = null) => new(
+    private static VulkanRayTracer Start(SimulatedDriver driver, TimeSpan limit) => new(
         new CardSettings
         {
             ProcessorBatch = 0, BatchesAtOnce = 1, TimeLimit = limit, MemoryInterval = Long, StartThread = driver.StartThread,
-            Step = step ?? (_ => { }),
         },
         settings => new VulkanCard(driver.Load, null, settings));
 
@@ -78,17 +47,10 @@ public sealed class DriverHangTests
         }
     }
 
-    private static async Task<int> MakeImageAsync(VulkanRayTracer tracer, CancellationToken ct, Action<string>? step = null)
+    private static async Task<int> MakeImageAsync(VulkanRayTracer tracer, CancellationToken ct)
     {
-        step?.Invoke("test: own thread begins the image");
-        await using (IRayScene scene = await tracer.PrepareAsync(Square, ct))
-        {
-            step?.Invoke("image: prepared");
-            await scene.TraceAsync(new Ray[] { new(new(8, 2, 5), 0, -Vector3.UnitZ, 100) }, new RayHit[1], RayQuery.Nearest, ct);
-            step?.Invoke("image: traced");
-        }
-
-        step?.Invoke("image: scene released");
+        await using IRayScene scene = await tracer.PrepareAsync(Square, ct);
+        await scene.TraceAsync(new Ray[] { new(new(8, 2, 5), 0, -Vector3.UnitZ, 100) }, new RayHit[1], RayQuery.Nearest, ct);
         return 0;
     }
 
@@ -113,7 +75,7 @@ public sealed class DriverHangTests
     {
         var failures = new ConcurrentBag<string>();
         await Parallel.ForEachAsync(
-            Enumerable.Range(first, last - first + 1), new ParallelOptions { MaxDegreeOfParallelism = 32, CancellationToken = Token },
+            Enumerable.Range(first, last - first + 1), new ParallelOptions { MaxDegreeOfParallelism = AtOnce, CancellationToken = Token },
             async (call, _) =>
             {
                 try
@@ -140,22 +102,11 @@ public sealed class DriverHangTests
             try
             {
                 VulkanRayTracer? running = null;
-                var steps = new List<(long At, string What)>();
-                void Step(string what)
-                {
-                    lock (steps)
-                    {
-                        steps.Add((Stopwatch.GetTimestamp(), what));
-                    }
-                }
-
                 string State() => FormattableString.Invariant(
                     $"{driver.Met} calls, slowest thread {driver.SlowestStart:F1} s, hangs [{string.Join("; ", running?.Hangs ?? [])}]");
-                VulkanRayTracer tracer = await Apart(() => Task.FromResult(Start(driver, TimeSpan.FromSeconds(1), Step))).WithinAsync(Long, State);
+                VulkanRayTracer tracer = await Apart(() => Task.FromResult(Start(driver, TimeSpan.FromSeconds(1)))).WithinAsync(Long, State);
                 running = tracer;
-                long begin = Stopwatch.GetTimestamp();
-                Exception? failure = await Record.ExceptionAsync(() => Apart(() => MakeImageAsync(tracer, Token, Step)).WithinAsync(Long, State));
-                Tell(call, steps, begin);
+                Exception? failure = await Record.ExceptionAsync(() => Apart(() => MakeImageAsync(tracer, Token)).WithinAsync(Long, State));
 
                 // A card that hung at its start is given up before the image comes, which then starts another one. While the
                 // scene is released the image is finished already.

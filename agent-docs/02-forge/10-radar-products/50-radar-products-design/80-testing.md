@@ -256,7 +256,13 @@ All on a PC with a card, real data, speckle off where images are compared:
 
 **Open: one failure of a test, seen once, cause unknown (2026-12-28).** `CardLossTests.Lost_cards_that_hang_when_they_are_closed_count_as_cards_that_do_not_answer` failed on the Windows build server after 16.3 s; the message was cut off. In 250 repeats there it did not fail that way again. It failed 14 times in another way, whose cause is known and removed: the wait for a thread counted as silence of the driver (see [page 50](50-sar-pipeline.md#a-card-that-fails)). Later repeats failed in about 2 of 100 runs because images came too late, but all of them ended. A cause that was found: each start of a new card held a thread of the pool. `PoolTests` checks that this stays removed. If the first failure comes back, the test prints which wait ran out and after how long, the state of each card, the driver call that hung and since when, the threads of the pool, and the tracer's reason.
 
-**Open: an image can miss the end of a new card's start (2026-12-29).** Found by reading the code, never seen. If the system has no thread left at the very moment when the images that wait for the start are told, one of them may not hear it. It then waits until it is cancelled. This must be solved before the graphics card is released.
+**Explained: images that were late by themselves (2026-12-29).** `DriverHangTests.No_image_waits_longer_than_the_limit_wherever_the_driver_hangs` failed in about 1 of 100 repeats on the Windows build server, because an image ended only after 16 to 17 s. The test allows 15 s, and that stays.
+
+- **Cause:** no single step. An image that has to start a new card passes about ten times from one thread to the next, and on the overloaded server each of these waits often took 1 to 4 s. In a trial that noted the time of every step, 552 of 31,108 images took more than 10 s. In the 128 slowest ones that were noted, the longest step typically took 22 % of the time. Every image ended.
+- **Most of the crowd was the test's own:** it ran 32 cases at once, each with several threads. Now it runs 8. With `XRAYPRO_TEST_CROWD=1` it still runs 32, without the 15 s: every image must end by itself and as expected, and no card may be given up but the one that hangs. That way is for repeats, because the crowd has found real faults.
+- **Not explained:** 127 of those 128 images ran on .NET 8.
+
+**Settled: an image could miss the end of a new card's start (2026-12-29).** Found by reading the code, never seen. Whoever waits now also looks for itself, see "A card that fails" in [50 SAR pipeline](50-sar-pipeline.md). `NewStartTests` leaves the message out on purpose, for a start that succeeds, one that fails, and the last call on the old card.
 
 **Open: the card was really lost twice, and one image was wrong without any message (2026-12-28).** The cause is not known. Until it is, the graphics card is not released.
 

@@ -35,6 +35,18 @@ internal static class TestCard
         return tracer;
     }
 
+    /// <summary>
+    /// For a test that only asks the system's driver which cards there are. On the build service it always runs, also where
+    /// there is no driver; elsewhere only if a card is asked for, because nobody else's work on the card may be disturbed.
+    /// </summary>
+    public static void RequireDriver()
+    {
+        if (Environment.GetEnvironmentVariable("CI") != "true")
+        {
+            Require();
+        }
+    }
+
     private static void Require()
     {
         Assert.SkipWhen(string.IsNullOrEmpty(Wanted), "Needs a graphics card; set XRAYPRO_TEST_CARD to real or software.");
