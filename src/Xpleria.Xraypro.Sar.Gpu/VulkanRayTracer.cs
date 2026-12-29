@@ -144,7 +144,20 @@ public sealed class VulkanRayTracer : IRayTracer, IAsyncDisposable, IDisposable
     /// Refuses new scenes, waits until those in use are released, and releases the card. A second call waits for the same
     /// end.
     /// </summary>
-    public ValueTask DisposeAsync()
+    /// <remarks>
+    /// Not the inner task itself: whoever awaits that with a context of its own, such as a user interface, would have the
+    /// context called by the thread that ends the card, inside our lock.
+    /// </remarks>
+    public async ValueTask DisposeAsync() => await End().ConfigureAwait(false);
+
+    /// <summary>The same as <see cref="DisposeAsync"/>; the calling thread waits.</summary>
+    public void Dispose()
+    {
+        // Directly, so that this needs no thread of the pool: the caller may hold the last one.
+        End().GetAwaiter().GetResult();
+    }
+
+    private Task End()
     {
         lock (_gate)
         {
@@ -158,11 +171,8 @@ public sealed class VulkanRayTracer : IRayTracer, IAsyncDisposable, IDisposable
             EndIfUnused();
         }
 
-        return new ValueTask(_ended.Task);
+        return _ended.Task;
     }
-
-    /// <summary>The same as <see cref="DisposeAsync"/>; the calling thread waits.</summary>
-    public void Dispose() => DisposeAsync().AsTask().GetAwaiter().GetResult();
 
     private static long? Checked(long? bytes) => bytes is null or > 0
         ? bytes

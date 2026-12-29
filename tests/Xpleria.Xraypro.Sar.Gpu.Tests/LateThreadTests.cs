@@ -327,7 +327,8 @@ public sealed class LateThreadTests : IDisposable
         using CancellationTokenRegistration first = stop.Token.Register(() =>
         {
             _starts.Set();
-            hasEnded = ((IAsyncResult)waiting).AsyncWaitHandle.WaitOne(Long);
+            // Shorter than the first thread is held, or that one could end the call instead.
+            hasEnded = ((IAsyncResult)waiting).AsyncWaitHandle.WaitOne(Long / 2);
         });
         stop.Cancel();
         Assert.True(hasEnded);
@@ -359,6 +360,46 @@ public sealed class LateThreadTests : IDisposable
         await card.SendAsync(Geometry(), Token).WaitAsync(Long, Token);
         Assert.Null(await card.CloseAsync().WaitAsync(Long, Token));
         Assert.Equal((7, 0, 0, 0), (local.Value, sending, closing, changes));
+    }
+
+    [Fact]
+    public async Task Context_of_whoever_waits_for_the_end_is_not_called_by_a_thread_of_the_card()
+    {
+        _inner.WhenClosing = () => _goOn.Wait(Long);
+        var tracer = new VulkanRayTracer(Settings(), _ => _inner);
+        var context = new NamingContext();
+        SynchronizationContext? before = SynchronizationContext.Current;
+        Task end;
+        SynchronizationContext.SetSynchronizationContext(context);
+        try
+        {
+            end = EndAsync();
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(before);
+        }
+
+        Assert.False(end.IsCompleted);
+        _goOn.Set();
+        await end.WaitAsync(Long, Token);
+        Assert.False(Assert.Single(context.Callers)?.StartsWith("Xraypro", StringComparison.Ordinal) ?? false);
+
+#pragma warning disable CA2007 // The context is what this is about.
+        async Task EndAsync() => await tracer.DisposeAsync();
+#pragma warning restore CA2007
+    }
+
+    /// <summary>Keeps the names of the threads that call it.</summary>
+    private sealed class NamingContext : SynchronizationContext
+    {
+        public ConcurrentQueue<string?> Callers { get; } = new();
+
+        public override void Post(SendOrPostCallback d, object? state)
+        {
+            Callers.Enqueue(Thread.CurrentThread.Name);
+            ThreadPool.QueueUserWorkItem(_ => d(state));
+        }
     }
 
     [Fact]
