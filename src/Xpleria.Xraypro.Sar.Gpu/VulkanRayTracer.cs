@@ -360,7 +360,8 @@ public sealed class VulkanRayTracer : IRayTracer, IAsyncDisposable, IDisposable
                 _losses++;
             }
 
-            // A lost card may still hang when it is closed.
+            // A lost card may still hang when it is closed, or when a scene is released after its last call. It then counts
+            // as both, each once.
             if (failure == CardFailure.Silent && !card.IsCountedAsSilent)
             {
                 card.IsCountedAsSilent = true;

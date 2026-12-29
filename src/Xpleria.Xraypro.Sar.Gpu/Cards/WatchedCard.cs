@@ -222,7 +222,14 @@ internal sealed class WatchedCard
         Func<T> work, CancellationToken ct = default, WatchedScene? scene = null, bool hasTurn = false, CardWork kind = CardWork.Use)
     {
         var answer = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
-        Begin(work, answer.SetResult, Fail, scene, hasTurn, kind, LetCancel);
+        Begin(
+            () =>
+            {
+                // A thread may take the work just before LetCancel is told.
+                ct.ThrowIfCancellationRequested();
+                return work();
+            },
+            answer.SetResult, Fail, scene, hasTurn, kind, LetCancel);
         return answer.Task;
 
         // Before a thread can take the work: whoever has cancelled must be able to rely on it.

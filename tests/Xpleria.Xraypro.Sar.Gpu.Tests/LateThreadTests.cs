@@ -15,6 +15,7 @@ public sealed class LateThreadTests : IDisposable
 
     private readonly ManualResetEventSlim _starts = new(true);
     private readonly SemaphoreSlim _asked = new(0);
+    private readonly SemaphoreSlim _refused = new(0);
     private volatile bool _refuses;
 
     // Whether every new thread is late, or only one that was asked for before this was cleared.
@@ -43,6 +44,7 @@ public sealed class LateThreadTests : IDisposable
 
         if (_refuses)
         {
+            _refused.Release();
             throw new InsufficientMemoryException();
         }
 
@@ -286,16 +288,60 @@ public sealed class LateThreadTests : IDisposable
     [Fact]
     public async Task Card_is_closed_also_if_the_system_refuses_every_other_thread()
     {
-        (WatchedCard card, WatchedScene scene, Task<WatchedScene> busy) = await OccupyAsync();
+        (WatchedCard card, _, Task<WatchedScene> busy) = await OccupyAsync();
         _refuses = true;
         _starts.Set();
-        Task<Exception?> closing = card.CloseAsync();
+        Task<Exception?>? closing = null;
+        card.WhenQuiet = () =>
+        {
+            // On the only thread, which stays busy until the helper was refused another one for the closing.
+            if (closing is null)
+            {
+                closing = card.CloseAsync();
+                Assert.True(_refused.Wait(Long));
+            }
+        };
         _goOn.Set();
         await busy.WaitAsync(Long, Token);
-        Assert.Null(await closing.WaitAsync(Long, Token));
+        Assert.Null(await closing!.WaitAsync(Long, Token));
         Assert.True(_inner.IsDisposed);
         await UntilAsync(() => card.Threads == 0, "Threads are left.");
-        Assert.NotNull(scene);
+    }
+
+    [Fact]
+    public async Task Thread_that_comes_during_the_cancellation_does_not_begin_the_work()
+    {
+        (WatchedCard card, _, Task<WatchedScene> busy) = await OccupyAsync();
+        using var stop = new CancellationTokenSource();
+        Task<WatchedScene> waiting = card.SendAsync(Geometry(), stop.Token);
+        Assert.True(await _asked.WaitAsync(Long, Token));
+
+        // The last one to register is told first. The card does not know of the cancellation yet when the thread comes.
+        bool isBegun = false;
+        using CancellationTokenRegistration first = stop.Token.Register(() =>
+        {
+            _starts.Set();
+            isBegun = _isSending.Wait(1000);
+        });
+        stop.Cancel();
+        Assert.False(isBegun);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => waiting.WaitAsync(Long, Token));
+        _goOn.Set();
+        await busy.WaitAsync(Long, Token);
+        Assert.Null(await card.CloseAsync().WaitAsync(Long, Token));
+    }
+
+    [Fact]
+    public async Task Context_of_the_application_goes_along_with_its_calls_but_not_with_closing()
+    {
+        var local = new AsyncLocal<int> { Value = 7 };
+        int sending = -1, closing = -1;
+        _inner.WhenSending = _ => sending = local.Value;
+        _inner.WhenClosing = () => closing = local.Value;
+        var card = new WatchedCard(Settings(), _ => _inner);
+        await card.SendAsync(Geometry(), Token).WaitAsync(Long, Token);
+        Assert.Null(await card.CloseAsync().WaitAsync(Long, Token));
+        Assert.Equal((7, 0), (sending, closing));
     }
 
     [Fact]

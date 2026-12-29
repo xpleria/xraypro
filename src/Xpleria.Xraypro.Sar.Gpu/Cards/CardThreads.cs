@@ -60,12 +60,14 @@ internal sealed class CardThreads
     /// <summary>Lets a thread do the work, which must not throw.</summary>
     /// <param name="work">Called once, unless the work is refused.</param>
     /// <param name="refuse">
-    /// Called instead if the system refuses a thread. Without it the work waits until another thread is free.
+    /// Called instead if the system refuses a thread. Without it this is the card's own work, which waits until another
+    /// thread is free.
     /// </param>
     public void Run(Action work, Action<Exception>? refuse)
     {
-        // Whatever the application keeps for a call goes along, as with the pool.
-        var context = ExecutionContext.Capture();
+        // Whatever the application keeps for a call goes along, as with the pool. Not with the card's own work: the
+        // application's code that this may call must not hold that up.
+        var context = refuse is null ? null : ExecutionContext.Capture();
         lock (_gate)
         {
             _work.AddLast(new Work(context is null ? work : () => ExecutionContext.Run(context, _ => work(), null), refuse));
@@ -81,12 +83,16 @@ internal sealed class CardThreads
         _isNeeded.Release();
     }
 
-    /// <summary>Ends the threads when they have nothing to do. One that hangs stays.</summary>
+    /// <summary>
+    /// Ends the threads. One that hangs stays. To be called when all work has ended: what is still in the queue was cancelled,
+    /// and would only keep the caller's memory.
+    /// </summary>
     public void Close()
     {
         lock (_gate)
         {
             _isClosed = true;
+            _work.Clear();
             Monitor.PulseAll(_gate);
         }
 
