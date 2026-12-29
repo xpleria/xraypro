@@ -131,7 +131,9 @@ public sealed class VulkanRayTracer : IRayTracer, IAsyncDisposable, IDisposable
     {
         ArgumentNullException.ThrowIfNull(geometry);
         ct.ThrowIfCancellationRequested();
+        _settings.Step("image: asks for a card");
         CardInUse card = await EnterAsync(ct).ConfigureAwait(false);
+        _settings.Step("image: has a card");
         try
         {
             return await PrepareAsync(card, geometry, ct).ConfigureAwait(false);
@@ -230,7 +232,9 @@ public sealed class VulkanRayTracer : IRayTracer, IAsyncDisposable, IDisposable
                 HandOver(mine);
             }
 
+            _settings.Step(mine is null ? "image: waits for the old card or a start" : "image: waits for its start");
             await starting.WaitAsync(ct).ConfigureAwait(false);
+            _settings.Step("image: woken");
         }
     }
 
@@ -244,6 +248,7 @@ public sealed class VulkanRayTracer : IRayTracer, IAsyncDisposable, IDisposable
             ThreadPool.UnsafeQueueUserWorkItem(
                 _ =>
                 {
+                    _settings.Step("start: pool begins");
                     try
                     {
                         CardThreads.StartOwn(() => StartAgain(start), "Xraypro graphics card start", _settings.StartThread);
@@ -279,6 +284,7 @@ public sealed class VulkanRayTracer : IRayTracer, IAsyncDisposable, IDisposable
             return;
         }
 
+        _settings.Step("start: own thread begins");
         WatchedCard? card = null;
         bool counts = false;
         Exception? failure = null;
@@ -338,6 +344,7 @@ public sealed class VulkanRayTracer : IRayTracer, IAsyncDisposable, IDisposable
             }
         }
 
+        _settings.Step("start: tells the images");
         start.End(failure);
     }
 
@@ -569,10 +576,13 @@ public sealed class VulkanRayTracer : IRayTracer, IAsyncDisposable, IDisposable
         try
         {
             CardGeometry parts = await Task.Run(() => new CardGeometry(geometry), ct).ConfigureAwait(false);
+            _settings.Step("image: geometry ready");
             if (!parts.IsEmpty)
             {
                 CardNeed need = await card.MeasureAsync(parts, ct).WaitAsync(ct).ConfigureAwait(false);
+                _settings.Step("image: measured");
                 place = await use.Account.ReserveAsync(need, ct).ConfigureAwait(false);
+                _settings.Step("image: memory reserved");
                 sending = SendAsync(card, parts, place, stop);
             }
 
@@ -587,9 +597,10 @@ public sealed class VulkanRayTracer : IRayTracer, IAsyncDisposable, IDisposable
                 throw;
             }
 
+            _settings.Step("image: processor's tree ready");
             WatchedScene? sent = sending is null ? null : await sending.WaitAsync(ct).ConfigureAwait(false);
 
-            // The card may have failed while the processor was still building its tree.
+            _settings.Step("image: scene sent");
             card.Failure.ThrowIfFailed();
             var scene = new VulkanRayScene(
                 card, sent, own, _settings, () => StartCall(use), () => EndCall(use), () => Finish(use),

@@ -18,10 +18,48 @@ public sealed class DriverHangTests
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     // On a slow machine a scene would read the free memory a second time, and every later call would get another number.
-    private static VulkanRayTracer Start(SimulatedDriver driver, TimeSpan limit) => new(
+    private static readonly string? Late = Environment.GetEnvironmentVariable("PROBE_LATE_LOG");
+    private static readonly Lock LateGate = new();
+
+    // Every image over 5 s with all its steps; of the others only how long they took.
+    private static void Tell(int call, List<(long At, string What)> steps, long begin)
+    {
+        (long At, string What)[] own;
+        lock (steps)
+        {
+            own = [.. steps.Where(step => step.At >= begin)];
+        }
+
+        double all = Stopwatch.GetElapsedTime(begin).TotalSeconds;
+        if (Late is null)
+        {
+            return;
+        }
+
+        var line = new System.Text.StringBuilder(FormattableString.Invariant($"{Environment.Version.Major} call {call} took {all:F2}"));
+        if (all > 5)
+        {
+            long before = begin;
+            foreach ((long at, string what) in own)
+            {
+                line.Append(FormattableString.Invariant($" | +{Stopwatch.GetElapsedTime(before, at).TotalSeconds:F2} {what}"));
+                before = at;
+            }
+
+            line.Append(FormattableString.Invariant($" | +{Stopwatch.GetElapsedTime(before).TotalSeconds:F2} test goes on"));
+        }
+
+        lock (LateGate)
+        {
+            File.AppendAllText($"{Late}.{Environment.Version.Major}", line.Append('\n').ToString());
+        }
+    }
+
+    private static VulkanRayTracer Start(SimulatedDriver driver, TimeSpan limit, Action<string>? step = null) => new(
         new CardSettings
         {
             ProcessorBatch = 0, BatchesAtOnce = 1, TimeLimit = limit, MemoryInterval = Long, StartThread = driver.StartThread,
+            Step = step ?? (_ => { }),
         },
         settings => new VulkanCard(driver.Load, null, settings));
 
@@ -40,10 +78,17 @@ public sealed class DriverHangTests
         }
     }
 
-    private static async Task<int> MakeImageAsync(VulkanRayTracer tracer, CancellationToken ct)
+    private static async Task<int> MakeImageAsync(VulkanRayTracer tracer, CancellationToken ct, Action<string>? step = null)
     {
-        await using IRayScene scene = await tracer.PrepareAsync(Square, ct);
-        await scene.TraceAsync(new Ray[] { new(new(8, 2, 5), 0, -Vector3.UnitZ, 100) }, new RayHit[1], RayQuery.Nearest, ct);
+        step?.Invoke("test: own thread begins the image");
+        await using (IRayScene scene = await tracer.PrepareAsync(Square, ct))
+        {
+            step?.Invoke("image: prepared");
+            await scene.TraceAsync(new Ray[] { new(new(8, 2, 5), 0, -Vector3.UnitZ, 100) }, new RayHit[1], RayQuery.Nearest, ct);
+            step?.Invoke("image: traced");
+        }
+
+        step?.Invoke("image: scene released");
         return 0;
     }
 
@@ -95,11 +140,22 @@ public sealed class DriverHangTests
             try
             {
                 VulkanRayTracer? running = null;
+                var steps = new List<(long At, string What)>();
+                void Step(string what)
+                {
+                    lock (steps)
+                    {
+                        steps.Add((Stopwatch.GetTimestamp(), what));
+                    }
+                }
+
                 string State() => FormattableString.Invariant(
                     $"{driver.Met} calls, slowest thread {driver.SlowestStart:F1} s, hangs [{string.Join("; ", running?.Hangs ?? [])}]");
-                VulkanRayTracer tracer = await Apart(() => Task.FromResult(Start(driver, TimeSpan.FromSeconds(1)))).WithinAsync(Long, State);
+                VulkanRayTracer tracer = await Apart(() => Task.FromResult(Start(driver, TimeSpan.FromSeconds(1), Step))).WithinAsync(Long, State);
                 running = tracer;
-                Exception? failure = await Record.ExceptionAsync(() => Apart(() => MakeImageAsync(tracer, Token)).WithinAsync(Long, State));
+                long begin = Stopwatch.GetTimestamp();
+                Exception? failure = await Record.ExceptionAsync(() => Apart(() => MakeImageAsync(tracer, Token, Step)).WithinAsync(Long, State));
+                Tell(call, steps, begin);
 
                 // A card that hung at its start is given up before the image comes, which then starts another one. While the
                 // scene is released the image is finished already.

@@ -134,6 +134,9 @@ internal sealed record CardSettings
     /// <summary>Whether a card that is emulated in software may be used.</summary>
     public bool AllowSoftware { get; init; }
 
+    /// <summary>Throwaway: told every step.</summary>
+    public Action<string> Step { get; init; } = _ => { };
+
     /// <summary>Adds up where the time goes, if given.</summary>
     public CardClock? Clock { get; init; }
 }

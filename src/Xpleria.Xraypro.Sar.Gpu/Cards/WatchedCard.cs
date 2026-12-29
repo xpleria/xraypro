@@ -48,12 +48,22 @@ internal sealed class WatchedCard
         _limit = settings.TimeLimit;
         _interval = TimeSpan.FromMilliseconds(Math.Clamp(_limit.TotalMilliseconds / 20, 10, 500));
 
+        settings.Step("card: helper asked for");
         _threads = new CardThreads(settings.StartThread);
+        settings.Step("card: helper started");
         try
         {
             // Not a timer: that needs a thread of the pool, and the application may keep all of them busy.
             CardThreads.StartOwn(Watch, "Xraypro graphics card watch");
-            ICard card = BeginAsync(() => start(settings)).GetAwaiter().GetResult();
+            settings.Step("card: watch started");
+            ICard card = BeginAsync(() =>
+            {
+                settings.Step("card: thread begins the start");
+                ICard made = start(settings);
+                settings.Step("card: started");
+                return made;
+            }).GetAwaiter().GetResult();
+            settings.Step("card: whoever starts it goes on");
             (_card, Name, OwnBytes) = (card, card.Name, card.OwnBytes);
         }
         catch (Exception)
