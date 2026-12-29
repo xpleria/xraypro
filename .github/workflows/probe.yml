@@ -37,22 +37,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { part: 1, way: now }
-          - { part: 2, way: now }
-          - { part: 3, way: now }
-          - { part: 4, way: now }
-          - { part: 5, way: now }
-          - { part: 6, way: now }
-          - { part: 7, way: now }
-          - { part: 8, way: now }
-          - { part: 9, way: now }
-          - { part: 10, way: now }
-          - { part: 11, way: now }
-          - { part: 12, way: now }
-          - { part: 13, way: now }
-          - { part: 14, way: now }
-          - { part: 15, way: now }
-          - { part: 16, way: now }
           - { part: 17, way: crowd }
           - { part: 18, way: crowd }
           - { part: 19, way: crowd }

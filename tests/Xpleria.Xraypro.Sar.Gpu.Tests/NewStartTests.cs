@@ -41,11 +41,15 @@ public sealed class NewStartTests : IDisposable
 
     private int Starts => _threads.Count(thread => thread.Name == Own);
 
+    // For whoever blocks a thread of the pool afterwards. What follows a signal goes into the queue of the thread that gives
+    // it, and while the shared queue is not empty, no other thread looks there. So another piece of work gives it.
+    private void SignalHeld() => ThreadPool.UnsafeQueueUserWorkItem(_ => _isHeld.Release(), null);
+
     private void StartThread(Thread thread)
     {
         if (thread.Name == Own && !_system.IsSet)
         {
-            _isHeld.Release();
+            SignalHeld();
             _system.Wait(Long);
         }
 
@@ -441,16 +445,15 @@ public sealed class NewStartTests : IDisposable
         IRayScene scene = await tracer.PrepareAsync(Square, Token);
         card.WhenTracing = () => card.Fail(CardFailure.Lost);
         using var goesOn = new ManualResetEventSlim();
-        using var isTelling = new SemaphoreSlim(0);
         _insteadOfTelling = () =>
         {
-            isTelling.Release();
+            SignalHeld();
             goesOn.Wait(TimeSpan.FromMinutes(2));
         };
         Task failing = Task.Run(() => TraceAsync(scene), Token);
         try
         {
-            Assert.True(await isTelling.WaitAsync(Long, Token));
+            Assert.True(await _isHeld.WaitAsync(Long, Token));
             Assert.Null(await Task.Run(() => tracer.UnavailableReason, Token).WaitAsync(Long, Token));
         }
         finally
@@ -471,16 +474,15 @@ public sealed class NewStartTests : IDisposable
         VulkanRayTracer tracer = Start(TimeSpan.FromSeconds(60));
         Assert.Throws<RayTracerException>(() => Assert.Single(_cards).Fail(CardFailure.Lost));
         using var goesOn = new ManualResetEventSlim();
-        using var isTelling = new SemaphoreSlim(0);
         _insteadOfTelling = () =>
         {
-            isTelling.Release();
+            SignalHeld();
             goesOn.Wait(TimeSpan.FromMinutes(2));
         };
         Task<IRayScene> image = Task.Run(() => tracer.PrepareAsync(Square, Token).AsTask(), Token);
         try
         {
-            Assert.True(await isTelling.WaitAsync(Long, Token));
+            Assert.True(await _isHeld.WaitAsync(Long, Token));
             await UntilAsync(() => Starts == 1 && _cards.Count == 2, "the new card was not started");
         }
         finally

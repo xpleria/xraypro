@@ -261,6 +261,9 @@ All on a PC with a card, real data, speckle off where images are compared:
 - **Cause:** no single step. An image that has to start a new card passes about ten times from one thread to the next, and on the overloaded server each of these waits often took 1 to 4 s. In a trial that noted the time of every step, 552 of 31,108 images took more than 10 s. In the 128 slowest ones that were noted, the longest step typically took 22 % of the time. Every image ended.
 - **Most of the crowd was the test's own:** it ran 32 cases at once, each with several threads. Now it runs 8. With `XRAYPRO_TEST_CROWD=1` it still runs 32, without the 15 s: every image must end by itself and as expected, and no card may be given up but the one that hangs. That way is for repeats, because the crowd has found real faults.
 - **Not explained:** 127 of those 128 images ran on .NET 8.
+- **Result:** with 8 at once, 212 of 212 repeats passed on the Windows build server. With the crowd of 32, 57 of 58 passed, and no image hung.
+
+**Open: a test holds up its own signal in a crowd (2026-12-29).** The one failure in the crowd was `NewStartTests.End_of_the_tracer_does_not_wait_for_a_start_that_has_not_begun`: the new start had begun, although the test holds it. The test signals on a thread of the pool and then blocks that thread for 30 s. .NET puts what follows the signal into the queue of that very thread, where others look only when the shared queue is empty. So the test heard of the hold only when it was over. This was reproduced by keeping the shared queue full. The library is not the cause.
 
 **Settled: an image could miss the end of a new card's start (2026-12-29).** Found by reading the code, never seen. Whoever waits now also looks for itself, see "A card that fails" in [50 SAR pipeline](50-sar-pipeline.md). `NewStartTests` leaves the message out on purpose, for a start that succeeds, one that fails, and the last call on the old card.
 
