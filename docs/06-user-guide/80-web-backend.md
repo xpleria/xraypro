@@ -5,19 +5,21 @@ classification: [ATTN-PUBLIC]
 - **Scope:** How do I use the library in a C# backend with a web frontend?
 - **Keywords:** backend, ASP.NET Core, frontend, Angular, lifetime, singleton, cancellation, memory, 64-bit numbers, JSON, cache, retry, HTTP status, credits
 - **Status:** current
-- **Updated:** 2026-12-23
+- **Updated:** 2026-12-29
 - **Sources:** `src/Xpleria.Xraypro.World/WorldOptions.cs`, `src/Xpleria.Xraypro.Sar/SarImager.cs`, `src/Xpleria.Xraypro.Sar/Output/PngWriter.cs`, `src/Xpleria.Xraypro.Core/Products.cs`, `src/Xpleria.Xraypro.Core/Errors.cs`
 
 ## A first web program, without any data
 
-Weather and air targets need no map and no terrain, so this runs as it stands. In the clone:
+Weather and air targets need no map and no terrain, so this runs as it stands:
 
 ```text
-dotnet new web -o ../RadarWeb
-dotnet add ../RadarWeb/RadarWeb.csproj reference src/Xpleria.Xraypro.Weather/Xpleria.Xraypro.Weather.csproj src/Xpleria.Xraypro.Mti/Xpleria.Xraypro.Mti.csproj src/Xpleria.Xraypro.World/Xpleria.Xraypro.World.csproj
+dotnet new web -o RadarWeb
+dotnet add RadarWeb/RadarWeb.csproj package Xpleria.Xraypro.Weather
+dotnet add RadarWeb/RadarWeb.csproj package Xpleria.Xraypro.Mti
+dotnet add RadarWeb/RadarWeb.csproj package Xpleria.Xraypro.World
 ```
 
-Put this into `../RadarWeb/RadarErrors.cs`:
+Put this into `RadarWeb/RadarErrors.cs`:
 
 ```csharp
 using Microsoft.AspNetCore.Builder;
@@ -53,7 +55,7 @@ public static class RadarErrors
 }
 ```
 
-and this into `../RadarWeb/Program.cs`:
+and this into `RadarWeb/Program.cs`:
 
 ```csharp
 using Microsoft.AspNetCore.Builder;
@@ -113,7 +115,7 @@ app.MapGet("/targets/{aircraft}", async (string aircraft, CancellationToken ct) 
 await app.RunAsync();
 ```
 
-Then run it with `dotnet run -c Release --project ../RadarWeb --urls http://127.0.0.1:5000` and open `http://127.0.0.1:5000/weather/radar-1` or `/targets/radar-1`. Ground and ship targets, the ground picture and SAR images need a map and terrain.
+Then run it with `dotnet run -c Release --project RadarWeb --urls http://127.0.0.1:5000` and open `http://127.0.0.1:5000/weather/radar-1` or `/targets/radar-1`. Ground and ship targets, the ground picture and SAR images need a map and terrain.
 
 A tracker of your own with memory needs an `MtiRadar` for each aircraft and kind of target; see [Mti](50-mti.md#options-you-need).
 
@@ -144,7 +146,7 @@ The size follows the number of spokes and blocks, and of targets. ASP.NET Core d
 
 ## With map and terrain
 
-This program needs your files, as described on [Geo](20-geo.md). Add the references to `Geo`, `Ppi` and `Sar` the same way, and put `RadarErrors.cs` (above), `RadarService.cs` (the first block under [Create once, keep](#create-once-keep)) and `Heights.cs` (under [Draw the ground picture](#draw-the-ground-picture)) beside it.
+This program needs your files, as described on [Geo](20-geo.md). Add the packages of `Geo`, `Ppi` and `Sar` the same way, and put `RadarErrors.cs` (above), `RadarService.cs` (the first block under [Create once, keep](#create-once-keep)) and `Heights.cs` (under [Draw the ground picture](#draw-the-ground-picture)) beside it.
 
 ```csharp
 using Microsoft.AspNetCore.Builder;

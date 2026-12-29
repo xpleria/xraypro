@@ -79,6 +79,20 @@ public sealed class ModuleRulesTests
         Assert.DoesNotContain("RS0016", output, StringComparison.Ordinal);
     }
 
+    // Take the graphics card package out of here when it is ready for use.
+    [Theory]
+    [InlineData("Sar", "true")]
+    [InlineData("Sar.Gpu", "false")]
+    public async Task Graphics_card_package_is_not_packed_yet(string module, string packed)
+    {
+        (int exitCode, string output) = await RunAsync(
+            Root, TestContext.Current.CancellationToken,
+            "msbuild", $"{Root}/src/Xpleria.Xraypro.{module}/Xpleria.Xraypro.{module}.csproj", "-getProperty:IsPackable", "-nodeReuse:false");
+
+        Assert.True(exitCode == 0, output);
+        Assert.Equal(packed, output.Trim());
+    }
+
     private static string ProjectReference(string module) =>
         $"""<ProjectReference Include="{Root}/src/Xpleria.Xraypro.{module}/Xpleria.Xraypro.{module}.csproj" />""";
 
@@ -99,30 +113,35 @@ public sealed class ModuleRulesTests
             await File.WriteAllTextAsync(Path.Combine(folder, "PublicAPI.Unshipped.txt"), "#nullable enable\n" + listed, ct);
 
             // Without reused nodes and compiler server nothing keeps the output streams open.
-            var start = new ProcessStartInfo("dotnet")
-            {
-                WorkingDirectory = folder,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                ArgumentList = { "build", file, "-c", Configuration, "-nodeReuse:false", "-p:UseSharedCompilation=false", "-tl:off" },
-            };
-            foreach (string name in start.Environment.Keys.Where(IsBuildVariable).ToList())
-            {
-                start.Environment.Remove(name);
-            }
-
-            start.Environment["DOTNET_CLI_UI_LANGUAGE"] = "en";
-
-            using Process process = Process.Start(start)!;
-            Task<string> output = process.StandardOutput.ReadToEndAsync(ct);
-            Task<string> error = process.StandardError.ReadToEndAsync(ct);
-            await process.WaitForExitAsync(ct);
-            return (process.ExitCode, await output + await error);
+            return await RunAsync(
+                folder, ct, "build", file, "-c", Configuration, "-nodeReuse:false", "-p:UseSharedCompilation=false", "-tl:off");
         }
         finally
         {
             Directory.Delete(folder, recursive: true);
         }
+    }
+
+    private static async Task<(int ExitCode, string Output)> RunAsync(string folder, CancellationToken ct, params string[] arguments)
+    {
+        var start = new ProcessStartInfo("dotnet", arguments)
+        {
+            WorkingDirectory = folder,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+        };
+        foreach (string name in start.Environment.Keys.Where(IsBuildVariable).ToList())
+        {
+            start.Environment.Remove(name);
+        }
+
+        start.Environment["DOTNET_CLI_UI_LANGUAGE"] = "en";
+
+        using Process process = Process.Start(start)!;
+        Task<string> output = process.StandardOutput.ReadToEndAsync(ct);
+        Task<string> error = process.StandardError.ReadToEndAsync(ct);
+        await process.WaitForExitAsync(ct);
+        return (process.ExitCode, await output + await error);
     }
 
     // Set by an outer "dotnet test" and wrong for a build of its own.

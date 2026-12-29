@@ -3,6 +3,8 @@
   <PropertyGroup>
     <Description>Traces the rays of Xraypro's SAR images on a graphics card.</Description>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- Not ready for use. To publish it, remove this line and add a README.md, tags and the notices as in Sar. -->
+    <IsPackable>false</IsPackable>
   </PropertyGroup>
 
   <ItemGroup>

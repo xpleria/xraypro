@@ -1,7 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <Description>Volumetric weather and weather radar spokes for Xraypro.</Description>
+    <Description>Simulated weather radar for the Xraypro radar simulation library: rain in spokes and blocks, as an airborne radar sees it.</Description>
+    <PackageTags>$(PackageTags);weather;rain;precipitation</PackageTags>
   </PropertyGroup>
 
   <ItemGroup>

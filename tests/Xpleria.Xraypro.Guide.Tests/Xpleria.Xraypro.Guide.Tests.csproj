@@ -24,8 +24,10 @@
 
   <!-- The tests compare the code on the pages with the examples. -->
   <ItemGroup>
+    <None Include="../../CHANGELOG.md" Link="Pages/CHANGELOG.md" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../README.md" Link="Pages/README.md" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../docs/**/*.md" Link="Pages/docs/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../src/*/README.md" Link="Pages/packages/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../THIRD-PARTY-NOTICES.md" Link="Pages/THIRD-PARTY-NOTICES.md" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Examples/*.cs" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

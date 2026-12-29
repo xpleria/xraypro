@@ -5,7 +5,7 @@ classification: [ATTN-PUBLIC]
 - **Scope:** What is the current state of this workstream, and what are the next actions?
 - **Keywords:** radar products, progress, status, verified, blockers, next actions, awaiting owner check
 - **Status:** forge: active
-- **Updated:** 2026-12-28
+- **Updated:** 2026-12-29
 - **Sources:** [plan](20-radar-products-plan.md)
 
 This file is the single source of status for the topic.
@@ -75,6 +75,7 @@ This file is the single source of status for the topic.
 - **Milestone M3:** met. The first ground scan is measured at 10, 25 and 50 km from two radar places ([page 90](50-radar-products-design/90-choices-and-risks.md)).
 - **Milestone M5:** met on 2026-12-26 with R1, the release: [version `0.1.0`](https://github.com/xpleria/xraypro/releases/tag/v0.1.0), tag `v0.1.0` on `7908e1f`. Of the nine criteria on [the build order page](50-radar-products-design/85-build-order.md), these were met after the dry run: 1, every product for the test place on Windows and Linux; 6, the times and memory of images, target requests, weather scans and ground pictures are in the guide with their machine; and 8, the first image and the demo are accepted
 - **Version `0.2.0`:** [released](https://github.com/xpleria/xraypro/releases/tag/v0.2.0) on 2026-12-27, tag `v0.2.0` on `36b6fc3`
+- **Version `0.2.1`:** the seven modules as NuGet packages with the code of `0.2.0`, tag `v0.2.1` on `887d898`, 2026-12-29. `Sar.Gpu` is not packed until it is ready for use. For the next release, the date in the changelog and the links in the package readmes change together; a test checks it
 - **In work:** step 6, the graphics card: stage A of the trial [passed its limits](65-radar-products-graphics-card-gain.md#5-results-of-stage-a) on 2026-12-27, and the images of stage B, with real hits from the card, are [inside the tolerance](65-radar-products-graphics-card-gain.md#6-stage-b-real-hits-from-the-card). Stage B [passed its limits](65-radar-products-graphics-card-gain.md#final-times) on 2026-12-28: 1.41 and 1.64 times as fast. **Decided the same day: C1 and C2 are built,** as on [page 66](66-radar-products-sar-gpu-proposal.md). The design pages are merged. **C1 is written** on the branch `slice/sar-gpu-tracer`: CI is green, the emulated card included, and on the real card the tests pass and the images are [those of the trial](65-radar-products-graphics-card-gain.md#8-slice-c1-on-the-real-card). It waits for the merge
 - **Queued:** none
 
