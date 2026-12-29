@@ -1,0 +1,33 @@
+#version 460
+layout(local_size_x = 64) in;
+layout(std430, binding = 0) readonly buffer Input { uint words[]; };
+layout(std430, binding = 1) writeonly buffer Output { uvec4 results[]; };
+layout(push_constant) uniform Parameters { uint count; uint number; } p;
+
+uint mixWord(uint x, uint y, uint roundNumber)
+{
+    x += y + 0x9e3779b9u + roundNumber;
+    x ^= x >> 16;
+    x *= 0x85ebca6bu;
+    x ^= x >> 13;
+    x *= 0xc2b2ae35u;
+    return x ^ (x >> 16);
+}
+
+void main()
+{
+    uint i = gl_GlobalInvocationID.x;
+    if (i >= p.count) return;
+    uvec4 h = uvec4(0x243f6a88u, 0x85a308d3u, 0x13198a2eu, 0x03707344u);
+    for (uint r = 0; r < 64; ++r)
+    {
+        uint w = words[8u * i + (r & 7u)];
+        h.x = mixWord(h.x, w ^ h.w, r);
+        h.y = mixWord(h.y, w ^ h.x, r);
+        h.z = mixWord(h.z, w ^ h.y, r);
+        h.w = mixWord(h.w, w ^ h.z, r);
+    }
+    results[i] = h;
+    if (gl_LocalInvocationID.x == 0u)
+        results[p.count + gl_WorkGroupID.x] = uvec4(p.number, words[8u * p.count], words[8u * p.count + 7u], gl_WorkGroupID.x);
+}
