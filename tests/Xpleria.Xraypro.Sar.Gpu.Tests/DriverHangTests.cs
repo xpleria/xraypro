@@ -94,8 +94,12 @@ public sealed class DriverHangTests
             var driver = new SimulatedDriver { HangAt = call };
             try
             {
-                VulkanRayTracer tracer = await Apart(() => Task.FromResult(Start(driver, TimeSpan.FromSeconds(1)))).WaitAsync(Long, Token);
-                Exception? failure = await Record.ExceptionAsync(() => Apart(() => MakeImageAsync(tracer, Token)).WaitAsync(Long, Token));
+                VulkanRayTracer? running = null;
+                string State() => FormattableString.Invariant(
+                    $"{driver.Met} calls, slowest thread {driver.SlowestStart:F1} s, hangs [{string.Join("; ", running?.Hangs ?? [])}]");
+                VulkanRayTracer tracer = await Apart(() => Task.FromResult(Start(driver, TimeSpan.FromSeconds(1)))).WithinAsync(Long, State);
+                running = tracer;
+                Exception? failure = await Record.ExceptionAsync(() => Apart(() => MakeImageAsync(tracer, Token)).WithinAsync(Long, State));
 
                 // A card that hung at its start is given up before the image comes, which then starts another one. While the
                 // scene is released the image is finished already.
@@ -112,7 +116,7 @@ public sealed class DriverHangTests
                 {
                     await tracer.DisposeAsync();
                     return 0;
-                }).WaitAsync(Long, Token);
+                }).WithinAsync(Long, State);
                 Assert.True(driver.Hangs.IsSet);
 
                 // The hang names itself, and what the card holds counts against the next one.

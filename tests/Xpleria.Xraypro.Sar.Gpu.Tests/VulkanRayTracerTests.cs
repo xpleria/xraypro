@@ -72,7 +72,7 @@ public sealed class VulkanRayTracerTests
     {
         await using var tracer = new VulkanRayTracer(new VulkanRayTracerOptions { DeviceName = "no card has this name" });
         Assert.Null(tracer.DeviceName);
-        Assert.NotNull(tracer.UnavailableReason);
+        Assert.True(tracer.UnavailableReason is not null, $"Given up in: {string.Join("; ", tracer.Hangs)}");
         TestContext.Current.TestOutputHelper?.WriteLine(tracer.UnavailableReason);
         await Assert.ThrowsAsync<RayTracerException>(async () => await tracer.PrepareAsync(Square, Token));
     }

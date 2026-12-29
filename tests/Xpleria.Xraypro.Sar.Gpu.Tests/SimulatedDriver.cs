@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -126,8 +127,13 @@ internal sealed unsafe class SimulatedDriver : IDisposable
     public void StartThread(Thread thread)
     {
         Flowing.Value = this;
+        long start = Stopwatch.GetTimestamp();
         thread.Start();
+        SlowestStart = Math.Max(SlowestStart, Stopwatch.GetElapsedTime(start).TotalSeconds);
     }
+
+    /// <summary>Seconds that the system needed for the slowest thread.</summary>
+    public double SlowestStart { get; private set; }
 
     private static SimulatedDriver Current => Flowing.Value ?? _ofThread!;
 

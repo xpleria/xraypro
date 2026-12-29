@@ -3,6 +3,8 @@
 set -u
 stop=$((SECONDS + 60 * $1))
 rounds=0; good=0; bad=0; missing=0
+# The log has colours between the name and the result.
+results() { sed 's/\x1b\[[0-9;]*m//g' "$log" | grep -oE "Sar\.Gpu\.Tests\.dll \(net[0-9.]+\|x64\) ($1)" | sort -u | wc -l; }
 while [ "$SECONDS" -lt "$stop" ]; do
   rounds=$((rounds + 1))
   log="run$rounds.log"
@@ -10,13 +12,13 @@ while [ "$SECONDS" -lt "$stop" ]; do
   dotnet test --solution Xpleria.Xraypro.slnx -c Release --no-build > "$log" 2>&1 &
   while true; do
     sleep 2
-    ends=$(grep -cE 'Sar\.Gpu\.Tests\.dll \(net[0-9.]+\|x64\) (passed|failed)' "$log")
+    ends=$(results 'passed|failed')
     [ "$ends" -ge 2 ] && break
     [ $((SECONDS - start)) -gt 600 ] && break
     kill -0 $! 2> /dev/null || break
   done
-  passed=$(grep -E 'Sar\.Gpu\.Tests\.dll \(net[0-9.]+\|x64\) passed' "$log" | sort -u | wc -l)
-  failed=$(grep -E 'Sar\.Gpu\.Tests\.dll \(net[0-9.]+\|x64\) failed' "$log" | sort -u | wc -l)
+  passed=$(results passed)
+  failed=$(results failed)
   good=$((good + passed)); bad=$((bad + failed)); missing=$((missing + 2 - passed - failed))
   if [ $((passed + failed)) -lt 2 ] || [ "$failed" -gt 0 ]; then
     echo "round $rounds, after $((SECONDS - start)) s:"
@@ -28,4 +30,4 @@ while [ "$SECONDS" -lt "$stop" ]; do
   wait
 done
 echo "::notice title=Repeats::$rounds rounds: $good good, $bad failed, $missing without a result"
-exit 0
+[ "$good" -gt 0 ] && [ $((bad + missing)) -eq 0 ]
