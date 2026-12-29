@@ -200,6 +200,7 @@ internal sealed unsafe partial class VulkanCard
                 string name = $"scene, from byte {at}: {finding}";
                 witness.Findings.Enqueue(name);
                 witness.TryKeep(name, sent[..bytes], returned, [], 0, false);
+                witness.Noted();
             }
 
             at += bytes;

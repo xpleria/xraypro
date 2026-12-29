@@ -116,6 +116,33 @@ public sealed class CardWitnessTests
         Assert.Single(witness.Findings);
     }
 
+    // Another thread that meets the stop ends the image, and the image takes its memory back, before the finding is noted.
+    [Fact]
+    public void Finding_is_noted_also_if_the_image_has_ended_meanwhile()
+    {
+        using var driver = new SimulatedDriver { Computes = true };
+        RayBatch? batch = null;
+        CardWitness? witness = null;
+        bool wasNoted = true;
+        witness = new CardWitness
+        {
+            StopsAtFinding = true,
+            WaitForMore = () =>
+            {
+                wasNoted = witness!.WaitUntilNoted(TimeSpan.Zero);
+                batch!.TakeBack();
+            },
+        };
+        using VulkanCard card = Start(driver, witness);
+        using ICardScene scene = card.Send(Square, CancellationToken.None);
+        driver.Does = (_, i) => i == 2 ? 0 : 1;
+        batch = new RayBatch(new Ray[Count], new RayHit[Count]);
+        Assert.NotNull(Record.Exception(() => card.Trace(scene, batch, any: false)));
+        Assert.False(wasNoted);
+        Assert.True(witness.WaitUntilNoted(TimeSpan.Zero));
+        Assert.Single(witness.Findings);
+    }
+
     [Fact]
     public void Finding_is_told_also_if_it_cannot_be_saved()
     {

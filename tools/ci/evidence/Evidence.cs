@@ -243,6 +243,8 @@ internal sealed class Evidence(IRayTracer tested, string reference, string folde
 
         private async Task CompareAsync()
         {
+            // Waits until everything that was caught is here.
+            _ = all.IsSuspect;
             await JudgeCaughtAsync();
             Batch[] done = [.. _batches.Where(batch => batch.IsComplete).OrderBy(batch => batch.Number)];
             var different = new ConcurrentBag<Batch>();
@@ -271,7 +273,7 @@ internal sealed class Evidence(IRayTracer tested, string reference, string folde
             all.Say($"DIFFERENT: {different.Count} of {done.Length} batches answer otherwise than before, {unknown.Count} have rays never seen before; "
                 + $"numbers {string.Join(' ', different.Select(batch => batch.Number).Order().Take(40))}");
             all.Say($"the first is batch {first.Number}, {first.Count} rays, {first.Query}, {first.Begun:HH:mm:ss.fff} to {first.Ended:HH:mm:ss.fff}"
-                + (first.Count <= ProcessorBatch ? ", so small that the processor traced it, not the card" : ""));
+                + ByWhom(first));
             all.Keep(first.Number, first.TheRays, first.TheHits);
 
             // The processor first: it needs no card, whatever has become of that.
@@ -279,21 +281,23 @@ internal sealed class Evidence(IRayTracer tested, string reference, string folde
             {
                 await using IRayScene scene = await all._processor.PrepareAsync(geometry, default);
                 return await TraceAsync(scene, first);
-            });
+            }, onCard: false);
 
             // The card only if it has not failed and has finished every batch as far as the marker can tell, and only until
             // the first failure: after that another start of the card would answer.
             RayHit[]? proven = null;
-            bool mayAsk = !all.IsSuspect && !_isLeft && _failed == 0;
+            bool isSmall = first.Count <= ProcessorBatch, mayAsk = !isSmall && !all.IsSuspect && !_isLeft && _failed == 0;
             if (!mayAsk)
             {
-                all.Say("AGAIN: not on the card, because it has failed or may still be at work");
+                all.Say(isSmall
+                    ? "AGAIN: not on the card, because this batch never went there"
+                    : "AGAIN: not on the card, because it has failed or may still be at work");
             }
 
             for (int i = 1; i <= 3 && mayAsk; i++)
             {
-                RayHit[]? same = await AgainAsync($"on the same tree, {i}", first, () => TraceAsync(inner, first));
-                mayAsk = same is not null && !all.IsSuspect;
+                RayHit[]? same = await AgainAsync($"on the same tree, {i}", first, () => TraceAsync(inner, first), onCard: true);
+                mayAsk = same is not null;
                 proven = same is not null && IsKnown(first, same) ? same : proven;
             }
 
@@ -301,15 +305,24 @@ internal sealed class Evidence(IRayTracer tested, string reference, string folde
             {
                 RayHit[]? other = await AgainAsync("on a new tree", first, async () =>
                 {
-                    await using IRayScene scene = await all.Tested.PrepareAsync(geometry, default);
-                    return await TraceAsync(scene, first);
-                });
+                    // Not released after a failure or an incomplete answer: the card may still use it.
+                    IRayScene scene = await all.Tested.PrepareAsync(geometry, default);
+                    RayHit[] hits = await TraceAsync(scene, first);
+                    if (!all.IsSuspect)
+                    {
+                        await scene.DisposeAsync();
+                    }
+
+                    return hits;
+                }, onCard: true);
                 proven ??= other is not null && IsKnown(first, other) ? other : null;
 
                 // The old tree lives only as long as its card. If it no longer answers, the new one may be on another start.
-                if (other is not null && await AgainAsync("on the same tree, after the new one", first, () => TraceAsync(inner, first)) is null)
+                if (other is not null && await AgainAsync("on the same tree, after the new one", first, () => TraceAsync(inner, first), onCard: true) is null)
                 {
-                    all.Say("AGAIN: the old tree is gone, so the answer on the new tree says nothing about the tree");
+                    all.Say(all.IsSuspect
+                        ? "AGAIN: the old tree gave no complete answer, see MARKER"
+                        : "AGAIN: the old tree is gone, so the answer on the new tree says nothing about the tree");
                 }
             }
 
@@ -319,6 +332,9 @@ internal sealed class Evidence(IRayTracer tested, string reference, string folde
                 FindOrigin(first, better, done, proven is not null);
             }
         }
+
+        private static string ByWhom(Batch batch) =>
+            batch.Count <= ProcessorBatch ? ", so small that the processor traced it, not the card" : "";
 
         private bool IsKnown(Batch batch, RayHit[] hits) => all._known[batch.RayHash()] == HashOf(batch, hits);
 
@@ -369,7 +385,7 @@ internal sealed class Evidence(IRayTracer tested, string reference, string folde
                 + Invariant($"most in batch {worst.Number}: {most} of {worst.Count}"));
             if (share > 0.05)
             {
-                all.Say("SUSPECT: a batch without an earlier answer is far from the processor's");
+                all.Say("SUSPECT: a batch without an earlier answer is far from the processor's" + ByWhom(worst));
                 all.HasFailed = true;
                 all.Keep(worst.Number, worst.TheRays, worst.TheHits);
             }
@@ -385,8 +401,8 @@ internal sealed class Evidence(IRayTracer tested, string reference, string folde
             return hits;
         }
 
-        // Null if there was no answer.
-        private async Task<RayHit[]?> AgainAsync(string where, Batch batch, Func<Task<RayHit[]>> trace)
+        // Null if there was no answer, or on the card none that is complete.
+        private async Task<RayHit[]?> AgainAsync(string where, Batch batch, Func<Task<RayHit[]>> trace, bool onCard)
         {
             RayHit[] hits;
             try
@@ -396,6 +412,12 @@ internal sealed class Evidence(IRayTracer tested, string reference, string folde
             catch (RayTracerException exception)
             {
                 all.Say($"AGAIN {where}: {exception.Message} {exception.InnerException?.Message}");
+                return null;
+            }
+
+            if (onCard && all.IsSuspect)
+            {
+                all.Say($"AGAIN {where}: the answer is not complete, see MARKER");
                 return null;
             }
 

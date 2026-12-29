@@ -28,6 +28,7 @@ internal sealed class CardWitness
 
     private int _number;
     private long _batches;
+    private int _open;
     private volatile bool _hasGap;
 
     /// <summary>Whether rays and scenes are also copied back from the card and compared. This changes the times a lot.</summary>
@@ -45,8 +46,18 @@ internal sealed class CardWitness
     /// <summary>Whether an answer was not complete.</summary>
     public bool HasStopped => _hasGap && StopsAtFinding;
 
-    /// <summary>To be called before anything else is done about such an answer.</summary>
-    public void Stop() => _hasGap = true;
+    /// <summary>To be called before anything else is done about such an answer, and <see cref="Noted"/> when that is done.</summary>
+    public void Stop()
+    {
+        Interlocked.Increment(ref _open);
+        _hasGap = true;
+    }
+
+    /// <summary>The finding is saved and in <see cref="Findings"/>.</summary>
+    public void Noted() => Interlocked.Decrement(ref _open);
+
+    /// <summary>Waits until every finding is noted. A stop can end the image on other threads before that.</summary>
+    public bool WaitUntilNoted(TimeSpan limit) => SpinWait.SpinUntil(() => Volatile.Read(ref _open) == 0, limit);
 
     /// <summary>
     /// Gets a batch at the moment something was found, before anything else happens to its memory: its name, what was sent with the

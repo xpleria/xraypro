@@ -45,7 +45,21 @@ if (way.Contains("card"))
     {
         var witness = new CardWitness { ReadsBack = way.Contains("back"), StopsAtFinding = true, Keep = Catch };
         settings = settings with { Witness = witness };
-        isSuspect = () => witness.HasStopped;
+        isSuspect = () =>
+        {
+            if (!witness.HasStopped)
+            {
+                return false;
+            }
+
+            // The thread that found something may still be saving it.
+            if (!witness.WaitUntilNoted(TimeSpan.FromSeconds(10)))
+            {
+                Say("MARKER: a finding is not noted after 10 s, so it may be missing here");
+            }
+
+            return true;
+        };
         ask = () => witness.Ask();
         long before = 0;
         witnessed = () =>
@@ -139,6 +153,7 @@ for (image = 1; image <= images && code == 0; image++)
         code = 10;
     }
 
+    bool isStopped = isSuspect();
     (long batches, string[] findings) = witnessed();
     foreach (string finding in findings.Take(50))
     {
@@ -151,7 +166,7 @@ for (image = 1; image <= images && code == 0; image++)
         code = 8;
     }
 
-    if (evidence?.HasFailed == true)
+    if (isStopped || evidence?.HasFailed == true)
     {
         code = 8;
     }
@@ -179,9 +194,10 @@ for (image = 1; image <= images && code == 0; image++)
     clock.Copying = clock.Waiting = 0;
     if (check != expected)
     {
-        Save(made, $"wrong-{DateTime.Now:MMdd-HHmmss}.f32");
         Say($"WRONG: image {check} is not {expected}"
             + (evidence is null ? "" : $"; batches with another answer than before: {evidence.Different}, never seen before: {evidence.New}"));
+        Save(made, $"wrong-{DateTime.Now:MMdd-HHmmss}.image");
+        Say(File.Exists(Path.Combine(folder, "good.image")) ? "to compare with: good.image" : "there is no good image of this run to compare with");
         code = 8;
     }
 
@@ -190,9 +206,9 @@ for (image = 1; image <= images && code == 0; image++)
         code = 8;
     }
 
-    if (code == 0 && !File.Exists(Path.Combine(folder, "good.f32")))
+    if (code == 0 && !File.Exists(Path.Combine(folder, "good.image")))
     {
-        Save(made, "good.f32");
+        Save(made, "good.image");
     }
 
     if (code == 0 && evidence?.New > 0)
@@ -210,14 +226,14 @@ if (card is not null && code == 0)
 Say($"END {code}");
 return code;
 
-// To see later which pixels differ. A file that cannot be written must not hide the finding.
+// To see later which pixels differ: all intensities, then the whole mask, as in the sum. A file that cannot be written must not hide the finding.
 void Save(SarImage image, string name)
 {
     try
     {
-        File.WriteAllBytes(Path.Combine(folder, name), MemoryMarshal.AsBytes(image.Intensity.Span).ToArray());
+        File.WriteAllBytes(Path.Combine(folder, name), [.. MemoryMarshal.AsBytes(image.Intensity.Span), .. image.Mask.Span]);
     }
-    catch (IOException exception)
+    catch (Exception exception)
     {
         Say($"NOT SAVED: {name}: {exception.Message}");
     }

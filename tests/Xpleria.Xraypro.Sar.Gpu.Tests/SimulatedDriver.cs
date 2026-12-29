@@ -655,6 +655,12 @@ internal sealed unsafe class SimulatedDriver : IDisposable
         using Inside inside = Meet();
         // Memory of the card is only accounted for; what the processor sees is real.
         nint memory = info->MemoryTypeIndex is 0 or 3 && !Current.Computes ? 0 : (nint)NativeMemory.Alloc((nuint)info->AllocationSize);
+        if (memory != 0 && info->MemoryTypeIndex is 0 or 3)
+        {
+            // Freed memory can still hold the same scene, and then a copy that is left out would not show.
+            NativeMemory.Fill((void*)memory, (nuint)info->AllocationSize, 0xCD);
+        }
+
         Result result = Current.Make(made, memory);
         if (result != Result.Success)
         {

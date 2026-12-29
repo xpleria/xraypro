@@ -152,26 +152,35 @@ internal sealed unsafe partial class VulkanCard
         string? changed = ReadsBack && CardWitness.Compare(new ReadOnlySpan<byte>((void*)slot.RaysHere.Host, (int)raysSent), returned) is { } other
             ? "rays: " + other
             : null;
-        string kept = "";
         string name = witness is null ? "" : $"batch {number}, {count} rays, place {slot.Number}, queue {recorder.Queue}";
         if (finding is not null || changed is not null)
         {
+            // Before the hits go to the caller: an image that has ended meanwhile takes its memory back, and that throws.
             witness!.Stop();
-            slot.IsSuspect = witness.HasStopped;
-            kept = witness.TryKeep(name, new Span<byte>((void*)slot.RaysHere.Host, (int)raysSent).ToArray(), returned, seen.ToArray(), count, any);
+            try
+            {
+                slot.IsSuspect = witness.HasStopped;
+                string kept = witness.TryKeep(
+                    name, new Span<byte>((void*)slot.RaysHere.Host, (int)raysSent).ToArray(), returned, seen.ToArray(), count, any);
+                if (finding is not null)
+                {
+                    witness.WaitForMore();
+                    finding += $"; later: {CardWitness.Check(words, count, number) ?? "complete"}";
+                }
+
+                witness.Note(name, finding is null ? null : finding + kept, changed is null ? null : changed + kept);
+            }
+            finally
+            {
+                witness.Noted();
+            }
+        }
+        else
+        {
+            witness?.Note(name);
         }
 
         batch.CopyHitsFrom(MemoryMarshal.Cast<uint, RayHit>(seen)[..count]);
-        if (witness is not null)
-        {
-            if (finding is not null)
-            {
-                witness.WaitForMore();
-                finding += $"; later: {CardWitness.Check(words, count, number) ?? "complete"}";
-            }
-
-            witness.Note(name, finding is null ? null : finding + kept, changed is null ? null : changed + kept);
-        }
 
         // If the card was lost before the copy was complete, the copy is worth nothing.
         _failure.ThrowIfFailed();
