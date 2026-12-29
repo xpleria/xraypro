@@ -263,7 +263,7 @@ All on a PC with a card, real data, speckle off where images are compared:
 - **Not explained:** 127 of those 128 images ran on .NET 8.
 - **Result:** with 8 at once, 212 of 212 repeats passed on the Windows build server. With the crowd of 32, 57 of 58 passed, and no image hung.
 
-**Open: a test holds up its own signal in a crowd (2026-12-29).** The one failure in the crowd was `NewStartTests.End_of_the_tracer_does_not_wait_for_a_start_that_has_not_begun`: the new start had begun, although the test holds it. The test signals on a thread of the pool and then blocks that thread for 30 s. .NET puts what follows the signal into the queue of that very thread, where others look only when the shared queue is empty. So the test heard of the hold only when it was over. This was reproduced by keeping the shared queue full. The library is not the cause.
+**Settled: a test held up its own signal in a crowd (2026-12-29).** The one failure in the crowd was `NewStartTests.End_of_the_tracer_does_not_wait_for_a_start_that_has_not_begun`: the new start had begun, although the test holds it. The test signalled on a thread of the pool and then blocked that thread for 30 s. .NET puts what follows the signal into the queue of that very thread, where others look only when the shared queue is empty. So the test heard of the hold only when it was over. This was reproduced by keeping the shared queue full. The library was not the cause. Now this test and two others signal through the shared queue. After that, 62 of 62 repeats with the crowd passed.
 
 **Settled: an image could miss the end of a new card's start (2026-12-29).** Found by reading the code, never seen. Whoever waits now also looks for itself, see "A card that fails" in [50 SAR pipeline](50-sar-pipeline.md). `NewStartTests` leaves the message out on purpose, for a start that succeeds, one that fails, and the last call on the old card.
 
@@ -290,6 +290,7 @@ All on a PC with a card, real data, speckle off where images are compared:
 | 21:16:38 | After 301 s the driver reports the card as lost. The processor makes the image, with the notice |
 | 21:16:40 | The image after that comes from the card again and equals the first 25 |
 
+- **Not a lead: the address of the corners and indices.** The library passes it on as the driver gives it, and Vulkan wants a multiple of 4 (VUID 03711 and 03712 of `vkCmdBuildAccelerationStructuresKHR`). All places within the block are multiples of 4. Its start is a multiple of the alignment that the driver names for such a buffer, and that is the same for every image. With an alignment of 4 or more, every image is right. The value on this card was not recorded; the next trial program records it. Still to come before the merge: a check, so that the processor makes the image if the address does not fit.
 - **Falling back worked:** the image names the processor and equals the processor's image in every bit, and exactly one new card was started.
 - **The time limit of 10 s did not work.** It held only for the wait for an answer; which call hung is not known. Since then it holds for every call of the driver ([page 50](50-sar-pipeline.md#a-card-that-fails)).
 - **Windows noted nothing** this time.
