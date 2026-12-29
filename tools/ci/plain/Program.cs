@@ -5,7 +5,8 @@ using System.Runtime.InteropServices;
 // The same rhythm of work as an image of the library, without the library, and with answers that are known beforehand.
 //   <plain|tree> <images> <seconds of rest> <threads> <queues> [part of the card's name]
 // PLAIN_BATCHES: batches per image; PLAIN_SPOIL: number of a batch that gets one wrong bit, to prove the check.
-// Exit 0: every answer right; 8: a wrong answer; 9: the card was lost or did not answer; 10: the program could not work.
+// Exit 0: every answer right; 8: a wrong answer; 9: the card was lost (LOSS) or did not
+// answer in time (TIMEOUT); 10: the program could not work. If a call to the driver hangs, the process is ended by force, with another code.
 if (args.Length < 5)
 {
     Say("usage: <plain|tree> <images> <seconds of rest> <threads> <queues> [part of the card's name]");
@@ -65,6 +66,10 @@ for (int image = 1; image <= images && wrong == 0; image++)
                 {
                     One(slot, current, i, inputs.AsSpan(0, sizes[i] * 8), trees, kept);
                 }
+            }
+            catch (CardStoppedException exception)
+            {
+                Say($"place {slot.Number}: {exception.Message}");
             }
             catch (Exception exception)
             {
@@ -133,6 +138,7 @@ void One(Slot slot, int image, int index, Span<uint> inputs, Trees? trees, uint[
     if (proof != "complete")
     {
         // At once, so that nobody sends another batch while this one is judged.
+        card.HasStopped = true;
         Interlocked.Increment(ref unfinished);
         Interlocked.Increment(ref wrong);
     }
@@ -229,14 +235,14 @@ int Gone(Exception exception)
 {
     // Nothing is released: after a wait that ended too early the card may still use it.
     Volatile.Write(ref ended, 1);
-    Say($"{(exception is CardGoneException ? "LOSS" : "FAILED")}: {exception.Message}");
+    Say(exception is CardGoneException ? exception.Message : "FAILED: " + exception.Message);
     foreach (Slot slot in card.AllSlots.Where(slot => slot.Submitted != 0))
     {
         Say(string.Create(CultureInfo.InvariantCulture,
             $"place {slot.Number}, queue {slot.Queue}: last submission {Stopwatch.GetElapsedTime(slot.Submitted).TotalMilliseconds:F1} ms ago"));
     }
 
-    int code = exception is CardGoneException ? 9 : 10;
+    int code = wrong > 0 ? 8 : exception is CardGoneException ? 9 : 10;
     Say($"END {code}");
     return code;
 }
@@ -257,7 +263,7 @@ void Watch()
         if (card.AllSlots.Any(slot => slot.Hangs(60) is not null))
         {
             Array.ForEach(slow, line => Say("HANGS " + line));
-            Say("END 9");
+            Say("END by force: a call to the driver hangs");
 
             // Not a normal end, which could wait for the driver.
             Environment.FailFast("a call to the driver hangs");

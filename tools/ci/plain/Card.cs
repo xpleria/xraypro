@@ -428,6 +428,9 @@ internal sealed unsafe class Card
         _vk.CmdPipelineBarrier(commands, from, to, 0, 1, &barrier, 0, null, 0, null);
     }
 
+    /// <summary>Set after an incomplete answer: nothing more is handed to the card.</summary>
+    public volatile bool HasStopped;
+
     private void Run(Slot slot, Semaphore after, Semaphore raises)
     {
         CommandBuffer commands = slot.Commands;
@@ -455,6 +458,12 @@ internal sealed unsafe class Card
         slot.Enter("the lock of the queue");
         lock (gate)
         {
+            if (HasStopped)
+            {
+                slot.Leave();
+                throw new CardStoppedException();
+            }
+
             slot.Enter("vkQueueSubmit");
             result = _vk.QueueSubmit(queue, 1, &info, fence);
             Volatile.Write(ref slot.Submitted, Stopwatch.GetTimestamp());
@@ -471,7 +480,7 @@ internal sealed unsafe class Card
     {
         if (result is Result.ErrorDeviceLost or Result.Timeout)
         {
-            throw new CardGoneException($"{call} returned {result}");
+            throw new CardGoneException($"{(result == Result.Timeout ? "TIMEOUT, the card did not answer in time" : "LOSS")}: {call} returned {result}");
         }
 
         if (result != Result.Success)
@@ -624,3 +633,6 @@ internal sealed unsafe class Card
         _vk.DestroyInstance(_instance, null);
     }
 }
+
+/// <summary>Another batch had an incomplete answer, so this one was not handed to the card.</summary>
+internal sealed class CardStoppedException() : Exception("not handed to the card, because another answer was incomplete");
