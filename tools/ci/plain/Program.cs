@@ -130,16 +130,22 @@ void One(Slot slot, int image, int index, Span<uint> inputs, Trees? trees, uint[
     there.CopyTo(kept);
     ReadOnlySpan<uint> answer = kept.AsSpan(0, there.Length);
     string proof = Proof(answer, count, number);
+    if (proof != "complete")
+    {
+        // At once, so that nobody sends another batch while this one is judged.
+        Interlocked.Increment(ref unfinished);
+        Interlocked.Increment(ref wrong);
+    }
+
     (int bad, int first, int last) = Judge(inputs, answer);
     if (bad == 0 && proof == "complete")
     {
         return;
     }
 
-    Interlocked.Increment(ref wrong);
-    if (proof != "complete")
+    if (proof == "complete")
     {
-        Interlocked.Increment(ref unfinished);
+        Interlocked.Increment(ref wrong);
     }
 
     string which = $"batch {number} in image {image}, place {slot.Number}, queue {slot.Queue}, {from:HH:mm:ss.fff} to {to:HH:mm:ss.fff}, "
