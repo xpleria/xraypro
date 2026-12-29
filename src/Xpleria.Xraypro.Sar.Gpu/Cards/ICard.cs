@@ -123,7 +123,9 @@ internal sealed record CardSettings
     /// </summary>
     public TimeSpan Courtesy { get; init; } = TimeSpan.FromMilliseconds(100);
 
-    /// <summary>Starts one of the card's threads. Whoever calls it is held up until the thread runs.</summary>
+    /// <summary>
+    /// Starts one of the card's threads, or the one that starts a new card. Whoever calls it is held up until the thread runs.
+    /// </summary>
     public Action<Thread> StartThread { get; init; } = thread => thread.UnsafeStart();
 
     /// <summary>Greatest memory of the card that the tracer may use; null for the share of what the driver reports.</summary>

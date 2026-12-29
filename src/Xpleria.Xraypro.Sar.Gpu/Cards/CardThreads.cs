@@ -47,11 +47,19 @@ internal sealed class CardThreads
 
     /// <summary>Starts a thread for the card itself; the caller waits until it runs.</summary>
     /// <exception cref="Tracing.RayTracerException">The system refuses the thread.</exception>
-    public static void StartOwn(ThreadStart work, string name)
+    public static void StartOwn(ThreadStart work, string name, Action<Thread>? start = null)
     {
         try
         {
-            new Thread(work) { IsBackground = true, Name = name }.UnsafeStart();
+            var thread = new Thread(work) { IsBackground = true, Name = name };
+            if (start is null)
+            {
+                thread.UnsafeStart();
+            }
+            else
+            {
+                start(thread);
+            }
         }
         catch (Exception exception)
         {

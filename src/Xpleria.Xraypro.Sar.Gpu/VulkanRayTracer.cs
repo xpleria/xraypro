@@ -29,7 +29,9 @@ public sealed class VulkanRayTracer : IRayTracer, IAsyncDisposable, IDisposable
     // The card for new scenes; null before the next attempt. Cards that failed live on until their scenes are released.
     private CardInUse? _current;
     private int _cards;
-    private Task? _starting;
+
+    // The start of a new card, if there is one: it ends when the card can be used, or with what the images are told.
+    private TaskCompletionSource? _starting;
 
     // Ends when no call uses the last card that failed any more.
     private Task _quiet = Task.CompletedTask;
@@ -186,7 +188,7 @@ public sealed class VulkanRayTracer : IRayTracer, IAsyncDisposable, IDisposable
         while (true)
         {
             Task starting;
-            Task? start = null;
+            TaskCompletionSource? mine = null;
             lock (_gate)
             {
                 // Also after a wait: an image that was cancelled at the last moment must not start a card.
@@ -209,77 +211,104 @@ public sealed class VulkanRayTracer : IRayTracer, IAsyncDisposable, IDisposable
                     return card;
                 }
 
-                starting = _quiet.IsCompleted ? _starting ??= start = new Task(StartAgain) : _quiet;
+                starting = _quiet.IsCompleted
+                    ? (_starting ??= mine = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously)).Task
+                    : _quiet;
             }
 
             // Outside the lock: the pool may have to start a thread for it, and that holds up whoever asks.
-            if (start is not null)
+            if (mine is not null)
             {
-                // If all who wait are cancelled, nobody else reads a failure.
-                _ = start.ContinueWith(
-                    task => _ = task.Exception, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
-                try
-                {
-                    start.Start(TaskScheduler.Default);
-                }
-                catch (TaskSchedulerException)
-                {
-                    // The pool got no thread. StartAgain never runs then, and the next image must be able to try again.
-                    lock (_gate)
-                    {
-                        _starting = null;
-                        EndIfUnused();
-                    }
-                }
+                HandOver(mine);
             }
 
+            await starting.WaitAsync(ct).ConfigureAwait(false);
+        }
+    }
+
+    // A slow start must not hold a thread of the pool, where the application would miss it. So the pool only starts the thread
+    // that does it: that takes a moment too, in which the image could not be cancelled.
+    private void HandOver(TaskCompletionSource start)
+    {
+        var begin = new Task(() =>
+        {
             try
             {
-                await starting.WaitAsync(ct).ConfigureAwait(false);
+                CardThreads.StartOwn(() => StartAgain(start), "Xraypro graphics card start", _settings.StartThread);
             }
-            catch (TaskSchedulerException exception)
+            catch (RayTracerException exception)
             {
-                throw NoThreadException.Report(exception);
+                EndStart(start, null, counts: false, exception);
             }
+        });
+        try
+        {
+            begin.Start(TaskScheduler.Default);
+        }
+        catch (TaskSchedulerException exception)
+        {
+            // The pool got no thread. A task that has failed like this never runs, so the start ends only here.
+            EndStart(start, null, counts: false, NoThreadException.Report(exception));
         }
     }
 
     // A card that does not start again counts like one that is lost at once, so this ends after a few attempts. If only a
     // thread was missing, nothing is counted, and the images that wait are told.
-    private void StartAgain()
+    private void StartAgain(TaskCompletionSource start)
     {
         WatchedCard? card = null;
-        bool counts = true;
+        bool counts = false;
+        Exception? failure = null;
         try
         {
             card = new WatchedCard(_settings, _start);
         }
         catch (RayTracerException exception) when (exception.InnerException is NoThreadException)
         {
-            counts = false;
-            throw;
+            failure = exception;
         }
         catch (RayTracerException)
         {
-            // The two lines below count it.
+            // The images try again, and read the reason if this was the last attempt.
+            counts = true;
         }
-        finally
+        catch (Exception exception)
         {
-            lock (_gate)
-            {
-                _starting = null;
-                if (card is not null)
-                {
-                    Settle(Use(card));
-                }
-                else if (counts)
-                {
-                    _losses++;
-                    StopIfHopeless();
-                }
+            // On a thread of our own nobody else would catch it, and the process would end.
+            (counts, failure) = (true, exception);
+        }
 
-                EndIfUnused();
+        EndStart(start, card, counts, failure);
+    }
+
+    // Called once for each start. Whoever waits is told after everybody else can see the result.
+    private void EndStart(TaskCompletionSource start, WatchedCard? card, bool counts, Exception? failure)
+    {
+        lock (_gate)
+        {
+            _starting = null;
+            if (card is not null)
+            {
+                Settle(Use(card));
             }
+            else if (counts)
+            {
+                _losses++;
+                StopIfHopeless();
+            }
+
+            EndIfUnused();
+        }
+
+        if (failure is null)
+        {
+            start.SetResult();
+        }
+        else
+        {
+            // Read once, because all who waited may have been cancelled.
+            start.SetException(failure);
+            _ = start.Task.Exception;
         }
     }
 
