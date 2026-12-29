@@ -1,0 +1,38 @@
+name: Who holds the pool
+on:
+  push:
+    branches: [probe/pool-hold]
+permissions:
+  contents: read
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+jobs:
+  pool:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+          dotnet-version: 8.0.x
+      - run: dotnet build tests/Xpleria.Xraypro.Sar.Gpu.Tests -c Release 2>&1 | tee test.log
+        shell: bash
+      # Three times each. A failing row is a result here, so only a missing one fails the job.
+      - run: |
+          export POOL_LOG="$PWD/pool.txt"
+          for i in 1 2 3; do
+            dotnet test --project tests/Xpleria.Xraypro.Sar.Gpu.Tests -c Release --no-build --filter-class Xpleria.Xraypro.Sar.Gpu.Tests.PoolHoldTests >> test.log 2>&1 || true
+          done
+          text=$(sort pool.txt)
+          echo "::notice title=Pool::${text//$'\n'/%0A}"
+          [ "$(wc -l < pool.txt)" -eq 12 ]
+        shell: bash
+      - run: bash tools/ci/annotate_failures.sh test.log
+        if: failure()
+        shell: bash

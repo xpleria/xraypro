@@ -1,7 +1,7 @@
 name: Build
 on:
   push:
-    branches-ignore: [probe/newer-rule-checker]
+    branches-ignore: [probe/newer-rule-checker, probe/pool-hold]
 permissions:
   contents: read
 jobs:
