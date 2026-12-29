@@ -37,7 +37,7 @@ catch (Exception exception)
 }
 
 Say($"card: {card.Name}; {args[0]}, {threads} threads, {batches} batches, {sizes.Sum(size => (long)size)} inputs per image, rest {rest} s");
-int wrong = 0, reported = 0, ended = 0;
+int wrong = 0, reported = 0, ended = 0, unfinished = 0;
 var watcher = new Thread(Watch) { IsBackground = true, Priority = ThreadPriority.AboveNormal };
 watcher.Start();
 
@@ -60,9 +60,10 @@ for (int image = 1; image <= images && wrong == 0; image++)
             try
             {
                 var inputs = new uint[Greatest * 8];
-                for (int i; Volatile.Read(ref failure) is null && (i = Interlocked.Increment(ref next)) < batches;)
+                var kept = new uint[(Greatest + (Greatest / 64)) * 4];
+                for (int i; Volatile.Read(ref failure) is null && Volatile.Read(ref wrong) == 0 && (i = Interlocked.Increment(ref next)) < batches;)
                 {
-                    One(slot, current, i, inputs.AsSpan(0, sizes[i] * 8), trees);
+                    One(slot, current, i, inputs.AsSpan(0, sizes[i] * 8), trees, kept);
                 }
             }
             catch (Exception exception)
@@ -74,7 +75,8 @@ for (int image = 1; image <= images && wrong == 0; image++)
         Array.ForEach(all, thread => thread.Join());
         if (failure is null)
         {
-            if (trees is not null)
+            // After a wait that ended too early the card may still use them.
+            if (trees is not null && unfinished == 0)
             {
                 card.Release(trees);
             }
@@ -96,7 +98,10 @@ for (int image = 1; image <= images && wrong == 0; image++)
 
 try
 {
-    card.Close();
+    if (unfinished == 0)
+    {
+        card.Close();
+    }
 }
 catch (Exception exception)
 {
@@ -107,7 +112,7 @@ Volatile.Write(ref ended, 1);
 Say($"END {(wrong > 0 ? 8 : 0)}");
 return wrong > 0 ? 8 : 0;
 
-void One(Slot slot, int image, int index, Span<uint> inputs, Trees? trees)
+void One(Slot slot, int image, int index, Span<uint> inputs, Trees? trees, uint[] kept)
 {
     int count = inputs.Length / 8;
     uint number = (uint)(((image - 1) * batches) + index + 1);
@@ -120,7 +125,10 @@ void One(Slot slot, int image, int index, Span<uint> inputs, Trees? trees)
         Card.Spoil(slot, count);
     }
 
-    ReadOnlySpan<uint> answer = Card.Answer(slot, count);
+    // Copied before anything else: what comes late would change it.
+    ReadOnlySpan<uint> there = Card.Answer(slot, count);
+    there.CopyTo(kept);
+    ReadOnlySpan<uint> answer = kept.AsSpan(0, there.Length);
     string proof = Proof(answer, count, number);
     (int bad, int first, int last) = Judge(inputs, answer);
     if (bad == 0 && proof == "complete")
@@ -128,9 +136,12 @@ void One(Slot slot, int image, int index, Span<uint> inputs, Trees? trees)
         return;
     }
 
-    // Kept before anything else: what came late would change it.
-    uint[] kept = answer.ToArray();
     Interlocked.Increment(ref wrong);
+    if (proof != "complete")
+    {
+        Interlocked.Increment(ref unfinished);
+    }
+
     string which = $"batch {number} in image {image}, place {slot.Number}, queue {slot.Queue}, {from:HH:mm:ss.fff} to {to:HH:mm:ss.fff}, "
         + $"{bad} of {count} answers, first {first}, last {last}, marker: {proof}";
     if (Interlocked.Exchange(ref reported, 1) != 0)
@@ -141,7 +152,7 @@ void One(Slot slot, int image, int index, Span<uint> inputs, Trees? trees)
 
     Say("WRONG: " + which);
     File.WriteAllBytes($"wrong-{number}.inputs", MemoryMarshal.AsBytes(inputs).ToArray());
-    File.WriteAllBytes($"wrong-{number}.answers", MemoryMarshal.AsBytes<uint>(kept).ToArray());
+    File.WriteAllBytes($"wrong-{number}.answers", MemoryMarshal.AsBytes(answer).ToArray());
     for (int i = 0, shown = 0; i < count && shown < 3; i++)
     {
         if (work.Judge(inputs.Slice(8 * i, 8), kept.AsSpan(4 * i, 4)) is { } right)
@@ -153,11 +164,19 @@ void One(Slot slot, int image, int index, Span<uint> inputs, Trees? trees)
 
     // An answer that only came late is there now.
     Thread.Sleep(100);
-    ReadOnlySpan<uint> later = Card.Answer(slot, count);
-    Say("later, the same memory: " + (later.SequenceEqual(kept) ? "the same" : Judge(inputs, later).Bad == 0 ? "complete" : "changed, but still wrong"));
-    card.Compute(slot, inputs, number, trees);
-    ReadOnlySpan<uint> again = Card.Answer(slot, count);
-    Say($"the same inputs once more: {Judge(inputs, again).Bad} wrong, marker: {Proof(again, count, number)}");
+    uint[] later = Card.Answer(slot, count).ToArray();
+    Say("later, the same memory: " + (later.AsSpan().SequenceEqual(answer) ? "the same" : $"{Judge(inputs, later).Bad} wrong, marker: {Proof(later, count, number)}"));
+    if (Volatile.Read(ref unfinished) > 0)
+    {
+        Say("not computed again: the card may still be at work");
+        return;
+    }
+
+    // With another number, or an answer that was left over would look new.
+    uint second = number | 0x40000000;
+    card.Compute(slot, inputs, second, trees);
+    uint[] again = Card.Answer(slot, count).ToArray();
+    Say($"the same inputs once more: {Judge(inputs, again).Bad} wrong, marker: {Proof(again, count, second)}");
 }
 
 (int Bad, int First, int Last) Judge(ReadOnlySpan<uint> inputs, ReadOnlySpan<uint> answer)
@@ -197,7 +216,7 @@ static string Proof(ReadOnlySpan<uint> answer, int count, uint number)
 
     return missing + old + inputs == 0
         ? "complete"
-        : $"of {groups} groups {missing} not copied back, {old} not computed (an older batch's), {inputs} without their inputs";
+        : $"of {groups} groups {missing} still empty, {old} of another batch, {inputs} with inputs of another batch";
 }
 
 int Gone(Exception exception)
