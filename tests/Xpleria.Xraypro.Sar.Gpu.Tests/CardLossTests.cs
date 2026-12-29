@@ -306,14 +306,36 @@ public sealed class CardLossTests : IAsyncDisposable
     private static async Task LoseTwoCardsAsync()
     {
         using var goOn = new ManualResetEventSlim();
+        long begin = Environment.TickCount64;
+        long longestSleep = 0, longestStart = 0;
+        bool isOver = false;
+        var pulse = new Thread(() =>
+        {
+            while (!Volatile.Read(ref isOver))
+            {
+                long before = Environment.TickCount64;
+                Thread.Sleep(10);
+                long slept = Environment.TickCount64;
+                Volatile.Write(ref longestSleep, Math.Max(Volatile.Read(ref longestSleep), slept - before));
+                var other = new Thread(() => { }) { IsBackground = true };
+                other.Start();
+                other.Join();
+                Volatile.Write(ref longestStart, Math.Max(Volatile.Read(ref longestStart), Environment.TickCount64 - slept));
+            }
+        }) { IsBackground = true };
+        pulse.Start();
         var cards = new List<SimulatedCard>();
         var tracer = new VulkanRayTracer(new CardSettings { ProcessorBatch = 0, TimeLimit = TimeSpan.FromSeconds(1) }, _ =>
         {
             cards.Add(new SimulatedCard { WhenClosing = () => goOn.Wait(Long) });
             return cards[^1];
         });
+        int pass = 0;
+        try
+        {
         for (int i = 0; i < 2; i++)
         {
+            pass = i + 1;
             Assert.Null(tracer.UnavailableReason);
 
             // A finished image clears the count of losses, but not this one.
@@ -337,6 +359,20 @@ public sealed class CardLossTests : IAsyncDisposable
         await tracer.DisposeAsync().AsTask().WaitAsync(Long, Token);
         goOn.Set();
         Assert.Equal(2, cards.Count);
+        }
+        catch (Exception exception)
+        {
+            long now = Environment.TickCount64;
+            string changes = string.Join(" | ", cards.ToArray().Select(card => string.Join(", ", card.Changes.ToArray())));
+            throw new InvalidOperationException(
+                $"PROBE pass {pass}, {now - begin} ms, began at {begin % 1000000}; the machine: longest sleep of 10 ms took {Volatile.Read(ref longestSleep)} ms, "
+                + $"longest start of a thread {Volatile.Read(ref longestStart)} ms; changes: {changes}; tracer: {tracer.State}; "
+                + $"error: {exception.GetType().Name} {exception.Message}");
+        }
+        finally
+        {
+            Volatile.Write(ref isOver, true);
+        }
 
         static async Task WaitUntilAsync(Func<bool> condition, string what, VulkanRayTracer tracer, List<SimulatedCard> cards)
         {

@@ -115,10 +115,14 @@ internal sealed class SimulatedCard : ICard
 
     public void GiveUp() => Set(CardFailure.Silent);
 
+    /// <summary>For the search only: every change of the state, with its time in milliseconds.</summary>
+    public List<string> Changes { get; } = [];
+
     private void Set(CardFailure failure)
     {
         lock (_gate)
         {
+            Changes.Add($"{Environment.TickCount64 % 1000000}: {Failure} to {failure}");
             if (failure == CardFailure.Silent && Failure != CardFailure.Silent)
             {
                 ScenesAtFailure = LiveScenes;
