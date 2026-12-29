@@ -174,16 +174,19 @@ internal sealed class CardThreads
 
     private void Loop()
     {
-        lock (_gate)
-        {
-            _coming--;
-        }
-
+        bool isNew = true;
         while (true)
         {
             Work work;
             lock (_gate)
             {
+                if (isNew)
+                {
+                    // In one step with taking the work, or the helper would start another thread for it.
+                    _coming--;
+                    isNew = false;
+                }
+
                 while (_work.Count == 0)
                 {
                     if (_isClosed)
