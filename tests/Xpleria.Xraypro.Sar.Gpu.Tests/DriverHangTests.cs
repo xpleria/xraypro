@@ -10,8 +10,15 @@ namespace Xpleria.Xraypro.Sar.Gpu.Tests;
 /// <summary>A driver that does not come back from a call, at every call that there is.</summary>
 public sealed class DriverHangTests
 {
+    // With XRAYPRO_TEST_CROWD=1 so many cases run at once that the system starts threads late. Then an image may take long, but
+    // it must still end by itself, as it should, and no card but the one that hangs may be given up. For repeats, not for every build.
+    private static readonly bool IsCrowded = Environment.GetEnvironmentVariable("XRAYPRO_TEST_CROWD") == "1";
+
+    // With more at once the tests would measure the crowd that they make themselves.
+    private static readonly int AtOnce = IsCrowded ? 32 : 8;
+
     // Longer than anything here takes, so that a wait without an end fails instead of hanging the tests.
-    private static readonly TimeSpan Long = TimeSpan.FromSeconds(15);
+    private static readonly TimeSpan Long = IsCrowded ? TimeSpan.FromMinutes(5) : TimeSpan.FromSeconds(15);
 
     private static readonly RayGeometry Square = TestScenes.Triangles(TestScenes.Square(10, 0));
 
@@ -68,7 +75,7 @@ public sealed class DriverHangTests
     {
         var failures = new ConcurrentBag<string>();
         await Parallel.ForEachAsync(
-            Enumerable.Range(first, last - first + 1), new ParallelOptions { MaxDegreeOfParallelism = 32, CancellationToken = Token },
+            Enumerable.Range(first, last - first + 1), new ParallelOptions { MaxDegreeOfParallelism = AtOnce, CancellationToken = Token },
             async (call, _) =>
             {
                 try
