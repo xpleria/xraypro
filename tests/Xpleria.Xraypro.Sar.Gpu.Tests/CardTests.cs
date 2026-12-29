@@ -59,6 +59,22 @@ public sealed class CardTests(ITestOutputHelper output)
         Assert.True(onlyOne == 0 && anyDiffers == 0 && apart == 0 && other < 10, result);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Marker_of_each_batch_comes_back_and_changes_no_hit(bool readsBack)
+    {
+        (RayGeometry geometry, Ray[] rays) = Scene(40, holes: true);
+        var witness = new CardWitness { ReadsBack = readsBack };
+        await using VulkanRayTracer tracer = TestCard.Start(new CardSettings { ProcessorBatch = 0, Witness = witness });
+        RayHit[] expected = await TestScenes.TraceAsync(TestCard.Shared, geometry, rays);
+        Assert.Equal(expected, await TestScenes.TraceAsync(tracer, geometry, rays));
+        Assert.Equal(expected[..1000], await TestScenes.TraceAsync(tracer, geometry, rays[..1000]));
+        Assert.Equal("It answers.", witness.Ask());
+        Assert.True(witness.Batches >= 2);
+        Assert.Empty(witness.Findings);
+    }
+
     [Fact]
     public async Task No_ray_passes_through_the_lines_of_the_terrain_grid()
     {

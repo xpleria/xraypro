@@ -69,11 +69,11 @@ internal sealed unsafe class SimulatedDriver : IDisposable
         ["vkGetAccelerationStructureBuildSizesKHR"] = (nint)(delegate* unmanaged<nint, uint, AccelerationStructureBuildGeometryInfoKHR*, nint, AccelerationStructureBuildSizesInfoKHR*, void>)&GetSizes,
         ["vkGetQueryPoolResults"] = (nint)(delegate* unmanaged<nint, ulong, uint, uint, nuint, ulong*, ulong, uint, Result>)&GetTimes,
         ["vkCmdPipelineBarrier"] = (nint)(delegate* unmanaged<void>)&Record,
-        ["vkCmdCopyBuffer"] = (nint)(delegate* unmanaged<nint, ulong, ulong, void>)&CopyBuffer,
+        ["vkCmdCopyBuffer"] = (nint)(delegate* unmanaged<nint, ulong, ulong, uint, BufferCopy*, void>)&CopyBuffer,
         ["vkCmdBindPipeline"] = (nint)(delegate* unmanaged<void>)&Record,
         ["vkCmdBindDescriptorSets"] = (nint)(delegate* unmanaged<nint, int, ulong, uint, uint, ulong*, void>)&BindSets,
         ["vkCmdPushConstants"] = (nint)(delegate* unmanaged<nint, ulong, uint, uint, uint, ulong*, void>)&PushValues,
-        ["vkCmdDispatch"] = (nint)(delegate* unmanaged<void>)&Record,
+        ["vkCmdDispatch"] = (nint)(delegate* unmanaged<nint, uint, uint, uint, void>)&Dispatch,
         ["vkCmdResetQueryPool"] = (nint)(delegate* unmanaged<void>)&Record,
         ["vkCmdWriteTimestamp"] = (nint)(delegate* unmanaged<void>)&Record,
         ["vkCmdBuildAccelerationStructuresKHR"] = (nint)(delegate* unmanaged<nint, uint, AccelerationStructureBuildGeometryInfoKHR*, nint, void>)&BuildTrees,
@@ -202,6 +202,70 @@ internal sealed unsafe class SimulatedDriver : IDisposable
 
     /// <summary>The largest block of memory that the driver gives.</summary>
     public ulong GreatestBlock { get; set; } = 1UL << 32;
+
+    // Only if the driver computes: what the commands do, the buffers of each set, and what was bound and handed to the shader.
+    private readonly Dictionary<nint, List<(bool Traces, Action<double> Do)>> _steps = [];
+    private readonly Dictionary<(ulong Set, uint Binding), ulong> _bindings = [];
+    private readonly Dictionary<nint, ulong> _bound = [];
+    private readonly Dictionary<nint, ulong[]> _pushed = [];
+    private readonly List<Action> _late = [];
+
+    /// <summary>
+    /// Whether copies are made and batches answered. Every ray then hits a triangle with its own number, at its greatest distance.
+    /// </summary>
+    public bool Computes { get; init; }
+
+    /// <summary>
+    /// Which part of a step is done, from 0 to 1; the driver reports success in any case. Asked with whether the commands trace,
+    /// and the number of the step within them. A batch copies its rays, traces, copies the hits, and may copy the rays back.
+    /// </summary>
+    public Func<bool, int, double> Does { get; set; } = (_, _) => 1;
+
+    /// <summary>Whether what is left out is done in <see cref="CatchUp"/>.</summary>
+    public bool IsLate { get; set; }
+
+    /// <summary>Does what was left out so far.</summary>
+    public void CatchUp()
+    {
+        lock (_gate)
+        {
+            _late.ForEach(step => step());
+            _late.Clear();
+        }
+    }
+
+    private nint Host(ulong buffer) => _live[_needs[buffer].Single()];
+
+    private void Compute(nint commands)
+    {
+        List<(bool Traces, Action<double> Do)> steps = _steps[commands];
+        bool traces = steps.Any(step => step.Traces);
+        for (int i = 0; i < steps.Count; i++)
+        {
+            double part = Does(traces, i);
+            Action<double> step = steps[i].Do;
+            step(part);
+            if (IsLate && part < 1)
+            {
+                _late.Add(() => step(1));
+            }
+        }
+    }
+
+    // As the shader does.
+    private static void Trace(uint* rays, uint* hits, ulong[] values, double part)
+    {
+        (uint count, uint number) = ((uint)values[1], (uint)(values[2] >> 32));
+        for (uint i = 0; i < (uint)Math.Round(count * part); i++)
+        {
+            (hits[4 * i], hits[(4 * i) + 1], hits[(4 * i) + 2], hits[(4 * i) + 3]) = (rays[(8 * i) + 7], i, 0, 0);
+            if (number != 0 && i % 64 == 0)
+            {
+                uint* proof = hits + (4 * (count + (i / 64)));
+                (proof[0], proof[1], proof[2], proof[3]) = (number, rays[8 * count], rays[(8 * count) + 7], i / 64);
+            }
+        }
+    }
 
     /// <summary>A wait for the card that may take longer is a fault.</summary>
     public TimeSpan LongestWait { get; init; } = TimeSpan.FromSeconds(10);
@@ -590,7 +654,7 @@ internal sealed unsafe class SimulatedDriver : IDisposable
     {
         using Inside inside = Meet();
         // Memory of the card is only accounted for; what the processor sees is real.
-        nint memory = info->MemoryTypeIndex is 0 or 3 ? 0 : (nint)NativeMemory.Alloc((nuint)info->AllocationSize);
+        nint memory = info->MemoryTypeIndex is 0 or 3 && !Current.Computes ? 0 : (nint)NativeMemory.Alloc((nuint)info->AllocationSize);
         Result result = Current.Make(made, memory);
         if (result != Result.Success)
         {
@@ -666,6 +730,7 @@ internal sealed unsafe class SimulatedDriver : IDisposable
         for (uint i = 0; i < writeCount; i++)
         {
             Current.Need(writes[i].DstSet.Handle, writes[i].PBufferInfo->Buffer.Handle);
+            Current._bindings[(writes[i].DstSet.Handle, writes[i].DstBinding)] = writes[i].PBufferInfo->Buffer.Handle;
         }
     }
 
@@ -685,6 +750,7 @@ internal sealed unsafe class SimulatedDriver : IDisposable
         {
             Current._recording.Add(commands);
             Current._uses[commands] = [];
+            Current._steps[commands] = [];
         }
 
         return result;
@@ -771,6 +837,8 @@ internal sealed unsafe class SimulatedDriver : IDisposable
             {
                 Current.Faults.Add("handed over with nothing to work on, or with something that has been released");
             }
+
+            Current.Compute(commands);
         }
 
         return result;
@@ -854,11 +922,18 @@ internal sealed unsafe class SimulatedDriver : IDisposable
     }
 
     [UnmanagedCallersOnly]
-    private static void CopyBuffer(nint commands, ulong from, ulong to)
+    private static void CopyBuffer(nint commands, ulong from, ulong to, uint count, BufferCopy* regions)
     {
         using Inside inside = Meet();
         Current.Use(commands, from);
         Current.Use(commands, to);
+        if (Current.Computes)
+        {
+            byte* source = (byte*)Current.Host(from) + regions->SrcOffset, target = (byte*)Current.Host(to) + regions->DstOffset;
+            ulong bytes = regions->Size;
+            Current._steps[commands].Add((false, part =>
+                System.Buffer.MemoryCopy(source, target, bytes, (ulong)(bytes / 4 * part) * 4)));
+        }
     }
 
     [UnmanagedCallersOnly]
@@ -868,6 +943,7 @@ internal sealed unsafe class SimulatedDriver : IDisposable
         for (uint i = 0; i < count; i++)
         {
             Current.Use(commands, sets[i]);
+            Current._bound[commands] = sets[i];
         }
     }
 
@@ -877,6 +953,25 @@ internal sealed unsafe class SimulatedDriver : IDisposable
     {
         using Inside inside = Meet();
         Current.Use(commands, At(*values));
+        Current._pushed[commands] = new Span<ulong>(values, (int)size / sizeof(ulong)).ToArray();
+    }
+
+    [UnmanagedCallersOnly]
+    private static void Dispatch(nint commands, uint x, uint y, uint z)
+    {
+        using Inside inside = Meet();
+        ulong[] values = Current._pushed[commands];
+        if (x != ((uint)values[1] + 63) / 64 || y != 1 || z != 1)
+        {
+            Current.Faults.Add("another number of groups than the rays need");
+        }
+
+        if (Current.Computes)
+        {
+            ulong set = Current._bound[commands];
+            uint* rays = (uint*)Current.Host(Current._bindings[(set, 0)]), hits = (uint*)Current.Host(Current._bindings[(set, 1)]);
+            Current._steps[commands].Add((true, part => Trace(rays, hits, values, part)));
+        }
     }
 
     [UnmanagedCallersOnly]

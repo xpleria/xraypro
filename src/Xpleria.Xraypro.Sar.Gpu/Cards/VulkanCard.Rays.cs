@@ -16,6 +16,14 @@ internal sealed unsafe partial class VulkanCard
     private const ulong BatchRayBytes = CardSettings.GreatestBatch * RayBytes;
     private const ulong BatchHitBytes = CardSettings.GreatestBatch * HitBytes;
 
+    // What a witness needs behind them.
+    private const ulong ProofBytes = CardSettings.GreatestBatch / GroupSize * HitBytes;
+
+    private const MemoryPropertyFlags Here = MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit;
+
+    // The processor reads what comes back, which is slow unless its caches hold it.
+    private const MemoryPropertyFlags Cached = MemoryPropertyFlags.HostCachedBit;
+
     private readonly PipelineLayout _layout;
     private readonly Pipeline _pipeline;
     private readonly ConcurrentStack<Slot> _slots = new();
@@ -27,10 +35,16 @@ internal sealed unsafe partial class VulkanCard
 
     /// <summary>All that one batch needs on its way. Rays and hits lie first in main memory, then on the card.</summary>
     private sealed record Slot(
-        int Number, Recorder Recorder, Block RaysHere, Block HitsHere, Block RaysThere, Block HitsThere, DescriptorSet Set);
+        int Number, Recorder Recorder, Block RaysHere, Block HitsHere, Block RaysThere, Block HitsThere, DescriptorSet Set)
+    {
+        /// <summary>For the rays that a witness reads back.</summary>
+        public Block RaysBack { get; init; }
+    }
+
+    private bool ReadsBack => _settings.Witness is { ReadsBack: true };
 
     /// <summary>The values that go to the shader with each batch, in its order.</summary>
-    private readonly record struct Batch(ulong Tree, uint Count, uint Any, uint Triangles);
+    private readonly record struct Batch(ulong Tree, uint Count, uint Any, uint Triangles, uint Number);
 
     public void Trace(ICardScene scene, RayBatch batch, bool any)
     {
@@ -60,12 +74,25 @@ internal sealed unsafe partial class VulkanCard
         long start = Stopwatch.GetTimestamp();
         int count = batch.Count;
         batch.CopyRaysTo(new Span<Ray>((void*)slot.RaysHere.Host, count));
+
+        int groups = (count + GroupSize - 1) / GroupSize;
+        CardWitness? witness = _settings.Witness;
+        uint number = witness?.Next() ?? 0;
+        ulong raysSent = (ulong)count * RayBytes, hitsSent = (ulong)count * HitBytes;
+        if (witness is not null)
+        {
+            new Span<uint>((void*)(slot.RaysHere.Host + (nint)raysSent), (int)RayBytes / sizeof(uint)).Fill(number);
+            raysSent += RayBytes;
+            hitsSent += (ulong)groups * HitBytes;
+            new Span<byte>((void*)slot.HitsHere.Host, (int)hitsSent).Fill(byte.MaxValue);
+        }
+
         long copied = Stopwatch.GetTimestamp();
 
         Recorder recorder = slot.Recorder;
         CommandBuffer commands = recorder.Commands;
         Begin(recorder);
-        var there = new BufferCopy { Size = (ulong)count * RayBytes };
+        var there = new BufferCopy { Size = raysSent };
         Driver().CmdCopyBuffer(commands, slot.RaysHere.Buffer, slot.RaysThere.Buffer, 1, &there);
         Barrier(
             recorder, PipelineStageFlags.TransferBit, AccessFlags.TransferWriteBit,
@@ -74,7 +101,7 @@ internal sealed unsafe partial class VulkanCard
         Driver().CmdBindPipeline(commands, PipelineBindPoint.Compute, _pipeline);
         DescriptorSet set = slot.Set;
         Driver().CmdBindDescriptorSets(commands, PipelineBindPoint.Compute, _layout, 0, 1, &set, 0, null);
-        var values = new Batch(scene.Tree, (uint)count, any ? 1u : 0u, scene.Triangles);
+        var values = new Batch(scene.Tree, (uint)count, any ? 1u : 0u, scene.Triangles, number);
         Driver().CmdPushConstants(commands, _layout, ShaderStageFlags.ComputeBit, 0, PushBytes, &values);
         uint firstTime = 2 * (uint)slot.Number;
         if (_times.Handle != 0)
@@ -83,7 +110,7 @@ internal sealed unsafe partial class VulkanCard
             Driver().CmdWriteTimestamp(commands, PipelineStageFlags.ComputeShaderBit, _times, firstTime);
         }
 
-        Driver().CmdDispatch(commands, (uint)((count + GroupSize - 1) / GroupSize), 1, 1);
+        Driver().CmdDispatch(commands, (uint)groups, 1, 1);
         if (_times.Handle != 0)
         {
             Driver().CmdWriteTimestamp(commands, PipelineStageFlags.ComputeShaderBit, _times, firstTime + 1);
@@ -92,15 +119,38 @@ internal sealed unsafe partial class VulkanCard
         Barrier(
             recorder, PipelineStageFlags.ComputeShaderBit, AccessFlags.ShaderWriteBit,
             PipelineStageFlags.TransferBit, AccessFlags.TransferReadBit);
-        var back = new BufferCopy { Size = (ulong)count * HitBytes };
+        var back = new BufferCopy { Size = hitsSent };
         Driver().CmdCopyBuffer(commands, slot.HitsThere.Buffer, slot.HitsHere.Buffer, 1, &back);
+        if (ReadsBack)
+        {
+            new Span<byte>((void*)slot.RaysBack.Host, (int)raysSent).Fill(byte.MaxValue);
+            Barrier(
+                recorder, PipelineStageFlags.TransferBit, AccessFlags.TransferWriteBit, PipelineStageFlags.TransferBit, AccessFlags.TransferReadBit);
+            Driver().CmdCopyBuffer(commands, slot.RaysThere.Buffer, slot.RaysBack.Buffer, 1, &there);
+        }
+
         Barrier(
             recorder, PipelineStageFlags.TransferBit, AccessFlags.TransferWriteBit, PipelineStageFlags.HostBit, AccessFlags.HostReadBit);
         long recorded = Stopwatch.GetTimestamp();
         Run(recorder, after: scene.Built);
         long answered = Stopwatch.GetTimestamp();
 
+        // Before the copy: an answer that is complete now is complete in the copy as well.
+        var words = new ReadOnlySpan<uint>((void*)slot.HitsHere.Host, (int)hitsSent / sizeof(uint));
+        string? finding = witness is null ? null : CardWitness.Check(words, count, number);
         batch.CopyHitsFrom(new ReadOnlySpan<RayHit>((void*)slot.HitsHere.Host, count));
+        if (witness is not null)
+        {
+            if (finding is not null)
+            {
+                witness.WaitForMore();
+                finding += $"; later: {CardWitness.Check(words, count, number) ?? "complete"}";
+            }
+
+            witness.Note(
+                $"batch {number}, {count} rays, place {slot.Number}, queue {recorder.Queue}", finding,
+                ReadsBack ? Compare(slot.RaysHere, slot.RaysBack, (int)raysSent) : null);
+        }
 
         // If the card was lost before the copy was complete, the copy is worth nothing.
         _failure.ThrowIfFailed();
@@ -114,8 +164,52 @@ internal sealed unsafe partial class VulkanCard
         }
     }
 
-    // Without the padding that C# adds at the end of Batch.
-    private const uint PushBytes = 20;
+    private const uint PushBytes = 24;
+
+    private static string? Compare(Block sent, Block back, int bytes) =>
+        CardWitness.Compare(new ReadOnlySpan<byte>((void*)sent.Host, bytes), new ReadOnlySpan<byte>((void*)back.Host, bytes)) is { } finding
+            ? "rays: " + finding
+            : null;
+
+    // Lets the card copy a number within the main memory. Called by the trial itself, not by a thread of the card.
+    private string Ask()
+    {
+        if (_failure != CardFailure.None)
+        {
+            return "It had failed before: " + _failure.Message();
+        }
+
+        if (!_slots.TryPop(out Slot? slot))
+        {
+            return "Not asked: every place is in use.";
+        }
+
+        try
+        {
+            uint number = _settings.Witness!.Next();
+            *(uint*)slot.RaysHere.Host = number;
+            *(uint*)slot.HitsHere.Host = CardWitness.Nothing;
+            Begin(slot.Recorder);
+            var one = new BufferCopy { Size = sizeof(uint) };
+            Driver().CmdCopyBuffer(slot.Recorder.Commands, slot.RaysHere.Buffer, slot.HitsHere.Buffer, 1, &one);
+            Barrier(
+                slot.Recorder, PipelineStageFlags.TransferBit, AccessFlags.TransferWriteBit, PipelineStageFlags.HostBit, AccessFlags.HostReadBit);
+            Run(slot.Recorder);
+            uint found = Volatile.Read(ref *(uint*)slot.HitsHere.Host);
+            return found == number ? "It answers." : $"It reports success, but the number has not arrived: {found:X8} instead of {number:X8}.";
+        }
+        catch (RayTracerException exception)
+        {
+            return $"{exception.Message} {exception.InnerException?.Message}".TrimEnd();
+        }
+        finally
+        {
+            if (!slot.Recorder.IsBusy)
+            {
+                _slots.Push(slot);
+            }
+        }
+    }
 
     private long Nanoseconds(uint first)
     {
@@ -221,16 +315,18 @@ internal sealed unsafe partial class VulkanCard
         Check(Driver().CreateDescriptorPool(_device, &poolInfo, null, out DescriptorPool pool));
         _owned.Add(() => Driver().DestroyDescriptorPool(_device, pool, null));
 
-        const MemoryPropertyFlags Here = MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit;
         const MemoryPropertyFlags There = MemoryPropertyFlags.DeviceLocalBit;
         const BufferUsageFlags Storage = BufferUsageFlags.StorageBufferBit;
+        (ulong rayBytes, ulong hitBytes) = _settings.Witness is null
+            ? (BatchRayBytes, BatchHitBytes)
+            : (BatchRayBytes + RayBytes, BatchHitBytes + ProofBytes);
+        BufferUsageFlags raysUse = Storage | BufferUsageFlags.TransferDstBit | (ReadsBack ? BufferUsageFlags.TransferSrcBit : 0);
         for (int i = 0; i < count; i++)
         {
-            // The processor reads the hits, which is slow unless its caches hold them.
-            Block raysHere = Allocate(_owned, BatchRayBytes, BufferUsageFlags.TransferSrcBit, Here);
-            Block hitsHere = Allocate(_owned, BatchHitBytes, BufferUsageFlags.TransferDstBit, Here, MemoryPropertyFlags.HostCachedBit);
-            Block raysThere = Allocate(_owned, BatchRayBytes, Storage | BufferUsageFlags.TransferDstBit, There);
-            Block hitsThere = Allocate(_owned, BatchHitBytes, Storage | BufferUsageFlags.TransferSrcBit, There);
+            Block raysHere = Allocate(_owned, rayBytes, BufferUsageFlags.TransferSrcBit, Here);
+            Block hitsHere = Allocate(_owned, hitBytes, BufferUsageFlags.TransferDstBit, Here, Cached);
+            Block raysThere = Allocate(_owned, rayBytes, raysUse, There);
+            Block hitsThere = Allocate(_owned, hitBytes, Storage | BufferUsageFlags.TransferSrcBit, There);
 
             DescriptorSetLayout wanted = layout;
             var setInfo = new DescriptorSetAllocateInfo
@@ -241,7 +337,10 @@ internal sealed unsafe partial class VulkanCard
             Check(Driver().AllocateDescriptorSets(_device, &setInfo, &set));
             Bind(set, 0, raysThere);
             Bind(set, 1, hitsThere);
-            _slots.Push(new Slot(i, CreateRecorder(i), raysHere, hitsHere, raysThere, hitsThere, set));
+            _slots.Push(new Slot(i, CreateRecorder(i), raysHere, hitsHere, raysThere, hitsThere, set)
+            {
+                RaysBack = ReadsBack ? Allocate(_owned, rayBytes, BufferUsageFlags.TransferDstBit, Here, Cached) : default,
+            });
         }
     }
 

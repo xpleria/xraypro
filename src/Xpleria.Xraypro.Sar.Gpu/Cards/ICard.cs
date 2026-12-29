@@ -134,6 +134,9 @@ internal sealed record CardSettings
 
     /// <summary>Adds up where the time goes, if given.</summary>
     public CardClock? Clock { get; init; }
+
+    /// <summary>Checks the way of rays and hits, if given. Only for trials.</summary>
+    public CardWitness? Witness { get; init; }
 }
 
 /// <summary>Where the time goes, added up over all calls, in <see cref="System.Diagnostics.Stopwatch"/> ticks.</summary>

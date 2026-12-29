@@ -22,11 +22,15 @@ internal sealed unsafe partial class VulkanCard
 
     private const BufferUsageFlags ScratchUse = BufferUsageFlags.StorageBufferBit | BufferUsageFlags.ShaderDeviceAddressBit;
 
-    private const BufferUsageFlags InputUse =
+    private BufferUsageFlags InputUse =>
         BufferUsageFlags.TransferDstBit | BufferUsageFlags.ShaderDeviceAddressBit
-        | BufferUsageFlags.AccelerationStructureBuildInputReadOnlyBitKhr;
+        | BufferUsageFlags.AccelerationStructureBuildInputReadOnlyBitKhr
+        | (ReadsBack ? BufferUsageFlags.TransferSrcBit : 0);
 
     private readonly (Recorder Recorder, Block Memory) _sender;
+
+    // Only for a witness that reads back.
+    private readonly Block _back;
 
     private sealed class Scene(Owned owned, Semaphore built, ulong tree, uint triangles, long bytes) : ICardScene
     {
@@ -160,6 +164,38 @@ internal sealed unsafe partial class VulkanCard
                 recorder, PipelineStageFlags.TransferBit, AccessFlags.TransferWriteBit,
                 PipelineStageFlags.AccelerationStructureBuildBitKhr, AccessFlags.ShaderReadBit);
             Run(recorder);
+            at += bytes;
+        }
+
+        if (_settings.Witness is { ReadsBack: true } witness)
+        {
+            ReadBack(geometry, target, witness, ct);
+        }
+    }
+
+    private void ReadBack(CardGeometry geometry, Block source, CardWitness witness, CancellationToken ct)
+    {
+        Recorder recorder = _sender.Recorder;
+        byte[] sent = new byte[PieceBytes];
+        for (long at = 0; at < geometry.Bytes;)
+        {
+            ct.ThrowIfCancellationRequested();
+            int bytes = geometry.Write(at, sent);
+            var back = new Span<byte>((void*)_back.Host, bytes);
+            back.Fill(byte.MaxValue);
+            Begin(recorder);
+            Barrier(
+                recorder, PipelineStageFlags.TransferBit, AccessFlags.TransferWriteBit, PipelineStageFlags.TransferBit, AccessFlags.TransferReadBit);
+            var piece = new BufferCopy { SrcOffset = (ulong)at, Size = (ulong)bytes };
+            Driver().CmdCopyBuffer(recorder.Commands, source.Buffer, _back.Buffer, 1, &piece);
+            Barrier(
+                recorder, PipelineStageFlags.TransferBit, AccessFlags.TransferWriteBit, PipelineStageFlags.HostBit, AccessFlags.HostReadBit);
+            Run(recorder);
+            if (CardWitness.Compare(sent.AsSpan(0, bytes), back) is { } finding)
+            {
+                witness.Findings.Enqueue($"scene, from byte {at}: {finding}");
+            }
+
             at += bytes;
         }
     }

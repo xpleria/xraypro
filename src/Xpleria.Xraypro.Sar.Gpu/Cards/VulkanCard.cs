@@ -101,6 +101,12 @@ internal sealed unsafe partial class VulkanCard : ICard
             (_layout, _pipeline) = CreatePipeline(out DescriptorSetLayout set);
             _times = settings.Clock is not null && _tickBits > 0 ? CreateTimes() : default;
             CreateSlots(set);
+            if (settings.Witness is { } witness)
+            {
+                _back = witness.ReadsBack ? Allocate(_owned, PieceBytes, BufferUsageFlags.TransferDstBit, Here, Cached) : default;
+                witness.Ask = Ask;
+            }
+
             OwnBytes = _taken;
         }
         catch (Exception exception)
