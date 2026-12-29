@@ -307,16 +307,16 @@ public sealed class VulkanRayTracer : IRayTracer, IAsyncDisposable, IDisposable
     // Called only by the one who has taken the start. Whoever waits is told after everybody else can see the result.
     private void EndStart(NewStart start, WatchedCard? card, bool counts, Exception? failure)
     {
-        bool hasOwner = card is null;
+        bool hasOwner = false;
         try
         {
             lock (_gate)
             {
+                CardInUse? use = card is null ? null : Use(card);
+                hasOwner = true;
                 _starting = null;
-                if (card is not null)
+                if (use is not null)
                 {
-                    CardInUse use = Use(card);
-                    hasOwner = true;
                     Settle(use);
                 }
                 else if (counts)
@@ -334,11 +334,39 @@ public sealed class VulkanRayTracer : IRayTracer, IAsyncDisposable, IDisposable
             failure ??= exception;
             if (!hasOwner)
             {
-                card!.Close(_ => { });
+                GiveUp(start, card!);
             }
         }
 
         start.End(failure);
+    }
+
+    // The start stays the present one until its card is closed, so that disposing the tracer waits for that.
+    private void GiveUp(NewStart start, WatchedCard card)
+    {
+        try
+        {
+            CloseUnowned(start, card);
+        }
+        catch (Exception)
+        {
+            Forget(start);
+        }
+    }
+
+    // Apart from its caller, because the callback needs memory as soon as this begins, and the caller must catch that.
+    private void CloseUnowned(NewStart start, WatchedCard card) => card.Close(_ => Forget(start));
+
+    private void Forget(NewStart start)
+    {
+        lock (_gate)
+        {
+            if (_starting == start)
+            {
+                _starting = null;
+                EndIfUnused();
+            }
+        }
     }
 
     /// <summary>

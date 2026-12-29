@@ -56,7 +56,7 @@ public sealed class PoolTests
         Task<IRayScene>[] images = [.. tracers.Select(tracer => tracer.PrepareAsync(Square, Token).AsTask())];
         new Thread(() =>
         {
-            bool all = allBegun.Wait(Long);
+            bool all = allBegun.Wait(TimeSpan.FromSeconds(60));
 
             // The threads of the pool that have only started others may need a moment to end.
             long start = Stopwatch.GetTimestamp();

@@ -256,6 +256,8 @@ All on a PC with a card, real data, speckle off where images are compared:
 
 **Open: one failure of a test, seen once, cause unknown (2026-12-28).** `CardLossTests.Lost_cards_that_hang_when_they_are_closed_count_as_cards_that_do_not_answer` failed on the Windows build server after 16.3 s; the message was cut off. In 250 repeats there it did not fail that way again. It failed 14 times in another way, whose cause is known and removed: the wait for a thread counted as silence of the driver (see [page 50](50-sar-pipeline.md#a-card-that-fails)). Later repeats failed in about 2 of 100 runs because images came too late, but all of them ended. A cause that was found: each start of a new card held a thread of the pool. `PoolTests` checks that this stays removed. If the first failure comes back, the test prints which wait ran out and after how long, the state of each card, the driver call that hung and since when, the threads of the pool, and the tracer's reason.
 
+**Open: an image can miss the end of a new card's start (2026-12-29).** Found by reading the code, never seen. If the system has no thread left at the very moment when the images that wait for the start are told, one of them may not hear it. It then waits until it is cancelled. This must be solved before the graphics card is released.
+
 **Open: the card was really lost twice, and one image was wrong without any message (2026-12-28).** The cause is not known. Until it is, the graphics card is not released.
 
 **First loss, 14:34:56.** RTX 3080, driver 617.42, Windows 11, in a short trial of the timing program at 1 x 1 km with falling back switched off. The program ended with "The graphics card was lost.", as intended. The card worked again at once. The cause is not known.
