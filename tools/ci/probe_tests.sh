@@ -2,6 +2,8 @@
 # Throwaway: repeats all card tests among all others, as the build runs them, for so many minutes, and shows every failure.
 set -u
 stop=$((SECONDS + 60 * $1))
+leave=()
+[ "$2" = without ] && leave=(--filter-not-class Xpleria.Xraypro.Sar.Gpu.Tests.DriverHangTests)
 rounds=0; good=0; bad=0; missing=0
 # The log has colours between the name and the result.
 results() { sed 's/\x1b\[[0-9;]*m//g' "$log" | grep -oE "Sar\.Gpu\.Tests\.dll \(net[0-9.]+\|x64\) ($1)" | sort -u | wc -l; }
@@ -9,7 +11,7 @@ while [ "$SECONDS" -lt "$stop" ]; do
   rounds=$((rounds + 1))
   log="run$rounds.log"
   start=$SECONDS
-  dotnet test --solution Xpleria.Xraypro.slnx -c Release --no-build > "$log" 2>&1 &
+  dotnet test --solution Xpleria.Xraypro.slnx -c Release --no-build "${leave[@]}" > "$log" 2>&1 &
   while true; do
     sleep 2
     ends=$(results 'passed|failed')
@@ -29,5 +31,5 @@ while [ "$SECONDS" -lt "$stop" ]; do
   taskkill //F //IM dotnet.exe > /dev/null 2>&1
   wait
 done
-echo "::notice title=Repeats::$rounds rounds: $good good, $bad failed, $missing without a result"
+echo "::notice title=Repeats::$2, $rounds rounds: $good good, $bad failed, $missing without a result"
 [ "$good" -gt 0 ] && [ $((bad + missing)) -eq 0 ]

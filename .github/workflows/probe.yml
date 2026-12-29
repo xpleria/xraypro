@@ -4,6 +4,9 @@ on:
     branches: [probe/newer-rule-checker]
 permissions:
   contents: read
+concurrency:
+  group: probe-repeats
+  cancel-in-progress: true
 env:
   DOTNET_NOLOGO: true
   DOTNET_CLI_TELEMETRY_OPTOUT: true
@@ -27,12 +30,29 @@ jobs:
       - run: bash tools/ci/annotate_failures.sh test.log
         if: failure()
         shell: bash
+      - name: The filter of the repeats leaves out these tests and no others
+        run: |
+          dotnet test --project tests/Xpleria.Xraypro.Sar.Gpu.Tests -c Release --no-build --filter-not-class Xpleria.Xraypro.Sar.Gpu.Tests.DriverHangTests > less.log 2>&1
+          all=$(sed 's/\x1b\[[0-9;]*m//g' test.log | grep -oE 'total: [0-9]+' | tail -1)
+          less=$(sed 's/\x1b\[[0-9;]*m//g' less.log | grep -oE 'total: [0-9]+' | tail -1)
+          echo "::notice title=Filter::all $all, without the class $less, expected 4 fewer"
+          [ $(( ${all#total: } - ${less#total: } )) -eq 4 ]
+        shell: bash
   repeat:
+    name: repeat (${{ matrix.part }}, ${{ matrix.way }})
     needs: check
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3, 4, 5, 6, 7, 8]
+        include:
+          - { part: 1, way: now }
+          - { part: 2, way: without }
+          - { part: 3, way: four }
+          - { part: 4, way: now }
+          - { part: 5, way: without }
+          - { part: 6, way: four }
+          - { part: 7, way: now }
+          - { part: 8, way: four }
     runs-on: windows-latest
     timeout-minutes: 55
     steps:
@@ -41,6 +61,11 @@ jobs:
         with:
           global-json-file: global.json
           dotnet-version: 8.0.x
+      - if: matrix.way == 'four'
+        run: |
+          sed -i 's/MaxDegreeOfParallelism = 32/MaxDegreeOfParallelism = 4/' tests/Xpleria.Xraypro.Sar.Gpu.Tests/DriverHangTests.cs
+          grep -q 'MaxDegreeOfParallelism = 4,' tests/Xpleria.Xraypro.Sar.Gpu.Tests/DriverHangTests.cs
+        shell: bash
       - run: dotnet build Xpleria.Xraypro.slnx -c Release
-      - run: bash tools/ci/probe_tests.sh 35
+      - run: bash tools/ci/probe_tests.sh 35 ${{ matrix.way }}
         shell: bash
