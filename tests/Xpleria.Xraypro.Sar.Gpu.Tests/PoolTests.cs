@@ -16,6 +16,9 @@ public sealed class PoolTests
 {
     private const int Tracers = 32;
     private static readonly TimeSpan Long = TimeSpan.FromSeconds(30);
+
+    // Longer than all that is measured, or the starts would end before that.
+    private static readonly TimeSpan Held = TimeSpan.FromSeconds(90);
     private static readonly RayGeometry Square = TestScenes.Triangles(TestScenes.Square(10, 0));
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
@@ -38,7 +41,7 @@ public sealed class PoolTests
                 }
 
                 allBegun.Signal();
-                goOn.Wait(Long);
+                goOn.Wait(Held);
                 return new SimulatedCard();
             });
             await using IRayScene scene = await tracer.PrepareAsync(Square, Token);
@@ -58,7 +61,7 @@ public sealed class PoolTests
             // The threads of the pool that have only started others may need a moment to end.
             long start = Stopwatch.GetTimestamp();
             int held = Working() - before;
-            while (held > 2 && Stopwatch.GetElapsedTime(start) < TimeSpan.FromSeconds(3))
+            while (held > 2 && Stopwatch.GetElapsedTime(start) < TimeSpan.FromSeconds(10))
             {
                 Thread.Sleep(20);
                 held = Math.Min(held, Working() - before);

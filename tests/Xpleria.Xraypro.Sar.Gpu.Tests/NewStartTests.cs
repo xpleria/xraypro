@@ -24,6 +24,9 @@ public sealed class NewStartTests : IDisposable
     private volatile string? _refused;
     private volatile Exception? _failure;
 
+    // Called instead of starting the thread for the start.
+    private volatile Action<Thread>? _instead;
+
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     public void Dispose()
@@ -36,19 +39,26 @@ public sealed class NewStartTests : IDisposable
 
     private void StartThread(Thread thread)
     {
-        if (thread.Name == _refused)
-        {
-            throw new InsufficientMemoryException();
-        }
-
-        _threads.Enqueue(thread);
         if (thread.Name == Own && !_system.IsSet)
         {
             _isHeld.Release();
             _system.Wait(Long);
         }
 
-        thread.UnsafeStart();
+        if (thread.Name == _refused)
+        {
+            throw new InsufficientMemoryException();
+        }
+
+        _threads.Enqueue(thread);
+        if (thread.Name == Own && _instead is { } instead)
+        {
+            instead(thread);
+        }
+        else
+        {
+            thread.UnsafeStart();
+        }
     }
 
     private SimulatedCard StartCard()
@@ -88,6 +98,16 @@ public sealed class NewStartTests : IDisposable
         return tracer;
     }
 
+    private static async Task UntilAsync(Func<bool> condition, string what)
+    {
+        long start = Stopwatch.GetTimestamp();
+        while (!condition())
+        {
+            Assert.True(Stopwatch.GetElapsedTime(start) < Long, what);
+            await Task.Delay(5, Token);
+        }
+    }
+
     private void GoOn()
     {
         _system.Set();
@@ -103,12 +123,7 @@ public sealed class NewStartTests : IDisposable
         await tracer.DisposeAsync().AsTask().WaitAsync(Long, Token);
         Assert.All(_cards, card => Assert.True(card.IsDisposed));
         Assert.All(_cards, card => Assert.Equal((0, 0), (card.LiveScenes, card.Faults.Count)));
-        long start = Stopwatch.GetTimestamp();
-        while (_threads.Any(thread => thread.IsAlive))
-        {
-            Assert.True(Stopwatch.GetElapsedTime(start) < Long, "Threads are left.");
-            await Task.Delay(5, Token);
-        }
+        await UntilAsync(() => _threads.All(thread => thread.ThreadState.HasFlag(System.Threading.ThreadState.Stopped)), "Threads are left.");
     }
 
     [Theory]
@@ -132,7 +147,7 @@ public sealed class NewStartTests : IDisposable
 
         // Nothing has let the start go on, so this can only be the cancellation.
         Assert.All(others, image => Assert.False(image.IsCompleted));
-        Assert.Equal((1, 1), (Starts, _cards.Count));
+        Assert.Equal((holdsDriver ? 1 : 0, 1), (Starts, _cards.Count));
 
         GoOn();
         foreach (IRayScene scene in await Task.WhenAll(others).WaitAsync(Long, Token))
@@ -172,12 +187,10 @@ public sealed class NewStartTests : IDisposable
         Assert.Equal((1, 2), (Starts, _cards.Count));
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task End_of_the_tracer_waits_for_the_start_and_closes_the_card(bool holdsDriver)
+    [Fact]
+    public async Task End_of_the_tracer_waits_for_a_start_that_has_begun_and_closes_the_card()
     {
-        VulkanRayTracer tracer = await LoseAsync(holdsDriver);
+        VulkanRayTracer tracer = await LoseAsync(holdsDriver: true);
         Task<IRayScene> image = tracer.PrepareAsync(Square, Token).AsTask();
         Assert.True(await _isHeld.WaitAsync(Long, Token));
         Task end = tracer.DisposeAsync().AsTask();
@@ -189,6 +202,116 @@ public sealed class NewStartTests : IDisposable
         await Assert.ThrowsAsync<ObjectDisposedException>(() => image.WaitAsync(Long, Token));
         await AssertNothingIsLeftAsync(tracer);
         Assert.Equal(2, _cards.Count);
+    }
+
+    // Whoever disposes may hold the last thread of the pool, and the start may be waiting for one.
+    [Fact]
+    public async Task End_of_the_tracer_does_not_wait_for_a_start_that_has_not_begun()
+    {
+        VulkanRayTracer tracer = await LoseAsync(holdsDriver: false);
+        Task<IRayScene> image = tracer.PrepareAsync(Square, Token).AsTask();
+        Assert.True(await _isHeld.WaitAsync(Long, Token));
+        await tracer.DisposeAsync().AsTask().WaitAsync(Long, Token);
+        await Assert.ThrowsAsync<ObjectDisposedException>(() => image.WaitAsync(Long, Token));
+        Assert.False(_system.IsSet);
+        Assert.Empty(_threads.Where(thread => thread.Name == Own));
+
+        // The thread comes now, and starts nothing.
+        GoOn();
+        await UntilAsync(() => Starts == 1, "The thread has not come.");
+        await AssertNothingIsLeftAsync(tracer);
+        Assert.Single(_cards);
+    }
+
+    [Fact]
+    public async Task Refused_thread_is_told_to_every_image_that_waits()
+    {
+        VulkanRayTracer tracer = await LoseAsync(holdsDriver: false);
+        Task<IRayScene>[] images = [.. Enumerable.Range(0, 10).Select(_ => tracer.PrepareAsync(Square, Token).AsTask())];
+        Assert.True(await _isHeld.WaitAsync(Long, Token));
+        _refused = Own;
+        _system.Set();
+        foreach (Task<IRayScene> image in images)
+        {
+            var failure = await Assert.ThrowsAsync<RayTracerException>(() => image.WaitAsync(Long, Token));
+            Assert.IsType<NoThreadException>(failure.InnerException);
+        }
+
+        Assert.Null(tracer.UnavailableReason);
+        await AssertNothingIsLeftAsync(tracer);
+        Assert.Single(_cards);
+    }
+
+    // A failure that is reported although the thread runs, and a thread that runs although its failure was reported before.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Start_is_taken_by_its_thread_or_by_the_refusal_but_never_by_both(bool threadIsFirst)
+    {
+        VulkanRayTracer tracer = await LoseAsync(threadIsFirst ? true : null);
+        Thread? late = null;
+        _instead = thread =>
+        {
+            if (threadIsFirst)
+            {
+                thread.UnsafeStart();
+                _isHeld.Wait(Long);
+            }
+            else
+            {
+                late = thread;
+            }
+
+            throw new InsufficientMemoryException();
+        };
+        Task<IRayScene> image = tracer.PrepareAsync(Square, Token).AsTask();
+        if (threadIsFirst)
+        {
+            await UntilAsync(() => Starts == 1, "The thread has not come.");
+            await Task.Delay(100, Token);
+            Assert.False(image.IsCompleted);
+            _driver.Set();
+            await using IRayScene scene = await image.WaitAsync(Long, Token);
+            await TraceAsync(scene);
+        }
+        else
+        {
+            await Assert.ThrowsAsync<RayTracerException>(() => image.WaitAsync(Long, Token));
+
+            // Beside the next start, which it must not end.
+            _instead = null;
+            _driver.Reset();
+            Task<IRayScene> next = tracer.PrepareAsync(Square, Token).AsTask();
+            Assert.True(await _isHeld.WaitAsync(Long, Token));
+            late!.UnsafeStart();
+            Assert.True(late.Join(Long));
+            Assert.False(next.IsCompleted);
+            _driver.Set();
+            await using IRayScene scene = await next.WaitAsync(Long, Token);
+            await TraceAsync(scene);
+        }
+
+        Assert.Equal(2, _cards.Count);
+        await AssertNothingIsLeftAsync(tracer);
+    }
+
+    [Fact]
+    public async Task Context_of_the_image_does_not_go_along()
+    {
+        VulkanRayTracer tracer = await LoseAsync();
+        var local = new AsyncLocal<int> { Value = 7 };
+        int seen = -1;
+        _instead = thread =>
+        {
+            seen = local.Value;
+            thread.UnsafeStart();
+        };
+        await using (IRayScene scene = await tracer.PrepareAsync(Square, Token).AsTask().WaitAsync(Long, Token))
+        {
+            Assert.Equal((7, 0), (local.Value, seen));
+        }
+
+        await AssertNothingIsLeftAsync(tracer);
     }
 
     // Once the thread for the start itself, once the first thread of the new card.
@@ -204,6 +327,7 @@ public sealed class NewStartTests : IDisposable
             var failure = await Assert.ThrowsAsync<RayTracerException>(
                 () => tracer.PrepareAsync(Square, Token).AsTask().WaitAsync(Long, Token));
             Assert.Equal("The system has no thread for the graphics card.", failure.Message);
+            Assert.IsType<NoThreadException>(failure.InnerException);
             Assert.Null(tracer.UnavailableReason);
         }
 

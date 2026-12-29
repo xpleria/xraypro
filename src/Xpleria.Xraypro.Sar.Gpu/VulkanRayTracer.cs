@@ -30,8 +30,8 @@ public sealed class VulkanRayTracer : IRayTracer, IAsyncDisposable, IDisposable
     private CardInUse? _current;
     private int _cards;
 
-    // The start of a new card, if there is one: it ends when the card can be used, or with what the images are told.
-    private TaskCompletionSource? _starting;
+    // The start of a new card, if there is one.
+    private NewStart? _starting;
 
     // Ends when no call uses the last card that failed any more.
     private Task _quiet = Task.CompletedTask;
@@ -161,6 +161,7 @@ public sealed class VulkanRayTracer : IRayTracer, IAsyncDisposable, IDisposable
 
     private Task End()
     {
+        NewStart? unused = null;
         lock (_gate)
         {
             _disposed = true;
@@ -170,9 +171,18 @@ public sealed class VulkanRayTracer : IRayTracer, IAsyncDisposable, IDisposable
                 Settle(_current);
             }
 
+            // One that has not begun may be waiting for a thread of the pool, and the caller may hold the last one.
+            if (_starting is { } start && start.TryTake())
+            {
+                _starting = null;
+                unused = start;
+            }
+
             EndIfUnused();
         }
 
+        // Those who wait look again, and find the tracer disposed.
+        unused?.End(null);
         return _ended.Task;
     }
 
@@ -188,7 +198,7 @@ public sealed class VulkanRayTracer : IRayTracer, IAsyncDisposable, IDisposable
         while (true)
         {
             Task starting;
-            TaskCompletionSource? mine = null;
+            NewStart? mine = null;
             lock (_gate)
             {
                 // Also after a wait: an image that was cancelled at the last moment must not start a card.
@@ -211,9 +221,7 @@ public sealed class VulkanRayTracer : IRayTracer, IAsyncDisposable, IDisposable
                     return card;
                 }
 
-                starting = _quiet.IsCompleted
-                    ? (_starting ??= mine = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously)).Task
-                    : _quiet;
+                starting = _quiet.IsCompleted ? (_starting ??= mine = new NewStart()).Ended : _quiet;
             }
 
             // Outside the lock: the pool may have to start a thread for it, and that holds up whoever asks.
@@ -227,35 +235,50 @@ public sealed class VulkanRayTracer : IRayTracer, IAsyncDisposable, IDisposable
     }
 
     // A slow start must not hold a thread of the pool, where the application would miss it. So the pool only starts the thread
-    // that does it: that takes a moment too, in which the image could not be cancelled.
-    private void HandOver(TaskCompletionSource start)
+    // that does it: that takes a moment too, in which the image could not be cancelled. Without the context of the image,
+    // because entering that can call the application.
+    private void HandOver(NewStart start)
     {
-        var begin = new Task(() =>
-        {
-            try
-            {
-                CardThreads.StartOwn(() => StartAgain(start), "Xraypro graphics card start", _settings.StartThread);
-            }
-            catch (RayTracerException exception)
-            {
-                EndStart(start, null, counts: false, exception);
-            }
-        });
         try
         {
-            begin.Start(TaskScheduler.Default);
+            ThreadPool.UnsafeQueueUserWorkItem(
+                _ =>
+                {
+                    try
+                    {
+                        CardThreads.StartOwn(() => StartAgain(start), "Xraypro graphics card start", _settings.StartThread);
+                    }
+                    catch (RayTracerException exception)
+                    {
+                        Refuse(start, exception);
+                    }
+                },
+                null);
         }
-        catch (TaskSchedulerException exception)
+        catch (Exception exception)
         {
-            // The pool got no thread. A task that has failed like this never runs, so the start ends only here.
-            EndStart(start, null, counts: false, NoThreadException.Report(exception));
+            // The pool got no thread for it. The work may be in its queue all the same, and then comes too late.
+            Refuse(start, NoThreadException.Report(exception));
+        }
+    }
+
+    private void Refuse(NewStart start, RayTracerException failure)
+    {
+        if (start.TryTake())
+        {
+            EndStart(start, null, counts: false, failure);
         }
     }
 
     // A card that does not start again counts like one that is lost at once, so this ends after a few attempts. If only a
     // thread was missing, nothing is counted, and the images that wait are told.
-    private void StartAgain(TaskCompletionSource start)
+    private void StartAgain(NewStart start)
     {
+        if (!start.TryTake())
+        {
+            return;
+        }
+
         WatchedCard? card = null;
         bool counts = false;
         Exception? failure = null;
@@ -281,34 +304,61 @@ public sealed class VulkanRayTracer : IRayTracer, IAsyncDisposable, IDisposable
         EndStart(start, card, counts, failure);
     }
 
-    // Called once for each start. Whoever waits is told after everybody else can see the result.
-    private void EndStart(TaskCompletionSource start, WatchedCard? card, bool counts, Exception? failure)
+    // Called only by the one who has taken the start. Whoever waits is told after everybody else can see the result.
+    private void EndStart(NewStart start, WatchedCard? card, bool counts, Exception? failure)
     {
-        lock (_gate)
+        try
         {
-            _starting = null;
-            if (card is not null)
+            lock (_gate)
             {
-                Settle(Use(card));
-            }
-            else if (counts)
-            {
-                _losses++;
-                StopIfHopeless();
-            }
+                _starting = null;
+                if (card is not null)
+                {
+                    Settle(Use(card));
+                }
+                else if (counts)
+                {
+                    _losses++;
+                    StopIfHopeless();
+                }
 
-            EndIfUnused();
+                EndIfUnused();
+            }
+        }
+        catch (Exception exception)
+        {
+            // Without memory even this can fail. The images must be told, and the process must not end.
+            failure ??= exception;
         }
 
-        if (failure is null)
+        start.End(failure);
+    }
+
+    /// <summary>
+    /// The start of a new card. It is taken once: by the thread that does it, by whoever finds that there is no thread, or by
+    /// the end of the tracer. Who comes later does nothing.
+    /// </summary>
+    private sealed class NewStart
+    {
+        private readonly TaskCompletionSource _ended = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int _isTaken;
+
+        /// <summary>Ends when the images may look again, or with what they are told.</summary>
+        public Task Ended => _ended.Task;
+
+        public bool TryTake() => Interlocked.Exchange(ref _isTaken, 1) == 0;
+
+        public void End(Exception? failure)
         {
-            start.SetResult();
-        }
-        else
-        {
+            if (failure is null)
+            {
+                _ended.SetResult();
+                return;
+            }
+
             // Read once, because all who waited may have been cancelled.
-            start.SetException(failure);
-            _ = start.Task.Exception;
+            _ended.SetException(failure);
+            _ = _ended.Task.Exception;
         }
     }
 
