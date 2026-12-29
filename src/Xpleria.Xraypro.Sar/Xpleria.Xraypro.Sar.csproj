@@ -1,8 +1,14 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <Description>SAR images for Xraypro.</Description>
+    <Description>Synthetic aperture radar (SAR) images for the Xraypro radar simulation library, with shadows, moving vehicles and a PNG writer.</Description>
+    <PackageTags>$(PackageTags);sar;synthetic-aperture-radar;imaging</PackageTags>
   </PropertyGroup>
+
+  <!-- For the package of others that this module brings along. -->
+  <ItemGroup>
+    <None Include="../../THIRD-PARTY-NOTICES.md" Pack="true" PackagePath="/" Visible="false" />
+  </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="LibTessDotNet" />

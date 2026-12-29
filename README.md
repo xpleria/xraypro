@@ -10,13 +10,13 @@ It is meant for programs that need believable radar products without a radar, su
 
 ## State
 
-**The current version is `0.2.0`** ([what is new](CHANGELOG.md)). It comes as source code, with the tag `v0.2.0` on GitHub; there is no NuGet package. `main` can be ahead of the tag, and the public interface can still change in later versions.
+**The current version is `0.2.1`** ([what is new](CHANGELOG.md)). Each module is a package on NuGet; the source code has the tag `v0.2.1` on GitHub. `main` can be ahead of the tag, and the public interface can still change in later versions.
 
 Other AI models than the ones that wrote the code have read all modules; the faults they found are fixed or listed as [known limits](docs/06-user-guide/90-known-limits.md). The build and the tests run on Windows and Linux for every change.
 
 ## Modules
 
-You need `Core` and the modules you want. No module depends on any other except `Core`.
+Install the modules you want, for example `dotnet add package Xpleria.Xraypro.Sar`. Each of the other six brings `Core` along, and no module depends on any other except `Core`.
 
 | Module | What it does | State |
 | --- | --- | --- |
@@ -37,7 +37,7 @@ You need `Core` and the modules you want. No module depends on any other except 
 
 ## Build it
 
-You need Git and the .NET 10 SDK, version 10.0.400 or a later 10.0 version. The tests also need the .NET 8 runtime.
+To use the packages you don't need this section. To build the source code, the demos and the tests, you need Git and the .NET 10 SDK, version 10.0.400 or a later 10.0 version. The tests also need the .NET 8 runtime.
 
 **The modules run in applications on .NET 8 and .NET 10;** the demos need .NET 10. .NET 8 gets no more updates from Microsoft since 10 November 2026, security fixes included, so prefer .NET 10 where you can. SAR images take [about as long on both](docs/06-user-guide/70-sar.md#time); all other published times are from .NET 10.
 
@@ -52,14 +52,14 @@ The modules and their tests are built for two .NET versions, so a full build or 
 
 ## A first image
 
-This needs no data files: one building on level ground, seen by a radar 10 km to the west. As there is no package yet, a program refers to the projects in the clone:
+This needs no data files and no clone: one building on level ground, seen by a radar 10 km to the west.
 
 ```text
-dotnet new console -o ../FirstImage
-dotnet add ../FirstImage/FirstImage.csproj reference src/Xpleria.Xraypro.Sar/Xpleria.Xraypro.Sar.csproj
+dotnet new console -o FirstImage
+dotnet add FirstImage/FirstImage.csproj package Xpleria.Xraypro.Sar
 ```
 
-Put this into `../FirstImage/Program.cs`:
+Put this into `FirstImage/Program.cs`:
 
 ```csharp
 using Xpleria.Xraypro.Core;
@@ -105,7 +105,7 @@ static Sourced<T> Assumed<T>(T value) => new(value, ValueOrigin.Estimated, "exam
 Then run it:
 
 ```text
-dotnet run -c Release --project ../FirstImage
+dotnet run -c Release --project FirstImage
 ```
 
 `first-image.png` is written to the folder that you run the command in, and has 400 x 400 pixels. The radar looks from left to right. The bright line is the wall that faces the radar; the grain is normal for radar pictures. To the right of the building is a dark strip, about 54.5 m long. 50 m of it is the shadow on the ground: 15 m of height, and the beam falls 3 m on every 10 m. The other 4.5 m come from the roof, which a radar shows nearer to itself than the foot of the building.
@@ -119,6 +119,8 @@ dotnet run -c Release --project ../FirstImage
 Left, the wide view: about 100 km around the radar aircraft (the star), with targets (triangles; yellow squares are single radar measurements) and rain (blue). Right, the ground picture: 10 km around the same aircraft, brighter where the echo is stronger.
 
 Map data © OpenStreetMap contributors, [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). Terrain: produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved ([licence](https://documentation.dataspace.copernicus.eu/APIs/SentinelHub/Data/DEM/resources/license/License-COPDEM-30.pdf)). The aircraft, targets and weather are simulated.
+
+In a [clone of the repository](#build-it):
 
 ```text
 dotnet run -c Release --project samples/Xpleria.Xraypro.Demo

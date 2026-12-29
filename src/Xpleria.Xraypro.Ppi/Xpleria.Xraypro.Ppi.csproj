@@ -1,7 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <Description>PPI spokes from terrain and map data for Xraypro.</Description>
+    <Description>Ground picture (PPI) of a rotating airborne radar for the Xraypro radar simulation library, in spokes and blocks, from terrain and buildings.</Description>
+    <PackageTags>$(PackageTags);ppi</PackageTags>
   </PropertyGroup>
 
   <ItemGroup>

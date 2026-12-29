@@ -8,6 +8,12 @@
     <Using Include="Xpleria.Xraypro.Shared" />
   </ItemGroup>
 
+  <!-- Every package carries its readme and the licence. Include, not Update: when packing for several frameworks, the SDK's own list of files is empty. -->
+  <ItemGroup Condition="'$(IsXrayproModule)' == 'true'">
+    <None Include="$(MSBuildProjectDirectory)/README.md" Pack="true" PackagePath="/" />
+    <None Include="$(MSBuildThisFileDirectory)LICENSE" Pack="true" PackagePath="/" Visible="false" />
+  </ItemGroup>
+
   <!-- A module may refer to Core and to no other module; Core refers to none. -->
   <Target Name="CheckModuleReferences"
           BeforeTargets="BeforeBuild;ResolveProjectReferences"

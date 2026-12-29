@@ -5,8 +5,15 @@ classification: [ATTN-PUBLIC]
 - **Scope:** What changed from one version to the next?
 - **Keywords:** changes, versions, release
 - **Status:** current
-- **Updated:** 2026-12-27
+- **Updated:** 2026-12-29
 - **Sources:** the merges into `main`
+
+## 0.2.1 (2026-12-29)
+
+The modules are packages on NuGet now, one for each. The code is that of `0.2.0`, so the calculations stay the same; products and PNG files name `0.2.1` as their version.
+
+- **If you referred to the projects in a clone,** you can take the packages instead, for example with `dotnet add package Xpleria.Xraypro.Sar`. Each of the other modules brings `Core` along.
+- Every package has a readme, and those of `Geo` and `Sar` also carry the licence of the package they use.
 
 ## 0.2.0 (2026-12-27)
 

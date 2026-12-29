@@ -5,7 +5,7 @@ classification: [ATTN-PUBLIC]
 - **Scope:** Which packages of others do the modules use, and under which licences?
 - **Keywords:** third party, licences, notices, packages, LibTiff.NET, LibTessDotNet
 - **Status:** current
-- **Updated:** 2026-12-26
+- **Updated:** 2026-12-29
 - **Sources:** `Directory.Packages.props`; the licence files linked below, read on 2026-12-23
 
 Xraypro is under the [MIT licence](LICENSE). Its modules refer to these packages and do not contain them; NuGet fetches them. Whoever passes on a program that contains them must pass on their notices too.
@@ -19,7 +19,7 @@ A test compares this table with the packages that the build really resolves. Pac
 
 The licence of LibTessDotNet was read at the tag of the version. For LibTiff.NET there was no such file at a tag, so it was read on the project's main branch.
 
-Map and elevation data are not part of this repository. Their licences are described in the [user guide](docs/06-user-guide/20-geo.md).
+Map and elevation data are not part of this repository. Their licences are described in the [user guide](https://github.com/xpleria/xraypro/blob/v0.2.1/docs/06-user-guide/20-geo.md).
 
 ## BitMiracle.LibTiff.NET
 

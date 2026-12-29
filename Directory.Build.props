@@ -2,7 +2,7 @@
 
   <PropertyGroup>
     <LangVersion>14.0</LangVersion>
-    <Version>0.2.0</Version>
+    <Version>0.2.1</Version>
 
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
@@ -15,6 +15,11 @@
     <Authors>Xpleria</Authors>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <RepositoryUrl>https://github.com/xpleria/xraypro</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageProjectUrl>$(RepositoryUrl)</PackageProjectUrl>
+    <PackageReleaseNotes>$(RepositoryUrl)/blob/v$(Version)/CHANGELOG.md</PackageReleaseNotes>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageTags>radar;simulation;airborne-radar</PackageTags>
   </PropertyGroup>
 
   <!-- A module is every Xpleria.Xraypro project that is not a test, sample or benchmark. -->

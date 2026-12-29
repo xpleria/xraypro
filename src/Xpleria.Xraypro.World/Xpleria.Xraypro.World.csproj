@@ -1,7 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <Description>Simulated radar aircraft and targets for Xraypro.</Description>
+    <Description>Simulated radar aircraft, air, ground and maritime targets, trees and parked cars for the Xraypro radar simulation library.</Description>
+    <PackageTags>$(PackageTags);traffic;aircraft</PackageTags>
   </PropertyGroup>
 
   <ItemGroup>

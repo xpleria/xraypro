@@ -1,0 +1,73 @@
+using System.Text.RegularExpressions;
+using Xpleria.Xraypro.Core;
+
+namespace Xpleria.Xraypro.Guide.Tests;
+
+/// <summary>
+/// The readmes in the packages. nuget.org shows them apart from the repository, so a link must be a whole address, and one
+/// into the repository names the version. That their code compiles is tested with the other pages.
+/// </summary>
+public sealed partial class PackageReadmeTests
+{
+    private const string Repository = "https://github.com/xpleria/xraypro";
+
+    private static readonly string[] Modules = ["Core", "Geo", "Mti", "Ppi", "Sar", "Weather", "World"];
+
+    private static readonly string Folder = Path.Combine(AppContext.BaseDirectory, "Pages", "packages");
+
+    [Fact]
+    public void EveryModuleHasAReadmeThatInstallsIt()
+    {
+        Assert.Equal(
+            Modules.Select(module => $"Xpleria.Xraypro.{module}"),
+            Directory.GetDirectories(Folder).Select(Path.GetFileName).Order(StringComparer.Ordinal));
+        Assert.All(Modules, module =>
+        {
+            string[] lines = Read(module).Split('\n');
+            Assert.Equal($"# Xpleria.Xraypro.{module}", lines[0]);
+            Assert.Contains($"dotnet add package Xpleria.Xraypro.{module}", lines);
+        });
+    }
+
+    [Fact]
+    public void LinksAreWholeAddressesOfThisVersion()
+    {
+        // "0.3.0-dev" is on the way to 0.3.0.
+        Version version = typeof(GeoPoint).Assembly.GetName().Version!;
+        string start = $"{Repository}/blob/v{version.ToString(3)}/";
+        string[] others = [Repository, $"{Repository}/issues"];
+        Assert.All(Modules, module =>
+        {
+            string page = Read(module);
+            string[] links = [.. Link().Matches(page).Select(match => match.Groups[1].Value)];
+            Assert.All(links.Except(others), link => Assert.StartsWith(start, link, StringComparison.Ordinal));
+            Assert.Contains($"{start}docs/06-user-guide/90-known-limits.md", links);
+            Assert.Contains($"{start}CHANGELOG.md", links);
+            Assert.Contains($"{start}LICENSE", links);
+
+            // Links by name would escape the check above. The only definition is the hidden line for the public gate.
+            Assert.Equal("[//]:", Assert.Single(Definition().Matches(page)).Value);
+        });
+    }
+
+    // The part behind the version is a file of this repository, as far as the tests have it at hand.
+    [Fact]
+    public void LinkedPagesOfTheGuideExist() =>
+        Assert.All(Modules, module =>
+        {
+            string[] pages = [.. Link().Matches(Read(module)).Select(match => match.Groups[1].Value)
+                .Where(link => link.Contains("/docs/", StringComparison.Ordinal))
+                .Select(link => link[link.IndexOf("/docs/", StringComparison.Ordinal)..].Split('#')[0])];
+            Assert.NotEmpty(pages);
+            Assert.All(pages, page => Assert.True(File.Exists(Path.Combine(AppContext.BaseDirectory, "Pages") + page), page));
+        });
+
+    private static string Read(string module) =>
+        File.ReadAllText(Path.Combine(Folder, $"Xpleria.Xraypro.{module}", "README.md")).ReplaceLineEndings("\n");
+
+    [GeneratedRegex(@"\]\(([^)]+)\)")]
+    private static partial Regex Link();
+
+    [GeneratedRegex(@"^ {0,3}\[[^\]]+\]:", RegexOptions.Multiline)]
+    private static partial Regex Definition();
+}

@@ -1,7 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <Description>MTI plots and tracks for Xraypro.</Description>
+    <Description>Moving target indication (MTI) for the Xraypro radar simulation library: plots and tracks of air, ground and maritime targets.</Description>
+    <PackageTags>$(PackageTags);mti;gmti;tracks;plots</PackageTags>
   </PropertyGroup>
 
   <ItemGroup>
