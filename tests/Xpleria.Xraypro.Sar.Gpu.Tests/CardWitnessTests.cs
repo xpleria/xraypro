@@ -90,10 +90,11 @@ public sealed class CardWitnessTests
         {
             StopsAtFinding = true,
             WaitForMore = () => hasWaited = true,
-            Keep = (name, rays, answer, count, any) =>
+            Keep = (name, sent, back, answer, count, any) =>
             {
                 Assert.False(hasWaited);
-                kept.Add((name, rays.Length, answer[0], count, any));
+                Assert.Empty(back);
+                kept.Add((name, sent.Length, answer[0], count, any));
             },
         };
         using VulkanCard card = Start(driver, witness);
@@ -104,7 +105,7 @@ public sealed class CardWitnessTests
         driver.Does = (_, i) => i == 2 ? 0 : 1;
         Trace(card, scene, 2000);
         Assert.True(witness.HasStopped);
-        Assert.Equal(("batch 2, 130 rays, place 0, queue 0", 130 * 32, CardWitness.Nothing, 130, false), Assert.Single(kept));
+        Assert.Equal(("batch 2, 130 rays, place 0, queue 0", 131 * 32, CardWitness.Nothing, 130, false), Assert.Single(kept));
 
         driver.Does = (_, _) => 1;
         int before = driver.Met;
@@ -113,6 +114,18 @@ public sealed class CardWitnessTests
         Assert.Equal(before, driver.Met);
         Assert.Equal(CardFailure.None, card.Failure);
         Assert.Single(witness.Findings);
+    }
+
+    [Fact]
+    public void Finding_is_told_also_if_it_cannot_be_saved()
+    {
+        using var driver = new SimulatedDriver { Computes = true };
+        var witness = new CardWitness { WaitForMore = () => { }, Keep = (_, _, _, _, _, _) => throw new IOException("No room.") };
+        using VulkanCard card = Start(driver, witness);
+        using ICardScene scene = card.Send(Square, CancellationToken.None);
+        driver.Does = (_, i) => i == 2 ? 0 : 1;
+        Trace(card, scene, 1000);
+        Assert.EndsWith("; not saved: No room.", Assert.Single(witness.Findings), StringComparison.Ordinal);
     }
 
     // What the marker cannot notice. These are the reasons for tracing a batch once more and for reading back.

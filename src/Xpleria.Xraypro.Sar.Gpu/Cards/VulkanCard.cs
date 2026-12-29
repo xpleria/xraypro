@@ -562,6 +562,11 @@ internal sealed unsafe partial class VulkanCard : ICard
         try
         {
             _failure.ThrowIfFailed();
+            if (_settings.Witness is { HasStopped: true })
+            {
+                throw new Tracing.RayTracerException("The trial has stopped after a finding.");
+            }
+
             submitted = Driver().QueueSubmit(queue, 1, &info, fence);
             if (submitted == Result.ErrorDeviceLost)
             {

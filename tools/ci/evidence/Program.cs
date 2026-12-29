@@ -43,7 +43,7 @@ if (way.Contains("card"))
 #if MARKER
     if (way.Contains("marker") || way.Contains("back"))
     {
-        var witness = new CardWitness { ReadsBack = way.Contains("back"), StopsAtFinding = true, Keep = (name, rays, answer, count, any) => evidence?.Catch(name, rays, answer, count, any) };
+        var witness = new CardWitness { ReadsBack = way.Contains("back"), StopsAtFinding = true, Keep = Catch };
         settings = settings with { Witness = witness };
         isSuspect = () => witness.HasStopped;
         ask = () => witness.Ask();
@@ -179,6 +179,7 @@ for (image = 1; image <= images && code == 0; image++)
     clock.Copying = clock.Waiting = 0;
     if (check != expected)
     {
+        Save(made, $"wrong-{DateTime.Now:MMdd-HHmmss}.f32");
         Say($"WRONG: image {check} is not {expected}"
             + (evidence is null ? "" : $"; batches with another answer than before: {evidence.Different}, never seen before: {evidence.New}"));
         code = 8;
@@ -187,6 +188,11 @@ for (image = 1; image <= images && code == 0; image++)
     if (evidence?.Different > 0)
     {
         code = 8;
+    }
+
+    if (code == 0 && !File.Exists(Path.Combine(folder, "good.f32")))
+    {
+        Save(made, "good.f32");
     }
 
     if (code == 0 && evidence?.New > 0)
@@ -203,6 +209,33 @@ if (card is not null && code == 0)
 
 Say($"END {code}");
 return code;
+
+// To see later which pixels differ. A file that cannot be written must not hide the finding.
+void Save(SarImage image, string name)
+{
+    try
+    {
+        File.WriteAllBytes(Path.Combine(folder, name), MemoryMarshal.AsBytes(image.Intensity.Span).ToArray());
+    }
+    catch (IOException exception)
+    {
+        Say($"NOT SAVED: {name}: {exception.Message}");
+    }
+}
+
+#if MARKER
+void Catch(string name, byte[] sent, byte[] back, uint[] answer, int count, bool any)
+{
+    if (evidence is not null)
+    {
+        evidence.Catch(name, sent, back, answer, count, any);
+    }
+    else
+    {
+        Evidence.SaveCaught(folder, Say, name, sent, back, answer, any);
+    }
+}
+#endif
 
 static double Ms(long ticks) => Stopwatch.GetElapsedTime(0, ticks).TotalMilliseconds;
 

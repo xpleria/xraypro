@@ -49,10 +49,25 @@ internal sealed class CardWitness
     public void Stop() => _hasGap = true;
 
     /// <summary>
-    /// Gets a batch at the moment something was found, before anything else happens to its memory: its name, the rays as they were
-    /// sent, the answer as it was first seen, the number of rays, and whether any hit was asked for. Of a scene only the name.
+    /// Gets a batch at the moment something was found, before anything else happens to its memory: its name, what was sent with the
+    /// number behind it, what was read back, the answer as it was first seen, the number of rays, and whether any hit was asked
+    /// for. For a piece of a scene the answer is empty and the number of rays 0.
     /// </summary>
-    public Action<string, byte[], uint[], int, bool>? Keep { get; init; }
+    public Action<string, byte[], byte[], uint[], int, bool>? Keep { get; init; }
+
+    /// <summary>Hands something to <see cref="Keep"/>. Says why if that failed, so that the finding itself is never lost.</summary>
+    public string TryKeep(string name, byte[] sent, byte[] back, uint[] answer, int count, bool any)
+    {
+        try
+        {
+            Keep?.Invoke(name, sent, back, answer, count, any);
+            return "";
+        }
+        catch (Exception exception)
+        {
+            return "; not saved: " + exception.Message;
+        }
+    }
 
     /// <summary>Batches that were checked.</summary>
     public long Batches => Interlocked.Read(ref _batches);

@@ -191,11 +191,15 @@ internal sealed unsafe partial class VulkanCard
             Barrier(
                 recorder, PipelineStageFlags.TransferBit, AccessFlags.TransferWriteBit, PipelineStageFlags.HostBit, AccessFlags.HostReadBit);
             Run(recorder);
-            if (CardWitness.Compare(sent.AsSpan(0, bytes), back) is { } finding)
+
+            // Copied once: what is compared is also what is saved.
+            byte[] returned = back.ToArray();
+            if (CardWitness.Compare(sent.AsSpan(0, bytes), returned) is { } finding)
             {
                 witness.Stop();
-                witness.Findings.Enqueue($"scene, from byte {at}: {finding}");
-                witness.Keep?.Invoke($"scene, from byte {at}: {finding}", back.ToArray(), [], 0, false);
+                string name = $"scene, from byte {at}: {finding}";
+                witness.Findings.Enqueue(name);
+                witness.TryKeep(name, sent[..bytes], returned, [], 0, false);
             }
 
             at += bytes;

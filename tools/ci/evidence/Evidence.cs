@@ -41,24 +41,46 @@ internal sealed class Evidence(IRayTracer tested, string reference, string folde
     public async ValueTask<IRayScene> PrepareAsync(RayGeometry geometry, CancellationToken ct) =>
         new Scene(this, geometry, await tested.PrepareAsync(geometry, ct));
 
+    // Batches of up to this many rays never go to the card.
+    private const int ProcessorBatch = 1024;
+
     private readonly ConcurrentQueue<(string Name, byte[] Rays, uint[] Answer, int Count, bool Any)> _caught = new();
 
     /// <summary>Called by the library when the marker finds something: saves it before that batch's memory is looked at again.</summary>
-    public void Catch(string name, byte[] rays, uint[] answer, int count, bool any)
+    public void Catch(string name, byte[] sent, byte[] back, uint[] answer, int count, bool any)
     {
-        string file = Path.Combine(folder, Invariant($"caught-{DateTime.Now:MMdd-HHmmss-fff}-{Guid.NewGuid():N}"));
-        File.WriteAllBytes(file + ".rays", rays);
-        File.WriteAllBytes(file + ".answer", MemoryMarshal.AsBytes<uint>(answer).ToArray());
-        say($"CAUGHT {name}{(any ? ", any hit" : "")}, saved as {Path.GetFileName(file)}");
-        if (count == 0)
+        if (count > 0)
         {
-            // A scene that came back different. A tree must not be built from it, and its memory must not be released.
-            say("END 8");
-            Console.Out.Flush();
-            Environment.Exit(8);
+            _caught.Enqueue((name, sent, answer, count, any));
+            SaveCaught(folder, say, name, sent, back, answer, any);
+            return;
         }
 
-        _caught.Enqueue((name, rays, answer, count, any));
+        // A scene that came back different. A tree must not be built from it, and its memory must not be released, whatever
+        // becomes of the files.
+        try
+        {
+            SaveCaught(folder, say, name, sent, back, answer, any);
+        }
+        catch (Exception exception)
+        {
+            say("NOT SAVED: " + exception.Message);
+        }
+        finally
+        {
+            say("END 8");
+            Environment.Exit(8);
+        }
+    }
+
+    /// <summary>Tells it first, because writing may fail.</summary>
+    public static void SaveCaught(string folder, Action<string> say, string name, byte[] sent, byte[] back, uint[] answer, bool any)
+    {
+        string file = Path.Combine(folder, Invariant($"caught-{DateTime.Now:MMdd-HHmmss-fff}-{Guid.NewGuid():N}"));
+        say($"CAUGHT {name}{(any ? ", any hit" : "")}, to be saved as {Path.GetFileName(file)}");
+        File.WriteAllBytes(file + ".sent", sent);
+        File.WriteAllBytes(file + ".back", back);
+        File.WriteAllBytes(file + ".answer", MemoryMarshal.AsBytes<uint>(answer).ToArray());
     }
 
     private static ConcurrentDictionary<UInt128, UInt128> Load(string path)
@@ -248,43 +270,57 @@ internal sealed class Evidence(IRayTracer tested, string reference, string folde
             Batch first = different.MinBy(batch => batch.Number)!;
             all.Say($"DIFFERENT: {different.Count} of {done.Length} batches answer otherwise than before, {unknown.Count} have rays never seen before; "
                 + $"numbers {string.Join(' ', different.Select(batch => batch.Number).Order().Take(40))}");
-            all.Say($"the first is batch {first.Number}, {first.Count} rays, {first.Query}, {first.Begun:HH:mm:ss.fff} to {first.Ended:HH:mm:ss.fff}");
+            all.Say($"the first is batch {first.Number}, {first.Count} rays, {first.Query}, {first.Begun:HH:mm:ss.fff} to {first.Ended:HH:mm:ss.fff}"
+                + (first.Count <= ProcessorBatch ? ", so small that the processor traced it, not the card" : ""));
             all.Keep(first.Number, first.TheRays, first.TheHits);
 
-            // The processor first: it needs no card, whatever has become of that. The card only if the marker says that it had
-            // finished every batch: otherwise it may still be at work on one.
-            RayHit[]? right = null;
-            await AgainAsync("by the processor", first, async () =>
+            // The processor first: it needs no card, whatever has become of that.
+            RayHit[]? right = await AgainAsync("by the processor", first, async () =>
             {
                 await using IRayScene scene = await all._processor.PrepareAsync(geometry, default);
-                return right = await TraceAsync(scene, first);
+                return await TraceAsync(scene, first);
             });
-            RayHit[]? same = null;
-            for (int i = 1; i <= 3 && !all.IsSuspect && !_isLeft; i++)
+
+            // The card only if it has not failed and has finished every batch as far as the marker can tell, and only until
+            // the first failure: after that another start of the card would answer.
+            RayHit[]? proven = null;
+            bool mayAsk = !all.IsSuspect && !_isLeft && _failed == 0;
+            if (!mayAsk)
             {
-                await AgainAsync($"on the same tree, {i}", first, async () => same = await TraceAsync(inner, first));
+                all.Say("AGAIN: not on the card, because it has failed or may still be at work");
             }
 
-            if (!all.IsSuspect && !_isLeft)
+            for (int i = 1; i <= 3 && mayAsk; i++)
             {
-                await AgainAsync("on a new tree", first, async () =>
+                RayHit[]? same = await AgainAsync($"on the same tree, {i}", first, () => TraceAsync(inner, first));
+                mayAsk = same is not null && !all.IsSuspect;
+                proven = same is not null && IsKnown(first, same) ? same : proven;
+            }
+
+            if (mayAsk)
+            {
+                RayHit[]? other = await AgainAsync("on a new tree", first, async () =>
                 {
                     await using IRayScene scene = await all.Tested.PrepareAsync(geometry, default);
                     return await TraceAsync(scene, first);
                 });
-            }
-            else
-            {
-                all.Say("AGAIN: not on the card, because it may still be at work");
+                proven ??= other is not null && IsKnown(first, other) ? other : null;
+
+                // The old tree lives only as long as its card. If it no longer answers, the new one may be on another start.
+                if (other is not null && await AgainAsync("on the same tree, after the new one", first, () => TraceAsync(inner, first)) is null)
+                {
+                    all.Say("AGAIN: the old tree is gone, so the answer on the new tree says nothing about the tree");
+                }
             }
 
             // Hits that belong to another batch show that this one's never came.
-            RayHit[]? better = same is not null && !AllSame(first, same) ? same : right;
-            if (better is not null && first.Query == RayQuery.Nearest)
+            if ((proven ?? right) is { } better && first.Query == RayQuery.Nearest)
             {
-                FindOrigin(first, better, done);
+                FindOrigin(first, better, done, proven is not null);
             }
         }
+
+        private bool IsKnown(Batch batch, RayHit[] hits) => all._known[batch.RayHash()] == HashOf(batch, hits);
 
         // By the processor only: the card may still be at work on them.
         private async Task JudgeCaughtAsync()
@@ -298,11 +334,15 @@ internal sealed class Evidence(IRayTracer tested, string reference, string folde
             while (all._caught.TryDequeue(out var caught))
             {
                 using var batch = new Batch(0, caught.Count, caught.Any ? RayQuery.AnyHit : RayQuery.Nearest);
-                MemoryMarshal.Cast<byte, Ray>(caught.Rays).CopyTo(batch.Rays);
+                MemoryMarshal.Cast<byte, Ray>(caught.Rays)[..caught.Count].CopyTo(batch.Rays);
                 MemoryMarshal.Cast<uint, RayHit>(caught.Answer)[..caught.Count].CopyTo(batch.Hits);
                 RayHit[] right = await TraceAsync(scene, batch);
-                int[] far = [.. Enumerable.Range(0, batch.Count).Where(i => IsFar(batch.Hits[i], right[i], batch.Query))];
-                all.Say($"CAUGHT {caught.Name}: {far.Length} of {batch.Count} hits are far from the processor's"
+
+                // An empty place looks like a miss, but it is no answer.
+                int[] there = [.. Enumerable.Range(0, batch.Count).Where(i => !caught.Answer.AsSpan(4 * i, 4)[..1].Contains(uint.MaxValue)
+                    && !caught.Answer.AsSpan((4 * i) + 2, 2).Contains(uint.MaxValue))];
+                int[] far = [.. there.Where(i => IsFar(batch.Hits[i], right[i], batch.Query))];
+                all.Say($"CAUGHT {caught.Name}: {batch.Count - there.Length} of {batch.Count} places are empty, {far.Length} of the other {there.Length} hits are far from the processor's"
                     + (far.Length == 0 ? "" : $", the first is {far[0]}, the last {far[^1]}"));
             }
         }
@@ -345,9 +385,8 @@ internal sealed class Evidence(IRayTracer tested, string reference, string folde
             return hits;
         }
 
-        private static bool AllSame(Batch batch, RayHit[] hits) => !Enumerable.Range(0, batch.Count).Any(i => !Same(batch.Hits[i], hits[i], batch.Query));
-
-        private async Task AgainAsync(string where, Batch batch, Func<Task<RayHit[]>> trace)
+        // Null if there was no answer.
+        private async Task<RayHit[]?> AgainAsync(string where, Batch batch, Func<Task<RayHit[]>> trace)
         {
             RayHit[] hits;
             try
@@ -357,7 +396,7 @@ internal sealed class Evidence(IRayTracer tested, string reference, string folde
             catch (RayTracerException exception)
             {
                 all.Say($"AGAIN {where}: {exception.Message} {exception.InnerException?.Message}");
-                return;
+                return null;
             }
 
             // Card and processor differ in the last bits of the distance, so the greater differences are counted as well.
@@ -375,7 +414,8 @@ internal sealed class Evidence(IRayTracer tested, string reference, string folde
             }
 
             all.Say($"AGAIN {where}: {other} of {batch.Count} hits differ from the first answer, {far} by more than 1 mm or in hit against miss; "
-                + $"the first is {first}, the last {last}; the new answer is {(all._known[batch.RayHash()] == HashOf(batch, hits) ? "the known one" : "not the known one")}");
+                + $"the first is {first}, the last {last}; the new answer is {(IsKnown(batch, hits) ? "the known one" : "not the known one")}");
+            return hits;
         }
 
         private static UInt128 HashOf(Batch batch, RayHit[] hits)
@@ -385,9 +425,13 @@ internal sealed class Evidence(IRayTracer tested, string reference, string folde
             return other.HitHash();
         }
 
-        private void FindOrigin(Batch batch, RayHit[] right, Batch[] done)
+        private void FindOrigin(Batch batch, RayHit[] right, Batch[] done, bool isProven)
         {
-            int[] wrong = [.. Enumerable.Range(0, batch.Count).Where(i => !Same(batch.Hits[i], right[i], batch.Query))];
+            // Against the processor also right hits differ in the last bits, so only those that are far count.
+            int[] wrong = [.. Enumerable.Range(0, batch.Count).Where(i => isProven
+                ? !Same(batch.Hits[i], right[i], batch.Query)
+                : IsFar(batch.Hits[i], right[i], batch.Query))];
+            string against = isProven ? "differ from the known answer" : "are far from the processor's, the known answer did not come again";
             int[] telling = [.. wrong.Where(i => !batch.Hits[i].IsMiss)];
             (int Same, Batch? Of) best = (0, null);
             foreach (Batch other in done.Where(other => other != batch && other.Query == RayQuery.Nearest))
@@ -397,11 +441,11 @@ internal sealed class Evidence(IRayTracer tested, string reference, string folde
             }
 
             all.Say(best.Of is { } from
-                ? $"ORIGIN: of {wrong.Length} wrong hits, {telling.Length} not misses, {best.Same} equal those of batch {from.Number} at the same places ({from.Begun:HH:mm:ss.fff} to {from.Ended:HH:mm:ss.fff})"
-                : $"ORIGIN: {wrong.Length} wrong hits, {telling.Length} not misses, none of them known from another batch of this image");
+                ? $"ORIGIN: {wrong.Length} hits {against}; {telling.Length} of them are not misses, {best.Same} equal those of batch {from.Number} at the same places ({from.Begun:HH:mm:ss.fff} to {from.Ended:HH:mm:ss.fff})"
+                : $"ORIGIN: {wrong.Length} hits {against}; {telling.Length} of them are not misses, none of them known from another batch of this image");
             foreach (int i in wrong.Take(5))
             {
-                all.Say($"EXAMPLE ray {i}: {batch.Rays[i]} | {batch.Hits[i]} | right {right[i]}");
+                all.Say($"EXAMPLE ray {i}: {batch.Rays[i]} | {batch.Hits[i]} | {(isProven ? "known" : "processor")} {right[i]}");
             }
         }
     }
