@@ -183,6 +183,7 @@ public sealed class NewStartTests : IDisposable
         }
 
         GoOn();
+        await UntilAsync(() => _cards.Count == 2, "The start has not gone on.");
         await AssertNothingIsLeftAsync(tracer);
         Assert.Equal((1, 2), (Starts, _cards.Count));
     }
@@ -214,7 +215,7 @@ public sealed class NewStartTests : IDisposable
         await tracer.DisposeAsync().AsTask().WaitAsync(Long, Token);
         await Assert.ThrowsAsync<ObjectDisposedException>(() => image.WaitAsync(Long, Token));
         Assert.False(_system.IsSet);
-        Assert.Empty(_threads.Where(thread => thread.Name == Own));
+        Assert.Equal(0, Starts);
 
         // The thread comes now, and starts nothing.
         GoOn();
@@ -250,12 +251,13 @@ public sealed class NewStartTests : IDisposable
     {
         VulkanRayTracer tracer = await LoseAsync(threadIsFirst ? true : null);
         Thread? late = null;
+        var isInDriver = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         _instead = thread =>
         {
             if (threadIsFirst)
             {
                 thread.UnsafeStart();
-                _isHeld.Wait(Long);
+                isInDriver.SetResult(_isHeld.Wait(Long));
             }
             else
             {
@@ -267,7 +269,9 @@ public sealed class NewStartTests : IDisposable
         Task<IRayScene> image = tracer.PrepareAsync(Square, Token).AsTask();
         if (threadIsFirst)
         {
-            await UntilAsync(() => Starts == 1, "The thread has not come.");
+            Assert.True(await isInDriver.Task.WaitAsync(Long, Token));
+
+            // Time for the refusal, which must not be told to the image.
             await Task.Delay(100, Token);
             Assert.False(image.IsCompleted);
             _driver.Set();

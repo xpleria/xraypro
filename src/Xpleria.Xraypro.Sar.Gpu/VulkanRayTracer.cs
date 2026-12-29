@@ -307,6 +307,7 @@ public sealed class VulkanRayTracer : IRayTracer, IAsyncDisposable, IDisposable
     // Called only by the one who has taken the start. Whoever waits is told after everybody else can see the result.
     private void EndStart(NewStart start, WatchedCard? card, bool counts, Exception? failure)
     {
+        bool hasOwner = card is null;
         try
         {
             lock (_gate)
@@ -314,7 +315,9 @@ public sealed class VulkanRayTracer : IRayTracer, IAsyncDisposable, IDisposable
                 _starting = null;
                 if (card is not null)
                 {
-                    Settle(Use(card));
+                    CardInUse use = Use(card);
+                    hasOwner = true;
+                    Settle(use);
                 }
                 else if (counts)
                 {
@@ -329,6 +332,10 @@ public sealed class VulkanRayTracer : IRayTracer, IAsyncDisposable, IDisposable
         {
             // Without memory even this can fail. The images must be told, and the process must not end.
             failure ??= exception;
+            if (!hasOwner)
+            {
+                card!.Close(_ => { });
+            }
         }
 
         start.End(failure);
@@ -350,14 +357,24 @@ public sealed class VulkanRayTracer : IRayTracer, IAsyncDisposable, IDisposable
 
         public void End(Exception? failure)
         {
-            if (failure is null)
+            try
             {
-                _ended.SetResult();
-                return;
+                if (failure is null)
+                {
+                    _ended.SetResult();
+                }
+                else
+                {
+                    _ended.SetException(failure);
+                }
+            }
+            catch (Exception)
+            {
+                // The pool got no thread to tell those who wait. The result itself is noted before that, and the process must
+                // not end for it.
             }
 
             // Read once, because all who waited may have been cancelled.
-            _ended.SetException(failure);
             _ = _ended.Task.Exception;
         }
     }
