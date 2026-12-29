@@ -27,7 +27,7 @@ public sealed class WatchedCardTests
         Assert.False(call.TryCancel());
         call.Fail(new OperationCanceledException());
         Assert.IsType<OperationCanceledException>(told);
-        Assert.Throws<OperationCanceledException>(() => call.Do<int>(() => throw new InvalidOperationException("begun")));
+        Assert.False(call.TryBegin());
         Assert.False(call.TryEnd());
     }
 
@@ -36,6 +36,7 @@ public sealed class WatchedCardTests
     {
         var call = new CardCall(null, hasTurn: false, _ => { });
         int calls = 0;
+        Assert.True(call.TryBegin());
         Assert.Throws<RayTracerException>(() => call.Do(() =>
         {
             CardCall.Note("first", 1);
@@ -53,6 +54,7 @@ public sealed class WatchedCardTests
     public void Work_that_has_ended_is_not_given_up()
     {
         var call = new CardCall(null, hasTurn: false, _ => { });
+        Assert.True(call.TryBegin());
         Assert.Equal(7, call.Do(() => 7));
         Assert.True(call.TryEnd());
         Assert.False(call.TryGiveUp(TimeSpan.Zero));

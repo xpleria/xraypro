@@ -60,17 +60,13 @@ internal sealed class CardThreads
     /// <summary>Lets a thread do the work, which must not throw.</summary>
     /// <param name="work">Called once, unless the work is refused.</param>
     /// <param name="refuse">
-    /// Called instead if the system refuses a thread. Without it this is the card's own work, which waits until another
-    /// thread is free.
+    /// Called instead if the system refuses a thread. Without it the work waits until another thread is free.
     /// </param>
     public void Run(Action work, Action<Exception>? refuse)
     {
-        // Whatever the application keeps for a call goes along, as with the pool. Not with the card's own work: the
-        // application's code that this may call must not hold that up.
-        var context = refuse is null ? null : ExecutionContext.Capture();
         lock (_gate)
         {
-            _work.AddLast(new Work(context is null ? work : () => ExecutionContext.Run(context, _ => work(), null), refuse));
+            _work.AddLast(new Work(work, refuse));
 
             // One that was woken counts as idle until it runs, and so does the work it was woken for.
             if (_idle >= _work.Count)

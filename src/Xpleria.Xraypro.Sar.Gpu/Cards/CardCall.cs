@@ -88,19 +88,25 @@ internal sealed class CardCall(WatchedScene? scene, bool hasTurn, Action<Excepti
     public override string ToString() =>
         FormattableString.Invariant($"{_where}, line {_line}, for {Silence.TotalSeconds:F1} s");
 
-    /// <summary>Does the work. From here on the time counts.</summary>
-    /// <exception cref="OperationCanceledException">It was cancelled before, and is not begun.</exception>
-    public T Do<T>(Func<T> work)
+    /// <summary>A thread takes the work. From here on the time counts. False if it was cancelled before.</summary>
+    public bool TryBegin()
     {
         if (Interlocked.CompareExchange(ref _since, Stopwatch.GetTimestamp(), Waiting) != Waiting)
         {
-            throw new OperationCanceledException();
+            return false;
         }
 
         _where = "beginning";
+        return true;
+    }
+
+    /// <summary>Does the work after <see cref="TryBegin"/>, unless it has been given up already.</summary>
+    public T Do<T>(Func<T> work)
+    {
         _current = this;
         try
         {
+            Note("beginning", 0);
             return work();
         }
         finally

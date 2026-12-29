@@ -332,16 +332,31 @@ public sealed class LateThreadTests : IDisposable
     }
 
     [Fact]
-    public async Task Context_of_the_application_goes_along_with_its_calls_but_not_with_closing()
+    public async Task Code_of_the_application_that_blocks_a_thread_of_the_card_is_noticed()
     {
-        var local = new AsyncLocal<int> { Value = 7 };
-        int sending = -1, closing = -1;
+        // Such code runs whenever a thread enters the context of a call, so before anything of the card does.
+        bool blocks = false;
+        var local = new AsyncLocal<int>(change =>
+        {
+            if (Volatile.Read(ref blocks) && change.CurrentValue == 7 && Thread.CurrentThread.Name == "Xraypro graphics card")
+            {
+                _goOn.Wait(Long);
+            }
+        })
+        {
+            Value = 7,
+        };
+        int sending = 0;
         _inner.WhenSending = _ => sending = local.Value;
-        _inner.WhenClosing = () => closing = local.Value;
-        var card = new WatchedCard(Settings(), _ => _inner);
+        var card = new WatchedCard(Settings(limit: 1), _ => _inner);
         await card.SendAsync(Geometry(), Token).WaitAsync(Long, Token);
-        Assert.Null(await card.CloseAsync().WaitAsync(Long, Token));
-        Assert.Equal((7, 0), (sending, closing));
+        Assert.Equal(7, sending);
+
+        Volatile.Write(ref blocks, true);
+        Assert.IsType<RayTracerException>(await card.CloseAsync().WaitAsync(TimeSpan.FromSeconds(15), Token));
+        _goOn.Set();
+        await UntilAsync(() => card.Threads == 0, "Threads are left.");
+        Assert.False(_inner.IsDisposed);
     }
 
     [Fact]
@@ -389,14 +404,7 @@ public sealed class LateThreadTests : IDisposable
             Task work = Task.Run(() =>
             {
                 both.SignalAndWait();
-                try
-                {
-                    call.Do(() => isBegun = true);
-                }
-                catch (OperationCanceledException)
-                {
-                    // The other one was first.
-                }
+                isBegun = call.TryBegin();
             }, Token);
             both.SignalAndWait(Token);
             bool isCancelled = call.TryCancel();
