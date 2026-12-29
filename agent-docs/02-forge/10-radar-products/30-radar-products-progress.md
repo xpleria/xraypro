@@ -151,7 +151,7 @@ Found in the trial with the graphics card, not looked into:
 ## Next actions
 
 1. Research (step 1) is complete.
-2. Build `Sar.Gpu`: find the cause of the wrong image and the lost card, then merge C2 ([page 85](50-radar-products-design/85-build-order.md#step-6-graphics-card-version)).
+2. Build `Sar.Gpu`: find and fix the cause of the wrong image and the lost card, prove it in a long run on the card, then merge C2 ([page 85](50-radar-products-design/85-build-order.md#step-6-graphics-card-version)).
 3. Test block, approved 2026-12-22: the lakefront block around the town hall and the K42 media centre, near 47.651 north, 9.481 east. Report the share of tagged, level-based and otherwise estimated building heights with the first image.
 
 ## Slice S7, map data

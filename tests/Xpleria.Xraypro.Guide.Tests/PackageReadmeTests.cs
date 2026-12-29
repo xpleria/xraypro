@@ -91,10 +91,10 @@ public sealed partial class PackageReadmeTests
     [GeneratedRegex(@"\]\(([^)]+)\)")]
     private static partial Regex Link();
 
-    [GeneratedRegex(@"https://github\.com/xpleria/xraypro/(?!issues\b)[^\s)>]+", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"https?://(?:raw\.githubusercontent|(?:www\.)?github)\.com/xpleria/xraypro/(?!issues\b)[^\s)>]+", RegexOptions.IgnoreCase)]
     private static partial Regex FileAddress();
 
-    [GeneratedRegex(@"^ {0,3}## (\d+\.\d+\.\d+) \(\d{4}-\d{2}-\d{2}\)", RegexOptions.Multiline)]
+    [GeneratedRegex(@"^ {0,3}##[ \t]+(\d+\.\d+\.\d+) \(\d{4}-\d{2}-\d{2}\)", RegexOptions.Multiline)]
     private static partial Regex Released();
 
     [GeneratedRegex(@"^ {0,3}\[[^\]]+\]:", RegexOptions.Multiline)]
