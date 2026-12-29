@@ -525,7 +525,7 @@ internal sealed unsafe class Card
         }
 
         bool hasAddress = (usage & BufferUsageFlags.ShaderDeviceAddressBit) != 0;
-        var flags = new MemoryAllocateFlagsInfo { SType = StructureType.MemoryAllocateFlagsInfo, Flags = MemoryAllocateFlags.AddressBit };
+        var flags = new MemoryAllocateFlagsInfo { SType = StructureType.MemoryAllocateFlagsInfo, Flags = MemoryAllocateFlags.DeviceAddressBit };
         var info = new MemoryAllocateInfo
         {
             SType = StructureType.MemoryAllocateInfo, PNext = hasAddress ? &flags : null, AllocationSize = wanted.Size, MemoryTypeIndex = (uint)type,
