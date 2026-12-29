@@ -195,6 +195,11 @@ internal sealed unsafe partial class VulkanCard
             return "It had failed before: " + _failure.Message();
         }
 
+        if (_settings.Witness!.HasStopped)
+        {
+            return "Not asked: the trial has stopped.";
+        }
+
         if (!_slots.TryPop(out Slot? slot))
         {
             return "Not asked: every place is in use.";
