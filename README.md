@@ -16,7 +16,7 @@ Other AI models than the ones that wrote the code have read all modules; the fau
 
 ## Modules
 
-Install the modules you want, for example `dotnet add package Xpleria.Xraypro.Sar`. Every module except `Core` itself brings `Core` along, and none depends on any other. The one exception will be `Sar.Gpu`, which adds to `Sar`; it has no package yet.
+Install the modules you want, for example `dotnet add package Xpleria.Xraypro.Sar`. Every module except `Core` itself brings `Core` along, and none depends on any other. The one exception is `Sar.Gpu`, which adds to `Sar`; it is only in the source code on `main` and has no package yet.
 
 | Module | What it does | State |
 | --- | --- | --- |
@@ -32,7 +32,7 @@ Install the modules you want, for example `dotnet add package Xpleria.Xraypro.Sa
 ## What it does not do
 
 - **It is not a measuring instrument.** Echo strengths come from simple invented tables, not from measured materials. Do not use the results for navigation, safety or the design of a radar.
-- **No graphics card yet.** Everything runs on the processor. `Sar.Gpu` is being built.
+- **No graphics card yet.** The packages run on the processor only. `Sar.Gpu` on `main` is not ready: [do not use it yet](CHANGELOG.md).
 - **No downloads.** You bring the map and elevation files.
 - **No exchange formats and no GeoTIFF.** Results are C# objects; SAR images can also be written as PNG.
 
@@ -53,7 +53,7 @@ The modules and their tests are built for two .NET versions, so a full build or 
 
 ## A first image
 
-This needs no data files and no clone: one building on level ground, seen by a radar 10 km to the west.
+This needs no data files and no clone: one building on level ground, seen by a radar 10 km to the west. If you have a clone, make the program outside it; inside, the build settings of Xraypro would apply to it.
 
 ```text
 dotnet new console -o FirstImage

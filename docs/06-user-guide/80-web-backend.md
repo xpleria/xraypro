@@ -10,7 +10,7 @@ classification: [ATTN-PUBLIC]
 
 ## A first web program, without any data
 
-Weather and air targets need no map and no terrain, so this runs as it stands:
+Weather and air targets need no map and no terrain, so this runs as it stands. Make the program outside a clone of Xraypro:
 
 ```text
 dotnet new web -o RadarWeb

@@ -44,6 +44,9 @@ public sealed partial class PackageReadmeTests
             Assert.Contains($"{start}CHANGELOG.md", links);
             Assert.Contains($"{start}LICENSE", links);
 
+            // Every address of a file here, also one that is not written as a link with a text.
+            Assert.All(FileAddress().Matches(page), match => Assert.StartsWith(start, match.Value, StringComparison.Ordinal));
+
             // Links by name would escape the check above. The only definition is the hidden line for the public gate.
             Assert.Equal("[//]:", Assert.Single(Definition().Matches(page)).Value);
         });
@@ -88,7 +91,10 @@ public sealed partial class PackageReadmeTests
     [GeneratedRegex(@"\]\(([^)]+)\)")]
     private static partial Regex Link();
 
-    [GeneratedRegex(@"^## (\d+\.\d+\.\d+) \(\d{4}-\d{2}-\d{2}\)", RegexOptions.Multiline)]
+    [GeneratedRegex(@"https://github\.com/xpleria/xraypro/(?!issues\b)[^\s)>]+", RegexOptions.IgnoreCase)]
+    private static partial Regex FileAddress();
+
+    [GeneratedRegex(@"^ {0,3}## (\d+\.\d+\.\d+) \(\d{4}-\d{2}-\d{2}\)", RegexOptions.Multiline)]
     private static partial Regex Released();
 
     [GeneratedRegex(@"^ {0,3}\[[^\]]+\]:", RegexOptions.Multiline)]

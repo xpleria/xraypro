@@ -10,7 +10,7 @@ classification: [ATTN-PUBLIC]
 
 Start with the [README](../../README.md): it installs a package and makes a first image without any data. Then read the page of each module you use. A first picture of your own needs only the README.
 
-To run the example of a module page, make a console program as the README does and add the package of that module, for instance `dotnet add First/First.csproj package Xpleria.Xraypro.Weather`; the MTI example needs `World` as well. The examples of Core, World, Weather, Mti, Ppi and the first image run without data files. Those of Geo and the web backend need your files; the one of Sar is a part of a program, with the scene, radar and place from you.
+To run the example of a module page, make a console program as the README does, outside a clone, and add the package of that module, for instance `dotnet add First/First.csproj package Xpleria.Xraypro.Weather`; the MTI example needs `World` as well. The examples of Core, World, Weather, Mti, Ppi and the first image run without data files. Those of Geo and the web backend need your files; the one of Sar is a part of a program, with the scene, radar and place from you.
 
 **Every C# block in this guide is compiled by the tests,** so it fits the version it lies beside. The tests also run them, except the web program with map data, which is compiled only. The current version is `0.2.1`: a NuGet package for each module except `Sar.Gpu`, which is not ready yet, and the source code with a tag on GitHub. The interface can still change in later versions.
 

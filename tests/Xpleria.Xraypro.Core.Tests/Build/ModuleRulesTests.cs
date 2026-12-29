@@ -87,7 +87,7 @@ public sealed class ModuleRulesTests
     {
         (int exitCode, string output) = await RunAsync(
             Root, TestContext.Current.CancellationToken,
-            "msbuild", $"{Root}/src/Xpleria.Xraypro.{module}/Xpleria.Xraypro.{module}.csproj", "-getProperty:IsPackable", "-nodeReuse:false");
+            "msbuild", $"{Root}/src/Xpleria.Xraypro.{module}/Xpleria.Xraypro.{module}.csproj", "-p:Configuration=Release", "-getProperty:IsPackable", "-nodeReuse:false");
 
         Assert.True(exitCode == 0, output);
         Assert.Equal(packed, output.Trim());

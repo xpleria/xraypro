@@ -10,7 +10,7 @@ classification: [ATTN-PUBLIC]
 
 ## 0.3.0 (not released yet)
 
-- `Sar.Gpu`, a package that traces the rays of radar images on a graphics card, is being built. Do not use it yet: a card that fails or has too little memory still ends the image with an exception.
+- `Sar.Gpu`, a package that traces the rays of radar images on a graphics card, is being built. Do not use it yet: a card that fails or has too little memory still ends the image with an exception. In long trials of the next state of it with a real card, one image was wrong without any message, and the card failed twice; the cause is not known.
 
 ## 0.2.1 (2026-12-29)
 
