@@ -282,61 +282,17 @@ public sealed class CardLossTests : IAsyncDisposable
     [Fact]
     public async Task Lost_cards_that_hang_when_they_are_closed_count_as_cards_that_do_not_answer()
     {
-        string result = "ok";
-        try
-        {
-            await LoseTwoCardsAsync();
-        }
-        catch (Exception exception)
-        {
-            result = exception.ToString();
-            throw;
-        }
-        finally
-        {
-            if (Environment.GetEnvironmentVariable("XRAYPRO_PROBE") is { } folder)
-            {
-                string name = Path.Combine(folder, $"end-{Environment.Version.Major}-{Guid.NewGuid():N}");
-                await File.WriteAllTextAsync(name + ".tmp", result, CancellationToken.None);
-                File.Move(name + ".tmp", name + ".txt");
-            }
-        }
-    }
-
-    private static async Task LoseTwoCardsAsync()
-    {
         using var goOn = new ManualResetEventSlim();
-        long begin = Environment.TickCount64;
-        long longestSleep = 0, longestStart = 0;
-        bool isOver = false;
-        var pulse = new Thread(() =>
-        {
-            while (!Volatile.Read(ref isOver))
-            {
-                long before = Environment.TickCount64;
-                Thread.Sleep(10);
-                long slept = Environment.TickCount64;
-                Volatile.Write(ref longestSleep, Math.Max(Volatile.Read(ref longestSleep), slept - before));
-                var other = new Thread(() => { }) { IsBackground = true };
-                other.Start();
-                other.Join();
-                Volatile.Write(ref longestStart, Math.Max(Volatile.Read(ref longestStart), Environment.TickCount64 - slept));
-            }
-        }) { IsBackground = true };
-        pulse.Start();
         var cards = new List<SimulatedCard>();
         var tracer = new VulkanRayTracer(new CardSettings { ProcessorBatch = 0, TimeLimit = TimeSpan.FromSeconds(1) }, _ =>
         {
             cards.Add(new SimulatedCard { WhenClosing = () => goOn.Wait(Long) });
             return cards[^1];
         });
-        int pass = 0;
-        try
-        {
+        long begin = Environment.TickCount64;
         for (int i = 0; i < 2; i++)
         {
-            pass = i + 1;
-            Assert.Null(tracer.UnavailableReason);
+            Assert.True(tracer.UnavailableReason is null, State($"card {i + 1} is not used"));
 
             // A finished image clears the count of losses, but not this one.
             await using (IRayScene good = await tracer.PrepareAsync(Square, Token))
@@ -351,53 +307,30 @@ public sealed class CardLossTests : IAsyncDisposable
                 await Assert.ThrowsAsync<RayTracerException>(() => TraceAsync(bad));
             }
 
-            await WaitUntilAsync(() => card.Failure == CardFailure.Silent, $"card {i + 1} to be silent", tracer, cards);
+            await WaitUntilAsync(() => card.Failure == CardFailure.Silent, $"card {i + 1} still answers");
         }
 
-        await WaitUntilAsync(() => tracer.UnavailableReason is not null, "the reason", tracer, cards);
+        await WaitUntilAsync(() => tracer.UnavailableReason is not null, "the tracer goes on");
         Assert.StartsWith(CardFailure.Silent.Message(), tracer.UnavailableReason);
         await tracer.DisposeAsync().AsTask().WaitAsync(Long, Token);
         goOn.Set();
         Assert.Equal(2, cards.Count);
-        }
-        catch (Exception exception)
-        {
-            long now = Environment.TickCount64;
-            string changes = string.Join(" | ", cards.ToArray().Select(card => string.Join(", ", card.Changes.ToArray())));
-            throw new InvalidOperationException(
-                $"PROBE pass {pass}, {now - begin} ms, began at {begin % 1000000}; the machine: longest sleep of 10 ms took {Volatile.Read(ref longestSleep)} ms, "
-                + $"longest start of a thread {Volatile.Read(ref longestStart)} ms; changes: {changes}; tracer: {tracer.State}; "
-                + $"error: {exception.GetType().Name} {exception.Message}");
-        }
-        finally
-        {
-            Volatile.Write(ref isOver, true);
-        }
 
-        static async Task WaitUntilAsync(Func<bool> condition, string what, VulkanRayTracer tracer, List<SimulatedCard> cards)
+        async Task WaitUntilAsync(Func<bool> condition, string what)
         {
-            long start = System.Diagnostics.Stopwatch.GetTimestamp();
             for (int i = 0; i < 1000 && !condition(); i++)
             {
                 await Task.Delay(10, Token);
             }
 
-            if (!condition())
-            {
-                ThreadPool.GetAvailableThreads(out int free, out _);
-                ThreadPool.GetMaxThreads(out int most, out _);
-                ThreadPool.GetMinThreads(out int least, out _);
-                string text = $"PROBE waited for {what}, {System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalSeconds:F1} s; "
-                    + $"pool: {ThreadPool.ThreadCount} threads, {most - free} busy, least {least}, queue {ThreadPool.PendingWorkItemCount}; "
-                    + $"cards: {string.Join(", ", cards.Select(card => $"{card.Failure}, scenes {card.LiveScenes}, closed {card.IsDisposed}"))}; tracer: {tracer.State}";
-                if (Environment.GetEnvironmentVariable("XRAYPRO_PROBE") is { } folder)
-                {
-                    await File.WriteAllTextAsync(Path.Combine(folder, $"probe-{Guid.NewGuid():N}.txt"), text, Token);
-                }
-
-                Assert.Fail(text);
-            }
+            Assert.True(condition(), State(what));
         }
+
+        // This test failed once after 16 s, and nobody knows why. If it does again, this says where it stood.
+        string State(string what) =>
+            $"{what} after {Environment.TickCount64 - begin} ms; cards: {string.Join(", ", cards.Select(card => $"{card.Failure}, closed: {card.IsDisposed}"))}; "
+            + $"hangs: {string.Join(", ", tracer.Hangs)}; threads of the pool: {ThreadPool.ThreadCount}, waiting for them: {ThreadPool.PendingWorkItemCount}; "
+            + $"reason: {tracer.UnavailableReason}";
     }
 
     [Fact]

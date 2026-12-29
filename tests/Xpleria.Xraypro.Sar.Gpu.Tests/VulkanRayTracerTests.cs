@@ -340,11 +340,15 @@ public sealed class VulkanRayTracerTests
 
         _card.WhenSending = _ => Stall();
         _card.WhenTracing = Stall;
-        Task stalled = sending ? tracer.PrepareAsync(Square, Token).AsTask() : TraceAsync(scene);
+        var hits = new RayHit[10];
+        Array.Fill(hits, new RayHit(42, 42, 42, 42));
+        Task Batch() => scene.TraceAsync(
+            Enumerable.Repeat(new Ray(new(8, 2, 5), 0, -Vector3.UnitZ, 100), hits.Length).ToArray(), hits, RayQuery.Nearest, Token).AsTask();
+        Task stalled = sending ? tracer.PrepareAsync(Square, Token).AsTask() : Batch();
         Assert.True(await started.WaitAsync(Long, Token));
 
         _card.WhenTracing = () => _card.Fail(CardFailure.Silent);
-        await Assert.ThrowsAsync<RayTracerException>(() => TraceAsync(scene).WaitAsync(Long, Token));
+        await Assert.ThrowsAsync<RayTracerException>(() => Batch().WaitAsync(Long, Token));
         Task end = tracer.DisposeAsync().AsTask();
 
         // Calls that come now are refused and change nothing.
@@ -352,18 +356,11 @@ public sealed class VulkanRayTracerTests
         await Task.Delay(50, Token);
         Assert.False(end.IsCompleted);
 
-        // The scene is still held.
+        // The scene is still held. What was under way is answered now, but no answer of this card counts any more.
         goOn.Set();
         await end.WaitAsync(Long, Token);
-        if (sending)
-        {
-            await Assert.ThrowsAsync<RayTracerException>(() => stalled.WaitAsync(Long, Token));
-        }
-        else
-        {
-            await stalled.WaitAsync(Long, Token);
-        }
-
+        await Assert.ThrowsAsync<RayTracerException>(() => stalled.WaitAsync(Long, Token));
+        Assert.All(hits, hit => Assert.Equal(42, hit.Distance));
         await Assert.ThrowsAsync<RayTracerException>(() => TraceAsync(scene).WaitAsync(Long, Token));
         await scene.DisposeAsync().AsTask().WaitAsync(Long, Token);
         Assert.Empty(_card.Faults);

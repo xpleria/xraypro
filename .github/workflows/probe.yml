@@ -1,20 +1,40 @@
-name: Repeat the failed wait
+name: Repeat the card tests
 on:
   push:
     branches: [probe/newer-rule-checker]
 permissions:
   contents: read
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
 jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      XRAYPRO_TEST_CARD: software
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+          dotnet-version: 8.0.x
+      - run: bash tools/ci/install_software_card.sh
+      - run: dotnet build Xpleria.Xraypro.slnx -c Release 2>&1 | tee test.log
+        shell: bash
+      - run: dotnet test --project tests/Xpleria.Xraypro.Sar.Gpu.Tests -c Release --no-build 2>&1 | tee test.log
+        shell: bash
+      - run: bash tools/ci/annotate_failures.sh test.log
+        if: failure()
+        shell: bash
   repeat:
+    needs: check
     strategy:
       fail-fast: false
       matrix:
         part: [1, 2, 3, 4, 5, 6, 7, 8]
     runs-on: windows-latest
-    timeout-minutes: 50
-    env:
-      DOTNET_NOLOGO: true
-      DOTNET_CLI_TELEMETRY_OPTOUT: true
+    timeout-minutes: 55
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-dotnet@v6
@@ -22,5 +42,5 @@ jobs:
           global-json-file: global.json
           dotnet-version: 8.0.x
       - run: dotnet build Xpleria.Xraypro.slnx -c Release
-      - run: bash tools/ci/probe_loss.sh 35
+      - run: bash tools/ci/probe_tests.sh 35
         shell: bash

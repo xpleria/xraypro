@@ -15,9 +15,6 @@ namespace Xpleria.Xraypro.Sar.Gpu.Cards;
 /// </param>
 internal sealed class CardAccount(WatchedCard card, CardSettings settings, Func<long>? earlier = null)
 {
-    // Another program may give memory back without a word, so whoever waits looks again this often.
-    private static readonly TimeSpan Interval = TimeSpan.FromMilliseconds(100);
-
     private readonly Lock _gate = new();
     private readonly LinkedList<Waiting> _queue = [];
     private long _held;
@@ -67,7 +64,7 @@ internal sealed class CardAccount(WatchedCard card, CardSettings settings, Func<
             if (left > TimeSpan.Zero && !ct.IsCancellationRequested)
             {
                 // Neither end of the delay throws here.
-                await Task.WhenAny(answer, Task.Delay(left < Interval ? left : Interval, ct)).ConfigureAwait(false);
+                await Task.WhenAny(answer, Task.Delay(left < settings.MemoryInterval ? left : settings.MemoryInterval, ct)).ConfigureAwait(false);
             }
 
             lock (_gate)
@@ -84,7 +81,15 @@ internal sealed class CardAccount(WatchedCard card, CardSettings settings, Func<
             Look();
         }
 
-        return await answer.ConfigureAwait(false);
+        Reservation place = await answer.ConfigureAwait(false);
+        if (ct.IsCancellationRequested)
+        {
+            // Granted after the cancellation, before this one noticed it.
+            place.Dispose();
+            ct.ThrowIfCancellationRequested();
+        }
+
+        return place;
     }
 
     // Called outside the lock, whenever something may have changed.

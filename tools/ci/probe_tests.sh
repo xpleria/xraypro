@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Throwaway: repeats all card tests among all others, as the build runs them, for so many minutes, and shows every failure.
+set -u
+stop=$((SECONDS + 60 * $1))
+rounds=0; good=0; bad=0; missing=0
+while [ "$SECONDS" -lt "$stop" ]; do
+  rounds=$((rounds + 1))
+  log="run$rounds.log"
+  start=$SECONDS
+  dotnet test --solution Xpleria.Xraypro.slnx -c Release --no-build > "$log" 2>&1 &
+  while true; do
+    sleep 2
+    ends=$(grep -cE 'Sar\.Gpu\.Tests\.dll \(net[0-9.]+\|x64\) (passed|failed)' "$log")
+    [ "$ends" -ge 2 ] && break
+    [ $((SECONDS - start)) -gt 600 ] && break
+    kill -0 $! 2> /dev/null || break
+  done
+  passed=$(grep -E 'Sar\.Gpu\.Tests\.dll \(net[0-9.]+\|x64\) passed' "$log" | sort -u | wc -l)
+  failed=$(grep -E 'Sar\.Gpu\.Tests\.dll \(net[0-9.]+\|x64\) failed' "$log" | sort -u | wc -l)
+  good=$((good + passed)); bad=$((bad + failed)); missing=$((missing + 2 - passed - failed))
+  if [ $((passed + failed)) -lt 2 ] || [ "$failed" -gt 0 ]; then
+    echo "round $rounds, after $((SECONDS - start)) s:"
+    bash tools/ci/annotate_failures.sh "$log"
+  fi
+  echo "round $rounds: $passed passed, $failed failed after $((SECONDS - start)) s"
+  taskkill //F //FI "IMAGENAME eq Xpleria.Xraypro*" > /dev/null 2>&1
+  taskkill //F //IM dotnet.exe > /dev/null 2>&1
+  wait
+done
+echo "::notice title=Repeats::$rounds rounds: $good good, $bad failed, $missing without a result"
+exit 0

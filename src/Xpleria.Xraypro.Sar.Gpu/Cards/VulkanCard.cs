@@ -64,7 +64,7 @@ internal sealed unsafe partial class VulkanCard : ICard
         try
         {
             _vk = Load(load);
-            _owned.Add(_vk.Dispose);
+            _owned.Add(() => Driver("unloading Vulkan").Dispose());
             Instance instance = CreateInstance();
             PhysicalDevice physical = Choose(instance, wanted);
 
@@ -96,7 +96,7 @@ internal sealed unsafe partial class VulkanCard : ICard
             }
 
             _trees = new KhrAccelerationStructure(new LamdaNativeContext(name => Driver().GetDeviceProcAddr(_device, name)));
-            _owned.Add(_trees.Dispose);
+            _owned.Add(() => Trees("unloading the functions for trees").Dispose());
             _sender = CreateSender();
             (_layout, _pipeline) = CreatePipeline(out DescriptorSetLayout set);
             _times = settings.Clock is not null && _tickBits > 0 ? CreateTimes() : default;
@@ -182,12 +182,14 @@ internal sealed unsafe partial class VulkanCard : ICard
 
     private void Enter(string where, int line)
     {
+        CardCall.Note(where, line);
+
+        // Last, to leave the shortest time in which the card can be given up unnoticed. A call made in that time is one
+        // more that may hang. It harms nothing, because nothing of such a card is ever released.
         if (_failure == CardFailure.Silent)
         {
             _failure.ThrowIfFailed();
         }
-
-        CardCall.Note(where, line);
     }
 
     private static string Text(byte* text) => SilkMarshal.PtrToString((nint)text) ?? "";
@@ -574,18 +576,7 @@ internal sealed unsafe partial class VulkanCard : ICard
         }
 
         recorder.IsBusy = true;
-        Result result;
-        if (Control == "wait")
-        {
-            // Deliberately wrong: the card has finished, but Vulkan was never asked.
-            Thread.Sleep(200);
-            result = Result.Success;
-        }
-        else
-        {
-            result = Driver().WaitForFences(_device, 1, &fence, true, (ulong)_settings.TimeLimit.TotalNanoseconds);
-        }
-
+        Result result = Driver().WaitForFences(_device, 1, &fence, true, (ulong)_settings.TimeLimit.TotalNanoseconds);
         if (result is not (Result.Success or Result.ErrorDeviceLost))
         {
             // Too late, or the wait itself failed. Either way nobody knows whether the card still works on it.
@@ -600,17 +591,9 @@ internal sealed unsafe partial class VulkanCard : ICard
         _failure.ThrowIfFailed();
     }
 
-    private static readonly string? Control = Environment.GetEnvironmentVariable("XRAYPRO_CONTROL");
-
     private void Barrier(
         Recorder recorder, PipelineStageFlags from, AccessFlags written, PipelineStageFlags to, AccessFlags used)
     {
-        if (Control == "barrier" && from == PipelineStageFlags.ComputeShaderBit)
-        {
-            // Deliberately wrong: the hits are copied without waiting for the shader.
-            return;
-        }
-
         var barrier = new MemoryBarrier { SType = StructureType.MemoryBarrier, SrcAccessMask = written, DstAccessMask = used };
         Driver().CmdPipelineBarrier(recorder.Commands, from, to, 0, 1, &barrier, 0, null, 0, null);
     }

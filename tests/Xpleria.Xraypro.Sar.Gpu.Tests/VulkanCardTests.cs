@@ -187,6 +187,44 @@ public sealed class VulkanCardTests : IDisposable
     }
 
     [Fact]
+    public void Batch_during_which_the_card_is_given_up_leaves_the_hits_alone()
+    {
+        foreach ((bool givesUp, bool waiting) in new[] { (false, true), (true, true), (true, false) })
+        {
+            _driver.Dispose();
+            _driver = new SimulatedDriver();
+            VulkanCard card = Start();
+            ICardScene scene = card.Send(Geometry(), CancellationToken.None);
+            if (waiting)
+            {
+                _driver.WhenWaiting = Answer;
+            }
+            else
+            {
+                _driver.WhenSubmitting = Answer;
+            }
+
+            var hits = new RayHit[100];
+            Array.Fill(hits, new RayHit(42, 42, 42, 42));
+            Exception? failure = Record.Exception(() => card.Trace(scene, new RayBatch(new Ray[100], hits), any: false));
+
+            // The first round shows that a card which works does write them.
+            Assert.Equal(givesUp, failure is RayTracerException);
+            Assert.All(hits, hit => Assert.Equal(givesUp, hit.Distance == 42));
+
+            Result Answer()
+            {
+                if (givesUp)
+                {
+                    card.GiveUp();
+                }
+
+                return Result.Success;
+            }
+        }
+    }
+
+    [Fact]
     public void Block_that_only_the_driver_makes_too_large_is_refused()
     {
         // The block for sending is a little smaller than 16 MiB, and the driver rounds it up to that.

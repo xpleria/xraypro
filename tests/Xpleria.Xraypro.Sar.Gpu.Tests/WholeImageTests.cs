@@ -94,6 +94,67 @@ public sealed class WholeImageTests
         Assert.Empty(_card.Faults);
     }
 
+    // The last batch is answered, but the card is given up before the image has the answer. No later batch notices it.
+    [Fact]
+    public async Task Processor_makes_the_image_if_the_last_answer_is_refused()
+    {
+        SarImage expected = await Imager(null).RenderAsync(CardTests.Request(), Token);
+        await using (VulkanRayTracer tracer = Start())
+        {
+            Assert.Equal("vulkan/1", (await Imager(tracer).RenderAsync(CardTests.Request(), Token)).Tracer);
+            int left = _card.Batches.Count;
+            _card.WhenAnswered = () =>
+            {
+                if (--left == 0)
+                {
+                    _card.GiveUp();
+                }
+            };
+            SarImage image = await Imager(tracer).RenderAsync(CardTests.Request(), Token);
+            Assert.Equal(0, left);
+            Assert.Equal("processor/1", image.Tracer);
+            Notice notice = Assert.Single(image.Info.Notices, notice => notice.Code == FallBack);
+            Assert.Equal($"The processor made the image, because vulkan/1 failed: {CardFailure.Silent.Message()}", notice.Text);
+            AssertSame(expected, image);
+        }
+
+        Assert.Empty(_card.Faults);
+    }
+
+    // Refused before anything is sent, or by the driver although there seemed to be room.
+    [Theory]
+    [InlineData(false, "The graphics card has not enough memory for the scene.")]
+    [InlineData(true, "The graphics card has not enough memory.")]
+    public async Task Processor_makes_the_image_if_the_card_has_no_memory_for_it(bool byDriver, string reason)
+    {
+        SarImage expected = await Imager(null).RenderAsync(CardTests.Request(), Token);
+        await using (VulkanRayTracer tracer = Start())
+        {
+            if (byDriver)
+            {
+                _card.WhenSending = _ => throw new RayTracerException(reason);
+            }
+            else
+            {
+                _card.Limit = 500;
+            }
+
+            SarImage image = await Imager(tracer).RenderAsync(CardTests.Request(), Token);
+            Assert.Equal("processor/1", image.Tracer);
+            Notice notice = Assert.Single(image.Info.Notices, notice => notice.Code == FallBack);
+            Assert.Equal($"The processor made the image, because vulkan/1 failed: {reason}", notice.Text);
+            AssertSame(expected, image);
+
+            // The card has not failed and makes the next image that has room.
+            Assert.Null(tracer.UnavailableReason);
+            _card.Limit = long.MaxValue;
+            _card.WhenSending = _ => { };
+            Assert.Equal("vulkan/1", (await Imager(tracer).RenderAsync(CardTests.Request(), Token)).Tracer);
+        }
+
+        Assert.Empty(_card.Faults);
+    }
+
     [Theory]
     [InlineData(0)]
     [InlineData(6)]

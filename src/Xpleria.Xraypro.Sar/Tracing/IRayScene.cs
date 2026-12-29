@@ -17,7 +17,9 @@ public interface IRayScene : IAsyncDisposable
 
     /// <summary>
     /// Traces a batch: <c>hits[i]</c> belongs to <c>rays[i]</c>. Until the returned task has completed, also after a
-    /// cancellation, both memories belong to the tracer; afterwards it never touches them again.
+    /// cancellation, both memories belong to the tracer; afterwards it never touches them again. If a memory has code of its
+    /// own, such as a <see cref="System.Buffers.MemoryManager{T}"/>, that code must not block, because a call waits for it
+    /// even after a cancellation.
     /// </summary>
     /// <param name="rays">The rays.</param>
     /// <param name="hits">Receives the hits; at least as long as <paramref name="rays"/>. The rest is not touched.</param>
