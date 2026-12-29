@@ -24,6 +24,10 @@ public sealed class NewStartTests : IDisposable
     private volatile string? _refused;
     private volatile Exception? _failure;
 
+    // Instead of telling those who wait.
+    private volatile Action? _insteadOfTelling;
+    private int _attempts;
+
     // Called instead of starting the thread for the start.
     private volatile Action<Thread>? _instead;
 
@@ -63,6 +67,7 @@ public sealed class NewStartTests : IDisposable
 
     private SimulatedCard StartCard()
     {
+        Interlocked.Increment(ref _attempts);
         if (!_driver.IsSet)
         {
             _isHeld.Release();
@@ -79,11 +84,29 @@ public sealed class NewStartTests : IDisposable
         return card;
     }
 
+    private VulkanRayTracer Start(TimeSpan limit) => new(
+        new CardSettings
+        {
+            ProcessorBatch = 0, TimeLimit = limit, StartThread = StartThread, LookInterval = TimeSpan.FromMilliseconds(100), Tell = Tell,
+        },
+        _ => StartCard());
+
+    private void Tell(TaskCompletionSource told)
+    {
+        if (_insteadOfTelling is { } instead)
+        {
+            instead();
+        }
+        else
+        {
+            told.SetResult();
+        }
+    }
+
     // A tracer whose first card is lost and closed. The next start is held if that is asked for.
     private async Task<VulkanRayTracer> LoseAsync(bool? holdsDriver = null)
     {
-        var settings = new CardSettings { ProcessorBatch = 0, TimeLimit = TimeSpan.FromSeconds(60), StartThread = StartThread };
-        var tracer = new VulkanRayTracer(settings, _ => StartCard());
+        VulkanRayTracer tracer = Start(TimeSpan.FromSeconds(60));
         SimulatedCard card = Assert.Single(_cards);
         IRayScene scene = await tracer.PrepareAsync(Square, Token);
         card.WhenTracing = () => card.Fail(CardFailure.Lost);
@@ -342,6 +365,194 @@ public sealed class NewStartTests : IDisposable
         }
 
         await AssertNothingIsLeftAsync(tracer);
+    }
+
+    // .NET leaves some out if the system refuses a thread while it tells them.
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task Image_that_is_not_told_of_the_end_of_a_start_finds_it(bool fails, bool throws)
+    {
+        VulkanRayTracer tracer = await LoseAsync(holdsDriver: true);
+        Task<IRayScene>[] images = [.. Enumerable.Range(0, 5).Select(_ => tracer.PrepareAsync(Square, Token).AsTask())];
+        Assert.True(await _isHeld.WaitAsync(Long, Token));
+        _insteadOfTelling = () => _ = throws ? throw new InsufficientMemoryException() : 0;
+        _failure = fails ? new InvalidOperationException("Not expected.") : null;
+        GoOn();
+        foreach (Task<IRayScene> image in images)
+        {
+            if (fails)
+            {
+                Assert.Equal("Not expected.", (await Assert.ThrowsAsync<InvalidOperationException>(() => image.WaitAsync(Long, Token))).Message);
+            }
+            else
+            {
+                await using IRayScene scene = await image.WaitAsync(Long, Token);
+                await TraceAsync(scene);
+            }
+        }
+
+        // Looking starts no further card.
+        Assert.Equal((1, fails ? 1 : 2), (Starts, _cards.Count));
+        await AssertNothingIsLeftAsync(tracer);
+    }
+
+    [Fact]
+    public async Task Image_that_is_not_told_of_the_last_call_on_a_lost_card_finds_it()
+    {
+        VulkanRayTracer tracer = Start(TimeSpan.FromSeconds(60));
+        SimulatedCard card = Assert.Single(_cards);
+        using var goesOn = new ManualResetEventSlim();
+        using var isSending = new SemaphoreSlim(0);
+        IRayScene scene = await tracer.PrepareAsync(Square, Token);
+        card.WhenSending = _ =>
+        {
+            isSending.Release();
+            goesOn.Wait(Long);
+        };
+        Task<IRayScene> last = tracer.PrepareAsync(Square, Token).AsTask();
+        Assert.True(await isSending.WaitAsync(Long, Token));
+        card.WhenTracing = () => card.Fail(CardFailure.Lost);
+        await Assert.ThrowsAsync<RayTracerException>(() => TraceAsync(scene));
+        await scene.DisposeAsync();
+
+        Task<IRayScene> next = tracer.PrepareAsync(Square, Token).AsTask();
+        await Task.Delay(50, Token);
+        Assert.Equal((false, 0), (next.IsCompleted, Starts));
+        _insteadOfTelling = () => { };
+        goesOn.Set();
+        await Assert.ThrowsAsync<RayTracerException>(() => last.WaitAsync(Long, Token));
+        await using (IRayScene again = await next.WaitAsync(Long, Token))
+        {
+            await TraceAsync(again);
+        }
+
+        Assert.Equal((1, 2), (Starts, _cards.Count));
+        await AssertNothingIsLeftAsync(tracer);
+    }
+
+    // The pool may need long to start a thread for the message. Whoever needs the tracer meanwhile must get on.
+    [Fact]
+    public async Task Telling_the_images_holds_up_nobody_else()
+    {
+        VulkanRayTracer tracer = Start(TimeSpan.FromSeconds(60));
+        SimulatedCard card = Assert.Single(_cards);
+        IRayScene scene = await tracer.PrepareAsync(Square, Token);
+        card.WhenTracing = () => card.Fail(CardFailure.Lost);
+        using var goesOn = new ManualResetEventSlim();
+        using var isTelling = new SemaphoreSlim(0);
+        _insteadOfTelling = () =>
+        {
+            isTelling.Release();
+            goesOn.Wait(TimeSpan.FromMinutes(2));
+        };
+        Task failing = Task.Run(() => TraceAsync(scene), Token);
+        try
+        {
+            Assert.True(await isTelling.WaitAsync(Long, Token));
+            Assert.Null(await Task.Run(() => tracer.UnavailableReason, Token).WaitAsync(Long, Token));
+        }
+        finally
+        {
+            _insteadOfTelling = null;
+            goesOn.Set();
+        }
+
+        await Assert.ThrowsAsync<RayTracerException>(() => failing.WaitAsync(Long, Token));
+        await scene.DisposeAsync();
+        await AssertNothingIsLeftAsync(tracer);
+    }
+
+    // A card that fails while nobody uses it: the next image notices it, tells of it and starts the new card.
+    [Fact]
+    public async Task Telling_the_images_does_not_hold_up_the_new_start()
+    {
+        VulkanRayTracer tracer = Start(TimeSpan.FromSeconds(60));
+        Assert.Throws<RayTracerException>(() => Assert.Single(_cards).Fail(CardFailure.Lost));
+        using var goesOn = new ManualResetEventSlim();
+        using var isTelling = new SemaphoreSlim(0);
+        _insteadOfTelling = () =>
+        {
+            isTelling.Release();
+            goesOn.Wait(TimeSpan.FromMinutes(2));
+        };
+        Task<IRayScene> image = Task.Run(() => tracer.PrepareAsync(Square, Token).AsTask(), Token);
+        try
+        {
+            Assert.True(await isTelling.WaitAsync(Long, Token));
+            await UntilAsync(() => Starts == 1 && _cards.Count == 2, "the new card was not started");
+        }
+        finally
+        {
+            _insteadOfTelling = null;
+            goesOn.Set();
+        }
+
+        await using (IRayScene scene = await image.WaitAsync(Long, Token))
+        {
+            await TraceAsync(scene);
+        }
+
+        await AssertNothingIsLeftAsync(tracer);
+    }
+
+    // What is registered last is called first, so the failure is there before the wait learns that it was cancelled.
+    [Fact]
+    public async Task Cancelled_wait_says_so_also_if_the_start_fails_at_the_same_time()
+    {
+        var ending = new Ending(new CardSettings { LookInterval = Timeout.InfiniteTimeSpan, Tell = _ => { } });
+        using var source = new CancellationTokenSource();
+        Task wait = ending.WaitAsync(source.Token);
+        await using CancellationTokenRegistration end = source.Token.Register(() => ending.Note(new InvalidOperationException()));
+        await source.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => wait.WaitAsync(Long, Token));
+        Assert.True(ending.HasEnded);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => ending.WaitAsync(Token));
+    }
+
+    // One start is too slow, and it is the second time that the driver does not answer: once in use, once here.
+    [Fact]
+    public async Task Reason_after_a_new_start_that_hangs_speaks_of_the_start()
+    {
+        VulkanRayTracer tracer = Start(TimeSpan.FromSeconds(1));
+        SimulatedCard card = Assert.Single(_cards);
+        IRayScene scene = await tracer.PrepareAsync(Square, Token);
+        card.WhenTracing = () => card.Fail(CardFailure.Silent);
+        await Assert.ThrowsAsync<RayTracerException>(() => TraceAsync(scene));
+        await scene.DisposeAsync();
+        _driver.Reset();
+        var failure = await Assert.ThrowsAsync<RayTracerException>(
+            () => tracer.PrepareAsync(Square, Token).AsTask().WaitAsync(Long, Token));
+        Assert.Equal(
+            "The graphics card has failed, did not start again and is not used again. "
+            + "Reason: The driver did not answer during the start, or did not release everything after it.",
+            failure.Message);
+        Assert.Equal((failure.Message, 2), (tracer.UnavailableReason, _attempts));
+        GoOn();
+        await tracer.DisposeAsync().AsTask().WaitAsync(Long, Token);
+    }
+
+    // The first start only takes too long, as beside a program that keeps the driver busy. After it there is no suitable card.
+    // The limit is not shorter, because a busy machine can hold up a later attempt too, which would then count as too slow.
+    [Fact]
+    public async Task Reason_after_a_slow_start_is_that_there_is_no_card()
+    {
+        _driver.Reset();
+        VulkanRayTracer tracer = await Task.Run(() => Start(TimeSpan.FromSeconds(3)), Token).WaitAsync(Long, Token);
+        Assert.Null(tracer.UnavailableReason);
+        _failure = new RayTracerException("No card here.");
+        GoOn();
+        var failure = await Assert.ThrowsAsync<RayTracerException>(
+            () => tracer.PrepareAsync(Square, Token).AsTask().WaitAsync(Long, Token));
+        Assert.Equal("No suitable graphics card was found, and none is looked for again. Reason: No card here.", failure.Message);
+        Assert.Equal((failure.Message, 3), (tracer.UnavailableReason, _attempts));
+
+        // Nothing is tried once more.
+        await Assert.ThrowsAsync<RayTracerException>(() => tracer.PrepareAsync(Square, Token).AsTask());
+        Assert.Equal(3, _attempts);
+        await AssertNothingIsLeftAsync(tracer);
+        Assert.Empty(_cards);
     }
 
     // Without a catch on that thread the process would end.

@@ -86,9 +86,11 @@ public sealed class CardLossTests : IAsyncDisposable
         }
     }
 
-    private async Task AssertGivenUpAsync(CardFailure failure, int starts)
+    private Task AssertGivenUpAsync(CardFailure failure, int starts) =>
+        AssertGivenUpAsync(failure.Message() + " It has failed before and is not used again.", starts);
+
+    private async Task AssertGivenUpAsync(string expected, int starts)
     {
-        string expected = failure.Message() + " It has failed before and is not used again.";
         Assert.Equal(expected, _tracer.UnavailableReason);
         Assert.Equal(expected, (await Assert.ThrowsAsync<RayTracerException>(PrepareAsync)).Message);
         Assert.Equal(starts, _starts);
@@ -173,7 +175,8 @@ public sealed class CardLossTests : IAsyncDisposable
         _badStart = 2;
         await FailAsync(CardFailure.Lost);
         await Assert.ThrowsAsync<RayTracerException>(PrepareAsync);
-        await AssertGivenUpAsync(CardFailure.Lost, 2);
+        await AssertGivenUpAsync(
+            "The graphics card has failed, did not start again and is not used again. Reason: It does not start.", 2);
     }
 
     [Fact]

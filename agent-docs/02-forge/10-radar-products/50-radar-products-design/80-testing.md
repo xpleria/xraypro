@@ -263,7 +263,7 @@ All on a PC with a card, real data, speckle off where images are compared:
 - **Corrected:** this entry first said that about 14 s passed before the call `CreateDevice`. That was a misreading: the 1.7 s given for that call are its silence when the first card was given up, and don't count on after that.
 - **What is not known:** which step of the image took the time. This is to be found out before the slice is merged, or stated clearly that it can't be found.
 
-**Open: an image can miss the end of a new card's start (2026-12-29).** Found by reading the code, never seen. If the system has no thread left at the very moment when the images that wait for the start are told, one of them may not hear it. It then waits until it is cancelled. This must be solved before the graphics card is released.
+**Settled: an image could miss the end of a new card's start (2026-12-29).** Found by reading the code, never seen. Whoever waits now also looks for itself, see "A card that fails" in [50 SAR pipeline](50-sar-pipeline.md). `NewStartTests` leaves the message out on purpose, for a start that succeeds, one that fails, and the last call on the old card.
 
 **Open: the card was really lost twice, and one image was wrong without any message (2026-12-28).** The cause is not known. Until it is, the graphics card is not released.
 
