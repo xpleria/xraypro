@@ -39,6 +39,7 @@ catch (Exception exception)
 
 Say($"card: {card.Name}; {args[0]}, {threads} threads, {batches} batches, {sizes.Sum(size => (long)size)} inputs per image, rest {rest} s");
 int wrong = 0, reported = 0, ended = 0, unfinished = 0;
+(Slot Slot, uint[] Inputs, uint Number)? suspect = null;
 var watcher = new Thread(Watch) { IsBackground = true, Priority = ThreadPriority.AboveNormal };
 watcher.Start();
 
@@ -78,6 +79,18 @@ for (int image = 1; image <= images && wrong == 0; image++)
         }))];
         Array.ForEach(all, thread => thread.Start());
         Array.ForEach(all, thread => thread.Join());
+        if (suspect is { } one)
+        {
+            if (failure is null && unfinished == 0)
+            {
+                Again(one.Slot, one.Inputs, one.Number, trees);
+            }
+            else
+            {
+                Say("not computed again: the card has failed or may still be at work");
+            }
+        }
+
         if (failure is null)
         {
             // After a wait that ended too early the card may still use them.
@@ -151,6 +164,7 @@ void One(Slot slot, int image, int index, Span<uint> inputs, Trees? trees, uint[
 
     if (proof == "complete")
     {
+        card.HasStopped = true;
         Interlocked.Increment(ref wrong);
     }
 
@@ -178,17 +192,31 @@ void One(Slot slot, int image, int index, Span<uint> inputs, Trees? trees, uint[
     Thread.Sleep(100);
     uint[] later = Card.Answer(slot, count).ToArray();
     Say("later, the same memory: " + (later.AsSpan().SequenceEqual(answer) ? "the same" : $"{Judge(inputs, later).Bad} wrong, marker: {Proof(later, count, number)}"));
-    if (Volatile.Read(ref unfinished) > 0)
-    {
-        Say("not computed again: the card may still be at work");
-        return;
-    }
+    suspect = (slot, inputs.ToArray(), number);
+}
 
+// Only when no other work is on the card any more, and nothing else has gone wrong.
+void Again(Slot slot, uint[] inputs, uint number, Trees? trees)
+{
     // With another number, or an answer that was left over would look new.
+    int count = inputs.Length / 8;
     uint second = number | 0x40000000;
+    card.HasStopped = false;
     card.Compute(slot, inputs, second, trees);
     uint[] again = Card.Answer(slot, count).ToArray();
-    Say($"the same inputs once more: {Judge(inputs, again).Bad} wrong, marker: {Proof(again, count, second)}");
+    string proof = Proof(again, count, second);
+    if (proof != "complete")
+    {
+        // From here on nothing is released.
+        card.HasStopped = true;
+        unfinished++;
+    }
+
+    Say($"the same inputs once more: {Judge(inputs, again).Bad} wrong, marker: {proof}");
+    if (proof != "complete")
+    {
+        File.WriteAllBytes($"wrong-{number}.again", MemoryMarshal.AsBytes<uint>(again).ToArray());
+    }
 }
 
 (int Bad, int First, int Last) Judge(ReadOnlySpan<uint> inputs, ReadOnlySpan<uint> answer)

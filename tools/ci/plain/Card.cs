@@ -428,7 +428,7 @@ internal sealed unsafe class Card
         _vk.CmdPipelineBarrier(commands, from, to, 0, 1, &barrier, 0, null, 0, null);
     }
 
-    /// <summary>Set after an incomplete answer: nothing more is handed to the card.</summary>
+    /// <summary>Set after a wrong or incomplete answer: nothing more is handed to the card.</summary>
     public volatile bool HasStopped;
 
     private void Run(Slot slot, Semaphore after, Semaphore raises)
@@ -635,4 +635,4 @@ internal sealed unsafe class Card
 }
 
 /// <summary>Another batch had an incomplete answer, so this one was not handed to the card.</summary>
-internal sealed class CardStoppedException() : Exception("not handed to the card, because another answer was incomplete");
+internal sealed class CardStoppedException() : Exception("not handed to the card, because another answer was wrong or incomplete");
