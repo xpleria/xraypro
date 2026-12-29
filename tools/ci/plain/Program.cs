@@ -236,7 +236,13 @@ void Again(Slot slot, uint[] inputs, uint number, Trees? trees)
 // What each group wrote behind the answers: the batch's number from the commands and twice from behind the inputs.
 static string Proof(ReadOnlySpan<uint> answer, int count, uint number)
 {
-    int missing = 0, old = 0, inputs = 0, groups = (count + 63) / 64;
+    int missing = 0, old = 0, inputs = 0, groups = (count + 63) / 64, empty = 0;
+    for (int i = 0; i < count; i++)
+    {
+        // As filled in before the batch. No right answer looks like this.
+        empty += answer.Slice(4 * i, 4).ContainsAnyExcept(uint.MaxValue) ? 0 : 1;
+    }
+
     for (int group = 0; group < groups; group++)
     {
         ReadOnlySpan<uint> proof = answer.Slice(4 * (count + group), 4);
@@ -254,9 +260,9 @@ static string Proof(ReadOnlySpan<uint> answer, int count, uint number)
         }
     }
 
-    return missing + old + inputs == 0
+    return missing + old + inputs + empty == 0
         ? "complete"
-        : $"of {groups} groups {missing} still empty, {old} of another batch, {inputs} with inputs of another batch";
+        : $"{empty} of {count} answers still empty; of {groups} groups {missing} still empty, {old} of another batch, {inputs} with inputs of another batch";
 }
 
 int Gone(Exception exception)
