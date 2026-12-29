@@ -146,7 +146,7 @@ The size follows the number of spokes and blocks, and of targets. ASP.NET Core d
 
 ## With map and terrain
 
-This program needs your files, as described on [Geo](20-geo.md). Add the packages to `Geo`, `Ppi` and `Sar` the same way, and put `RadarErrors.cs` (above), `RadarService.cs` (the first block under [Create once, keep](#create-once-keep)) and `Heights.cs` (under [Draw the ground picture](#draw-the-ground-picture)) beside it.
+This program needs your files, as described on [Geo](20-geo.md). Add the packages of `Geo`, `Ppi` and `Sar` the same way, and put `RadarErrors.cs` (above), `RadarService.cs` (the first block under [Create once, keep](#create-once-keep)) and `Heights.cs` (under [Draw the ground picture](#draw-the-ground-picture)) beside it.
 
 ```csharp
 using Microsoft.AspNetCore.Builder;

@@ -17,7 +17,7 @@ A test compares this table with the packages that the build really resolves. Pac
 | BitMiracle.LibTiff.NET | 2.4.660 | BSD 3-clause style | `Geo` |
 | LibTessDotNet | 1.1.15 | SGI Free Software License B 2.0 (the package states MIT) | `Sar` |
 
-The licence of LibTessDotNet was read at the tag of the version. For LibTiff.NET there was no such file at a tag, so it was read on the project's main branch.
+The licence of LibTessDotNet was read at the tag of the version. For LibTiff.NET there was no such file at a tag, so it was read on the project's main branch. The package itself states "Copyright (C) 2008-2024, Bit Miracle".
 
 Map and elevation data are not part of this repository. Their licences are described in the [user guide](https://github.com/xpleria/xraypro/blob/v0.2.1/docs/06-user-guide/20-geo.md).
 

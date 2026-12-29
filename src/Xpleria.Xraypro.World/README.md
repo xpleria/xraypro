@@ -6,7 +6,7 @@ classification: [ATTN-PUBLIC]
 
 Simulates what moves around a radar, and what the map leaves out: radar aircraft, air, ground and maritime targets, trees and parked cars.
 
-**Nothing runs in the background.** The state at any time is calculated from the seed and the time. With the same settings, map and flight paths, the same question gets the same answer.
+**Nothing runs in the background.** The state at any time is calculated from the seed and the time. With the same settings, map and flight paths, the same question gets the same answer. Only the first request for ground or maritime targets in a new area can run out of time, because their routes are built then; ask again, and it goes on from there.
 
 It is one module of [Xraypro](https://github.com/xpleria/xraypro), a C# library that simulates the products of an airborne radar.
 

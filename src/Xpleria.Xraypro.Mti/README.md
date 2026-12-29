@@ -56,7 +56,7 @@ foreach (Plot plot in result.Plots)
     Console.WriteLine($"{plot.AzimuthDegrees:0.0} degrees, {plot.SlantRangeMetres:0} m, {plot.LineOfSightSpeedMetresPerSecond:0} m/s");
 }
 
-// The first few tracks: the targets themselves, followed over time.
+// The first few tracks: the targets themselves, where they really are at that time.
 foreach (Track track in result.Tracks.Take(5))
 {
     Console.WriteLine($"track {track.Number}: {track.Position.HeightMetres:0} m high, {track.GroundSpeedMetresPerSecond:0} m/s on course {track.CourseDegrees:0}");

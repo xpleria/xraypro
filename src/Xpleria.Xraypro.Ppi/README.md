@@ -82,6 +82,8 @@ Console.WriteLine($"no echo in {hidden.Count} blocks, from {hidden.Min():0} to {
 static Sourced<T> Assumed<T>(T value) => new(value, ValueOrigin.Estimated, "example", "example", null);
 ```
 
+Where the data does not reach, a 0 can also mean that the block was not measured: `Spoke.States` tells the two apart.
+
 For real places, take the scene from `Xpleria.Xraypro.Geo`.
 
 ## More

@@ -16,7 +16,7 @@ Other AI models than the ones that wrote the code have read all modules; the fau
 
 ## Modules
 
-Install the modules you want, for example `dotnet add package Xpleria.Xraypro.Sar`. Each of the other six brings `Core` along, and no module depends on any other except `Core`.
+Install the modules you want, for example `dotnet add package Xpleria.Xraypro.Sar`. Every module except `Core` itself brings `Core` along, and none depends on any other.
 
 | Module | What it does | State |
 | --- | --- | --- |
