@@ -49,6 +49,8 @@ jobs:
           dotnet-version: 8.0.x
       - run: bash tools/ci/install_software_card.sh
       - run: bash tools/shaders/compile.sh --check
+      - run: dotnet build tools/ci/evidence/Evidence.csproj -c Release 2>&1 | tee test.log
+        shell: bash
       - run: dotnet build tests/Xpleria.Xraypro.Sar.Gpu.Tests -c Release 2>&1 | tee test.log
         shell: bash
       - run: dotnet test --project tests/Xpleria.Xraypro.Sar.Gpu.Tests -c Release --no-build 2>&1 | tee test.log

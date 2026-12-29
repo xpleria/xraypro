@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- dotnet build -p:Lib=<work folder> -p:Marker=<true|false> -p:Way=<name>; each way has its own output. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <LangVersion>latest</LangVersion>
+    <!-- The name that may see the internals of Sar.Gpu. -->
+    <AssemblyName>Xpleria.Xraypro.Sar.Gpu.Tests</AssemblyName>
+    <Lib Condition="'$(Lib)' == ''">$(MSBuildThisFileDirectory)../../..</Lib>
+    <Way Condition="'$(Way)' == ''">new</Way>
+    <Marker Condition="'$(Marker)' == ''">true</Marker>
+    <DefineConstants Condition="'$(Marker)' == 'true'">$(DefineConstants);MARKER</DefineConstants>
+    <OutputPath>out/$(Way)/</OutputPath>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="*.cs" />
+    <Compile Include="$(Lib)/samples/Xpleria.Xraypro.Sar.Demo/DataFolder.cs" />
+    <ProjectReference Include="$(Lib)/src/Xpleria.Xraypro.Geo/Xpleria.Xraypro.Geo.csproj" />
+    <ProjectReference Include="$(Lib)/src/Xpleria.Xraypro.Sar.Gpu/Xpleria.Xraypro.Sar.Gpu.csproj" />
+    <ProjectReference Include="$(Lib)/src/Xpleria.Xraypro.World/Xpleria.Xraypro.World.csproj" />
+    <PackageReference Include="Silk.NET.Vulkan" Version="2.23.0" />
+  </ItemGroup>
+</Project>

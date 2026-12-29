@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using Silk.NET.Vulkan;
 using Xpleria.Xraypro.Sar.Tracing;
 
@@ -39,6 +40,9 @@ internal sealed unsafe partial class VulkanCard
     {
         /// <summary>For the rays that a witness reads back.</summary>
         public Block RaysBack { get; init; }
+
+        /// <summary>Its last answer was not complete, and the trial ends with that.</summary>
+        public bool IsSuspect { get; set; }
     }
 
     private bool ReadsBack => _settings.Witness is { ReadsBack: true };
@@ -49,6 +53,11 @@ internal sealed unsafe partial class VulkanCard
     public void Trace(ICardScene scene, RayBatch batch, bool any)
     {
         _failure.ThrowIfFailed();
+        if (_settings.Witness is { HasStopped: true })
+        {
+            throw new RayTracerException("The trial has stopped after an answer that was not complete.");
+        }
+
         if (!_slots.TryPop(out Slot? slot))
         {
             // A slot is missing only if the card failed while it worked on one.
@@ -62,7 +71,7 @@ internal sealed unsafe partial class VulkanCard
         }
         finally
         {
-            if (!slot.Recorder.IsBusy)
+            if (!slot.Recorder.IsBusy && !slot.IsSuspect)
             {
                 _slots.Push(slot);
             }
@@ -135,10 +144,17 @@ internal sealed unsafe partial class VulkanCard
         Run(recorder, after: scene.Built);
         long answered = Stopwatch.GetTimestamp();
 
-        // Before the copy: an answer that is complete now is complete in the copy as well.
+        // With a witness the caller gets exactly what was checked, also if more arrives in between.
         var words = new ReadOnlySpan<uint>((void*)slot.HitsHere.Host, (int)hitsSent / sizeof(uint));
-        string? finding = witness is null ? null : CardWitness.Check(words, count, number);
-        batch.CopyHitsFrom(new ReadOnlySpan<RayHit>((void*)slot.HitsHere.Host, count));
+        ReadOnlySpan<uint> seen = witness is null ? words : words.ToArray();
+        string? finding = witness is null ? null : CardWitness.Check(seen, count, number);
+        if (finding is not null)
+        {
+            witness!.Stop();
+            slot.IsSuspect = witness.HasStopped;
+        }
+
+        batch.CopyHitsFrom(MemoryMarshal.Cast<uint, RayHit>(seen)[..count]);
         if (witness is not null)
         {
             if (finding is not null)

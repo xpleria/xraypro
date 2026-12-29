@@ -45,13 +45,13 @@ public sealed class CardWitnessTests
     }
 
     [Theory]
-    [InlineData(0, 0, "rays not arrived: seen by 3 of 3 groups, one has the number 1")]
-    [InlineData(0, 0.9, "rays not arrived: seen by 3 of 3 groups, one has the number 1")]
-    [InlineData(1, 0, "not computed: 3 of 3 groups, one has the number 1")]
-    [InlineData(1, 0.5, "not computed: 1 of 3 groups, one has the number 1")]
-    [InlineData(2, 0, "not copied back: 130 of 130 hits, the first is 0, and 3 of 3 proofs")]
-    [InlineData(2, 0.5, "not copied back: 64 of 130 hits, the first is 66, and 3 of 3 proofs")]
-    [InlineData(2, 0.99, "not copied back: 0 of 130 hits, the first is -1, and 2 of 3 proofs")]
+    [InlineData(0, 0, "rays of another batch: seen by 3 of 3 groups, one has the number 1")]
+    [InlineData(0, 0.9, "rays of another batch: seen by 3 of 3 groups, one has the number 1")]
+    [InlineData(1, 0, "of another batch: 3 of 3 proofs, one has the number 1")]
+    [InlineData(1, 0.5, "of another batch: 1 of 3 proofs, one has the number 1")]
+    [InlineData(2, 0, "still empty: 130 of 130 hits, the first is 0, and 3 of 3 proofs")]
+    [InlineData(2, 0.5, "still empty: 64 of 130 hits, the first is 66, and 3 of 3 proofs")]
+    [InlineData(2, 0.99, "still empty: 0 of 130 hits, the first is -1, and 2 of 3 proofs")]
     public void Results_that_are_old_or_missing_are_noticed_although_the_driver_reports_success(int step, double part, string expected)
     {
         using var driver = new SimulatedDriver { Computes = true };
@@ -77,6 +77,29 @@ public sealed class CardWitnessTests
         driver.Does = (_, i) => i == 2 ? 0 : 1;
         Trace(card, scene, 1000);
         Assert.EndsWith("; later: complete", Assert.Single(witness.Findings), StringComparison.Ordinal);
+    }
+
+    // The card may still use the memory of such a batch, so nothing of ours may touch it again.
+    [Fact]
+    public void After_an_incomplete_answer_a_trial_can_stop_and_leave_its_memory_alone()
+    {
+        using var driver = new SimulatedDriver { Computes = true };
+        var witness = new CardWitness { StopsAtFinding = true, WaitForMore = () => { } };
+        using VulkanCard card = Start(driver, witness);
+        using ICardScene scene = card.Send(Square, CancellationToken.None);
+        Trace(card, scene, 1000);
+        Assert.False(witness.HasStopped);
+        driver.Does = (_, i) => i == 2 ? 0 : 1;
+        Trace(card, scene, 2000);
+        Assert.True(witness.HasStopped);
+
+        driver.Does = (_, _) => 1;
+        int before = driver.Met;
+        Assert.Throws<RayTracerException>(() => Trace(card, scene, 3000));
+        Assert.StartsWith("Not asked", witness.Ask(), StringComparison.Ordinal);
+        Assert.Equal(before, driver.Met);
+        Assert.Equal(CardFailure.None, card.Failure);
+        Assert.Single(witness.Findings);
     }
 
     // What the marker cannot notice. These are the reasons for tracing a batch once more and for reading back.

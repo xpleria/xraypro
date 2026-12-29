@@ -3,7 +3,7 @@ using System.Collections.Concurrent;
 namespace Xpleria.Xraypro.Sar.Gpu.Cards;
 
 /// <summary>
-/// Finds the place at which something gets lost on the way to the card and back. Only for trials: it reports, and changes
+/// Shows that something got lost on the way to the card and back, and in what state the answer is. Only for trials: it reports, and changes
 /// no answer.
 /// </summary>
 /// <remarks>
@@ -15,7 +15,8 @@ namespace Xpleria.Xraypro.Sar.Gpu.Cards;
 /// <para>
 /// This shows an answer that did not come or came in part, one of an earlier batch, groups that were not computed, and rays
 /// whose end did not arrive. It does not show a wrong tree, a wrong calculation, a single ray left out within a group, or a
-/// gap in the rays before their end. <see cref="ReadsBack"/> closes the last of these gaps.
+/// gap in the rays before their end. <see cref="ReadsBack"/> closes the last of these gaps. Why something is missing it does
+/// not say: an older answer may never have been replaced on the card, or only not be visible here yet.
 /// </para>
 /// </remarks>
 internal sealed class CardWitness
@@ -27,12 +28,25 @@ internal sealed class CardWitness
 
     private int _number;
     private long _batches;
+    private volatile bool _hasGap;
 
     /// <summary>Whether rays and scenes are also copied back from the card and compared. This changes the times a lot.</summary>
     public bool ReadsBack { get; init; }
 
     /// <summary>Waits before an answer that is not complete is looked at once more.</summary>
     public Action WaitForMore { get; init; } = () => Thread.Sleep(100);
+
+    /// <summary>
+    /// Whether the card gets no more batches after an answer that was not complete. If the driver reported the end too early, the
+    /// card may still use that batch's memory, so its place is not used again either.
+    /// </summary>
+    public bool StopsAtFinding { get; init; }
+
+    /// <summary>Whether an answer was not complete.</summary>
+    public bool HasStopped => _hasGap && StopsAtFinding;
+
+    /// <summary>To be called before anything else is done about such an answer.</summary>
+    public void Stop() => _hasGap = true;
 
     /// <summary>Batches that were checked.</summary>
     public long Batches => Interlocked.Read(ref _batches);
@@ -104,17 +118,17 @@ internal sealed class CardWitness
         var parts = new List<string>();
         if (hits + missing > 0)
         {
-            parts.Add($"not copied back: {hits} of {count} hits, the first is {firstHit}, and {missing} of {groups} proofs");
+            parts.Add($"still empty: {hits} of {count} hits, the first is {firstHit}, and {missing} of {groups} proofs");
         }
 
         if (old > 0)
         {
-            parts.Add($"not computed: {old} of {groups} groups, one has the number {oldNumber}");
+            parts.Add($"of another batch: {old} of {groups} proofs, one has the number {oldNumber}");
         }
 
         if (rays > 0)
         {
-            parts.Add($"rays not arrived: seen by {rays} of {groups} groups, one has the number {oldRays}");
+            parts.Add($"rays of another batch: seen by {rays} of {groups} groups, one has the number {oldRays}");
         }
 
         return string.Join("; ", parts);
