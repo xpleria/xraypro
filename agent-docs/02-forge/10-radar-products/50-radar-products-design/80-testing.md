@@ -5,7 +5,7 @@ classification: [ATTN-PUBLIC]
 - **Scope:** How is correctness shown, and with which known answers?
 - **Keywords:** tests, known answers, shadow length, repeatability, concurrency, property tests, reference scene, performance, CI, Windows, Linux
 - **Status:** forge: active
-- **Updated:** 2026-12-28
+- **Updated:** 2026-12-30
 - **Sources:** [requirements](../../../../docs/02-requirements.md); arithmetic on this page; Random123 test vectors, linked in place, read 2026-12-22
 
 Approved on 2026-12-22.
@@ -267,9 +267,9 @@ All on a PC with a card, real data, speckle off where images are compared:
 
 **Settled: an image could miss the end of a new card's start (2026-12-29).** Found by reading the code, never seen. Whoever waits now also looks for itself, see "A card that fails" in [50 SAR pipeline](50-sar-pipeline.md). `NewStartTests` leaves the message out on purpose, for a start that succeeds, one that fails, and the last call on the old card.
 
-**Open: the card was really lost twice, and one image was wrong without any message (2026-12-28).** The cause is not known. Until it is, the graphics card is not released.
+**Open: the card was really lost twice, and one image was wrong without any message (2026-12-28). In a trial on 2026-12-30 an answer was missing.** The cause is not known. Until it is, the graphics card is not released.
 
-**First loss, 14:34:56.** RTX 3080, driver 617.42, Windows 11, in a short trial of the timing program at 1 x 1 km with falling back switched off. The program ended with "The graphics card was lost.", as intended. The card worked again at once. The cause is not known.
+**First loss, 14:34:56, code `0bb1bf3`.** RTX 3080, driver 617.42, Windows 11, in a short trial of the timing program at 1 x 1 km with falling back switched off. The program ended with "The graphics card was lost.", as intended. The card worked again at once. The cause is not known.
 
 - **What Windows noted:** error 153 of the driver at 14:34:56.655, which says only "Error occurred on GPUID: 100", and a report `LiveKernelEvent 141`: a part of the card did not answer in time.
 - **Where it happened:** in the first image on the card in that process, while its first batches were on the way. The driver had reported the search tree and one batch as finished. For the batch that proves little: Vulkan may report this for a lost card too.
@@ -280,7 +280,7 @@ All on a PC with a card, real data, speckle off where images are compared:
 - **The PC has had such errors before this project used the card:** error 153 with the same text on 2026-12-09 and 2026-12-10, two reports 141 on 2026-12-26. One of the two probably came from a graphics test of another program that was cut off; the rest is unexplained. That does not clear the library.
 - **Not known:** what else used the card at that moment. The load by program was not recorded.
 
-**Wrong image and second loss, 21:11.** The same PC and driver, 1 x 1 km, falling back switched on, a rest before every image so that the card goes back to its idle clock, five images in each process:
+**Wrong image and second loss, 21:11.** The same code, PC and driver, 1 x 1 km, falling back switched on, a rest before every image so that the card goes back to its idle clock, five images in each process:
 
 | Time | What happened |
 | --- | --- |
@@ -296,6 +296,24 @@ All on a PC with a card, real data, speckle off where images are compared:
 - **Windows noted nothing** this time.
 - **In common:** both losses came after a rest of the card. The 600 images of the long run, without rests, had no fault. That is a lead, not a proof.
 - **Looked for and not found:** a fault in the order of work on the card, by three readers, one of them independent.
+
+**Trial of 2026-12-30: a missing answer, caught.** The same PC and driver, a rest of 6 s before every image. Before each batch the program fills the memory for the answer with a known pattern, and the card adds a proof for every 64 rays. The first finding ends a part of the trial.
+
+| Part | Result |
+| --- | --- |
+| With the library, `2639fae` on `probe/batch-marker` | **Fault in the first image, 03:07:26.** Batch 19 with 32,768 rays was reported as done, but all its hits and all 512 proofs were still the pattern. The 18 other finished batches were complete |
+| Without the library, a small program with a search tree | 100 images, 126,300 batches, none wrong |
+| Without the library, the same program, computing only | 100 images, 126,300 batches, none wrong |
+
+- **No error:** neither the driver nor Windows reported anything, and the card was not lost. The marker stopped the card's work, and the processor made the right image.
+- **The answer did not come a little later.** A second look 0.10 to 0.19 s after the first found the same. Nobody looked after that.
+- **The copy at the end was missing too,** not only the shader's result. It would have overwritten the pattern in any case, unless the card's own buffer held the same pattern, which is very unlikely.
+- **Ruled out for this batch:** a leftover of an earlier one, because its memory was used for the first time; and, by the code, a pattern written after the answer.
+- **Not known:** whether the driver, the card or the library is the cause, and whether the card began the batch at all. The values of the fence and the semaphore and the order of submission were not recorded. Two readers found no mistake in the code. The clean parts do not convict the library, because the fault is rare: on 2026-12-28 the library made 600 images without one.
+- **Waking up is not enough to cause it.** All 200 images of the small program began at the idle clock of 210 MHz.
+- **A guess:** the wrong image of 2026-12-28 has the same cause. Without a marker, an old answer in the same memory would be taken for the new one.
+
+What comes next is in the [handover](../30-radar-products-progress.md#handover-2026-12-30).
 
 **Cannot be tested here:** cards by AMD and Intel, and Linux with a real card. The guide names what was tested.
 
