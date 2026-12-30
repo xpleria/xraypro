@@ -5,10 +5,12 @@ classification: [ATTN-PUBLIC]
 - **Scope:** What is the current state of this workstream, and what are the next actions?
 - **Keywords:** radar products, progress, status, verified, blockers, next actions, awaiting owner check
 - **Status:** forge: active
-- **Updated:** 2026-12-28
+- **Updated:** 2026-12-30
 - **Sources:** [plan](20-radar-products-plan.md)
 
 This file is the single source of status for the topic.
+
+**Paused since 2026-12-30.** Where to go on: [Handover](#handover-2026-12-30).
 
 ## Verified done
 
@@ -56,11 +58,11 @@ This file is the single source of status for the topic.
 
 ## Broken
 
-- None.
+- **The graphics card version, `Sar.Gpu`:** a real card can report work as done whose answer is not there. Cause not found, see [Handover](#handover-2026-12-30).
 
 ## Blockers
 
-- None.
+- Slice C2 and `0.3.0` wait for the cause of that fault.
 
 ## Standing list
 
@@ -75,7 +77,8 @@ This file is the single source of status for the topic.
 - **Milestone M3:** met. The first ground scan is measured at 10, 25 and 50 km from two radar places ([page 90](50-radar-products-design/90-choices-and-risks.md)).
 - **Milestone M5:** met on 2026-12-26 with R1, the release: [version `0.1.0`](https://github.com/xpleria/xraypro/releases/tag/v0.1.0), tag `v0.1.0` on `7908e1f`. Of the nine criteria on [the build order page](50-radar-products-design/85-build-order.md), these were met after the dry run: 1, every product for the test place on Windows and Linux; 6, the times and memory of images, target requests, weather scans and ground pictures are in the guide with their machine; and 8, the first image and the demo are accepted
 - **Version `0.2.0`:** [released](https://github.com/xpleria/xraypro/releases/tag/v0.2.0) on 2026-12-27, tag `v0.2.0` on `36b6fc3`
-- **In work:** step 6, the graphics card: stage A of the trial [passed its limits](65-radar-products-graphics-card-gain.md#5-results-of-stage-a) on 2026-12-27, and the images of stage B, with real hits from the card, are [inside the tolerance](65-radar-products-graphics-card-gain.md#6-stage-b-real-hits-from-the-card). Stage B [passed its limits](65-radar-products-graphics-card-gain.md#final-times) on 2026-12-28: 1.41 and 1.64 times as fast. **Decided the same day: C1 and C2 are built,** as on [page 66](66-radar-products-sar-gpu-proposal.md). The design pages are merged. **C1 is written** on the branch `slice/sar-gpu-tracer`: CI is green, the emulated card included, and on the real card the tests pass and the images are [those of the trial](65-radar-products-graphics-card-gain.md#8-slice-c1-on-the-real-card). It waits for the merge
+- **Version `0.2.1`:** the seven modules as NuGet packages with the code of `0.2.0`, tag `v0.2.1` on `887d898`, 2026-12-29. `Sar.Gpu` is not packed until it is ready for use. For the next release, the date in the changelog and the links in the package readmes change together; a test checks it
+- **In work:** step 6, the graphics card: stage A of the trial [passed its limits](65-radar-products-graphics-card-gain.md#5-results-of-stage-a) on 2026-12-27, and the images of stage B, with real hits from the card, are [inside the tolerance](65-radar-products-graphics-card-gain.md#6-stage-b-real-hits-from-the-card). Stage B [passed its limits](65-radar-products-graphics-card-gain.md#final-times) on 2026-12-28: 1.41 and 1.64 times as fast. **Decided the same day: C1 and C2 are built,** as on [page 66](66-radar-products-sar-gpu-proposal.md). The design pages are merged. **C1 is written** on the branch `slice/sar-gpu-tracer`: CI is green, the emulated card included, and on the real card the tests pass and the images are [those of the trial](65-radar-products-graphics-card-gain.md#8-slice-c1-on-the-real-card). It is merged at `a9f3e70`, 2026-12-28. C2 is on the branch `slice/sar-gpu-fallback`, not merged: in long trials one image was wrong without a message and the card failed twice, cause not known
 - **Queued:** none
 
 ## Notes for S5
@@ -150,7 +153,7 @@ Found in the trial with the graphics card, not looked into:
 ## Next actions
 
 1. Research (step 1) is complete.
-2. Build `Sar.Gpu`: merge slice C1, then build C2 ([page 85](50-radar-products-design/85-build-order.md#step-6-graphics-card-version)).
+2. Build `Sar.Gpu`: find and fix the cause of the wrong image and the lost card, prove it in a long run on the card, then merge C2 ([page 85](50-radar-products-design/85-build-order.md#step-6-graphics-card-version)).
 3. Test block, approved 2026-12-22: the lakefront block around the town hall and the K42 media centre, near 47.651 north, 9.481 east. Report the share of tagged, level-based and otherwise estimated building heights with the first image.
 
 ## Slice S7, map data
@@ -232,3 +235,39 @@ For slice C2 of step 6 ([page 85](50-radar-products-design/85-build-order.md#ste
 - **For the change list of `0.3.0`, with C2:** vehicle scenes no longer go to a user's own `IRayTracer`, and by default its failure leads to the processor instead of an exception.
 - **The rule checker in CI** leaves out one comparison because of a fault in the pinned version. With a newer version that line in `tools/ci/check_vulkan_rules.sh` goes ([page 80](50-radar-products-design/80-testing.md#graphics-card)).
 - **When measuring times,** ask Windows for full speed, or a process without a window is slowed down ([page 65](65-radar-products-graphics-card-gain.md#where-the-time-goes)).
+
+## Handover, 2026-12-30
+
+The owner paused the project after the trial on the graphics card of 2026-12-30.
+
+**State**
+
+- **Released:** `0.1.0`, `0.2.0` and `0.2.1`. The NuGet packages of `0.2.1` are built and checked; the owner uploads them.
+- **`main`** is at `a9f3e70`, version `0.3.0-dev`. It contains slice C1 of `Sar.Gpu`, without a package. C1 has no way back to the processor and may have the same fault.
+- **Accepted, merged after the upload:** `release/0.2.1-into-main` at `53e2f00`.
+- **Not merged:** slice C2 on `slice/sar-gpu-fallback`, last code `eea700a`, because of the fault.
+
+**The fault.** All events with times, code and numbers are on [page 80](50-radar-products-design/80-testing.md#checks-by-hand-for-c2).
+
+- **Shown:** with the library, a card reported a batch as done, without any error, and nothing of its answer was there. A marker in every batch finds this, and the processor then makes the right image.
+- **Not shown:** whether the driver, the card or the library is the cause. A small program without the library made 200 images without a fault.
+
+**Next step, if the work goes on**
+
+1. Put the marker into the library, with tests, so that a missing answer leads to the processor's image. It does not prevent a lost card. Its cost in time is not measured.
+2. Take the differences between the two trial programs away one by one: the real scene and its rays, the size of the tree, the processor's work before and beside the batches.
+3. Record in that trial: the values of fences and semaphores, the order of submission, a mark by the card at the start and end of each command list, further looks for several seconds, and the alignment that the driver names for the buffer of corners and indices.
+4. Try one queue instead of eight, and another version of the driver.
+
+**Open before C2 can be merged**
+
+- The cause, and proof of the fix on a real card.
+- A check of that buffer's address in `Send`, with a test ([page 80](50-radar-products-design/80-testing.md#checks-by-hand-for-c2)).
+- `RayCheck.Require` does nothing in Release builds.
+- Three tests can pass by chance despite their fault: `Telling_the_images_does_not_hold_up_the_new_start` and two older ones that have to be found again.
+- Cancelled entries stay in the queue until a thread takes them.
+- The Orchestrator's review of the slice.
+- Conflicts with `release/0.2.1-into-main`: `CHANGELOG.md`, `README.md`, and in the user guide `00-user-guide-index.md` and `80-web-backend.md`. On this page the date at the top: take the later one.
+- After that the final times, the figures on pages 65 and 80, and `0.3.0`.
+
+**Trial branches, not for merging:** `probe/batch-marker` at `2639fae` (the marker, and the trial with the library), `probe/plain-card` at `193d126` (the small program), `probe/newer-rule-checker`, `probe/software-device`, `probe/pool-hold`, `probe/second-limit`. The recordings are kept outside the repository.
