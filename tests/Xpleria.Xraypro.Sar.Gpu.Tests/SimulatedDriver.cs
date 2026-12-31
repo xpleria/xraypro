@@ -7,8 +7,35 @@ using Silk.NET.Vulkan;
 
 namespace Xpleria.Xraypro.Sar.Gpu.Tests;
 
+/// <summary>What of a batch gets lost although the driver reports success.</summary>
+public enum Loss
+{
+    None,
+
+    /// <summary>The whole answer: nothing comes back from the card.</summary>
+    Answer,
+
+    /// <summary>The second half of the answer on its way back.</summary>
+    Half,
+
+    /// <summary>One hit on its way back, with all proofs there.</summary>
+    OneHit,
+
+    /// <summary>Of a ray that has hit something, the number of the triangle on its way back.</summary>
+    OneWord,
+
+    /// <summary>The work of the shader. What the card's memory held before comes back.</summary>
+    Work,
+
+    /// <summary>The work of one group of the shader.</summary>
+    OneGroup,
+
+    /// <summary>The rays on their way to the card, which works with what was there before.</summary>
+    Rays,
+}
+
 /// <summary>
-/// A Vulkan driver that computes nothing. It keeps account of what is created and released, and lets one chosen call fail.
+/// A Vulkan driver that finds no hits. It keeps account of what is created and released, and lets one chosen call fail.
 /// It belongs to the test that made it and to the threads started from there, because Vulkan's functions have no room for
 /// an object of ours.
 /// </summary>
@@ -69,11 +96,11 @@ internal sealed unsafe class SimulatedDriver : IDisposable
         ["vkGetAccelerationStructureBuildSizesKHR"] = (nint)(delegate* unmanaged<nint, uint, AccelerationStructureBuildGeometryInfoKHR*, nint, AccelerationStructureBuildSizesInfoKHR*, void>)&GetSizes,
         ["vkGetQueryPoolResults"] = (nint)(delegate* unmanaged<nint, ulong, uint, uint, nuint, ulong*, ulong, uint, Result>)&GetTimes,
         ["vkCmdPipelineBarrier"] = (nint)(delegate* unmanaged<void>)&Record,
-        ["vkCmdCopyBuffer"] = (nint)(delegate* unmanaged<nint, ulong, ulong, void>)&CopyBuffer,
+        ["vkCmdCopyBuffer"] = (nint)(delegate* unmanaged<nint, ulong, ulong, uint, BufferCopy*, void>)&CopyBuffer,
         ["vkCmdBindPipeline"] = (nint)(delegate* unmanaged<void>)&Record,
         ["vkCmdBindDescriptorSets"] = (nint)(delegate* unmanaged<nint, int, ulong, uint, uint, ulong*, void>)&BindSets,
         ["vkCmdPushConstants"] = (nint)(delegate* unmanaged<nint, ulong, uint, uint, uint, ulong*, void>)&PushValues,
-        ["vkCmdDispatch"] = (nint)(delegate* unmanaged<void>)&Record,
+        ["vkCmdDispatch"] = (nint)(delegate* unmanaged<nint, uint, uint, uint, void>)&Dispatch,
         ["vkCmdResetQueryPool"] = (nint)(delegate* unmanaged<void>)&Record,
         ["vkCmdWriteTimestamp"] = (nint)(delegate* unmanaged<void>)&Record,
         ["vkCmdBuildAccelerationStructuresKHR"] = (nint)(delegate* unmanaged<nint, uint, AccelerationStructureBuildGeometryInfoKHR*, nint, void>)&BuildTrees,
@@ -109,6 +136,13 @@ internal sealed unsafe class SimulatedDriver : IDisposable
     private readonly HashSet<ulong> _tracked = [];
     private readonly Dictionary<nint, HashSet<ulong>> _uses = [];
     private readonly Dictionary<ulong, HashSet<ulong>> _inUse = [];
+
+    // The batch that commands hold, and what the card's own buffers contain as far as batches have used them.
+    private readonly Dictionary<nint, Batch> _batches = [];
+    private readonly Dictionary<ulong, uint[]> _contents = [];
+
+    // What released buffers held, by their size. The next buffer of that size gets the same memory, as on a real card.
+    private readonly Dictionary<ulong, uint[]> _left = [];
 
     // Semaphores that have been raised.
     private readonly HashSet<ulong> _raised = [];
@@ -177,6 +211,9 @@ internal sealed unsafe class SimulatedDriver : IDisposable
     /// <summary>Whether a wait counts as a call that can fail.</summary>
     public bool WaitsCanFail { get; set; } = true;
 
+    /// <summary>Called whenever a batch is answered; its result says what gets lost.</summary>
+    public Func<Loss> WhenAnswering { get; set; } = () => Loss.None;
+
     /// <summary>Called whenever work is handed over; its result is the answer.</summary>
     public Func<Result> WhenSubmitting { get; set; } = () => Result.Success;
 
@@ -226,7 +263,7 @@ internal sealed unsafe class SimulatedDriver : IDisposable
     }
 
     // Lets others in while a test decides about the answer, which may take long.
-    private Result Ask(Func<Result> test)
+    private T Ask<T>(Func<T> test)
     {
         Monitor.Exit(_gate);
         try
@@ -326,8 +363,26 @@ internal sealed unsafe class SimulatedDriver : IDisposable
 
     private static ulong At(ulong address) => address >> AddressShift;
 
+    // What belongs to a card that is never released.
+    private readonly HashSet<ulong> _kept = [];
+
+    /// <summary>From now on nothing of what is alive may be released. A further card is judged without it.</summary>
+    public int KeepAll()
+    {
+        lock (_gate)
+        {
+            _kept.UnionWith(_live.Keys);
+            return _kept.Count;
+        }
+    }
+
     private void Release(ulong handle, int mayRemain)
     {
+        if (_kept.Contains(handle))
+        {
+            Faults.Add($"{handle:X} released although its card may still work");
+        }
+
         // Of what is not tracked, such as a pool or a pipeline, any work may make use.
         if (_tracked.Contains(handle) ? _inUse.Values.Any(used => used.Contains(handle)) : _working.Count > 0)
         {
@@ -340,7 +395,11 @@ internal sealed unsafe class SimulatedDriver : IDisposable
         }
 
         NativeMemory.Free((void*)memory);
-        _buffers.Remove(handle);
+        if (_buffers.Remove(handle, out ulong length) && _contents.Remove(handle, out uint[]? contents))
+        {
+            _left[length] = contents;
+        }
+
         _tracked.Remove(handle);
         _needs.Remove(handle);
         if (_blocks.Remove(handle, out ulong size))
@@ -348,7 +407,7 @@ internal sealed unsafe class SimulatedDriver : IDisposable
             Taken -= size;
         }
 
-        if (_live.Count > mayRemain)
+        if (_live.Count - _kept.Count > mayRemain)
         {
             Faults.Add($"{_live.Count} objects alive after the release of what they belong to");
         }
@@ -687,6 +746,7 @@ internal sealed unsafe class SimulatedDriver : IDisposable
         {
             Current._recording.Add(commands);
             Current._uses[commands] = [];
+            Current._batches[commands] = new Batch();
         }
 
         return result;
@@ -834,6 +894,11 @@ internal sealed unsafe class SimulatedDriver : IDisposable
 
         if (result is Result.Success or Result.ErrorDeviceLost)
         {
+            if (result == Result.Success && Current._working.TryGetValue(*fence, out nint commands))
+            {
+                Current.Answer(Current._batches[commands]);
+            }
+
             Current._working.Remove(*fence);
             Current._inUse.Remove(*fence);
             Current._signalled.Add(*fence);
@@ -861,11 +926,33 @@ internal sealed unsafe class SimulatedDriver : IDisposable
     }
 
     [UnmanagedCallersOnly]
-    private static void CopyBuffer(nint commands, ulong from, ulong to)
+    private static void CopyBuffer(nint commands, ulong from, ulong to, uint count, BufferCopy* parts)
     {
         using Inside inside = Meet();
         Current.Use(commands, from);
         Current.Use(commands, to);
+        bool fits = count == 1 && (parts->SrcOffset | parts->DstOffset | parts->Size) % sizeof(uint) == 0
+            && parts->SrcOffset + parts->Size <= Current._buffers[from]
+            && parts->DstOffset + parts->Size <= Current._buffers[to];
+        if (!fits)
+        {
+            Current.Faults.Add("a copy goes beyond its buffers, has several parts or splits a word");
+        }
+
+        Current._batches[commands].Copies.Add(new Copy(
+            from, (int)(parts->SrcOffset / sizeof(uint)), to, (int)(parts->DstOffset / sizeof(uint)),
+            fits ? (int)(parts->Size / sizeof(uint)) : 0));
+    }
+
+    [UnmanagedCallersOnly]
+    private static void Dispatch(nint commands, uint x, uint y, uint z)
+    {
+        using Inside inside = Meet();
+        Current._batches[commands].Groups = (int)x;
+        if (y != 1 || z != 1)
+        {
+            Current.Faults.Add("groups in a direction that the shader does not know");
+        }
     }
 
     [UnmanagedCallersOnly]
@@ -884,7 +971,125 @@ internal sealed unsafe class SimulatedDriver : IDisposable
     {
         using Inside inside = Meet();
         Current.Use(commands, At(*values));
+        var numbers = (uint*)values;
+        (Current._batches[commands].Rays, Current._batches[commands].Number) = ((int)numbers[2], numbers[5]);
+        if (size != 6 * sizeof(uint))
+        {
+            Current.Faults.Add("the shader gets another number of values than it takes");
+        }
     }
+
+    /// <summary>A copy between buffers. Places and length in words.</summary>
+    private readonly record struct Copy(ulong From, int FromAt, ulong To, int ToAt, int Words);
+
+    /// <summary>What was recorded for the shader. Without rays it is no batch but a part of a scene.</summary>
+    private sealed class Batch
+    {
+        public int Rays { get; set; }
+
+        public uint Number { get; set; }
+
+        /// <summary>Groups of the shader that were ordered.</summary>
+        public int Groups { get; set; }
+
+        /// <summary>First the rays, then the answer.</summary>
+        public List<Copy> Copies { get; } = [];
+    }
+
+    // Does what the commands and the shader say, but every ray misses.
+    private void Answer(Batch batch)
+    {
+        if (batch.Rays == 0)
+        {
+            return;
+        }
+
+        Loss loss = Ask(WhenAnswering);
+        const int GroupSize = 64;
+        int needed = (batch.Rays + GroupSize - 1) / GroupSize, groups = Math.Min(needed, batch.Groups);
+        Copy sent = batch.Copies[0], returned = batch.Copies[1];
+        int answerWords = returned.Words;
+        if (answerWords == 0)
+        {
+            // The copy was refused, which is noted as a fault. Nothing comes back.
+            return;
+        }
+
+        uint[] rays = Contents(sent.To, Math.Max(sent.ToAt + sent.Words, 8 * (batch.Rays + 1)));
+        uint[] answer = Contents(returned.From, Math.Max(returned.FromAt + answerWords, 4 * (batch.Rays + needed)));
+        if (loss != Loss.Rays)
+        {
+            Host(sent.From, sent.FromAt, sent.Words).CopyTo(rays.AsSpan(sent.ToAt));
+        }
+
+        int lost = loss == Loss.OneGroup ? groups / 2 : -1;
+        for (int group = 0; loss != Loss.Work && group < groups; group++)
+        {
+            if (group == lost)
+            {
+                continue;
+            }
+
+            for (int ray = group * GroupSize; ray < Math.Min((group + 1) * GroupSize, batch.Rays); ray++)
+            {
+                ReadOnlySpan<uint> miss = [0x7F800000, 0xFFFFFFFF, 0, 0];
+                miss.CopyTo(answer.AsSpan(4 * ray));
+            }
+
+            ReadOnlySpan<uint> proof = [batch.Number, rays[8 * batch.Rays], rays[(8 * batch.Rays) + 7], (uint)group];
+            proof.CopyTo(answer.AsSpan(4 * (batch.Rays + group)));
+        }
+
+        Span<uint> back = Host(returned.To, returned.ToAt, answerWords);
+        int one = 4 * (batch.Rays / 2);
+        if (loss == Loss.OneWord)
+        {
+            ReadOnlySpan<uint> hit = [0x3F800000, 5, 0x3E800000, 0x3E800000];
+            hit.CopyTo(answer.AsSpan(one));
+        }
+
+        ReadOnlySpan<uint> copied = answer.AsSpan(returned.FromAt, answerWords);
+        switch (loss)
+        {
+            case Loss.Answer:
+                break;
+            case Loss.Half:
+                copied[..(answerWords / 2)].CopyTo(back);
+                break;
+            case Loss.OneHit:
+                copied[..one].CopyTo(back);
+                copied[(one + 4)..].CopyTo(back[(one + 4)..]);
+                break;
+            case Loss.OneWord:
+                copied[..(one + 1)].CopyTo(back);
+                copied[(one + 2)..].CopyTo(back[(one + 2)..]);
+                break;
+            default:
+                copied.CopyTo(back);
+                break;
+        }
+    }
+
+    // Grows with the largest batch, and keeps what earlier ones left.
+    private uint[] Contents(ulong buffer, int words)
+    {
+        if (!_contents.TryGetValue(buffer, out uint[]? contents) && !_left.Remove(_buffers[buffer], out contents))
+        {
+            contents = [];
+        }
+
+        if (contents.Length < words)
+        {
+            Array.Resize(ref contents, words);
+        }
+
+        _contents[buffer] = contents;
+
+        return contents;
+    }
+
+    private Span<uint> Host(ulong buffer, int at, int words) =>
+        new((uint*)_needs[buffer].Select(memory => _live[memory]).Single() + at, words);
 
     [UnmanagedCallersOnly]
     private static void Record()

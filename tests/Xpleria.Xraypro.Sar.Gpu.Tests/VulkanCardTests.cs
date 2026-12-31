@@ -1,3 +1,4 @@
+using System.Numerics;
 using Silk.NET.Vulkan;
 using Xpleria.Xraypro.Sar.Gpu.Cards;
 using Xpleria.Xraypro.Sar.Tests.Tracing;
@@ -81,6 +82,171 @@ public sealed class VulkanCardTests : IDisposable
         card.Dispose();
         Assert.Equal(CardFailure.Silent, card.Failure);
         Assert.Equal(live, _driver.Live);
+    }
+
+    // Two batches, so that the second finds the answer of the first in the card's memory and in its own.
+    [Theory]
+    [InlineData(Loss.Answer, 0, "100 of 100 hits are empty; of 2 groups 2 have no proof, 0 have that of another batch, and 0 saw")]
+    [InlineData(Loss.Answer, 1, "100 of 100 hits are empty; of 2 groups 2 have no proof, 0 have that of another batch, and 0 saw")]
+    [InlineData(Loss.Half, 1, "49 of 100 hits are empty; of 2 groups 2 have no proof, 0 have that of another batch, and 0 saw")]
+    [InlineData(Loss.OneHit, 1, "1 of 100 hits are empty; of 2 groups 0 have no proof, 0 have that of another batch, and 0 saw")]
+    [InlineData(Loss.OneWord, 1, "1 of 100 hits are empty; of 2 groups 0 have no proof, 0 have that of another batch, and 0 saw")]
+    [InlineData(Loss.Work, 0, "0 of 100 hits are empty; of 2 groups 0 have no proof, 2 have that of another batch, and 0 saw")]
+    [InlineData(Loss.Work, 1, "0 of 100 hits are empty; of 2 groups 0 have no proof, 2 have that of another batch, and 0 saw")]
+    [InlineData(Loss.OneGroup, 1, "0 of 100 hits are empty; of 2 groups 0 have no proof, 1 have that of another batch, and 0 saw")]
+    [InlineData(Loss.Rays, 1, "0 of 100 hits are empty; of 2 groups 0 have no proof, 0 have that of another batch, and 2 saw")]
+    public void Incomplete_answer_never_reaches_the_caller_and_ends_the_card(Loss loss, int good, string gap)
+    {
+        VulkanCard card = new(_driver.Load, null, Settings with { BatchesAtOnce = 1 });
+        ICardScene scene = card.Send(Geometry(), CancellationToken.None);
+        for (int i = 0; i < good; i++)
+        {
+            Trace(card, scene);
+        }
+
+        int live = _driver.Live;
+        _driver.WhenAnswering = () => loss;
+        var hits = new RayHit[100];
+        Array.Fill(hits, new RayHit(42, 42, 42, 42));
+        var failure = Assert.Throws<RayTracerException>(() => card.Trace(scene, new RayBatch(new Ray[100], hits), any: false));
+        Assert.Equal("The graphics card gave an incomplete answer.", failure.Message);
+        Assert.Contains(gap, failure.InnerException?.Message, StringComparison.Ordinal);
+        Assert.All(hits, hit => Assert.Equal(42, hit.Distance));
+
+        // The card may still work on it, so it gets nothing more to do, and nothing of it is released.
+        int handedOver = _driver.Work.Count;
+        _driver.WhenAnswering = () => Loss.None;
+        Assert.Throws<RayTracerException>(() => Trace(card, scene));
+        Assert.Throws<RayTracerException>(() => card.Send(Geometry(), CancellationToken.None));
+        scene.Dispose();
+        card.GiveUp();
+        card.Dispose();
+        Assert.Equal((CardFailure.Incomplete, live, handedOver), (card.Failure, _driver.Live, _driver.Work.Count));
+        Assert.Empty(_driver.Faults);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(64)]
+    [InlineData(65)]
+    [InlineData(CardSettings.GreatestBatch)]
+    public void Complete_answers_pass_at_every_size(int rays)
+    {
+        using VulkanCard card = Start();
+        using ICardScene scene = card.Send(Geometry(), CancellationToken.None);
+        for (int i = 0; i < 3; i++)
+        {
+            var hits = new RayHit[rays];
+            card.Trace(scene, new RayBatch(new Ray[rays], hits), any: false);
+            Assert.All(hits, hit => Assert.True(hit.IsMiss));
+        }
+
+        Assert.Empty(_driver.Faults);
+    }
+
+    [Fact]
+    public void Card_that_was_lost_while_it_answered_counts_as_lost()
+    {
+        VulkanCard card = Start();
+        ICardScene scene = card.Send(Geometry(), CancellationToken.None);
+
+        // While the first batch is answered, a second one finds the loss.
+        int answers = 0;
+        Exception? second = null;
+        _driver.WhenAnswering = () =>
+        {
+            if (++answers == 1)
+            {
+                _driver.WhenSubmitting = () => Result.ErrorDeviceLost;
+                second = Record.Exception(() => Trace(card, scene));
+            }
+
+            return Loss.Answer;
+        };
+        Assert.Equal(CardFailure.Lost.Message(), Assert.Throws<RayTracerException>(() => Trace(card, scene)).Message);
+        Assert.IsType<RayTracerException>(second);
+
+        // Also if the loss is noted only when the gap has been found already. No call of the driver lies between the two, so
+        // the driver cannot bring that about.
+        Assert.Equal(CardFailure.Lost.Message(), card.Refuse("a gap").Message);
+        scene.Dispose();
+        card.Dispose();
+        Assert.Equal((CardFailure.Lost, 0), (card.Failure, _driver.Live));
+        Assert.Empty(_driver.Faults);
+    }
+
+    [Fact]
+    public void Old_rays_that_look_like_the_number_of_the_batch_do_not_pass_for_it()
+    {
+        VulkanCard card = new(_driver.Load, null, Settings with { BatchesAtOnce = 1, Counter = new BatchCounter(0) });
+        ICardScene scene = card.Send(Geometry(), CancellationToken.None);
+
+        // The second ray lies where the next batch, with only one, has its number.
+        float next = BitConverter.UInt32BitsToSingle(BatchProof.Number(2));
+        Ray[] rays = [default, new Ray(new Vector3(next), next, new Vector3(next), next)];
+        card.Trace(scene, new RayBatch(rays, new RayHit[2]), any: false);
+        _driver.WhenAnswering = () => Loss.Rays;
+        var failure = Assert.Throws<RayTracerException>(() => card.Trace(scene, new RayBatch(new Ray[1], new RayHit[1]), any: false));
+        Assert.Contains("and 1 saw rays of another batch", failure.InnerException?.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Answer_left_by_an_earlier_card_does_not_pass()
+    {
+        using (VulkanCard first = new(_driver.Load, null, new CardSettings { BatchesAtOnce = 1 }))
+        using (ICardScene old = first.Send(Geometry(), CancellationToken.None))
+        {
+            Trace(first, old);
+        }
+
+        VulkanCard card = new(_driver.Load, null, new CardSettings { BatchesAtOnce = 1 });
+        ICardScene scene = card.Send(Geometry(), CancellationToken.None);
+        _driver.WhenAnswering = () => Loss.Work;
+        var failure = Assert.Throws<RayTracerException>(() => Trace(card, scene));
+        Assert.Equal(CardFailure.Incomplete.Message(), failure.Message);
+    }
+
+    // As in an application that has loaded the library twice.
+    [Fact]
+    public void Counters_do_not_all_begin_at_the_same_number()
+    {
+        long[] first = [.. Enumerable.Range(0, 100).Select(_ => BatchCounter.StartAnywhere().Next())];
+        Assert.NotEqual(1, first.Distinct().Count());
+        Assert.All(first, number => Assert.InRange(number, 1, 1L << 53));
+    }
+
+    [Fact]
+    public void Old_proof_does_not_pass_for_a_hit()
+    {
+        uint number = BatchProof.Number(5), mark = BatchProof.Mark(5), old = BatchProof.Number(4);
+        uint[] proof = [number, number, mark, 0];
+        Assert.Null(BatchProof.FindGap([0x3F800000, 5, 0x3E800000, 0x3E800000, .. proof], 1, 5));
+        Assert.NotNull(BatchProof.FindGap([old, old, BatchProof.Mark(4), 1, .. proof], 1, 5));
+    }
+
+    [Fact]
+    public void Answer_of_a_batch_with_the_same_number_does_not_pass()
+    {
+        const long Later = 5 + (long)uint.MaxValue - 1;
+        Assert.Equal(BatchProof.Number(5), BatchProof.Number(Later));
+        uint[] behindRays = new uint[8], answer = new uint[8];
+        BatchProof.Prepare(behindRays, answer, 5);
+        uint[] complete = [0x7F800000, uint.MaxValue, 0, 0, BatchProof.Number(5), behindRays[0], behindRays[7], 0];
+        Assert.Null(BatchProof.FindGap(complete, 1, 5));
+        Assert.NotNull(BatchProof.FindGap(complete, 1, Later));
+        Assert.True(float.IsNaN(BitConverter.UInt32BitsToSingle(BatchProof.Mark(long.MaxValue))));
+    }
+
+    [Fact]
+    public void Numbers_of_batches_never_stand_for_nothing_and_do_not_come_again_soon()
+    {
+        // Around the places where 32 bits, with and without a sign, come to their end.
+        foreach (long middle in new long[] { 10, int.MaxValue, uint.MaxValue })
+        {
+            uint[] numbers = [.. Enumerable.Range(-10, 21).Select(step => BatchProof.Number(middle + step))];
+            Assert.All(numbers, number => Assert.InRange(number, 1u, uint.MaxValue - 1));
+            Assert.Distinct(numbers);
+        }
     }
 
     [Fact]

@@ -10,7 +10,7 @@ classification: [ATTN-PUBLIC]
 
 This file is the single source of status for the topic.
 
-**Paused since 2026-12-30.** Where to go on: [Handover](#handover-2026-12-30).
+**Goes on since 2026-12-31** after a pause of one day. Step 1 of the [handover](#handover-2026-12-30), the marker in the library, is done. Next: `RayCheck.Require` in Release builds, then a dry run of the next trial without a card.
 
 ## Verified done
 
@@ -254,7 +254,7 @@ The owner paused the project after the trial on the graphics card of 2026-12-30.
 
 **Next step, if the work goes on**
 
-1. Put the marker into the library, with tests, so that a missing answer leads to the processor's image. It does not prevent a lost card. Its cost in time is not measured.
+1. Done on 2026-12-31: the marker is in the library, with tests, so a missing answer leads to the processor's image. It does not prevent a lost card. Its cost in time is not measured, and it has not run on a real card yet.
 2. Take the differences between the two trial programs away one by one: the real scene and its rays, the size of the tree, the processor's work before and beside the batches.
 3. Record in that trial: the values of fences and semaphores, the order of submission, a mark by the card at the start and end of each command list, further looks for several seconds, and the alignment that the driver names for the buffer of corners and indices.
 4. Try one queue instead of eight, and another version of the driver.

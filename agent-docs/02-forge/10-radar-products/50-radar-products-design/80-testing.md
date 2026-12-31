@@ -182,6 +182,7 @@ Decided on 2026-12-28 for slices C1 and C2. What is tested is on [page 50](50-sa
 | CI, Windows and Linux, simulated card | Disposing the tracer, both ways: waits for scenes in use, ends within the time limit when the card does not answer, twice at the same time. The service container with the lines of [page 70](70-backend-use.md), disposed synchronously and asynchronously | C1 |
 | CI, Windows and Linux, simulated card | The three failure tests: while preparing, in the middle of a whole image, after the first streamed row. Also: no answer; fall back switched off; new attempts after a lost card: none after two reported losses in a row, again after a finished image, several images on one lost device count once, none after the second time without an answer, also with finished images between | C2 |
 | CI, Windows and Linux, simulated card | A driver that does not come back, at every single call from the start to the release, memory included: no image waits longer than the limit, the hang is named, the memory still counts, nobody else touches the card. Cancelling during each call for an image | C2 |
+| CI, Windows and Linux, simulated driver | An answer that is missing as a whole, by half, in one hit or in one group; an old answer in memory used before; rays that did not arrive. None reaches the caller, the card gets no more work and nothing of it is released. For three of them also a whole image, which must equal the processor's in every bit. An address that does not fit | C2 |
 | CI, Windows and Linux, simulated card | A system that starts threads late or refuses them: the card is not given up and nothing is counted against it; cancelling ends the wait, and the work never begins; other images go on; each piece of work is done, cancelled or refused exactly once; no threads are left after many cards | C2 |
 | CI, Windows and Linux, simulated card | The account: many images at the same moment, order of arrival, cancelling while waiting, waiting too long, another program taking memory meanwhile, too large even alone, everything given back after a failure | C2 |
 | PC with a card, by hand, before every release | Contract tests; the images against the tolerance of M7; times | C1, C2 |
@@ -210,11 +211,12 @@ Decided on 2026-12-28 for slices C1 and C2. What is tested is on [page 50](50-sa
 **Two parts are simulated:**
 
 - **The card,** a second implementation of a small internal interface below the tracer: send a scene, trace, release; from C2 also read the free memory. The account, the turns, the waiting and the way back after a loss are above it, so they are tested without a card.
-- **The driver** below the real implementation: Vulkan's functions, written for the tests. It computes nothing, but keeps account of what is created and released and of what each piece of work uses, and lets each call fail or hang in turn. Releasing something that running work uses is reported. Every buffer has an address of its own, and the driver reads the instance of the upper tree from the address that it is given, so an instance written to another place is reported too. So starting, sending, building and tracing are tested at every step without a card.
+- **The driver** below the real implementation: Vulkan's functions, written for the tests. It finds no hits, but copies rays and answers as the commands say, and keeps account of what is created and released and of what each piece of work uses, and lets each call fail or hang in turn. Releasing something that running work uses is reported. Every buffer has an address of its own, and the driver reads the instance of the upper tree from the address that it is given, so an instance written to another place is reported too. So starting, sending, building and tracing are tested at every step without a card.
 
-**Two places have no test of their own,** because neither simulation can reach them:
+**Three places have no test of their own,** because neither simulation can reach them:
 
 - **The check for a lost card after the hits were copied.** Nothing can be made to happen between the end of the wait and the copy. A loss that the wait itself reports is tested.
+- **The place of a batch with an incomplete answer is not used again.** It is never given back. A test would not notice if it were: the card has been given up by then, so only a batch that begins in the same moment could take it.
 - **An image cancelled in the same moment in which its wait for the old card ends.** It must not start a card. A cancellation during the wait is tested.
 
 ### Checks by hand for C2
@@ -313,7 +315,14 @@ All on a PC with a card, real data, speckle off where images are compared:
 - **Waking up is not enough to cause it.** All 200 images of the small program began at the idle clock of 210 MHz.
 - **A guess:** the wrong image of 2026-12-28 has the same cause. Without a marker, an old answer in the same memory would be taken for the new one.
 
-What comes next is in the [handover](../30-radar-products-progress.md#handover-2026-12-30).
+**In common, seen on 2026-12-31:** all three first faults came in the first image of a process: the first loss, the wrong image and the missing answer. That is 3 of 10 starts with a rested card. The next trial therefore uses many short processes.
+
+**The marker is in the library since 2026-12-31** ([page 50](50-sar-pipeline.md#a-card-that-fails)). It makes such a fault harmless for the image, but does not remove its cause. **It cannot see:**
+
+- a wrong hit in a complete answer, for example from a wrong search tree
+- a single ray left out within a group of 64, if an old hit lies in its place on the card
+- a gap in the rays before their end
+- a lost card. It neither prevents the loss nor notices it before the driver reports it.
 
 **Cannot be tested here:** cards by AMD and Intel, and Linux with a real card. The guide names what was tested.
 

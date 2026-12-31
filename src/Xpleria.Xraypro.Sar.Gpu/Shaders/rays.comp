@@ -15,6 +15,10 @@ struct Ray
 };
 
 layout(std430, binding = 0) readonly buffer Rays { Ray rays[]; };
+
+// The same memory as plain numbers, for the one that lies behind the rays.
+layout(std430, binding = 0) readonly buffer RayWords { uint rayWords[]; };
+
 layout(std430, binding = 1) writeonly buffer Hits { uvec4 hits[]; };
 
 layout(push_constant) uniform Batch
@@ -23,6 +27,7 @@ layout(push_constant) uniform Batch
     uint count;       // rays in this batch
     uint any;         // 1: whether anything is hit is enough
     uint triangles;   // the terrain, the second part of the tree, is numbered from here on
+    uint number;      // of this batch, with which each group proves its work; 0: no proof
 };
 
 const uvec4 Miss = uvec4(0x7F800000u, 0xFFFFFFFFu, 0u, 0u);
@@ -62,4 +67,8 @@ void main()
     }
 
     hits[i] = hit;
+    if (number != 0u && gl_LocalInvocationID.x == 0u)
+    {
+        hits[count + gl_WorkGroupID.x] = uvec4(number, rayWords[8u * count], rayWords[8u * count + 7u], gl_WorkGroupID.x);
+    }
 }

@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using Xpleria.Xraypro.Core;
 using Xpleria.Xraypro.Sar.Gpu.Cards;
 using Xpleria.Xraypro.Sar.Tracing;
@@ -42,7 +43,8 @@ public sealed class WholeImageTests
 
     private static void AssertSame(SarImage expected, SarImage image)
     {
-        Assert.True(expected.Intensity.Span.SequenceEqual(image.Intensity.Span));
+        // In every bit; as numbers, 0 and -0 would be the same.
+        Assert.True(MemoryMarshal.AsBytes(expected.Intensity.Span).SequenceEqual(MemoryMarshal.AsBytes(image.Intensity.Span)));
         Assert.True(expected.Mask.Span.SequenceEqual(image.Mask.Span));
     }
 
@@ -119,6 +121,39 @@ public sealed class WholeImageTests
         }
 
         Assert.Empty(_card.Faults);
+    }
+
+    // With the real way to the card down to the driver, which reports success each time.
+    [Theory]
+    [InlineData(Loss.Answer, 1)]
+    [InlineData(Loss.Half, 3)]
+    [InlineData(Loss.Work, 3)]
+    public async Task Processor_makes_the_image_if_an_answer_is_incomplete(Loss loss, int batch)
+    {
+        SarImage expected = await Imager(null).RenderAsync(CardTests.Request(), Token);
+        using var driver = new SimulatedDriver();
+        int answered = 0, kept;
+        driver.WhenAnswering = () => ++answered == batch ? loss : Loss.None;
+        await using (var tracer = new VulkanRayTracer(
+            new CardSettings { ProcessorBatch = 0, BatchesAtOnce = 1, StartThread = driver.StartThread },
+            settings => new VulkanCard(driver.Load, null, settings)))
+        {
+            SarImage image = await Imager(tracer).RenderAsync(CardTests.Request(), Token);
+            Assert.Equal(batch, answered);
+            Assert.Equal("processor/1", image.Tracer);
+            Notice notice = Assert.Single(image.Info.Notices, notice => notice.Code == FallBack);
+            Assert.Equal(
+                "The processor made the image, because vulkan/1 failed: The graphics card gave an incomplete answer.", notice.Text);
+            AssertSame(expected, image);
+
+            // The next image gets a new card. Of the first one nothing is released, of the second one everything.
+            kept = driver.KeepAll();
+            Assert.Null(tracer.UnavailableReason);
+            Assert.Equal("vulkan/1", (await Imager(tracer).RenderAsync(CardTests.Request(), Token)).Tracer);
+        }
+
+        Assert.Equal(kept, driver.Live);
+        Assert.Empty(driver.Faults);
     }
 
     // Refused before anything is sent, or by the driver although there seemed to be room.

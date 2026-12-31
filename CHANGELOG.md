@@ -5,14 +5,14 @@ classification: [ATTN-PUBLIC]
 - **Scope:** What changed from one version to the next?
 - **Keywords:** changes, versions, release
 - **Status:** current
-- **Updated:** 2026-12-28
+- **Updated:** 2026-12-31
 - **Sources:** the merges into `main`
 
 ## 0.3.0 (not released yet)
 
 New: radar images with the help of a graphics card.
 
-**Open fault, do not use the graphics card yet:** in long trials with a real card, one image was wrong without any message, and the card failed twice. The cause is not known. Without `Sar.Gpu` nothing of this can happen.
+**Open fault, do not use the graphics card yet:** in long trials with a real card, one image was wrong without any message, and the card failed twice. In a later trial the card's answer was missing although the driver reported success. The library now notices that and does not use the answer: the processor makes the image. You get a `RayTracerException` instead if you have switched that off, or if your own `ISarImageSink` has already begun. The cause is not known. Without `Sar.Gpu` nothing of this can happen.
 
 ### If you use 0.2.0
 

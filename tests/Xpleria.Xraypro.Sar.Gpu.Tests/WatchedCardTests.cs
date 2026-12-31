@@ -113,6 +113,30 @@ public sealed class WatchedCardTests
     }
 
     [Fact]
+    public async Task Card_that_hangs_after_an_incomplete_answer_keeps_the_first_reason()
+    {
+        using var goOn = new ManualResetEventSlim();
+        using var started = new SemaphoreSlim(0);
+        var inner = new SimulatedCard();
+        var card = new WatchedCard(new CardSettings { BatchesAtOnce = 2, TimeLimit = TimeSpan.FromSeconds(1) }, _ => inner);
+        WatchedScene scene = await card.SendAsync(Geometry(), Token);
+        inner.WhenTracing = () =>
+        {
+            started.Release();
+            goOn.Wait(Long);
+        };
+        Task hanging = card.TraceAsync(scene, new Ray[100], new RayHit[100], any: false, Token);
+        Assert.True(await started.WaitAsync(Long, Token));
+        inner.WhenTracing = () => inner.Fail(CardFailure.Incomplete);
+        await Assert.ThrowsAsync<RayTracerException>(() => card.TraceAsync(scene, new Ray[100], new RayHit[100], any: false, Token));
+        await Assert.ThrowsAsync<RayTracerException>(() => hanging.WaitAsync(Long, Token));
+        Assert.NotNull(card.Hang);
+        Assert.Equal(CardFailure.Incomplete, card.Failure);
+        goOn.Set();
+        Assert.Null(await card.CloseAsync().WaitAsync(Long, Token));
+    }
+
+    [Fact]
     public async Task Answer_that_comes_after_the_card_was_given_up_is_not_used()
     {
         var inner = new SimulatedCard();

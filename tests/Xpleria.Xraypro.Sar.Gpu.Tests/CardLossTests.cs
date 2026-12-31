@@ -42,8 +42,8 @@ public sealed class CardLossTests : IAsyncDisposable
     {
         await _tracer.DisposeAsync().AsTask().WaitAsync(Long, CancellationToken.None);
         Assert.All(_cards, card => Assert.Empty(card.Faults));
-        Assert.All(_cards, card => Assert.True(card.IsDisposed || card.Failure == CardFailure.Silent));
-        Assert.All(_cards, card => Assert.Equal(card.Failure == CardFailure.Silent ? card.ScenesAtFailure : 0, card.LiveScenes));
+        Assert.All(_cards, card => Assert.True(card.IsDisposed || card.Failure.MayStillWork()));
+        Assert.All(_cards, card => Assert.Equal(card.Failure.MayStillWork() ? card.ScenesAtFailure : 0, card.LiveScenes));
     }
 
     private async Task<IRayScene> PrepareAsync() => await _tracer.PrepareAsync(Square, Token).AsTask().WaitAsync(Long, Token);
@@ -167,6 +167,28 @@ public sealed class CardLossTests : IAsyncDisposable
         await FinishAsync();
         await FailAsync(CardFailure.Silent);
         await AssertGivenUpAsync(CardFailure.Silent, 2);
+    }
+
+    [Fact]
+    public async Task Incomplete_answers_count_like_missing_ones_and_the_last_reason_is_named()
+    {
+        await FailAsync(CardFailure.Silent);
+        await FinishAsync();
+        await FailAsync(CardFailure.Incomplete);
+        await AssertGivenUpAsync(CardFailure.Incomplete, 2);
+    }
+
+    [Fact]
+    public async Task The_end_of_the_tracer_neither_waits_for_scenes_of_an_incomplete_card_nor_releases_them()
+    {
+        IRayScene scene = await PrepareAsync();
+        SimulatedCard card = _cards[0];
+        card.WhenTracing = () => card.Fail(CardFailure.Incomplete);
+        await Assert.ThrowsAsync<RayTracerException>(() => TraceAsync(scene));
+        await _tracer.DisposeAsync().AsTask().WaitAsync(Long, Token);
+        Assert.Equal((false, 1), (card.IsDisposed, card.LiveScenes));
+        await scene.DisposeAsync();
+        Assert.Equal((false, 1), (card.IsDisposed, card.LiveScenes));
     }
 
     [Fact]

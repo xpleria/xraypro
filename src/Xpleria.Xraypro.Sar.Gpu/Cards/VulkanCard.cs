@@ -26,8 +26,8 @@ internal sealed unsafe partial class VulkanCard : ICard
     private static readonly string[] Extensions =
         ["VK_KHR_acceleration_structure", "VK_KHR_ray_query", "VK_KHR_deferred_host_operations"];
 
-    // A card that does not answer may still work, so the driver must stay loaded.
-    private static readonly ConcurrentBag<VulkanCard> SilentCards = [];
+    // Cards that may still work, so the driver must stay loaded.
+    private static readonly ConcurrentBag<VulkanCard> KeptCards = [];
 
     private readonly CardSettings _settings;
     private readonly Owned _owned;
@@ -186,7 +186,7 @@ internal sealed unsafe partial class VulkanCard : ICard
 
         // Last, to leave the shortest time in which the card can be given up unnoticed. A call made in that time is one
         // more that may hang. It harms nothing, because nothing of such a card is ever released.
-        if (_failure == CardFailure.Silent)
+        if (_failure.MayStillWork())
         {
             _failure.ThrowIfFailed();
         }
@@ -547,7 +547,7 @@ internal sealed unsafe partial class VulkanCard : ICard
         // Not for ever: the one inside may hang in the driver, and then this thread must not stay with it.
         while (!Monitor.TryEnter(gate, TimeSpan.FromMilliseconds(100)))
         {
-            if (_failure == CardFailure.Silent)
+            if (_failure.MayStillWork())
             {
                 _failure.ThrowIfFailed();
             }
@@ -598,21 +598,24 @@ internal sealed unsafe partial class VulkanCard : ICard
         Driver().CmdPipelineBarrier(recorder.Commands, from, to, 0, 1, &barrier, 0, null, 0, null);
     }
 
-    private void Fail(CardFailure failure)
+    /// <summary>Notes a failure. The result is the one that holds, because an earlier one may weigh more.</summary>
+    internal CardFailure Fail(CardFailure failure)
     {
         lock (_owned)
         {
-            // A card that does not answer stays that, whatever the driver says later.
-            if (_failure == CardFailure.Silent)
+            // A card that may still work stays that, whatever the driver says later. And a loss explains an incomplete answer.
+            if (_failure.MayStillWork() || (_failure == CardFailure.Lost && failure == CardFailure.Incomplete))
             {
-                return;
+                return _failure;
             }
 
             _failure = failure;
-            if (failure == CardFailure.Silent)
+            if (failure.MayStillWork())
             {
-                SilentCards.Add(this);
+                KeptCards.Add(this);
             }
+
+            return failure;
         }
     }
 

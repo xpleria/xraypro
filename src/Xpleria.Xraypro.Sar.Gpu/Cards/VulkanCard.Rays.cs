@@ -8,13 +8,12 @@ namespace Xpleria.Xraypro.Sar.Gpu.Cards;
 /// <summary>Traces batches of rays.</summary>
 internal sealed unsafe partial class VulkanCard
 {
-    // Rays handled side by side by one group of the shader.
-    private const int GroupSize = 64;
-
     private const ulong RayBytes = 32;
     private const ulong HitBytes = 16;
-    private const ulong BatchRayBytes = CardSettings.GreatestBatch * RayBytes;
-    private const ulong BatchHitBytes = CardSettings.GreatestBatch * HitBytes;
+
+    // With the number of the batch behind the rays, and the proofs of the groups behind the hits.
+    private const ulong BatchRayBytes = (CardSettings.GreatestBatch + 1) * RayBytes;
+    private const ulong BatchHitBytes = (CardSettings.GreatestBatch + (CardSettings.GreatestBatch / BatchProof.GroupSize)) * HitBytes;
 
     private readonly PipelineLayout _layout;
     private readonly Pipeline _pipeline;
@@ -30,7 +29,7 @@ internal sealed unsafe partial class VulkanCard
         int Number, Recorder Recorder, Block RaysHere, Block HitsHere, Block RaysThere, Block HitsThere, DescriptorSet Set);
 
     /// <summary>The values that go to the shader with each batch, in its order.</summary>
-    private readonly record struct Batch(ulong Tree, uint Count, uint Any, uint Triangles);
+    private readonly record struct Batch(ulong Tree, uint Count, uint Any, uint Triangles, uint Number);
 
     public void Trace(ICardScene scene, RayBatch batch, bool any)
     {
@@ -60,12 +59,18 @@ internal sealed unsafe partial class VulkanCard
         long start = Stopwatch.GetTimestamp();
         int count = batch.Count;
         batch.CopyRaysTo(new Span<Ray>((void*)slot.RaysHere.Host, count));
+
+        int groups = BatchProof.Groups(count);
+        ulong raysSent = (ulong)count * RayBytes, answerBytes = (ulong)(count + groups) * HitBytes;
+        var answer = new Span<uint>((void*)slot.HitsHere.Host, (int)answerBytes / sizeof(uint));
+        long number = _settings.Counter.Next();
+        BatchProof.Prepare(new Span<uint>((void*)(slot.RaysHere.Host + (nint)raysSent), (int)RayBytes / sizeof(uint)), answer, number);
         long copied = Stopwatch.GetTimestamp();
 
         Recorder recorder = slot.Recorder;
         CommandBuffer commands = recorder.Commands;
         Begin(recorder);
-        var there = new BufferCopy { Size = (ulong)count * RayBytes };
+        var there = new BufferCopy { Size = raysSent + RayBytes };
         Driver().CmdCopyBuffer(commands, slot.RaysHere.Buffer, slot.RaysThere.Buffer, 1, &there);
         Barrier(
             recorder, PipelineStageFlags.TransferBit, AccessFlags.TransferWriteBit,
@@ -74,7 +79,7 @@ internal sealed unsafe partial class VulkanCard
         Driver().CmdBindPipeline(commands, PipelineBindPoint.Compute, _pipeline);
         DescriptorSet set = slot.Set;
         Driver().CmdBindDescriptorSets(commands, PipelineBindPoint.Compute, _layout, 0, 1, &set, 0, null);
-        var values = new Batch(scene.Tree, (uint)count, any ? 1u : 0u, scene.Triangles);
+        var values = new Batch(scene.Tree, (uint)count, any ? 1u : 0u, scene.Triangles, BatchProof.Number(number));
         Driver().CmdPushConstants(commands, _layout, ShaderStageFlags.ComputeBit, 0, PushBytes, &values);
         uint firstTime = 2 * (uint)slot.Number;
         if (_times.Handle != 0)
@@ -83,7 +88,7 @@ internal sealed unsafe partial class VulkanCard
             Driver().CmdWriteTimestamp(commands, PipelineStageFlags.ComputeShaderBit, _times, firstTime);
         }
 
-        Driver().CmdDispatch(commands, (uint)((count + GroupSize - 1) / GroupSize), 1, 1);
+        Driver().CmdDispatch(commands, (uint)groups, 1, 1);
         if (_times.Handle != 0)
         {
             Driver().CmdWriteTimestamp(commands, PipelineStageFlags.ComputeShaderBit, _times, firstTime + 1);
@@ -92,13 +97,21 @@ internal sealed unsafe partial class VulkanCard
         Barrier(
             recorder, PipelineStageFlags.ComputeShaderBit, AccessFlags.ShaderWriteBit,
             PipelineStageFlags.TransferBit, AccessFlags.TransferReadBit);
-        var back = new BufferCopy { Size = (ulong)count * HitBytes };
+        var back = new BufferCopy { Size = answerBytes };
         Driver().CmdCopyBuffer(commands, slot.HitsThere.Buffer, slot.HitsHere.Buffer, 1, &back);
         Barrier(
             recorder, PipelineStageFlags.TransferBit, AccessFlags.TransferWriteBit, PipelineStageFlags.HostBit, AccessFlags.HostReadBit);
         long recorded = Stopwatch.GetTimestamp();
         Run(recorder, after: scene.Built);
         long answered = Stopwatch.GetTimestamp();
+
+        if (BatchProof.FindGap(answer, count, number) is { } gap)
+        {
+            // The driver has reported an end that was none, and the card may still use this place.
+            RayTracerException refusal = Refuse(gap);
+            recorder.IsBusy = Failure.MayStillWork();
+            throw refusal;
+        }
 
         batch.CopyHitsFrom(new ReadOnlySpan<RayHit>((void*)slot.HitsHere.Host, count));
 
@@ -114,8 +127,11 @@ internal sealed unsafe partial class VulkanCard
         }
     }
 
-    // Without the padding that C# adds at the end of Batch.
-    private const uint PushBytes = 20;
+    /// <summary>Gives the card up because of an answer with a gap. After a loss a gap is no wonder, and then it counts as lost.</summary>
+    internal RayTracerException Refuse(string gap) =>
+        new(Fail(CardFailure.Incomplete).Message(), new InvalidOperationException(gap));
+
+    private const uint PushBytes = 24;
 
     private long Nanoseconds(uint first)
     {

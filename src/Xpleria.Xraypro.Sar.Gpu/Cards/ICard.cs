@@ -21,7 +21,7 @@ internal interface ICard : IDisposable
 
     /// <summary>
     /// Memory of the card that is taken now, <see cref="OwnBytes"/> included. After a failure this is what has not been
-    /// released yet; of a card that does not answer it stays for ever.
+    /// released yet; of a card that may still work it stays for ever.
     /// </summary>
     long TakenBytes { get; }
 
@@ -70,14 +70,26 @@ internal enum CardFailure
     /// The card or its driver did not answer in time. It may still use its memory, so nothing of it is ever released.
     /// </summary>
     Silent,
+
+    /// <summary>
+    /// The driver reported a batch as done, but its answer had not arrived or was not complete. The card may still work on it,
+    /// so nothing of it is ever released either.
+    /// </summary>
+    Incomplete,
 }
 
 internal static class CardFailures
 {
     // Reaches the application's clients, so it names no card and no driver.
-    public static string Message(this CardFailure failure) => failure == CardFailure.Lost
-        ? "The graphics card was lost."
-        : "The graphics card does not answer.";
+    public static string Message(this CardFailure failure) => failure switch
+    {
+        CardFailure.Lost => "The graphics card was lost.",
+        CardFailure.Incomplete => "The graphics card gave an incomplete answer.",
+        _ => "The graphics card does not answer.",
+    };
+
+    /// <summary>Whether the card may still use its memory. Then nothing of it is released, and it stays failed in this way.</summary>
+    public static bool MayStillWork(this CardFailure failure) => failure is CardFailure.Silent or CardFailure.Incomplete;
 
     public static void ThrowIfFailed(this CardFailure failure)
     {
@@ -140,8 +152,29 @@ internal sealed record CardSettings
     /// <summary>Whether a card that is emulated in software may be used.</summary>
     public bool AllowSoftware { get; init; }
 
+    /// <summary>Numbers the batches. All cards share it; see <see cref="BatchCounter"/>.</summary>
+    public BatchCounter Counter { get; init; } = BatchCounter.Shared;
+
     /// <summary>Adds up where the time goes, if given.</summary>
     public CardClock? Clock { get; init; }
+}
+
+/// <summary>
+/// Counts batches for <see cref="BatchProof"/>. A new card can get memory that still holds the answers of an earlier one of
+/// the same process. If each card counted for itself, such an answer could pass for a new one.
+/// </summary>
+/// <param name="last">The number before the first one.</param>
+internal sealed class BatchCounter(long last)
+{
+    private long _last = last;
+
+    // An application can load this library more than once, and then there are several of these. So each begins at a random
+    // number out of 2^53, and it is very unlikely that two give the same ones.
+    public static BatchCounter Shared { get; } = StartAnywhere();
+
+    public static BatchCounter StartAnywhere() => new(Random.Shared.NextInt64(1L << 53));
+
+    public long Next() => Interlocked.Increment(ref _last);
 }
 
 /// <summary>Where the time goes, added up over all calls, in <see cref="System.Diagnostics.Stopwatch"/> ticks.</summary>

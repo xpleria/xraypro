@@ -76,7 +76,17 @@ internal sealed class WatchedCard
     /// <summary>See <see cref="ICard.TakenBytes"/>.</summary>
     public long TakenBytes => _card?.TakenBytes ?? 0;
 
-    public CardFailure Failure => _isGivenUp ? CardFailure.Silent : _card?.Failure ?? CardFailure.None;
+    public CardFailure Failure
+    {
+        get
+        {
+            // A card whose answer was incomplete may be given up as well. The first reason stays. The order matters: whoever
+            // sees that the card was given up then also sees the reason that the card itself noted before.
+            bool isGivenUp = _isGivenUp;
+            CardFailure failure = _card?.Failure ?? CardFailure.None;
+            return isGivenUp && !failure.MayStillWork() ? CardFailure.Silent : failure;
+        }
+    }
 
     /// <summary>What every thread was in when the card was given up, longest first; null if that has not happened.</summary>
     public string? Hang => _hang;
@@ -146,7 +156,7 @@ internal sealed class WatchedCard
         }
 
         await unused.ConfigureAwait(false);
-        if (Failure == CardFailure.Silent)
+        if (Failure.MayStillWork())
         {
             return;
         }
@@ -190,7 +200,7 @@ internal sealed class WatchedCard
 
         void CloseCard()
         {
-            if (Failure == CardFailure.Silent)
+            if (Failure.MayStillWork())
             {
                 EndWith(null);
                 return;

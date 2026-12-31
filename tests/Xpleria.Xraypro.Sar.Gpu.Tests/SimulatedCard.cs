@@ -75,7 +75,7 @@ internal sealed class SimulatedCard : ICard
         {
             lock (_gate)
             {
-                return _taken + (IsDisposed && Failure != CardFailure.Silent ? 0 : OwnBytes);
+                return _taken + (IsDisposed && !Failure.MayStillWork() ? 0 : OwnBytes);
             }
         }
     }
@@ -122,13 +122,13 @@ internal sealed class SimulatedCard : ICard
     {
         lock (_gate)
         {
-            if (failure == CardFailure.Silent && Failure != CardFailure.Silent)
+            if (failure.MayStillWork() && !Failure.MayStillWork())
             {
                 ScenesAtFailure = LiveScenes;
             }
 
-            // Like the real one: a card that does not answer stays that, also if the driver reports a loss later.
-            if (Failure != CardFailure.Silent)
+            // Like the real one: a card that may still work stays that, also if the driver reports a loss later.
+            if (!Failure.MayStillWork())
             {
                 Failure = failure;
             }
@@ -176,7 +176,7 @@ internal sealed class SimulatedCard : ICard
             Note(IsDisposed, "card released twice");
 
             // Of a card that does not answer nothing is released, so there the order does not matter.
-            Note(LiveScenes > 0 && Failure != CardFailure.Silent, "card released before its scenes");
+            Note(LiveScenes > 0 && !Failure.MayStillWork(), "card released before its scenes");
             IsDisposed = true;
         }
 
@@ -189,7 +189,7 @@ internal sealed class SimulatedCard : ICard
         lock (_gate)
         {
             Note(now > most, $"too many {what} at once");
-            Note(IsDisposed && Failure != CardFailure.Silent, $"{what} after the release");
+            Note(IsDisposed && !Failure.MayStillWork(), $"{what} after the release");
         }
 
         return now;
@@ -235,10 +235,10 @@ internal sealed class SimulatedCard : ICard
             {
                 card.Note(_released, "scene released twice");
                 card.Note(_running > 0, "scene released while a batch was on the way");
-                card.Note(card.IsDisposed && card.Failure != CardFailure.Silent, "scene released after the card");
+                card.Note(card.IsDisposed && !card.Failure.MayStillWork(), "scene released after the card");
                 _released = true;
                 card.LiveScenes--;
-                card._taken -= card.Failure == CardFailure.Silent ? 0 : bytes;
+                card._taken -= card.Failure.MayStillWork() ? 0 : bytes;
             }
         }
     }

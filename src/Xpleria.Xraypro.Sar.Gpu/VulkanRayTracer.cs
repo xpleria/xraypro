@@ -42,9 +42,10 @@ public sealed class VulkanRayTracer : IRayTracer, IAsyncDisposable, IDisposable
     // Cards that failed and still hold memory. Replaced as a whole, because accounts read it without the tracer's lock.
     private volatile WatchedCard[] _failed = [];
 
-    // Losses since the last finished image, and cards that did not answer.
+    // Losses since the last finished image, and cards that did not answer or not completely, with how the last one failed.
     private int _losses;
     private int _silences;
+    private CardFailure _silence = CardFailure.Silent;
 
     // Set once no scene can be prepared any more.
     private string? _reason;
@@ -499,9 +500,10 @@ public sealed class VulkanRayTracer : IRayTracer, IAsyncDisposable, IDisposable
 
             // A lost card may still hang when it is closed, or when a scene is released after its last call. It then counts
             // as both, each once.
-            if (failure == CardFailure.Silent && !card.IsCountedAsSilent)
+            if (failure.MayStillWork() && !card.IsCountedAsSilent)
             {
                 card.IsCountedAsSilent = true;
+                _silence = failure;
                 _silences++;
             }
 
@@ -511,9 +513,9 @@ public sealed class VulkanRayTracer : IRayTracer, IAsyncDisposable, IDisposable
                 : null);
         }
 
-        // Of a card that does not answer nothing is released, so nobody has to wait for its scenes either, only for calls
+        // Of a card that may still work nothing is released, so nobody has to wait for its scenes either, only for calls
         // that may still use the caller's memory.
-        bool isUnused = isQuiet && (card.Scenes == 0 || failure == CardFailure.Silent);
+        bool isUnused = isQuiet && (card.Scenes == 0 || failure.MayStillWork());
         if (isUnused && !card.IsReleased && (_reason is not null || card != _current))
         {
             card.IsReleased = true;
@@ -533,7 +535,7 @@ public sealed class VulkanRayTracer : IRayTracer, IAsyncDisposable, IDisposable
         lock (_gate)
         {
             // What was not released still counts against the limit of the next card.
-            if (isClosed && card.Failure != CardFailure.Silent)
+            if (isClosed && !card.Failure.MayStillWork())
             {
                 _failed = [.. _failed.Where(old => old != card)];
             }
@@ -549,7 +551,7 @@ public sealed class VulkanRayTracer : IRayTracer, IAsyncDisposable, IDisposable
     {
         if (_silences >= MostFailures || _losses >= MostFailures)
         {
-            CardFailure failure = _silences >= MostFailures ? CardFailure.Silent : CardFailure.Lost;
+            CardFailure failure = _silences >= MostFailures ? _silence : CardFailure.Lost;
             _reason ??= start is null
                 ? failure.Message() + " It has failed before and is not used again."
                 : (_deviceName is null

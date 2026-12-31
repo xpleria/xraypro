@@ -311,7 +311,7 @@ Images cannot wait for each other in a circle: each reserves once, before its fi
 
 ### A card that fails
 
-- **Failed:** the driver reports the card as lost, or the card or its driver has not answered for 10 s (start value). Every call on every scene of that card then throws `RayTracerException`, and each image follows the rules under "Failure and fall back".
+- **Failed:** the driver reports the card as lost, the card or its driver has not answered for 10 s (start value), or an answer was incomplete. Every call on every scene of that card then throws `RayTracerException`, and each image follows the rules under "Failure and fall back".
 - **The 10 s hold for every call of the driver, not only for the wait for an answer.** Nothing can interrupt a thread that is inside the driver, so no image waits on such a thread:
   - Every call of the driver is made by threads that belong to the card. The image waits for their answer, up to the limit.
   - **The time counts from the moment in which a thread has begun the work.** Before that nobody has asked the driver, so a wait for a thread never counts against the card. Counted from the order, as at first, healthy simulated cards were given up on a busy build server, which needed up to 2.9 s to start a thread.
@@ -340,13 +340,19 @@ Images cannot wait for each other in a circle: each reserves once, before its fi
   - Rejected: letting the pool start the threads, because the application may keep it busy. Rejected as well: starting all threads beforehand, because their number depends on how many images run at once.
 - **What belongs to a lost card is still released.** Vulkan [requires and allows it](https://docs.vulkan.org/spec/latest/chapters/devsandqueues.html#devsandqueues-lost-device). It happens when the last scene on it is released, on a thread of the card and outside the tracer's lock: a driver that hangs there holds up the end of the tracer up to the limit, but no image.
 - **A card that does not answer and is not reported as lost** may still write to its staging memory. That memory and the card's objects are then never released, because releasing them could end the process. After the second time the tracer makes no further attempt. More than two are possible only if the application keeps scenes of several lost cards, and those cards hang together when they are closed.
+- **An incomplete answer** (decided on 2026-12-31). In a trial the driver reported a batch as done whose answer was not there ([page 80](80-testing.md#checks-by-hand-for-c2)). So every batch proves its answer:
+  - **How:** each batch has a number, which goes to the card with the commands and once more behind the rays. The first ray of each group of 64 writes both behind the hits. The last word behind the rays is a mark that is not a number, because otherwise old rays in that place could look like the number; no valid ray holds such a value. The mark also counts how often the numbers have begun again. All cards share one count, because a new card can get memory that still holds the answers of an earlier one. An application that loads the library twice has two counts, so each begins at a random number out of 2^53. That both give the same numbers is then possible but very unlikely. Before the batch, the memory for the answer is filled with a value that no hit has. The processor looks at all of it before a hit reaches the image.
+  - **It notices** an answer that is missing as a whole or in part, one left over from an earlier batch, groups that were not computed, and rays whose end did not arrive. What it cannot see is on page 80.
+  - **The card is given up at once,** like one that does not answer: no second look, no further batches, and nothing of it is used again or released, because it may still write there. It counts like a missing answer, so after the second one the tracer makes no further attempt. The notice says "The graphics card gave an incomplete answer."
+  - If the card has been reported as lost in the meantime, it counts as lost and not as this.
+  - Rejected: looking again a little later. In the trial that did not help, and a driver that reports the end too early once cannot be trusted with the next batch.
 - **An address that does not fit.** Vulkan wants the corners and indices at a multiple of 4, but does not say outright that a driver always gives such an address. If one does not, the scene is refused before anything is sent, and the processor makes the image. The card is not counted as failed.
 - **The next image makes a new attempt** with a new device, but only when every call on the old one has ended. Until then a card that was reported as lost can still turn out not to answer, and the two are counted differently; so a failure is counted, and the end of all attempts decided, only then. Those calls end within the 10 s, or when the processor has finished a tree that it is building; an image that waits for this can be cancelled. Scenes of the old card that are merely not released yet hold up nobody. When the tracer stops trying:
 
   | Loss | The tracer stays on the processor |
   | --- | --- |
   | Reported by the driver | After two losses without a finished image between them. A finished image clears the count, because a backend runs for months and a driver update can count as a loss |
-  | The card does not answer | After two in total. A finished image does not clear this count, because the memory is never released |
+  | The card does not answer, or its answer is incomplete | After two in total, both kinds together. A finished image does not clear this count, because the memory is never released |
 
   - The tracer knows scenes, not images. "Finished" means: a scene on the new device was released, the card had answered at least one batch for it, and none of its calls failed or was cancelled.
   - Several images that lose the same device count as one loss.
