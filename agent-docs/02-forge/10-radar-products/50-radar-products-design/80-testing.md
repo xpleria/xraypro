@@ -183,6 +183,7 @@ Decided on 2026-12-28 for slices C1 and C2. What is tested is on [page 50](50-sa
 | CI, Windows and Linux, simulated card | The three failure tests: while preparing, in the middle of a whole image, after the first streamed row. Also: no answer; fall back switched off; new attempts after a lost card: none after two reported losses in a row, again after a finished image, several images on one lost device count once, none after the second time without an answer, also with finished images between | C2 |
 | CI, Windows and Linux, simulated card | A driver that does not come back, at every single call from the start to the release, memory included: no image waits longer than the limit, the hang is named, the memory still counts, nobody else touches the card. Cancelling during each call for an image | C2 |
 | CI, Windows and Linux, simulated driver | An answer that is missing as a whole, by half, in one hit or in one group; an old answer in memory used before; rays that did not arrive. None reaches the caller, the card gets no more work and nothing of it is released. For three of them also a whole image, which must equal the processor's in every bit. An address that does not fit | C2 |
+| CI, Windows and Linux, simulated card, Release build | Rays that are not valid, one kind after the other, in the last place of a batch: refused, the card gets nothing and does not count as failed | C2 |
 | CI, Windows and Linux, simulated card | A system that starts threads late or refuses them: the card is not given up and nothing is counted against it; cancelling ends the wait, and the work never begins; other images go on; each piece of work is done, cancelled or refused exactly once; no threads are left after many cards | C2 |
 | CI, Windows and Linux, simulated card | The account: many images at the same moment, order of arrival, cancelling while waiting, waiting too long, another program taking memory meanwhile, too large even alone, everything given back after a failure | C2 |
 | PC with a card, by hand, before every release | Contract tests; the images against the tolerance of M7; times | C1, C2 |
@@ -323,6 +324,13 @@ All on a PC with a card, real data, speckle off where images are compared:
 - a single ray left out within a group of 64, if an old hit lies in its place on the card
 - a gap in the rays before their end
 - a lost card. It neither prevents the loss nor notices it before the driver reports it.
+
+**What the check of the rays costs,** measured on 2026-12-31 on the processor (Intel Core i7-12700K, .NET 10.0.11), beside another program that took about one core:
+
+- 3.5 ns for each ray and thread, inside the real imager with 12 threads, 1 x 1 km at 0.5 m. The first image of a process needs 4.5 ns. With 19 threads it is 4.3 ns.
+- For the fastest recorded images on the card with 12 threads that makes 0.4 % at 1 x 1 km (23.14 million rays, 1.581 s) and 0.6 % at 2 x 2 km (84.33 million rays, 4.227 s). These times are older and were taken without the other program, so the share is rather too high than too low.
+- A first test with rays that no cache held gave 1.2 %. In an image each batch is checked right after it was written, so that case does not occur there.
+- Rejected: a cheaper test first, and the exact one only for doubtful rays. It saved less than a fifth of the time.
 
 **Cannot be tested here:** cards by AMD and Intel, and Linux with a real card. The guide names what was tested.
 

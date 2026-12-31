@@ -25,7 +25,9 @@ public interface IRayScene : IAsyncDisposable
     /// <param name="hits">Receives the hits; at least as long as <paramref name="rays"/>. The rest is not touched.</param>
     /// <param name="query">What to look for.</param>
     /// <param name="ct">Cancels the call; the contents of <paramref name="hits"/> are then undefined.</param>
-    /// <exception cref="ArgumentException"><paramref name="hits"/> is shorter than <paramref name="rays"/>.</exception>
+    /// <exception cref="ArgumentException">
+    /// <paramref name="hits"/> is shorter than <paramref name="rays"/>, or the tracer has found a ray that is not valid. It need not look for one.
+    /// </exception>
     /// <exception cref="ObjectDisposedException">The scene has been disposed.</exception>
     /// <exception cref="OperationCanceledException">The call was cancelled.</exception>
     /// <exception cref="RayTracerException">The tracer failed; the contents of <paramref name="hits"/> are undefined.</exception>

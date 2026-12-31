@@ -412,16 +412,34 @@ public sealed class VulkanRayTracerTests
         await tracer.DisposeAsync();
     }
 
-#if DEBUG
-    [Fact]
-    public async Task Checked_build_refuses_invalid_rays_for_the_card()
+    public static TheoryData<Ray> InvalidRays => new(
+        new Ray(new(float.NaN, 0, 5), 0, -Vector3.UnitZ, 100),
+        new Ray(new(0, float.PositiveInfinity, 5), 0, -Vector3.UnitZ, 100),
+        new Ray(new(0, 0, float.NaN), 0, -Vector3.UnitZ, 100),
+        new Ray(new(0, 0, 5), 0, default, 100),
+        new Ray(new(0, 0, 5), 0, new(0, 0, -1.001f), 100),
+        new Ray(new(0, 0, 5), 0, new(0, float.NaN, -1), 100),
+        new Ray(new(0, 0, 5), -1, -Vector3.UnitZ, 100),
+        new Ray(new(0, 0, 5), float.PositiveInfinity, -Vector3.UnitZ, 100),
+        new Ray(new(0, 0, 5), 0, -Vector3.UnitZ, float.PositiveInfinity),
+        new Ray(new(0, 0, 5), 0, -Vector3.UnitZ, float.NaN));
+
+    // In every build, checked or not.
+    [Theory]
+    [MemberData(nameof(InvalidRays), DisableDiscoveryEnumeration = true)]
+    public async Task Invalid_ray_does_not_reach_the_card(Ray invalid)
     {
+        int batches = 0;
+        _card.WhenTracing = () => batches++;
         await using VulkanRayTracer tracer = Start();
         await using IRayScene scene = await tracer.PrepareAsync(Square, Token);
-        var rays = new Ray[] { new(new(float.NaN, 0, 5), 0, -Vector3.UnitZ, 100) };
-        await Assert.ThrowsAsync<ArgumentException>(async () => await scene.TraceAsync(rays, new RayHit[1], RayQuery.Nearest, Token));
+        Ray[] rays = [.. Enumerable.Repeat(new Ray(new(0, 0, 5), 0, -Vector3.UnitZ, 100), 3)];
+        await scene.TraceAsync(rays, new RayHit[3], RayQuery.Nearest, Token);
+        Assert.Equal(1, batches);
+        rays[^1] = invalid;
+        await Assert.ThrowsAsync<ArgumentException>(async () => await scene.TraceAsync(rays, new RayHit[3], RayQuery.Nearest, Token));
+        Assert.Equal((1, CardFailure.None), (batches, _card.Failure));
     }
-#endif
 
     [Theory]
     [InlineData(false)]

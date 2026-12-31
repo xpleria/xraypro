@@ -10,7 +10,7 @@ classification: [ATTN-PUBLIC]
 
 This file is the single source of status for the topic.
 
-**Goes on since 2026-12-31** after a pause of one day. Step 1 of the [handover](#handover-2026-12-30), the marker in the library, is done. Next: `RayCheck.Require` in Release builds, then a dry run of the next trial without a card.
+**Goes on since 2026-12-31** after a pause of one day. Step 1 of the [handover](#handover-2026-12-30), the marker in the library, is done, and invalid rays no longer reach the card in Release builds either. Next: a dry run of the next trial without a card.
 
 ## Verified done
 
@@ -262,7 +262,6 @@ The owner paused the project after the trial on the graphics card of 2026-12-30.
 **Open before C2 can be merged**
 
 - The cause, and proof of the fix on a real card.
-- `RayCheck.Require` does nothing in Release builds.
 - Three tests can pass by chance despite their fault: `Telling_the_images_does_not_hold_up_the_new_start` and two older ones that have to be found again.
 - Cancelled entries stay in the queue until a thread takes them.
 - The Orchestrator's review of the slice.
