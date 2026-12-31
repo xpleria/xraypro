@@ -326,10 +326,10 @@ All on a PC with a card, real data, speckle off where images are compared:
 - a gap in the rays before their end
 - a lost card. It neither prevents the loss nor notices it before the driver reports it.
 
-**What the check of the rays costs,** measured on 2026-12-31 on the processor (Intel Core i7-12700K, .NET 10.0.11), beside another program that took about one core:
+**What the check of the rays costs,** measured on 2026-12-31 on the processor (Intel Core i7-12700K, .NET 10.0.11). No other test or build ran; the load by other programs was not recorded:
 
 - 3.5 ns for each ray and thread, inside the real imager with 12 threads, 1 x 1 km at 0.5 m. The first image of a process needs 4.5 ns. With 19 threads it is 4.3 ns.
-- For the fastest recorded images on the card with 12 threads that makes 0.4 % at 1 x 1 km (23.14 million rays, 1.581 s) and 0.6 % at 2 x 2 km (84.33 million rays, 4.227 s). These times are older and were taken without the other program, so the share is rather too high than too low.
+- For the fastest recorded images on the card with 12 threads that makes 0.4 % at 1 x 1 km (23.14 million rays, 1.581 s) and 0.6 % at 2 x 2 km (84.33 million rays, 4.227 s). The card times come from other runs, so these shares are estimates.
 - A first test with rays that no cache held gave 1.2 %. In an image each batch is checked right after it was written, so that case does not occur there.
 - Rejected: a cheaper test first, and the exact one only for doubtful rays. It saved less than a fifth of the time.
 
