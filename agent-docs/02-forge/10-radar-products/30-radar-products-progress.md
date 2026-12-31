@@ -5,7 +5,7 @@ classification: [ATTN-PUBLIC]
 - **Scope:** What is the current state of this workstream, and what are the next actions?
 - **Keywords:** radar products, progress, status, verified, blockers, next actions, awaiting owner check
 - **Status:** forge: active
-- **Updated:** 2026-12-30
+- **Updated:** 2026-12-31
 - **Sources:** [plan](20-radar-products-plan.md)
 
 This file is the single source of status for the topic.
@@ -262,7 +262,6 @@ The owner paused the project after the trial on the graphics card of 2026-12-30.
 **Open before C2 can be merged**
 
 - The cause, and proof of the fix on a real card.
-- A check of that buffer's address in `Send`, with a test ([page 80](50-radar-products-design/80-testing.md#checks-by-hand-for-c2)).
 - `RayCheck.Require` does nothing in Release builds.
 - Three tests can pass by chance despite their fault: `Telling_the_images_does_not_hold_up_the_new_start` and two older ones that have to be found again.
 - Cancelled entries stay in the queue until a thread takes them.

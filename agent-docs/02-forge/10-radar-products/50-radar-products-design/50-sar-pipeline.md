@@ -5,7 +5,7 @@ classification: [ATTN-PUBLIC]
 - **Scope:** How does an area become a SAR image, through which stages and interfaces, and what does it cost?
 - **Keywords:** SAR, ray tracing, BVH, height field, virtual path, margins, coverage, tiling, memory, cancellation, cost, graphics card, IRayTracer
 - **Status:** forge: active
-- **Updated:** 2026-12-28
+- **Updated:** 2026-12-31
 - **Sources:** [requirements, "SAR images"](../../../../docs/02-requirements.md); [note 42](../42-radar-products-sar-geometry.md); papers linked in place, read 2026-12-22 (abstracts and the parts quoted by the search service, not every full text); arithmetic on this page
 
 Approved on 2026-12-22. The graphics-card version was decided on 2026-12-28, see [below](#the-graphics-card-version). What a hit contributes to the image is on [55-sar-image-formation.md](55-sar-image-formation.md).
@@ -340,6 +340,7 @@ Images cannot wait for each other in a circle: each reserves once, before its fi
   - Rejected: letting the pool start the threads, because the application may keep it busy. Rejected as well: starting all threads beforehand, because their number depends on how many images run at once.
 - **What belongs to a lost card is still released.** Vulkan [requires and allows it](https://docs.vulkan.org/spec/latest/chapters/devsandqueues.html#devsandqueues-lost-device). It happens when the last scene on it is released, on a thread of the card and outside the tracer's lock: a driver that hangs there holds up the end of the tracer up to the limit, but no image.
 - **A card that does not answer and is not reported as lost** may still write to its staging memory. That memory and the card's objects are then never released, because releasing them could end the process. After the second time the tracer makes no further attempt. More than two are possible only if the application keeps scenes of several lost cards, and those cards hang together when they are closed.
+- **An address that does not fit.** Vulkan wants the corners and indices at a multiple of 4, but does not say outright that a driver always gives such an address. If one does not, the scene is refused before anything is sent, and the processor makes the image. The card is not counted as failed.
 - **The next image makes a new attempt** with a new device, but only when every call on the old one has ended. Until then a card that was reported as lost can still turn out not to answer, and the two are counted differently; so a failure is counted, and the end of all attempts decided, only then. Those calls end within the 10 s, or when the processor has finished a tree that it is building; an image that waits for this can be cancelled. Scenes of the old card that are merely not released yet hold up nobody. When the tracer stops trying:
 
   | Loss | The tracer stays on the processor |

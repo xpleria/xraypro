@@ -5,7 +5,7 @@ classification: [ATTN-PUBLIC]
 - **Scope:** How is correctness shown, and with which known answers?
 - **Keywords:** tests, known answers, shadow length, repeatability, concurrency, property tests, reference scene, performance, CI, Windows, Linux
 - **Status:** forge: active
-- **Updated:** 2026-12-30
+- **Updated:** 2026-12-31
 - **Sources:** [requirements](../../../../docs/02-requirements.md); arithmetic on this page; Random123 test vectors, linked in place, read 2026-12-22
 
 Approved on 2026-12-22.
@@ -290,7 +290,7 @@ All on a PC with a card, real data, speckle off where images are compared:
 | 21:16:38 | After 301 s the driver reports the card as lost. The processor makes the image, with the notice |
 | 21:16:40 | The image after that comes from the card again and equals the first 25 |
 
-- **Not a lead: the address of the corners and indices.** The library passes it on as the driver gives it, and Vulkan wants a multiple of 4 (VUID 03711 and 03712 of `vkCmdBuildAccelerationStructuresKHR`). All places within the block are multiples of 4. Its start is a multiple of the alignment that the driver names for such a buffer, and that is the same for every image. With an alignment of 4 or more, every image is right. The value on this card was not recorded; the next trial program records it. Still to come before the merge: a check, so that the processor makes the image if the address does not fit.
+- **Not a lead: the address of the corners and indices.** The library passes it on as the driver gives it, and Vulkan wants a multiple of 4 (VUID 03711 and 03712 of `vkCmdBuildAccelerationStructuresKHR`). All places within the block are multiples of 4. Its start is a multiple of the alignment that the driver names for such a buffer, and that is the same for every image. With an alignment of 4 or more, every image is right. The value on this card was not recorded; the next trial program records it. Since 2026-12-31 the library checks it, and the processor makes the image if it does not fit.
 - **Falling back worked:** the image names the processor and equals the processor's image in every bit, and exactly one new card was started.
 - **The time limit of 10 s did not work.** It held only for the wait for an answer; which call hung is not known. Since then it holds for every call of the driver ([page 50](50-sar-pipeline.md#a-card-that-fails)).
 - **Windows noted nothing** this time.

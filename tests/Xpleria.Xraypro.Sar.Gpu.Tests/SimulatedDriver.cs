@@ -320,7 +320,9 @@ internal sealed unsafe class SimulatedDriver : IDisposable
     // Every buffer and every tree has addresses of its own, from which it can be told. The driver promises no more than a
     // multiple of 4, so whoever needs a multiple of 16 or 128 has to see to it.
     private const int AddressShift = 32;
-    private const ulong AddressOffset = 0x10044;
+
+    /// <summary>Where in its own range of addresses every buffer and every tree begins.</summary>
+    public ulong AddressOffset { get; set; } = 0x10044;
 
     private static ulong At(ulong address) => address >> AddressShift;
 
@@ -647,7 +649,7 @@ internal sealed unsafe class SimulatedDriver : IDisposable
     {
         using Inside inside = Meet();
         // The handle comes after the type and the pointer to more, for a buffer and for a tree.
-        return (((ulong*)info)[2] << AddressShift) + AddressOffset;
+        return (((ulong*)info)[2] << AddressShift) + Current.AddressOffset;
     }
 
     // These go with their pool.
@@ -796,6 +798,11 @@ internal sealed unsafe class SimulatedDriver : IDisposable
             {
                 Current.Use(commands, At(part->Triangles.VertexData.DeviceAddress));
                 Current.Use(commands, At(part->Triangles.IndexData.DeviceAddress));
+                if (part->Triangles.VertexData.DeviceAddress % 4 != 0 || part->Triangles.IndexData.DeviceAddress % 4 != 0)
+                {
+                    Current.Faults.Add("corners or indices lie at the wrong place");
+                }
+
                 continue;
             }
 
@@ -804,7 +811,7 @@ internal sealed unsafe class SimulatedDriver : IDisposable
             Current.Use(commands, buffer);
             nint host = Current._needs[buffer].Select(memory => Current._live[memory]).Single();
             var instance = Unsafe.ReadUnaligned<AccelerationStructureInstanceKHR>(
-                (void*)(host + (nint)(address - (buffer << AddressShift) - AddressOffset)));
+                (void*)(host + (nint)(address - (buffer << AddressShift) - Current.AddressOffset)));
             Current.Use(commands, At(instance.AccelerationStructureReference));
             Current.Need(made, At(instance.AccelerationStructureReference));
         }

@@ -17,6 +17,9 @@ internal sealed unsafe partial class VulkanCard
     // And the entries of an upper tree at a multiple of this.
     private const ulong InstanceAlignment = 16;
 
+    // And corners and indices at a multiple of this. All places within a scene are, so only its start can be wrong.
+    private const ulong InputAlignment = sizeof(float);
+
     private const BufferUsageFlags TreeUse =
         BufferUsageFlags.AccelerationStructureStorageBitKhr | BufferUsageFlags.ShaderDeviceAddressBit;
 
@@ -110,6 +113,11 @@ internal sealed unsafe partial class VulkanCard
         Block trees = Allocate(kept, sizes.Trees, TreeUse, MemoryPropertyFlags.DeviceLocalBit);
         Block scratch = Allocate(passing, sizes.Scratch, ScratchUse, MemoryPropertyFlags.DeviceLocalBit);
         Block input = Allocate(passing, (ulong)geometry.Bytes, InputUse, MemoryPropertyFlags.DeviceLocalBit);
+        if (input.Address % InputAlignment != 0)
+        {
+            // Vulkan does not say outright that a driver never does this.
+            throw new Tracing.RayTracerException("The driver of the graphics card gave memory at an address that does not fit.");
+        }
 
         long start = Stopwatch.GetTimestamp();
         Copy(geometry, input, ct);

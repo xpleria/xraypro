@@ -84,6 +84,24 @@ public sealed class VulkanCardTests : IDisposable
     }
 
     [Fact]
+    public void Scene_at_an_address_that_does_not_fit_is_refused()
+    {
+        using VulkanCard card = Start();
+        int live = _driver.Live;
+        ulong usual = _driver.AddressOffset;
+        _driver.AddressOffset = usual + 2;
+        var failure = Assert.Throws<RayTracerException>(() => card.Send(Geometry(), CancellationToken.None));
+        Assert.Equal("The driver of the graphics card gave memory at an address that does not fit.", failure.Message);
+        Assert.Equal((CardFailure.None, live), (card.Failure, _driver.Live));
+
+        // The next one may fit.
+        _driver.AddressOffset = usual;
+        using ICardScene scene = card.Send(Geometry(), CancellationToken.None);
+        Trace(card, scene);
+        Assert.Empty(_driver.Faults);
+    }
+
+    [Fact]
     public void Batches_wait_on_the_card_for_the_tree_of_their_scene()
     {
         using VulkanCard card = Start();
