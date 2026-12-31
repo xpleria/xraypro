@@ -75,7 +75,9 @@ public sealed class NewStartTests : IDisposable
         if (!_driver.IsSet)
         {
             _isHeld.Release();
-            _driver.Wait(Long);
+
+            // Without a limit, or the start could go on by itself in the middle of a test. Dispose ends it at the latest.
+            _driver.Wait();
         }
 
         if (_failure is { } failure)
@@ -110,7 +112,8 @@ public sealed class NewStartTests : IDisposable
     // A tracer whose first card is lost and closed. The next start is held if that is asked for.
     private async Task<VulkanRayTracer> LoseAsync(bool? holdsDriver = null)
     {
-        VulkanRayTracer tracer = Start(TimeSpan.FromSeconds(60));
+        // So long that a held start is never given up during a test.
+        VulkanRayTracer tracer = Start(TimeSpan.FromMinutes(10));
         SimulatedCard card = Assert.Single(_cards);
         IRayScene scene = await tracer.PrepareAsync(Square, Token);
         card.WhenTracing = () => card.Fail(CardFailure.Lost);
@@ -132,6 +135,19 @@ public sealed class NewStartTests : IDisposable
         {
             Assert.True(Stopwatch.GetElapsedTime(start) < Long, what);
             await Task.Delay(5, Token);
+        }
+    }
+
+    // A thread that the pool has ended in the meantime has no priority any more, and has nothing left to do either.
+    private static bool HasPriorityBack(Thread thread)
+    {
+        try
+        {
+            return thread.Priority == ThreadPriority.Normal;
+        }
+        catch (ThreadStateException)
+        {
+            return true;
         }
     }
 
@@ -277,12 +293,20 @@ public sealed class NewStartTests : IDisposable
     public async Task Start_is_taken_by_its_thread_or_by_the_refusal_but_never_by_both(bool threadIsFirst)
     {
         VulkanRayTracer tracer = await LoseAsync(threadIsFirst ? true : null);
-        Thread? late = null;
+        Thread? late = null, pool = null;
+        int told = 0;
         var isInDriver = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         _instead = thread =>
         {
             if (threadIsFirst)
             {
+                pool = Thread.CurrentThread;
+
+                // The pool sets it back when the work is over, and before the thread does anything else.
+                pool.Priority = ThreadPriority.AboveNormal;
+
+                // The new thread is held in the driver, so only the refusal could tell anybody anything.
+                _insteadOfTelling = () => Interlocked.Increment(ref told);
                 thread.UnsafeStart();
                 isInDriver.SetResult(_isHeld.Wait(Long));
             }
@@ -298,9 +322,11 @@ public sealed class NewStartTests : IDisposable
         {
             Assert.True(await isInDriver.Task.WaitAsync(Long, Token));
 
-            // Time for the refusal, which must not be told to the image.
-            await Task.Delay(100, Token);
+            // The refusal must not be told to the image.
+            await UntilAsync(() => HasPriorityBack(pool!), "The refusal is not over.");
+            Assert.Equal(0, told);
             Assert.False(image.IsCompleted);
+            _insteadOfTelling = null;
             _driver.Set();
             await using IRayScene scene = await image.WaitAsync(Long, Token);
             await TraceAsync(scene);
@@ -472,18 +498,31 @@ public sealed class NewStartTests : IDisposable
     public async Task Telling_the_images_does_not_hold_up_the_new_start()
     {
         VulkanRayTracer tracer = Start(TimeSpan.FromSeconds(60));
-        Assert.Throws<RayTracerException>(() => Assert.Single(_cards).Fail(CardFailure.Lost));
+        SimulatedCard old = Assert.Single(_cards);
+        Assert.Throws<RayTracerException>(() => old.Fail(CardFailure.Lost));
         using var goesOn = new ManualResetEventSlim();
+        using var isTelling = new ManualResetEventSlim();
+
+        // The thread that closes the old card tells the images too. It must not be first, or nobody else is held up.
+        var isInTime = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        old.WhenClosing = () => isInTime.TrySetResult(isTelling.Wait(Long));
+        bool hasGoneOn = false;
         _insteadOfTelling = () =>
         {
+            isTelling.Set();
             SignalHeld();
             goesOn.Wait(TimeSpan.FromMinutes(2));
+            Volatile.Write(ref hasGoneOn, true);
         };
         Task<IRayScene> image = Task.Run(() => tracer.PrepareAsync(Square, Token).AsTask(), Token);
         try
         {
             Assert.True(await _isHeld.WaitAsync(Long, Token));
             await UntilAsync(() => Starts == 1 && _cards.Count == 2, "the new card was not started");
+
+            // Started while the images were still being told, not after the hold had run out.
+            Assert.False(Volatile.Read(ref hasGoneOn));
+            Assert.True(await isInTime.Task.WaitAsync(Long, Token));
         }
         finally
         {

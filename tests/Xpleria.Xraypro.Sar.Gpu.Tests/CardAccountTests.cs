@@ -96,19 +96,25 @@ public sealed class CardAccountTests
     [Fact]
     public async Task Memory_granted_after_a_cancellation_goes_back()
     {
-        CardAccount account = Open();
+        // It does not look for itself meanwhile, or it could notice the cancellation before the memory is there.
+        long begun = Stopwatch.GetTimestamp();
+        CardAccount account = Open(_card, new CardSettings { Patience = Long * 4, MemoryInterval = Long * 4 });
         CardAccount.Reservation first = await Reserve(account, 500);
         first.Keep(500);
         using var stop = new CancellationTokenSource();
         Task<CardAccount.Reservation> late = Reserve(account, 900, stop.Token);
 
-        // The last one to be registered is called first, so the one who waits does not know yet.
+        // The last one to be registered is called first, so the one who waits does not know yet. If the wait ends in here,
+        // the memory was granted.
+        bool isGranted = false;
         await using CancellationTokenRegistration before = stop.Token.Register(() =>
         {
             first.Dispose();
-            SpinWait.SpinUntil(() => account.Held == 900, TimeSpan.FromSeconds(1));
+            isGranted = ((IAsyncResult)late).AsyncWaitHandle.WaitOne(Long);
         });
         await stop.CancelAsync();
+        Assert.True(isGranted);
+        Assert.True(Stopwatch.GetElapsedTime(begun) < Long * 4, "Too slow: it may have looked for itself.");
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => late.WaitAsync(Long, Token));
         Assert.Equal(0, account.Held);
     }

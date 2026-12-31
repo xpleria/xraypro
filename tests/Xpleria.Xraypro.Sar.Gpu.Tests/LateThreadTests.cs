@@ -17,6 +17,7 @@ public sealed class LateThreadTests : IDisposable
     private readonly SemaphoreSlim _asked = new(0);
     private readonly SemaphoreSlim _refused = new(0);
     private volatile bool _refuses;
+    private volatile Action? _whenRefusing;
 
     // Whether every new thread is late, or only one that was asked for before this was cleared.
     private volatile bool _areLate = true;
@@ -24,12 +25,16 @@ public sealed class LateThreadTests : IDisposable
     // Holds the thread that has begun a scene, so that the next work needs another thread.
     private readonly ManualResetEventSlim _goOn = new();
     private readonly SemaphoreSlim _isSending = new(0);
+
+    // While this is set, the held thread goes on calling the driver, so its time does not run out.
+    private volatile bool _keepsCalling;
     private readonly SimulatedCard _inner = new();
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     public void Dispose()
     {
+        _keepsCalling = false;
         _starts.Set();
         _goOn.Set();
     }
@@ -39,11 +44,14 @@ public sealed class LateThreadTests : IDisposable
         if (_areLate && !_starts.IsSet)
         {
             _asked.Release();
-            _starts.Wait(Long);
+
+            // Without a limit, or the thread could come by itself in the middle of a test. Dispose ends it at the latest.
+            _starts.Wait();
         }
 
         if (_refuses)
         {
+            _whenRefusing?.Invoke();
             _refused.Release();
             throw new InsufficientMemoryException();
         }
@@ -76,13 +84,22 @@ public sealed class LateThreadTests : IDisposable
     {
         var card = new WatchedCard(Settings(limit), _ => _inner);
 
+        // The helper, the one that has started the card, and the watch, which may start late. No other one is asked for yet.
+        await UntilAsync(() => card.Threads == 3, "The watch is missing.");
+
         // From here on the card has the one thread that has started it.
         _starts.Reset();
         WatchedScene scene = await card.SendAsync(Geometry(), Token).WaitAsync(Long, Token);
         _inner.WhenSending = _ =>
         {
             _isSending.Release();
-            _goOn.Wait(Long);
+            while (_keepsCalling)
+            {
+                CardCall.Note();
+                Thread.Sleep(20);
+            }
+
+            _goOn.Wait();
         };
 
         Task<WatchedScene> busy = card.SendAsync(Geometry(), Token);
@@ -143,8 +160,12 @@ public sealed class LateThreadTests : IDisposable
     [Fact]
     public async Task Work_that_waits_for_a_thread_ends_when_the_card_is_given_up()
     {
-        (WatchedCard card, _, Task<WatchedScene> busy) = await OccupyAsync(limit: 1);
+        // The driver falls silent only when the work is in the queue. Otherwise an empty queue would say nothing.
+        _keepsCalling = true;
+        (WatchedCard card, _, Task<WatchedScene> busy) = await OccupyAsync(limit: 5);
         Task<WatchedScene> waiting = card.SendAsync(Geometry(), Token);
+        Assert.Equal(1, card.Queued);
+        _keepsCalling = false;
         await Assert.ThrowsAsync<RayTracerException>(() => busy.WaitAsync(Long, Token));
         var failure = await Assert.ThrowsAsync<RayTracerException>(() => waiting.WaitAsync(Long, Token));
         Assert.Equal(CardFailure.Silent.Message(), failure.Message);
@@ -340,26 +361,42 @@ public sealed class LateThreadTests : IDisposable
     public async Task Card_is_closed_also_if_the_system_refuses_every_other_thread()
     {
         (WatchedCard card, _, Task<WatchedScene> busy) = await OccupyAsync();
+        using var isRefusing = new SemaphoreSlim(0);
+        int threads = 0;
+        _whenRefusing = () =>
+        {
+            // Not an older request: with the closing in the queue, this refusal decides on it.
+            if (card.Queued > 0)
+            {
+                Volatile.Write(ref threads, card.Threads);
+                isRefusing.Release();
+            }
+        };
         _refuses = true;
         _starts.Set();
         Task<Exception?>? closing = null;
-        bool endsEarly = false;
+        int asked = 0;
+        bool isDecided = false;
+
+        // The helper, the busy one and the watch. One that was asked for earlier has been refused.
+        await UntilAsync(() => card.Threads == 3, "A thread is missing.");
         card.WhenQuiet = () =>
         {
             // On the only thread, which stays busy until the helper was refused another one for the closing.
-            if (closing is null)
+            // Only once: the helper comes here too, and may do so before the first closing is noted.
+            if (Interlocked.Exchange(ref asked, 1) == 0)
             {
                 closing = card.CloseAsync();
-                Assert.True(_refused.Wait(Long));
 
-                // The refusal reaches the helper just after that. If the closing were refused too, it would end now.
-                endsEarly = ((IAsyncResult)closing).AsyncWaitHandle.WaitOne(300);
+                // The refused thread counts until the helper has decided, in the same step, what is refused with it.
+                isDecided = isRefusing.Wait(Long) && SpinWait.SpinUntil(() => card.Threads < Volatile.Read(ref threads), Long);
             }
         };
         _goOn.Set();
         await busy.WaitAsync(Long, Token);
+        await UntilAsync(() => closing is not null, "The card is not being closed.");
         Assert.Null(await closing!.WaitAsync(Long, Token));
-        Assert.False(endsEarly);
+        Assert.True(isDecided);
         Assert.True(_inner.IsDisposed);
         await UntilAsync(() => card.Threads == 0, "Threads are left.");
     }
