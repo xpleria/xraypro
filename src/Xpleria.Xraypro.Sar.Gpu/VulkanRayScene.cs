@@ -90,7 +90,7 @@ internal sealed class VulkanRayScene(
             for (int first = 0, count; first < rays.Length; first += count)
             {
                 count = Math.Min(CardSettings.GreatestBatch, rays.Length - first);
-                RayCheck.Require(rays.Span.Slice(first, count));
+                RequireValid(rays.Span.Slice(first, count));
                 await card.TraceAsync(sent, rays.Slice(first, count), hits.Slice(first, count), query == RayQuery.AnyHit, ct)
                     .ConfigureAwait(false);
                 _hasAnswered = true;
@@ -114,6 +114,20 @@ internal sealed class VulkanRayScene(
                     }
                 }
             }
+        }
+    }
+
+    // The processor can still make the image, so this fault of the program is reported like a failure of the tracer. The card
+    // has not failed.
+    private static void RequireValid(ReadOnlySpan<Ray> rays)
+    {
+        try
+        {
+            RayCheck.Require(rays);
+        }
+        catch (ArgumentException fault)
+        {
+            throw new RayTracerException("An invalid ray was not sent to the graphics card.", fault);
         }
     }
 

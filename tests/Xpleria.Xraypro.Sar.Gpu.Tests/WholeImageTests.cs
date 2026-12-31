@@ -190,6 +190,40 @@ public sealed class WholeImageTests
         Assert.Empty(_card.Faults);
     }
 
+    // The invalid ray is on the way to the card only, because the processor refuses it too in checked builds.
+    [Fact]
+    public async Task Processor_makes_the_image_if_a_ray_is_invalid()
+    {
+        SarImage expected = await Imager(null).RenderAsync(CardTests.Request(), Token);
+        int cards = 0;
+        await using (var tracer = new VulkanRayTracer(new CardSettings { ProcessorBatch = 0 }, _ =>
+        {
+            cards++;
+            return _card;
+        }))
+        {
+            var spoiled = new OneInvalidRay(tracer, 6);
+            SarImage image = await Imager(spoiled).RenderAsync(CardTests.Request(), Token);
+            Assert.Equal((6, 5), (spoiled.Batches, _card.Batches.Count));
+            Assert.Equal("processor/1", image.Tracer);
+            Notice notice = Assert.Single(image.Info.Notices, notice => notice.Code == FallBack);
+            Assert.Equal(
+                "The processor made the image, because vulkan/1 failed: An invalid ray was not sent to the graphics card.",
+                notice.Text);
+            AssertSame(expected, image);
+
+            // The same card makes the next image.
+            Assert.Null(tracer.UnavailableReason);
+            image = await Imager(spoiled).RenderAsync(CardTests.Request(), Token);
+            Assert.Equal(("vulkan/1", 1), (image.Tracer, cards));
+            Assert.Equal(spoiled.Batches - 1, _card.Batches.Count);
+            Assert.DoesNotContain(image.Info.Notices, notice => notice.Code == FallBack);
+            AssertSame(expected, image);
+        }
+
+        Assert.Empty(_card.Faults);
+    }
+
     [Theory]
     [InlineData(0)]
     [InlineData(6)]
@@ -236,6 +270,40 @@ public sealed class WholeImageTests
         Assert.Equal((1, 0, 1), (sink.Begun, sink.Completed, sink.Aborted));
         Assert.Equal("vulkan/1", sink.Header!.Tracer);
         Assert.InRange(sink.Seen.Count, 1, sink.Header.Rows - 1);
+    }
+
+    // Makes the last ray of one batch invalid.
+    private sealed class OneInvalidRay(IRayTracer inner, int batch) : IRayTracer
+    {
+        public int Spoiled => batch;
+
+        public int Batches { get; private set; }
+
+        public string Name => inner.Name;
+
+        public async ValueTask<IRayScene> PrepareAsync(RayGeometry geometry, CancellationToken ct) =>
+            new Scene(this, await inner.PrepareAsync(geometry, ct));
+
+        private sealed class Scene(OneInvalidRay owner, IRayScene inner) : IRayScene
+        {
+            public int PreferredBatchSize => inner.PreferredBatchSize;
+
+            public long SizeBytes => inner.SizeBytes;
+
+            public ValueTask TraceAsync(ReadOnlyMemory<Ray> rays, Memory<RayHit> hits, RayQuery query, CancellationToken ct)
+            {
+                if (++owner.Batches == owner.Spoiled)
+                {
+                    Ray[] copy = rays.ToArray();
+                    copy[^1] = new Ray(copy[^1].Origin, copy[^1].MinimumDistance, copy[^1].Direction, float.NaN);
+                    rays = copy;
+                }
+
+                return inner.TraceAsync(rays, hits, query, ct);
+            }
+
+            public ValueTask DisposeAsync() => inner.DisposeAsync();
+        }
     }
 
     private sealed class Rows : ISarImageSink

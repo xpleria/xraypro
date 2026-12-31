@@ -437,8 +437,29 @@ public sealed class VulkanRayTracerTests
         await scene.TraceAsync(rays, new RayHit[3], RayQuery.Nearest, Token);
         Assert.Equal(1, batches);
         rays[^1] = invalid;
-        await Assert.ThrowsAsync<ArgumentException>(async () => await scene.TraceAsync(rays, new RayHit[3], RayQuery.Nearest, Token));
+        var refused = await Assert.ThrowsAsync<RayTracerException>(
+            async () => await scene.TraceAsync(rays, new RayHit[3], RayQuery.Nearest, Token));
+        Assert.Equal("An invalid ray was not sent to the graphics card.", refused.Message);
+        Assert.Equal($"Not a valid ray: {invalid}.", Assert.IsType<ArgumentException>(refused.InnerException).Message);
         Assert.Equal((1, CardFailure.None), (batches, _card.Failure));
+    }
+
+    [Fact]
+    public async Task Only_the_part_with_the_invalid_ray_is_not_sent()
+    {
+        await using VulkanRayTracer tracer = Start();
+        await using IRayScene scene = await tracer.PrepareAsync(Square, Token);
+        var rays = new Ray[CardSettings.GreatestBatch + 2];
+        Array.Fill(rays, new Ray(new(0, 0, 5), 0, -Vector3.UnitZ, 100));
+        rays[^1] = new Ray(new(0, 0, 5), 0, -Vector3.UnitZ, float.NaN);
+        await Assert.ThrowsAsync<RayTracerException>(
+            async () => await scene.TraceAsync(rays, new RayHit[rays.Length], RayQuery.Nearest, Token));
+        Assert.Equal([CardSettings.GreatestBatch], _card.Batches);
+        Assert.Equal(CardFailure.None, _card.Failure);
+
+        // The scene can still be used.
+        await scene.TraceAsync(rays.AsMemory(0, 2), new RayHit[2], RayQuery.Nearest, Token);
+        Assert.Equal(2, _card.Batches.Count);
     }
 
     [Theory]

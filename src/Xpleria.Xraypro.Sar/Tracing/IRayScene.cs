@@ -26,10 +26,14 @@ public interface IRayScene : IAsyncDisposable
     /// <param name="query">What to look for.</param>
     /// <param name="ct">Cancels the call; the contents of <paramref name="hits"/> are then undefined.</param>
     /// <exception cref="ArgumentException">
-    /// <paramref name="hits"/> is shorter than <paramref name="rays"/>, or the tracer has found a ray that is not valid. It need not look for one.
+    /// <paramref name="hits"/> is shorter than <paramref name="rays"/>, or the processor version has found
+    /// an invalid ray. It looks for one in checked builds only.
     /// </exception>
     /// <exception cref="ObjectDisposedException">The scene has been disposed.</exception>
     /// <exception cref="OperationCanceledException">The call was cancelled.</exception>
-    /// <exception cref="RayTracerException">The tracer failed; the contents of <paramref name="hits"/> are undefined.</exception>
+    /// <exception cref="RayTracerException">
+    /// The tracer failed, or it did not send a part with an invalid ray to the graphics card; the contents of <paramref name="hits"/> are
+    /// undefined.
+    /// </exception>
     ValueTask TraceAsync(ReadOnlyMemory<Ray> rays, Memory<RayHit> hits, RayQuery query, CancellationToken ct);
 }
