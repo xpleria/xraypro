@@ -45,6 +45,18 @@ internal sealed class CardThreads
         }
     }
 
+    /// <summary>Work that no thread has taken yet.</summary>
+    public int Queued
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _work.Count;
+            }
+        }
+    }
+
     /// <summary>Starts a thread for the card itself; the caller waits until it runs.</summary>
     /// <exception cref="Tracing.RayTracerException">The system refuses the thread.</exception>
     public static void StartOwn(ThreadStart work, string name, Action<Thread>? start = null)
@@ -68,21 +80,18 @@ internal sealed class CardThreads
     }
 
     /// <summary>Lets a thread do the work, which must not throw.</summary>
-    /// <param name="work">Called once, unless the work is refused.</param>
-    /// <param name="refuse">
-    /// Called instead if the system refuses a thread. Without it the work waits until another thread is free.
-    /// </param>
-    public void Run(Action work, Action<Exception>? refuse)
+    /// <param name="work">To be handed over once.</param>
+    public void Run(Work work)
     {
         lock (_gate)
         {
-            if (_isClosed)
+            // It may have been cancelled while it was being handed over. If the threads are closed, it was: see Close.
+            if (_isClosed || work.IsDropped)
             {
-                // It was cancelled while it was being handed over, see Close.
                 return;
             }
 
-            _work.AddLast(new Work(work, refuse));
+            _work.AddLast(work.Place);
 
             // One that was woken counts as idle until it runs, and so does the work it was woken for.
             if (_idle >= _work.Count)
@@ -93,6 +102,22 @@ internal sealed class CardThreads
         }
 
         _isNeeded.Release();
+    }
+
+    /// <summary>
+    /// Takes cancelled work out of the queue, or it would keep the caller's memory until a thread is free. Does nothing if a
+    /// thread has it already; if it has not been handed over yet, it never gets into the queue.
+    /// </summary>
+    public void Drop(Work work)
+    {
+        lock (_gate)
+        {
+            work.IsDropped = true;
+            if (work.Place.List is not null)
+            {
+                _work.Remove(work.Place);
+            }
+        }
     }
 
     /// <summary>
@@ -226,7 +251,30 @@ internal sealed class CardThreads
         }
     }
 
-    private sealed record Work(Action Do, Action<Exception>? Refuse);
+    /// <summary>A piece of work for the threads.</summary>
+    internal sealed class Work
+    {
+        /// <param name="work">Called once, unless the work is refused or dropped.</param>
+        /// <param name="refuse">
+        /// Called instead if the system refuses a thread. Without it the work waits until another thread is free.
+        /// </param>
+        public Work(Action work, Action<Exception>? refuse)
+        {
+            (Do, Refuse) = (work, refuse);
+
+            // Here and not when it is needed: a cancellation that fails for lack of memory would leave a call that never ends.
+            Place = new(this);
+        }
+
+        public Action Do { get; }
+
+        public Action<Exception>? Refuse { get; }
+
+        /// <summary>Its place in the queue. Used only in the lock of the threads, like the next one.</summary>
+        public LinkedListNode<Work> Place { get; }
+
+        public bool IsDropped { get; set; }
+    }
 }
 
 /// <summary>The system has refused a thread. That says nothing about the card, so it is not counted against it.</summary>

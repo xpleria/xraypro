@@ -122,12 +122,12 @@ public sealed class LateThreadTests : IDisposable
             : card.TraceAsync(scene, new Ray[100], hits, any: false, stop.Token);
         Assert.True(await _asked.WaitAsync(Long, Token));
         Assert.False(waiting.IsCompleted);
-        Assert.Equal(2, card.Running);
+        Assert.Equal((2, 1), (card.Running, card.Queued));
 
         // Nothing has let the thread start, so this can only be the cancellation.
         await stop.CancelAsync();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => waiting.WaitAsync(Long, Token));
-        Assert.Equal(1, card.Running);
+        Assert.Equal((1, 0), (card.Running, card.Queued));
 
         // The thread comes now, and finds nothing to do.
         _starts.Set();
@@ -149,6 +149,7 @@ public sealed class LateThreadTests : IDisposable
         var failure = await Assert.ThrowsAsync<RayTracerException>(() => waiting.WaitAsync(Long, Token));
         Assert.Equal(CardFailure.Silent.Message(), failure.Message);
         Assert.DoesNotContain("waiting for a thread", card.Hang);
+        Assert.Equal(0, card.Queued);
         await UntilAsync(() => card.Running == 0, "Work is left.");
 
         // The only thread hangs. Nothing of such a card is released, so closing it needs no other one.
@@ -265,6 +266,56 @@ public sealed class LateThreadTests : IDisposable
 
         Assert.Null(await card.CloseAsync().WaitAsync(Long, Token));
         Assert.Equal(0, begun);
+    }
+
+    // Only what was cancelled leaves the queue, and the threads still find the rest.
+    [Fact]
+    public async Task Cancelled_work_leaves_the_queue_and_the_rest_is_done()
+    {
+        (WatchedCard card, _, Task<WatchedScene> busy) = await OccupyAsync();
+        using var stop = new CancellationTokenSource();
+        var cancelled = new List<Task>();
+        var others = new List<Task>();
+        for (int i = 0; i < 50; i++)
+        {
+            cancelled.Add(card.MeasureAsync(Geometry(), stop.Token));
+            others.Add(card.ReadLimitAsync(0));
+        }
+
+        Assert.Equal(100, card.Queued);
+        await stop.CancelAsync();
+        Assert.Equal(50, card.Queued);
+        Assert.All(others, one => Assert.False(one.IsCompleted));
+        foreach (Task one in cancelled)
+        {
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => one.WaitAsync(Long, Token));
+        }
+
+        _starts.Set();
+        await Task.WhenAll(others).WaitAsync(Long, Token);
+        _goOn.Set();
+        await busy.WaitAsync(Long, Token);
+        Assert.Null(await card.CloseAsync().WaitAsync(Long, Token));
+        await UntilAsync(() => card.Threads == 0, "Threads are left.");
+    }
+
+    [Fact]
+    public async Task Work_that_is_dropped_before_it_is_handed_over_never_gets_into_the_queue()
+    {
+        var threads = new CardThreads(StartThread);
+        _starts.Reset();
+        int done = 0;
+        var dropped = new CardThreads.Work(() => Interlocked.Increment(ref done), null);
+        threads.Drop(dropped);
+        threads.Run(dropped);
+        Assert.Equal(0, threads.Queued);
+        threads.Run(new(() => Interlocked.Increment(ref done), null));
+        Assert.Equal(1, threads.Queued);
+        _starts.Set();
+        await UntilAsync(() => Volatile.Read(ref done) == 1 && threads.Queued == 0, "Work was lost.");
+        threads.Close();
+        await UntilAsync(() => threads.Living == 0, "Threads are left.");
+        Assert.Equal(1, done);
     }
 
     [Fact]
@@ -490,7 +541,7 @@ public sealed class LateThreadTests : IDisposable
                 }
             }
 
-            threads.Run(() => End(true), i % 7 == 0 ? null : _ => End(false));
+            threads.Run(new(() => End(true), i % 7 == 0 ? null : _ => End(false)));
             return ValueTask.CompletedTask;
         });
         await UntilAsync(() => gate.Count == Count, "Work was lost.");

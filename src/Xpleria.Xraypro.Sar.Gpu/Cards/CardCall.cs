@@ -53,6 +53,9 @@ internal sealed class CardCall(WatchedScene? scene, bool hasTurn, Action<Excepti
 
     public CardWork Kind => kind;
 
+    /// <summary>What the threads are given for it. Set before anybody else knows the call.</summary>
+    public CardThreads.Work? Work { get; set; }
+
     /// <summary>Whether no thread has taken it yet. The time does not count until then.</summary>
     public bool IsWaiting => Volatile.Read(ref _since) == Waiting;
 

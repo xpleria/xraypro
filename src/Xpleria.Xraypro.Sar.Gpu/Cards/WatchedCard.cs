@@ -97,6 +97,9 @@ internal sealed class WatchedCard
     /// <summary>Threads of this card that have not ended.</summary>
     public int Threads => _threads.Living + (_isWatched ? 1 : 0);
 
+    /// <summary>Work that no thread has taken yet.</summary>
+    public int Queued => _threads.Queued;
+
     /// <summary>Called on any thread whenever <see cref="Running"/> has become 0.</summary>
     public Action WhenQuiet { get; set; } = () => { };
 
@@ -253,7 +256,7 @@ internal sealed class WatchedCard
             CancellationTokenRegistration registration = ct.UnsafeRegister(
                 _ =>
                 {
-                    if (call.TryCancel())
+                    if (TryCancel(call))
                     {
                         Leave(call);
                         call.Fail(new OperationCanceledException(ct));
@@ -278,6 +281,10 @@ internal sealed class WatchedCard
         CardWork kind = CardWork.Use, Action<CardCall>? letCancel = null)
     {
         var call = new CardCall(scene, hasTurn, fail, kind);
+
+        // Releasing and closing wait for a thread instead of being refused. There is one that comes back: the card still
+        // answers, so not all of them hang.
+        call.Work = new CardThreads.Work(() => Do(call, work, done), kind == CardWork.Use ? Refuse : null);
         string? refusal;
         lock (_gate)
         {
@@ -307,9 +314,7 @@ internal sealed class WatchedCard
         letCancel?.Invoke(call);
         if (call.IsWaiting)
         {
-            // Releasing and closing wait for a thread instead. There is one that comes back: the card still answers, so not
-            // all of them hang.
-            _threads.Run(() => Do(call, work, done), kind == CardWork.Use ? Refuse : null);
+            _threads.Run(call.Work);
         }
 
         void Refuse(Exception cause)
@@ -320,6 +325,18 @@ internal sealed class WatchedCard
                 call.Fail(NoThreadException.Report(cause));
             }
         }
+    }
+
+    // Whoever cancels a call that is waiting does it here, so that nothing of it stays in the queue.
+    private bool TryCancel(CardCall call)
+    {
+        if (!call.TryCancel())
+        {
+            return false;
+        }
+
+        _threads.Drop(call.Work!);
+        return true;
     }
 
     // On a thread of the card.
@@ -401,7 +418,7 @@ internal sealed class WatchedCard
         CardCall[] dropped;
         lock (_gate)
         {
-            dropped = [.. _calls.Where(call => IsDropped(call.Kind, failure) && call.TryCancel())];
+            dropped = [.. _calls.Where(call => IsDropped(call.Kind, failure) && TryCancel(call))];
         }
 
         foreach (CardCall call in dropped)

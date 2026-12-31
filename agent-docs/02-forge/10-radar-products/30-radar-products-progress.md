@@ -263,7 +263,6 @@ The owner paused the project after the trial on the graphics card of 2026-12-30.
 
 - The cause, and proof of the fix on a real card.
 - Three tests can pass by chance despite their fault: `Telling_the_images_does_not_hold_up_the_new_start` and two older ones that have to be found again.
-- Cancelled entries stay in the queue until a thread takes them.
 - The Orchestrator's review of the slice.
 - Conflicts with `release/0.2.1-into-main`: `CHANGELOG.md`, `README.md`, and in the user guide `00-user-guide-index.md` and `80-web-backend.md`. On this page the date at the top: take the later one.
 - After that the final times, the figures on pages 65 and 80, and `0.3.0`.
