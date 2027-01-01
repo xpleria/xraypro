@@ -5,7 +5,7 @@ classification: [ATTN-PUBLIC]
 - **Scope:** In which slices is the library built, how is each one checked, and when are version `0.1.0` and the project finished?
 - **Keywords:** build order, slices, milestones, done-check, first SAR image, release, criteria, demo program
 - **Status:** forge: active
-- **Updated:** 2026-12-28
+- **Updated:** 2027-01-01
 - **Sources:** [plan, steps 3 to 6](../20-radar-products-plan.md); [requirements, "Constraints"](../../../../docs/02-requirements.md); the other pages of this design
 
 Approved on 2026-12-22. Building has started.
@@ -85,7 +85,7 @@ It follows `0.1.0`, although S8 and W2 would be enough to start: it changes fini
 | C2 Whole images | In `Sar`: `FallBackToProcessor`, the notice, the restart, vehicle scenes on the processor, `Tracer` in header and image. In `Sar.Gpu`: the account of the card's memory, the new attempt after a loss. Guide and example | `src/*.Sar.Gpu`, `src/*.Sar`, `docs/` | C1 | Milestone M7; the three failure tests and the tests of the account; **the long run; the comparison for the other kinds of image** (turned, slant range, several layers, moving vehicles, neighbours of a series); images without a card tracer the same as before, bit for bit; **the change list for `0.3.0` names the two changes that also reach an application's own `IRayTracer`:** scenes of vehicles no longer go to it, and by default its failure leads to the processor instead of an exception; independent review |
 
 - **First thing in C1: the CI job with the software device,** because it is the uncertain part. If ray queries do not work there, C1 stops for a decision.
-- **C2 starts after C1 is merged.** Until C2 is merged, `Sar.Gpu` is not ready for use: a card without enough memory or a lost card ends the image with an exception.
+- **C2 starts after C1 is merged.** Until C2 is merged, `Sar.Gpu` is not ready for use: a card without enough memory or a lost card ends the image with an exception. It can also give a wrong image without any message: in tests of a later version the card was lost twice and one image was wrong. The cause is not known yet.
 - **The code is written new.** The trial shows what works; it has no limits, no way back and does not release everything.
 - **The independent review of both slices looks above all at:** memory and handles released in every error path, use from several threads, a lost device, cancelling while waiting.
 - The long run, the comparison and the final times are described on [page 80](80-testing.md#checks-by-hand-for-c2).

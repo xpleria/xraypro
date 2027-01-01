@@ -5,7 +5,7 @@ classification: [ATTN-PUBLIC]
 - **Scope:** What is the current state of this workstream, and what are the next actions?
 - **Keywords:** radar products, progress, status, verified, blockers, next actions, awaiting owner check
 - **Status:** forge: active
-- **Updated:** 2026-12-28
+- **Updated:** 2027-01-01
 - **Sources:** [plan](20-radar-products-plan.md)
 
 This file is the single source of status for the topic.
@@ -229,6 +229,7 @@ For slice C2 of step 6 ([page 85](50-radar-products-design/85-build-order.md#ste
   - **Shown:** the throttling makes the tests much slower. The World tests on .NET 8, in turns: 98 and 99 s with it, 14 and 13 s without. On average 1.6 cores were busy with it, 8 to 9 without.
   - **All tests without throttling:** 206 s, none failed. The run before, with throttling and more programs beside it, was stopped unfinished after 16 minutes.
 - **Not ready for use before C2:** a lost card or one without enough memory ends the image with an exception.
+- **Do not use `Sar.Gpu` yet, not even for a try** (added on 2027-01-01): in tests of a later version, on the branch of C2, the card was lost twice, and one image was wrong without any message. The cause is not known yet, and the code on `main` can have the same fault.
 - **For the change list of `0.3.0`, with C2:** vehicle scenes no longer go to a user's own `IRayTracer`, and by default its failure leads to the processor instead of an exception.
 - **The rule checker in CI** leaves out one comparison because of a fault in the pinned version. With a newer version that line in `tools/ci/check_vulkan_rules.sh` goes ([page 80](50-radar-products-design/80-testing.md#graphics-card)).
 - **When measuring times,** ask Windows for full speed, or a process without a window is slowed down ([page 65](65-radar-products-graphics-card-gain.md#where-the-time-goes)).

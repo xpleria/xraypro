@@ -32,7 +32,7 @@ You need `Core` and the modules you want. No module depends on any other except 
 ## What it does not do
 
 - **It is not a measuring instrument.** Echo strengths come from simple invented tables, not from measured materials. Do not use the results for navigation, safety or the design of a radar.
-- **No graphics card yet.** Everything runs on the processor. `Sar.Gpu` is being built.
+- **No graphics card yet.** Everything runs on the processor. `Sar.Gpu` is being built. Do not use `Sar.Gpu` yet, not even for a try: in our tests of a later version the graphics card was lost twice, and one image was wrong without any message. We do not know the cause yet, and the code on `main` can have the same fault.
 - **No downloads.** You bring the map and elevation files.
 - **No exchange formats and no GeoTIFF.** Results are C# objects; SAR images can also be written as PNG.
 

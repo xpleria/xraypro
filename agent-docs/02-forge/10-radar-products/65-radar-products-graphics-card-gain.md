@@ -5,11 +5,12 @@ classification: [ATTN-PUBLIC]
 - **Scope:** How much faster can a graphics card make a SAR image, what does the traffic to the card cost, which technology fits, and which small trial decides before `Sar.Gpu` is built?
 - **Keywords:** graphics card, GPU, ray tracing, Vulkan, Silk.NET, batches, transfer, LineTracer, M7, P-41, trial
 - **Status:** forge: active. Stage A of the trial passed its limits on 2026-12-27. Stage B passed its limits on 2026-12-28, and its images are inside the tolerance. `Sar.Gpu` is being built; slice C1 gives the same images on the real card, see [section 8](#8-slice-c1-on-the-real-card)
-- **Updated:** 2026-12-28
+- **Updated:** 2027-01-01
 - **Sources:** own measurements of 2026-12-23 on the code of `8a253a5` and of 2026-12-27 on `v0.2.0`, described below; [note 44](44-radar-products-graphics-card.md); [page 50](50-radar-products-design/50-sar-pipeline.md); published measurements linked in the text, read 2026-12-23
 
 ## Answer in short
 
+- **Do not use `Sar.Gpu` yet** (added on 2027-01-01). The figures on this page were measured before the faults were seen: in later tests the card was lost twice, and one image was wrong without any message. The cause is not known yet.
 - **The gain has a low ceiling.** If every ray cost nothing, the test block (1 x 1 km, real data) would be **1.5 times** as fast, a 2 x 2 km image of the same place 1.8 times.
 - **Expected with a real card:** about **1.1 to 1.3 times** for the test block and 1.3 to 1.6 times for 2 x 2 km. This is a calculation, not a measurement.
 - **The goal of M7** is now 1.15 times for the test block and 1.3 times for 2 x 2 km with real data. The expected range starts at about these numbers, so meeting it is not certain.
